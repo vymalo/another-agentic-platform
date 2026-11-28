@@ -88,6 +88,8 @@ sequence them with the CRDs first (a sync wave, or their Application first). **K
 
 ## Values
 
+**A value set to `null` in a values file deletes that default**, and the chart answers it one of three ways, on purpose: **off** for a block whose absence only drops an optional feature (`api.autoscaling`, `tuning`, `leaderElection`); **refused by name** for a block the templates cannot render without (`networkPolicy`, `externalSecrets`, `registry`, and the components below), so the message says what is missing instead of a `nil pointer`; and **off** for `ingress` and `api.workload`. Nothing is silently accepted and then broken (ANR-1559, ANR-1560).
+
 | Value | Default | What |
 |---|---|---|
 | `image.repository`, `image.tag`, `image.digest`, `image.pullPolicy` | `ghcr.io/vymalo/another-agentic-platform/operator`, the chart's pin (`sha-<7 hex>`), none, `IfNotPresent` | The tag is **written by CI only** (`bump-tag.sh`), never by hand. `latest` and a malformed digest are refused |
