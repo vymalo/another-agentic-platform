@@ -85,9 +85,9 @@ pub struct ApiConfig {
     /// mode-2 behaviour, where the `workloadClients` list is keyed by SPIFFE id).
     #[serde(default)]
     pub workload_clients_mode: IdentityMode,
-    /// The trust domain (AD-077 decision 4) — a deployment value, never a constant. Empty by
-    /// default: modes that do not use it (`none`, `dnsSan`) do not name it; mode `uriSan` requires
-    /// it (the SPIFFE id carries it).
+    /// The trust domain (AD-077 decision 4) — a deployment value the chart names and the PKI role
+    /// uses. The binary matches a URI SAN by the full SPIFFE id and does not require it; empty by
+    /// default.
     #[serde(default)]
     pub workload_trust_domain: String,
     /// The mutual-TLS listener of the workloads (ANR-1011). Absent: no workload can call the API, and the person's listener is

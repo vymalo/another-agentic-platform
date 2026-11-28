@@ -1157,15 +1157,11 @@ a clash of ports, an identity-mode that is not one). Off, nothing is checked and
 {{- fail (printf "api.workload.identity.%s is not a setting: mode, trustDomain or clients" $k) -}}
 {{- end -}}
 {{- end -}}
-{{- if not (has (toString $w.identity.mode) (list "none" "dnsSan" "uriSan" "spiffe")) -}}
-{{- fail (printf "api.workload.identity.mode must be none, dnsSan, uriSan or spiffe, got %q" (toString $w.identity.mode)) -}}
+{{- if not (has (toString $w.identity.mode) (list "dnsSan" "uriSan" "spiffe")) -}}
+{{- fail (printf "api.workload.identity.mode must be dnsSan, uriSan or spiffe, got %q (omit the identity block for no workload identity)" (toString $w.identity.mode)) -}}
 {{- end -}}
 {{- if eq (toString $w.identity.mode) "spiffe" -}}
 {{- fail "api.workload.identity.mode is spiffe: mode 3 (AD-077, SPIRE SVID) is reserved and not built" -}}
-{{- end -}}
-{{- /* A listener with no one to admit is a mistake; `mode: none` admits no one. */ -}}
-{{- if and (eq (toString $w.identity.mode) "none") (gt (len (default (list) $w.identity.clients)) 0) -}}
-{{- fail "api.workload.identity.mode is none and identity.clients is non-empty: a listener that accepts no one is a mistake (set mode to dnsSan or uriSan, or remove the clients)" -}}
 {{- end -}}
 {{- /* trustDomain is required for `uriSan` (the trust domain lives in the SPIFFE id). Empty for `none` and `dnsSan`. */ -}}
 {{- if and (eq (toString $w.identity.mode) "uriSan") (eq (trim (toString (default "" $w.identity.trustDomain))) "") -}}
@@ -1175,8 +1171,8 @@ a clash of ports, an identity-mode that is not one). Off, nothing is checked and
 {{- if not (or (kindIs "slice" $w.identity.clients) (kindIs "invalid" $w.identity.clients)) -}}
 {{- fail "api.workload.identity.clients must be a list" -}}
 {{- end -}}
-{{- if and (not (eq (toString $w.identity.mode) "none")) (hasKey $w.identity "clients") (or (kindIs "invalid" $w.identity.clients) (eq (len $w.identity.clients) 0)) -}}
-{{- fail "api.workload.identity.clients is required while mode is not none: at least one workload (dnsSan or spiffeId by mode)" -}}
+{{- if or (kindIs "invalid" $w.identity.clients) (eq (len (default (list) $w.identity.clients)) 0) -}}
+{{- fail "api.workload.identity.clients is required: at least one workload (dnsSan or spiffeId by mode)" -}}
 {{- end -}}
 {{- $seen := dict -}}
 {{- range $i, $c := (default (list) $w.identity.clients) -}}

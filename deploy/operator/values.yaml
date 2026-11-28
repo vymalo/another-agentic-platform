@@ -760,8 +760,8 @@ api:
     # `<serviceaccount>.<namespace>.svc`**, lower-cased; mode 2 (AD-065, AD-068) names it by its URI SAN, exactly; mode 3
     # (AD-077) is a SPIRE SVID — reserved, not built. The chart makes no OpenBao object.
     # identity:
-    #   # mode `none|dnsSan|uriSan|spiffe`. Default: `none`.
-    #   mode: none
+    #   # mode `dnsSan|uriSan|spiffe` (`spiffe` is reserved). The block is absent by default (no workload identity).
+    #   mode: uriSan
     #   # The trust domain (AD-077 decision 4): a deployment value, never a constant. Required for `uriSan`.
     #   trustDomain: ""
     #   clients: []

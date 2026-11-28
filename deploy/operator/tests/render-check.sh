@@ -2592,7 +2592,7 @@ check "api.workload refuses a mount over its directory" \
   --set-json 'api.extraVolumes=[{"name":"x","emptyDir":{}}]' --set-json 'api.extraVolumeMounts=[{"name":"x","mountPath":"/etc/aap-api-workload/more"}]'
 check "api.workload refuses a block that is not a map" refused "api.workload must be a map" -f "$here/api.values.yaml" --set api.workload=yes
 
-# ---- ANR-1482 (AD-077): the workload identity mode. Three modes (dnsSan, uriSan, spiffe) plus `none`; the legacy `clients` is
+# ---- ANR-1482 (AD-077): the workload identity mode. Three modes (dnsSan, uriSan, spiffe); the identity block absent is the off state; the legacy `clients` is
 # the backwards-compatible source when `identity` is absent. Each mode refuses the wrong shape; the unknown mode is refused; the
 # off-default goldens (the rest of the test suite) don't move.
 render -f "$here/workload-dnssan.values.yaml" --show-only templates/api-configmap.yaml > "$out"
@@ -2608,7 +2608,7 @@ render -f "$here/api.values.yaml" --show-only templates/api-configmap.yaml > "$o
 check "api.workload off (the default): workloadClientsMode is never written, no clients are written" \
   lacks 'workloadClientsMode|workloadClients:'
 check "api.workload.identity.mode is refused for an unknown value" \
-  refused "api.workload.identity.mode must be none, dnsSan, uriSan or spiffe" \
+  refused "api.workload.identity.mode must be dnsSan, uriSan or spiffe" \
   -f "$here/workload-dnssan.values.yaml" --set api.workload.identity.mode=bogus
 check "api.workload.identity.mode dnsSan with a spiffeId is refused (the field is mode-conditional)" \
   refused "api.workload.identity.clients[0].spiffeId in mode dnsSan" \
@@ -2626,8 +2626,8 @@ check "api.workload.identity.mode dnsSan with a duplicate dnsSan is refused" \
   refused "is named twice: one identity has one set of permissions" \
   --set-json 'api.workload.identity.clients=[{"dnsSan":"a.agents.svc","permissions":["platform:agents.own"]},{"dnsSan":"a.agents.svc","permissions":["platform:agents.own"]}]' \
   -f "$here/workload-dnssan.values.yaml"
-check "api.workload.identity.mode none with clients is refused (a listener that accepts no one is a mistake)" \
-  refused "api.workload.identity.mode is none and identity.clients is non-empty" \
+check "api.workload.identity.mode none is refused (the binary has no none; omit the block for off)" \
+  refused "api.workload.identity.mode must be dnsSan, uriSan or spiffe" \
   --set api.workload.identity.mode=none --set-json 'api.workload.identity.clients=[{"dnsSan":"a.agents.svc","permissions":["platform:agents.own"]}]' \
   -f "$here/workload-dnssan.values.yaml"
 check "api.workload.identity.mode uriSan without trustDomain is refused (the SPIFFE id carries it, AD-077 decision 4)" \
