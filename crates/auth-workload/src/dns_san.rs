@@ -53,12 +53,14 @@ impl WorkloadIdentity for DnsSanIdentity {
         let ext = parsed
             .subject_alternative_name()
             .map_err(|_| IdentityError::Malformed)?;
-        let names = ext.map(|e| e.value.general_names).unwrap_or_default();
+        let names: &[GeneralName<'_>] = ext
+            .map(|e| e.value.general_names.as_slice())
+            .unwrap_or_default();
         // The DNS SANs, the URI SANs, and nothing else. A certificate with both DNS and URI SANs
         // is refused as ambiguous (AD-077): mode 1 does not silently win.
         let mut dns_san: Option<String> = None;
         let mut uri_san: Option<String> = None;
-        for name in &names {
+        for name in names {
             match name {
                 GeneralName::DNSName(d) => {
                     if dns_san.is_some() || uri_san.is_some() {
