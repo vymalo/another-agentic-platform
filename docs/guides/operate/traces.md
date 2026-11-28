@@ -4,6 +4,8 @@ The operator and the Platform API can each send OpenTelemetry traces to a collec
 
 Tracing is **off by default**. With it off, nothing of it is rendered: no key in the operator's file, no variable, no volume, no egress rule. This page turns it on.
 
+The two binaries also log, and that is a third signal with its own path: [Send logs to a collector](logs.md).
+
 Install the operator first: [Install the CRDs and the operator](../deploy/install.md). The API part needs [Turn on the Platform API](../deploy/platform-api.md).
 
 ## What you need first
