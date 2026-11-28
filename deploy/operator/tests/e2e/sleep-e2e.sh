@@ -236,6 +236,7 @@ secret() {
     | kubectl apply -f - >/dev/null
 }
 # helm_install [extra helm args...]: the operator's chart with the values of this end-to-end and the image of the job.
+# shellcheck disable=SC2120,SC2119
 helm_install() {
   helm upgrade --install aap-operator "$repo/deploy/operator" --namespace "$ns" -f "$here/sleep.values.yaml" \
     --set "image.repository=$operator_image_repository" --set "image.tag=$operator_image_tag" --set "image.pullPolicy=$operator_pull_policy" \
@@ -243,7 +244,7 @@ helm_install() {
 }
 # await_ready <service>: the AgentService is Ready, or in a state that waiting does not improve.
 await_ready() {
-  start=$(date +s 2>/dev/null || date +%s)
+  start=$(date +%s)
   deadline=$((start + ready_timeout))
   blocked=0
   while [ "$(jp "agentservice/$1" '{.status.state}')" != Ready ]; do
@@ -312,7 +313,6 @@ turns() { jq -r --arg r "$1" '[.[] | select(.run == $r) | .step] | map(tostring)
 is_sleeping() {
   [ "$(jp "agentservice/$1" '{.status.runtime.phase}')" = Sleeping ] \
     && [ -n "$(jp "agentservice/$1" '{.status.sleep.since}')" ] \
-    && [ -n "$(jp "agentservice/$1" '{.status.sleep.wakeAtSeen}')" ] \
     && [ "$(jp "statefulset/$1" '{.status.replicas}')" = 0 ] \
     && [ "$(jp "agentservice/$1" "{.status.conditions[?(@.type==\"Ready\")].status}")" = False ] \
     && [ "$(jp "agentservice/$1" "{.status.conditions[?(@.type==\"Ready\")].reason}")" = Sleeping ] \
@@ -376,14 +376,14 @@ ok "the operator is installed with activity on (sleep.values.yaml: the activity 
 # The operator's file: activity is enabled, the agent's Secret name is the script's, the operator's mount is at /var/run/secrets/aap/activity.
 file=$(operator_file "$op") || die "the operator's file cannot be read after the install"
 printf '%s\n' "$file" | grep -Fxq 'version: 1' || die "the operator's file is not the file (no 'version: 1')"
-printf '%s\n' "$file" | grep -Fxq '    activity:' || die "the operator's file has no activity section (activity is off)"
-printf '%s\n' "$file" | grep -Fxq '      enabled: true' || die "the operator's file does not say activity.enabled: true"
+printf '%s\n' "$file" | grep -Fxq 'activity:' || die "the operator's file has no activity section (activity is off)"
+printf '%s\n' "$file" | grep -Fxq '  enabled: true' || die "the operator's file does not say activity.enabled: true"
 printf '%s\n' "$file" | grep -Fq 'agentTokensSecret:' || die "the operator's file has no agentTokensSecret"
-printf '%s\n' "$file" | grep -Fxq '        name: "e2e-activity-bearer"' || die "the operator's file does not name the agents' Secret e2e-activity-bearer"
-printf '%s\n' "$file" | grep -Fxq '        key: "token"' || die "the operator's file does not name the agents' Secret key token"
-printf '%s\n' "$file" | grep -Fxq '        file: /var/run/secrets/aap/activity/token' || die "the operator's file does not mount the bearer as a file"
-printf '%s\n' "$file" | grep -Fxq '      port: 8081' || die "the operator's file does not say activity.port: 8081"
-printf '%s\n' "$file" | grep -Fxq '      timeoutSecs: 3' || die "the operator's file does not say activity.timeoutSecs: 3"
+printf '%s\n' "$file" | grep -Fxq '    name: "e2e-activity-bearer"' || die "the operator's file does not name the agents' Secret e2e-activity-bearer"
+printf '%s\n' "$file" | grep -Fxq '    key: "token"' || die "the operator's file does not name the agents' Secret key token"
+printf '%s\n' "$file" | grep -Fxq '    file: /var/run/secrets/aap/activity/token' || die "the operator's file does not mount the bearer as a file"
+printf '%s\n' "$file" | grep -Fxq '  port: 8081' || die "the operator's file does not say activity.port: 8081"
+printf '%s\n' "$file" | grep -Fxq '  timeoutSecs: 3' || die "the operator's file does not say activity.timeoutSecs: 3"
 printf '%s\n' "$file" | grep -Fq "$ns" || die "the operator's file does not name the watched namespace $ns"
 ok "the operator's file has activity.enabled, the agent's Secret is e2e-activity-bearer/token, the bearer file is /var/run/secrets/aap/activity/token, the port 8081 and timeoutSecs 3"
 # The operator's pod mounts the Secret `e2e-activity-bearer` and the NetworkPolicy has egress to the agents on 8081.
@@ -478,10 +478,10 @@ while ! is_sleeping "$coder" 2>/dev/null; do
   [ "$(date +%s)" -lt "$deadline" ] || die "$coder is not Sleeping after ${sleep_timeout}s"
   sleep 5
 done
-ok "$coder is Sleeping: phase Sleeping, replicas 0, sleep.since and sleep.wakeAtSeen set, Ready=False with reason Sleeping"
-# What the operator wrote: the wake-at value it has seen (so the next annotation can differ from it), and since, the time the agent fell asleep.
+ok "$coder is Sleeping: phase Sleeping, replicas 0, sleep.since set, Ready=False with reason Sleeping"
+# What the operator wrote: the wake-at value it has seen (empty when no annotation was set before the sleep, which is the case here),
+# so the next annotation can differ from it, and since, the time the agent fell asleep.
 seen=$(jp "agentservice/$coder" '{.status.sleep.wakeAtSeen}')
-[ -n "$seen" ] || die "wakeAtSeen is empty"
 # A value that differs from what the operator has seen. We pick an RFC 3339 instant far enough in the future to be unambiguous.
 wake_at="2099-01-01T00:00:00Z"
 [ "$wake_at" != "$seen" ] || die "the annotation value $wake_at equals wakeAtSeen; a value that differs is a wake"
