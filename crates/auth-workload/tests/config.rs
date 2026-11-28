@@ -1,14 +1,16 @@
-//! The load-time refusals of `workloadClients` (ANR-1010): a permission a workload may not carry, a
-//! duplicated identity, an empty one, and a bundle that is not a CA.
+//! The load-time refusals of `workloadClients` (ANR-1010, ANR-1482): a permission a workload may
+//! not carry, a duplicated identity, an empty one, a bundle that is not a CA, and the mode-1
+//! (AD-077) refusals of DNS SANs that are not the shape Kubernetes already owns.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use aap_auth_workload::{ConfigError, WorkloadAuth, WorkloadClient, WorkloadClients};
+use aap_auth_workload::{ConfigError, IdentityMode, WorkloadAuth, WorkloadClient, WorkloadClients};
 
 const CA: &str = include_str!("fixtures/ca.pem");
 const NOT_A_CA: &str = include_str!("fixtures/accepted.pem");
 
 fn clients(clients: Vec<WorkloadClient>) -> WorkloadClients {
     WorkloadClients {
+        mode: IdentityMode::UriSan,
         clients,
         max_leaf_lifetime_secs: None,
     }
@@ -16,7 +18,8 @@ fn clients(clients: Vec<WorkloadClient>) -> WorkloadClients {
 
 fn one(identity: &str, permissions: &[&str]) -> WorkloadClients {
     clients(vec![WorkloadClient {
-        spiffe_id: identity.to_owned(),
+        spiffe_id: Some(identity.to_owned()),
+        dns_san: None,
         permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
     }])
 }
@@ -46,11 +49,13 @@ fn only_the_workload_permissions_are_grantable() {
 fn an_identity_named_twice_is_refused() {
     let twice = clients(vec![
         WorkloadClient {
-            spiffe_id: "spiffe://another/ns/test/sa/a".to_owned(),
+            spiffe_id: Some("spiffe://another/ns/test/sa/a".to_owned()),
+            dns_san: None,
             permissions: vec!["platform:agents.own".to_owned()],
         },
         WorkloadClient {
-            spiffe_id: "spiffe://another/ns/test/sa/a".to_owned(),
+            spiffe_id: Some("spiffe://another/ns/test/sa/a".to_owned()),
+            dns_san: None,
             permissions: vec!["platform:agents.own".to_owned()],
         },
     ]);
@@ -65,7 +70,7 @@ fn an_identity_named_twice_is_refused() {
 fn an_empty_identity_is_refused() {
     let err = WorkloadAuth::new(CA, &one("  ", &["platform:agents.own"])).unwrap_err();
     assert!(
-        matches!(err, ConfigError::EmptyIdentity { index: 0 }),
+        matches!(err, ConfigError::EmptySpiffeId { index: 0 }),
         "{err}"
     );
 }
@@ -94,9 +99,10 @@ fn an_identity_that_is_not_a_spiffe_id_is_refused() {
 #[test]
 fn the_wire_shape_is_camel_case_and_refuses_an_unknown_key() {
     let ok: WorkloadClients = serde_yaml::from_str(
-        "clients:\n  - spiffeId: spiffe://another/ns/test/sa/orchestrator\n    permissions: [platform:agents.own]\n",
+        "mode: uriSan\nclients:\n  - spiffeId: spiffe://another/ns/test/sa/orchestrator\n    permissions: [platform:agents.own]\n",
     )
     .expect("the documented shape");
+    assert_eq!(ok.mode, IdentityMode::UriSan);
     assert_eq!(ok.clients.len(), 1);
     assert_eq!(ok.clients[0].permissions, ["platform:agents.own"]);
     for text in [

@@ -23,6 +23,7 @@ mod objects;
 mod runtime;
 mod spec;
 mod store;
+mod workload_identity;
 
 pub mod annotations;
 // The `Memory` implementations and their conformance suites are the feature's own (its comment says so), and they use
@@ -65,3 +66,4 @@ pub use store::{
     CNPG_URI_KEY, CnpgSpec, ReleaseOutcome, RetainedStore, StoreCapabilities, StoreKind,
     StoreProvisioner, StoreSpec, StoreState, StoreStatus, cnpg_connection,
 };
+pub use workload_identity::{IdentityError, UnavailableTrust, WorkloadIdentity};

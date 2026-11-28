@@ -40,6 +40,8 @@ sh "$here/api-config.sh" "$dir/otel.yaml" -f "$here/otel.values.yaml"
 sh "$here/api-config.sh" "$dir/otel-ratio.yaml" -f "$here/otel.values.yaml" \
   --set api.otel.sampler=traceidratio --set api.otel.samplerRatio=0.05
 sh "$here/api-config.sh" "$dir/workload.yaml" -f "$here/workload.values.yaml"
+# ANR-1482, AD-077: the workload listener in mode 1 (DNS SAN), what the file looks like with `workloadClientsMode: dnsSan`.
+sh "$here/api-config.sh" "$dir/workload-dnssan.yaml" -f "$here/workload-dnssan.values.yaml"
 
 # Shapes the chart renders and the binary must REFUSE (`api --check` exits 1), in refused/: `clash` puts the API on 9090 with the metrics
 # port not exposed, so the file has no metricsListen and the binary's default for it (127.0.0.1:9090) is the API's own port. CI fails

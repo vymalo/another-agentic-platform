@@ -4,7 +4,7 @@ The provider seams of the v0 operator ([§59a](../../docs/architecture/10-contro
 [§22](../../docs/architecture/05-runtime.md#22-runtimeprovider), AD-020): three traits and the neutral
 types that cross them; and the two seams of the admin dashboard's Platform API
 ([§60a](../../docs/architecture/10-control-plane-and-crds.md#the-platform-api-ad-025-ad-027), slice D4): `AgentObjects` and
-`Authenticator`, and, since AD-065, `ClientAuthenticator` for a workload certificate; and, for several replicas of the operator (K7a), `LeaderElection`.
+`Authenticator`, and, since AD-065, `ClientAuthenticator` for a workload certificate (mode 2, URI SAN), and, since ANR-1482 / AD-077, `WorkloadIdentity` for mode 1 (DNS SAN, the port that no mode signature can leak); and, for several replicas of the operator (K7a), `LeaderElection`.
 
 | Trait | Does | Implemented by (later slices) |
 |---|---|---|
@@ -14,6 +14,7 @@ types that cross them; and the two seams of the admin dashboard's Platform API
 | `AgentObjects` | the dashboard's custom resources: apply, get, list and delete an agent (`AgentService` + `AgentConfig`), a `ModelEndpoint`, a `ToolProvider`; list the offered secret references (D4) | [`objects-kubernetes`](../objects-kubernetes/README.md) (D5); `MemoryObjects` here |
 | `Authenticator` | a bearer token to a `Principal`: the subject and the values of the roles claim (D4) | [`auth-oidc`](../auth-oidc/README.md) (D6); `MemoryAuthenticator` here |
 | `ClientAuthenticator` | a **client certificate** to a `Principal`: the chain to one configured CA bundle, the client-authentication EKU, the validity window, and the exact URI SAN mapped to a fixed set of permissions (AD-065, ANR-1010) | [`auth-workload`](../auth-workload/README.md); no `Memory` implementation — the suite hands its own certificates, and the trust is a bundle |
+| `WorkloadIdentity` | the **identity half** of a client certificate (AD-077, ANR-1482): a `Principal` or one of the five closed words of `IdentityError`. Mode-1 (DNS SAN, mode-2 URI SAN, mode-3 SPIRE SVID) are adapters behind it, and the trait must not leak a mode | [`auth-workload`](../auth-workload/README.md); no `Memory` implementation — the adapter is mode-specific, and a fake is in `aap-auth-workload`'s conformance test |
 | `ActivitySource` | what an agent says about its own work: runs held and the next schedule; an error is **never** idleness (AD-058, P2a) | none yet (the HTTP source is P2c); `MemoryActivity` here, suite `activity_source_conformance!` |
 | `Waker` | asks the operator to wake an agent and says when it is `Ready` or gave up (AD-058, P3b); the activator's one call to the operator | none yet (ANR-1067, ANR-1068); `MemoryWaker` here, suite `waker_conformance!` |
 | `Upstream` | forwards one buffered request to a `Ready` agent, once, by a `Route`, and returns the answer's head and its body as a `BodyStream` of byte chunks (ANR-1069), so a streamed answer is never held whole (today only `Default`; AD-059 channels will add variants) | none yet (ANR-1068); `MemoryUpstream` here, suite `upstream_conformance!` |
@@ -328,6 +329,7 @@ operator holds one `Arc<dyn LeaderElection>` and names no implementation.
 | `DeletionPolicy::{Retain, Delete}` | the neutral form of `aap_api::DeletionPolicy` |
 | `Kind`, `SharedKind`, `Stored`, `Agent`, `AgentDraft`, `SharedDraft`, `Precondition`, `ResourceVersion`, `ETag`, `Owner`, `OfferedSecret`, `FieldError`, `ObjectsError`, `Principal`, `AuthError` | the vocabulary of `AgentObjects` and `Authenticator` (D4): [above](#what-crosses-agentobjects) |
 | `Certificate`, `InvalidCertificate`, `ClientAuthError` | the vocabulary of `ClientAuthenticator` (AD-065): a certificate whose `Debug` says only how long it is, the six words a refusal has (`Malformed`, `BadChain`, `WrongUse`, `Expired`, `UnknownIdentity`, `NoIdentity`), and the error (`Missing`, `Invalid`, `Unavailable`) |
+| `IdentityError`, `UnavailableTrust` | the vocabulary of `WorkloadIdentity` (AD-077, ANR-1482): the five words a refusal has (`Malformed`, `NoIdentity`, `Ambiguous`, `UnknownIdentity`, `Unavailable`), the closed word the reason is |
 
 Choices worth knowing, because §59a does not say:
 
