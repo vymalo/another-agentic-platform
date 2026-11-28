@@ -36,7 +36,7 @@ It reads the names only. It does not check label names or values, and it does no
 - For the same reason `rate` and `increase` do not see the first count of a new series, and `increase` can give a fraction. The panels over the time range are estimates, not exact totals.
 - **Agent sleeps counted by the running pods** is the sum of a counter. It is not the number of agents asleep now, and it starts again at 0 when a pod restarts.
 - **Service state changes** counts changes into a state, not the services in that state now.
-- **There is no leader-change panel.** The election counts its changes in `leaseTransitions`, a field of the `Lease` object, and no Prometheus series carries it.
+- **There is no leader-change panel yet.** The election counts its changes in `leaseTransitions`, a field of the `Lease` object, and no Prometheus series carries it today: AD-080 decides that the leader samples it into `aap_leader_lease_transitions` (no labels; a gap means no leader) and that the panel lands with the gauge, not before it. The run pods' quota is decided the same way — the operator exports it rather than the dashboard depending on kube-state-metrics.
 
 ## Counters that are not on a panel
 
