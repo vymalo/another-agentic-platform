@@ -1,6 +1,6 @@
 # Dashboards
 
-Two Grafana dashboards over the counters of the operator and of the Platform API. What each series means is on [Scrape metrics](../../docs/guides/operate/metrics.md), and the page for people is [Dashboards](../../docs/guides/operate/dashboards.md).
+Two Grafana dashboards over the counters of the operator and of the Platform API. What each series means is on [Scrape metrics](../../../docs/guides/operate/metrics.md), and the page for people is [Dashboards](../../../docs/guides/operate/dashboards.md).
 
 | File | uid | It answers |
 |---|---|---|
@@ -9,7 +9,11 @@ Two Grafana dashboards over the counters of the operator and of the Platform API
 
 ## Import
 
-You need a Prometheus that scrapes the services ([Scrape metrics](../../docs/guides/operate/metrics.md)). In Grafana, open **Dashboards**, **New**, **Import**, upload the JSON file, and pick your Prometheus in the **Prometheus** list at the top of the dashboard. A file-based dashboard provisioner can read this directory as it is.
+The chart ships this directory (`dashboards/`, packaged with it) and, with `dashboards.enabled`, renders the Grafana operator's
+`GrafanaFolder` and one `GrafanaDashboard` per file: `deploy/operator/README.md#grafana-dashboards-anr-1547`. The import below is
+for a Grafana that has no operator.
+
+You need a Prometheus that scrapes the services ([Scrape metrics](../../../docs/guides/operate/metrics.md)). In Grafana, open **Dashboards**, **New**, **Import**, upload the JSON file, and pick your Prometheus in the **Prometheus** list at the top of the dashboard. A file-based dashboard provisioner can read this directory as it is.
 
 The queries do not filter by namespace or job, so two installs scraped by one Prometheus are added together.
 
@@ -51,4 +55,4 @@ These are left off on purpose, to keep the meter's part to the flow of lines and
 | `aap_meter_unacknowledged_total` | Lines with no acknowledgement within the backfill bound, forgotten |
 | `aap_meter_vanished_held_expired_total` | Vanished pods held for want of a store, whose minutes passed the backfill bound |
 
-The trace series (`aap_trace_*`) are on no panel either: see [Send traces to a collector](../../docs/guides/operate/traces.md).
+The trace series (`aap_trace_*`) are on no panel either: see [Send traces to a collector](../../../docs/guides/operate/traces.md).

@@ -3,6 +3,21 @@ Value checks that must stop a render, not surface as a broken rollout or a quiet
 Included from deployment.yaml, which every render has, so they always run.
 */}}
 {{- define "aap.validate" -}}
+{{- /*
+Three blocks every render reads, and what a null means for each (ANR-1560). A values file can delete a default with a null, and
+these three cannot be absent: their templates read their keys, so without the refusal the render dies with "nil pointer evaluating
+interface {}.enabled" instead of saying what is missing. The other blocks either take a null as off (api.autoscaling, tuning) or
+already refuse one by name (metering, activity, toolProbe, runPods, api.otel, api.metrics, api.networkPolicy, api.ingress).
+*/ -}}
+{{- if not (kindIs "map" .Values.networkPolicy) -}}
+{{- fail "networkPolicy must be a map (enabled, registry, metrics, apiServer): a null renders no policy at all, so a deployment that means it sets enabled: false" -}}
+{{- end -}}
+{{- if not (kindIs "map" .Values.externalSecrets) -}}
+{{- fail "externalSecrets must be a map (enabled, secretStoreRef, properties): a null renders no ExternalSecret, so the registry's token Secret is never created" -}}
+{{- end -}}
+{{- if not (kindIs "map" .Values.registry) -}}
+{{- fail "registry must be a map (token, publicUrl): a null renders a registry with no token, which the operator refuses at start" -}}
+{{- end -}}
 {{- /* The operator's ServiceMonitor. */ -}}
 {{- if not (and (kindIs "map" .Values.metrics) (kindIs "map" .Values.metrics.serviceMonitor)) -}}
 {{- fail "metrics.serviceMonitor must be a map (the defaults of values.yaml are its keys; a null removes them)" -}}
@@ -14,6 +29,26 @@ Included from deployment.yaml, which every render has, so they always run.
 {{- include "aap.checkInterval" (dict "what" "metrics.serviceMonitor.interval" "value" .Values.metrics.serviceMonitor.interval) -}}
 {{- if not (kindIs "map" (default (dict) .Values.metrics.serviceMonitor.labels)) -}}
 {{- fail "metrics.serviceMonitor.labels must be a map of label names to values" -}}
+{{- end -}}
+{{- end -}}
+{{- /* The Grafana operator's dashboards (ANR-1547): off by default, and then the block is only checked to be a block. */ -}}
+{{- if not (kindIs "map" .Values.dashboards) -}}
+{{- fail "dashboards must be a map (enabled, instanceSelector, folder, labels)" -}}
+{{- end -}}
+{{- if .Values.dashboards.enabled -}}
+{{- range $k, $_ := .Values.dashboards -}}
+{{- if not (has $k (list "enabled" "instanceSelector" "folder" "labels")) -}}
+{{- fail (printf "dashboards.%s is not a setting: enabled, instanceSelector, folder or labels" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (and (kindIs "map" (default (dict) .Values.dashboards.instanceSelector)) (not (empty .Values.dashboards.instanceSelector))) -}}
+{{- fail "dashboards.instanceSelector is required while dashboards.enabled is true: the labels of your Grafana object (the Grafana operator refuses an empty instanceSelector)" -}}
+{{- end -}}
+{{- if eq (trim (toString (default "" .Values.dashboards.folder))) "" -}}
+{{- fail "dashboards.folder must be the folder's title in Grafana" -}}
+{{- end -}}
+{{- if not (kindIs "map" (default (dict) .Values.dashboards.labels)) -}}
+{{- fail "dashboards.labels must be a map of label names to values" -}}
 {{- end -}}
 {{- end -}}
 {{- /* The operator's traces (slice K5): off by default, and then the block is only checked to be a block. */ -}}
@@ -783,6 +818,26 @@ for each tested shape (tests/api-shapes.sh) to find such a value before it is de
 {{- if not (and (or (kindIs "float64" $api.replicas) (kindIs "int" $api.replicas) (kindIs "int64" $api.replicas)) (ge (int $api.replicas) 1)) -}}
 {{- fail (printf "api.replicas must be a whole number of at least 1, got %v" $api.replicas) -}}
 {{- end -}}
+{{- $as := default (dict) $api.autoscaling -}}
+{{- if not (kindIs "map" $as) -}}
+{{- fail "api.autoscaling must be a map (enabled, minReplicas, maxReplicas, targetCPUUtilizationPercentage)" -}}
+{{- end -}}
+{{- range $k, $v := $as -}}
+{{- if not (has $k (list "enabled" "minReplicas" "maxReplicas" "targetCPUUtilizationPercentage")) -}}
+{{- fail (printf "api.autoscaling.%s is not a setting: enabled, minReplicas, maxReplicas or targetCPUUtilizationPercentage" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if $as.enabled -}}
+{{- if not (and (or (kindIs "float64" $as.minReplicas) (kindIs "int" $as.minReplicas) (kindIs "int64" $as.minReplicas)) (ge (int $as.minReplicas) 1)) -}}
+{{- fail (printf "api.autoscaling.minReplicas must be a whole number of at least 1, got %v" $as.minReplicas) -}}
+{{- end -}}
+{{- if not (and (or (kindIs "float64" $as.maxReplicas) (kindIs "int" $as.maxReplicas) (kindIs "int64" $as.maxReplicas)) (ge (int $as.maxReplicas) (int $as.minReplicas))) -}}
+{{- fail (printf "api.autoscaling.maxReplicas must be a whole number of at least minReplicas (%v), got %v" $as.minReplicas $as.maxReplicas) -}}
+{{- end -}}
+{{- if not (and (or (kindIs "float64" $as.targetCPUUtilizationPercentage) (kindIs "int" $as.targetCPUUtilizationPercentage) (kindIs "int64" $as.targetCPUUtilizationPercentage)) (ge (int $as.targetCPUUtilizationPercentage) 1) (le (int $as.targetCPUUtilizationPercentage) 100)) -}}
+{{- fail (printf "api.autoscaling.targetCPUUtilizationPercentage must be a whole number from 1 to 100, got %v" $as.targetCPUUtilizationPercentage) -}}
+{{- end -}}
+{{- end -}}
 {{- if not (include "aap.isPort" $api.port) -}}
 {{- fail (printf "api.port: %v is not a port number" $api.port) -}}
 {{- end -}}
@@ -1088,8 +1143,8 @@ a clash of ports, an identity-mode that is not one). Off, nothing is checked and
 {{- if include "aap.api.workloadEnabled" . -}}
 {{- $w := $api.workload -}}
 {{- range $k, $v := $w -}}
-{{- if not (has $k (list "enabled" "port" "handshakeTimeoutSecs" "maxHandshakesPerIp" "maxConnections" "maxLeafLifetimeSecs" "clients" "identity" "tls" "clientCa" "from")) -}}
-{{- fail (printf "api.workload.%s is not a setting: enabled, port, handshakeTimeoutSecs, maxHandshakesPerIp, maxConnections, maxLeafLifetimeSecs, clients, identity, tls, clientCa or from" $k) -}}
+{{- if not (has $k (list "enabled" "port" "handshakeTimeoutSecs" "maxHandshakesPerIp" "maxConnections" "maxLeafLifetimeSecs" "crlUrl" "crlRefreshSecs" "crlMaxAgeSecs" "crlTo" "clients" "identity" "tls" "clientCa" "from")) -}}
+{{- fail (printf "api.workload.%s is not a setting: enabled, port, handshakeTimeoutSecs, maxHandshakesPerIp, maxConnections, maxLeafLifetimeSecs, crlUrl, crlRefreshSecs, crlMaxAgeSecs, crlTo, clients, identity, tls, clientCa or from" $k) -}}
 {{- end -}}
 {{- end -}}
 {{- if not (include "aap.isPort" $w.port) -}}
@@ -1103,6 +1158,41 @@ a clash of ports, an identity-mode that is not one). Off, nothing is checked and
 {{- $v := $w.maxLeafLifetimeSecs -}}
 {{- if not (and (include "aap.isWholeNumber" $v) (ge (int $v) 1) (le (int $v) 31536000)) -}}
 {{- fail (printf "api.workload.maxLeafLifetimeSecs must be a whole number from 1 to 31536000, got %v" $v) -}}
+{{- end -}}
+{{- end -}}
+{{- /* ANR-1373: the revocation list. Empty or absent `crlUrl`: no check, and the two bounds must stay at their defaults (a key
+   that would do nothing is a mistake). With a URL: both bounds are whole numbers, and the refresh leaves room for two attempts. */ -}}
+{{- if and (hasKey $w "crlUrl") (not (kindIs "invalid" $w.crlUrl)) (not (kindIs "string" $w.crlUrl)) -}}
+{{- fail (printf "api.workload.crlUrl must be a string (an http:// or https:// URL), got %v" $w.crlUrl) -}}
+{{- end -}}
+{{- if $w.crlUrl -}}
+{{- if not (regexMatch `^https?://[^[:space:]]+$` (toString $w.crlUrl)) -}}
+{{- fail (printf "api.workload.crlUrl must be an http:// or https:// URL with no spaces, got %q" (toString $w.crlUrl)) -}}
+{{- end -}}
+{{- /* Plain HTTP is only for a loopback or a Kubernetes Service endpoint: anything else can be rewritten before the CRL's
+   signature is checked. The binary applies the same rule at start. */ -}}
+{{- $crl := urlParse (toString $w.crlUrl) -}}
+{{- if eq $crl.scheme "http" -}}
+{{- $host := toString $crl.hostname -}}
+{{- if not (or (eq $host "localhost") (eq $host "127.0.0.1") (eq $host "::1") (hasSuffix ".svc" $host) (hasSuffix ".svc.cluster.local" $host)) -}}
+{{- fail (printf "api.workload.crlUrl: %q uses plain http:// to a host that is not loopback or cluster-internal: use https://, or an http://<service>.<namespace>.svc address" (toString $w.crlUrl)) -}}
+{{- end -}}
+{{- end -}}
+{{- $refresh := int $w.crlRefreshSecs -}}
+{{- $maxAge := int $w.crlMaxAgeSecs -}}
+{{- if not (and (include "aap.isWholeNumber" $w.crlRefreshSecs) (ge $refresh 1) (le $refresh 86400)) -}}
+{{- fail (printf "api.workload.crlRefreshSecs must be a whole number from 1 to 86400, got %v" $w.crlRefreshSecs) -}}
+{{- end -}}
+{{- if not (and (include "aap.isWholeNumber" $w.crlMaxAgeSecs) (ge $maxAge 60) (le $maxAge 86400)) -}}
+{{- fail (printf "api.workload.crlMaxAgeSecs must be a whole number from 60 to 86400, got %v" $w.crlMaxAgeSecs) -}}
+{{- end -}}
+{{- if gt (mul $refresh 2) $maxAge -}}
+{{- fail (printf "api.workload.crlRefreshSecs (%d) must leave room for at least two attempts before crlMaxAgeSecs (%d): a slow fetch would otherwise become a fail-closed outage" $refresh $maxAge) -}}
+{{- end -}}
+{{- include "aap.checkPeerList" (dict "what" "api.workload.crlTo" "peers" $w.crlTo) -}}
+{{- else -}}
+{{- if or (ne (int $w.crlRefreshSecs) 600) (ne (int $w.crlMaxAgeSecs) 7200) $w.crlTo -}}
+{{- fail "api.workload.crlRefreshSecs, crlMaxAgeSecs and crlTo are set and api.workload.crlUrl is empty: a revocation list has no source" -}}
 {{- end -}}
 {{- end -}}
 {{- range $b := list (list "handshakeTimeoutSecs" 60) (list "maxHandshakesPerIp" 1024) (list "maxConnections" 65536) -}}

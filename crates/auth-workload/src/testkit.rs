@@ -5,10 +5,14 @@
 //! socket test of the listener. Nothing here is a secret, nothing is written to disk by this module, and the feature is in no
 //! image.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use rcgen::{
-    BasicConstraints, CertificateParams, CertifiedIssuer, DnType, ExtendedKeyUsagePurpose, IsCa,
-    Issuer, KeyPair, KeyUsagePurpose, SanType, date_time_ymd,
+    BasicConstraints, CertificateParams, CertificateRevocationListParams, CertifiedIssuer, DnType,
+    ExtendedKeyUsagePurpose, IsCa, Issuer, KeyIdMethod, KeyPair, KeyUsagePurpose, RevocationReason,
+    RevokedCertParams, SanType, SerialNumber, date_time_ymd,
 };
+use x509_parser::prelude::{FromDer, X509Certificate};
 
 /// A CA that signs leaves.
 pub struct TestPki {
@@ -56,7 +60,10 @@ impl Default for LeafSpec {
 }
 
 impl LeafSpec {
-    /// A client leaf for `spiffe_id`, valid until 2099, with the EKU of client authentication.
+    /// A client leaf for `spiffe_id`, valid until 2099, with the client-authentication EKU.
+    ///
+    /// The EKU is **not** left out: the authenticator requires it (`WrongUse` otherwise, ANR-1010), so a client leaf without it is a
+    /// case of its own — build one with `LeafSpec { usages: Vec::new(), ..LeafSpec::client(id) }`.
     pub fn client(spiffe_id: &str) -> Self {
         Self {
             uris: vec![spiffe_id.to_owned()],
@@ -118,6 +125,8 @@ pub struct Leaf {
     pub key_der: Vec<u8>,
     /// The private key, PEM (what a file holds).
     pub key_pem: String,
+    /// The certificate's serial number, the bytes a CRL names.
+    pub serial: Vec<u8>,
     /// The intermediate CAs between this leaf and the root, DER, the leaf's issuer first. Empty when the root issued it. A peer sends
     /// them after the leaf.
     pub intermediates: Vec<Vec<u8>>,
@@ -203,6 +212,9 @@ impl TestPki {
         }
         let (y, m, d) = spec.not_after;
         params.not_after = date_time_ymd(y, m, d);
+        // A serial of its own, so that a CRL can name this leaf and no other (the tests revoke one of two leaves of one CA).
+        let serial = next_serial();
+        params.serial_number = Some(SerialNumber::from_slice(&serial));
         let key = KeyPair::generate().expect("a key");
         let issuer: &Issuer<'_, KeyPair> = &self.issuer;
         let cert = params.signed_by(&key, issuer).expect("a signed leaf");
@@ -211,7 +223,72 @@ impl TestPki {
             cert_pem: cert.pem(),
             key_der: key.serialize_der(),
             key_pem: key.serialize_pem(),
+            serial,
             intermediates: self.chain.clone(),
         }
     }
+
+    /// The CA certificate, DER.
+    pub fn cert_der(&self) -> Vec<u8> {
+        self.issuer.der().to_vec()
+    }
+
+    /// This CA's serial number, the bytes a CRL issued by its parent names (a revoked intermediate).
+    ///
+    /// # Panics
+    ///
+    /// When the certificate cannot be read: this is test tooling.
+    #[allow(clippy::expect_used)]
+    pub fn serial(&self) -> Vec<u8> {
+        let (_, parsed) = X509Certificate::from_der(self.issuer.der()).expect("a CA certificate");
+        parsed.raw_serial().to_vec()
+    }
+
+    /// A CRL of this CA that revokes `revoked` (their serials), with `next_update` as its end. `this_update` is 2020-01-01.
+    ///
+    /// # Panics
+    ///
+    /// When the generator fails: this is test tooling.
+    #[allow(clippy::expect_used)]
+    pub fn crl(&self, revoked: &[&Leaf], next_update: (i32, u8, u8)) -> Vec<u8> {
+        let serials: Vec<&[u8]> = revoked.iter().map(|leaf| leaf.serial.as_slice()).collect();
+        self.crl_serials(&serials, next_update)
+    }
+
+    /// [`crl`](Self::crl), for serials that are not a [`Leaf`]'s (a revoked intermediate).
+    ///
+    /// # Panics
+    ///
+    /// When the generator fails: this is test tooling.
+    #[allow(clippy::expect_used)]
+    pub fn crl_serials(&self, serials: &[&[u8]], next_update: (i32, u8, u8)) -> Vec<u8> {
+        let params = CertificateRevocationListParams {
+            this_update: date_time_ymd(2020, 1, 1),
+            next_update: date_time_ymd(next_update.0, next_update.1, next_update.2),
+            crl_number: SerialNumber::from(1u64),
+            issuing_distribution_point: None,
+            revoked_certs: serials
+                .iter()
+                .map(|serial| RevokedCertParams {
+                    serial_number: SerialNumber::from_slice(serial),
+                    revocation_time: date_time_ymd(2020, 1, 1),
+                    reason_code: Some(RevocationReason::KeyCompromise),
+                    invalidity_date: None,
+                })
+                .collect(),
+            key_identifier_method: KeyIdMethod::Sha256,
+        };
+        let issuer: &Issuer<'_, KeyPair> = &self.issuer;
+        params
+            .signed_by(issuer)
+            .expect("a signed CRL")
+            .der()
+            .to_vec()
+    }
+}
+
+/// A serial number for a minted leaf or CRL: unique within the process, so that one CRL cannot name another test's certificate.
+fn next_serial() -> Vec<u8> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed).to_be_bytes().to_vec()
 }

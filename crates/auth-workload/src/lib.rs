@@ -23,7 +23,9 @@
 //! 4. it is inside its validity window (`Expired`);
 //! 5. it carries an identity the [`WorkloadIdentity`] adapter accepts: `NoIdentity` (no usable
 //!    SAN, or one that is not the shape the adapter expects), `UnknownIdentity` (one SAN the
-//!    table does not name) or `Ambiguous` (multiple SANs).
+//!    table does not name) or `Ambiguous` (multiple SANs);
+//! 6. when the deployment names a revocation list, the list does not name it (leaf **or intermediate**), and the list is one
+//!    this trust can use and is not past its bound (`Revoked`, or `Unavailable` when there is no usable list; ANR-1373).
 //!
 //! **Only `platform:agents.own` and `platform:agents.read.owner` are grantable this way** (AD-072:
 //! the orchestrator holds both, the staff service the read-only one), and a permission outside
@@ -36,17 +38,21 @@
 
 #![warn(missing_docs)]
 
+pub mod crl;
 #[cfg(feature = "testkit")]
 pub mod testkit;
 
 mod dns_san;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::time::SystemTime;
 
 use aap_ports::{
     Certificate, ClientAuthError, ClientAuthenticator, IdentityError, InvalidCertificate,
     MAX_INTERMEDIATES, Principal, WorkloadIdentity,
 };
+use crl::{CrlStore, CrlUnusable};
 use rustls_pki_types::{CertificateDer, TrustAnchor, UnixTime};
 use serde::Deserialize;
 use x509_parser::prelude::{FromDer, GeneralName, X509Certificate};
@@ -323,6 +329,7 @@ pub struct WorkloadAuth {
     /// the mode-1 (DNS SAN) and mode-2 (URI SAN) tables are both enumerable without a downcast.
     identity_table: BTreeMap<String, BTreeSet<String>>,
     max_leaf_lifetime_secs: Option<i64>,
+    revocation: Option<Arc<CrlStore>>,
 }
 
 impl std::fmt::Debug for WorkloadAuth {
@@ -332,6 +339,7 @@ impl std::fmt::Debug for WorkloadAuth {
             .field("anchors", &self.anchors.len())
             .field("identities", &self.identity_table.len())
             .field("max_leaf_lifetime_secs", &self.max_leaf_lifetime_secs)
+            .field("revocation", &self.revocation.is_some())
             .finish()
     }
 }
@@ -400,6 +408,7 @@ impl WorkloadAuth {
             identity,
             identity_table: table,
             max_leaf_lifetime_secs: clients.max_leaf_lifetime_secs,
+            revocation: None,
         })
     }
 
@@ -412,6 +421,24 @@ impl WorkloadAuth {
         // Both modes keep the table beside the adapter, so the identities are enumerable without
         // a downcast from the enum.
         self.identity_table.keys().map(|k| k.as_str()).collect()
+    }
+
+    /// The trust anchors, in the order of the bundle: what a [`CrlStore`] is told to trust.
+    pub fn anchors(&self) -> &[TrustAnchor<'static>] {
+        &self.anchors
+    }
+
+    /// Check every certificate against `store` as well (ANR-1373). The store is shared with the fetch loop and survives a
+    /// CA bundle reload; a list it cannot serve refuses every certificate as `Unavailable`, never as `Invalid`.
+    #[must_use]
+    pub fn with_revocation(mut self, store: Arc<CrlStore>) -> Self {
+        self.revocation = Some(store);
+        self
+    }
+
+    /// The revocation store, when this authenticator checks one.
+    pub fn revocation(&self) -> Option<&Arc<CrlStore>> {
+        self.revocation.as_ref()
     }
 }
 
@@ -446,6 +473,40 @@ impl ClientAuthenticator for WorkloadAuth {
         // `KeyUsage::client_auth()` is *required if present*: `webpki` accepts a leaf that carries no
         // extended key usage at all. The extension is therefore required here, by hand, after the chain
         // — otherwise a role of the same CA that issues leaves without an EKU would be callable.
+        //
+        // The revocation list (ANR-1373), when the deployment names one: a list that was never read or is past its bound is
+        // `Unavailable` (`503`), never a bad certificate. The DER is parsed on each request (it is small) because the
+        // options borrow it; adoption has already proved that `webpki` can read it.
+        let held = match &self.revocation {
+            Some(store) => Some(
+                store
+                    .current(SystemTime::now())
+                    .map_err(|why| ClientAuthError::Unavailable(Box::new(why)))?,
+            ),
+            None => None,
+        };
+        let crl_parsed = match held.as_deref() {
+            Some(der) => Some(
+                webpki::BorrowedCertRevocationList::from_der(der)
+                    .map_err(|_| ClientAuthError::Unavailable(Box::new(CrlUnusable::Unreadable)))?,
+            ),
+            None => None,
+        };
+        let crls: Vec<webpki::CertRevocationList<'_>> =
+            crl_parsed.into_iter().map(Into::into).collect();
+        let refs: Vec<&webpki::CertRevocationList<'_>> = crls.iter().collect();
+        let revocation = if refs.is_empty() {
+            None
+        } else {
+            Some(
+                webpki::RevocationOptionsBuilder::new(&refs)
+                    .map_err(|_| ClientAuthError::Unavailable(Box::new(CrlUnusable::Unreadable)))?
+                    .with_depth(webpki::RevocationCheckDepth::Chain)
+                    .with_status_policy(webpki::UnknownStatusPolicy::Deny)
+                    .with_expiration_policy(webpki::ExpirationPolicy::Enforce)
+                    .build(),
+            )
+        };
         end_entity
             .verify_for_usage(
                 webpki::ALL_VERIFICATION_ALGS,
@@ -453,7 +514,7 @@ impl ClientAuthenticator for WorkloadAuth {
                 &intermediates,
                 UnixTime::now(),
                 webpki::KeyUsage::client_auth(),
-                None,
+                revocation,
                 None,
             )
             .map_err(|e| invalid(reason(e)))?;
@@ -589,12 +650,13 @@ fn warn_once(lifetime: i64, max: i64) {
         tracing::warn!(
             leaf_lifetime_secs = lifetime,
             max_leaf_lifetime_secs = max,
-            "a workload certificate lives longer than workloadListener.maxLeafLifetimeSecs: a revoked one is trusted until it expires (ANR-1374)"
+            "a workload certificate lives longer than workloadListener.maxLeafLifetimeSecs: a revoked one is trusted until it expires when no CRL is configured (ANR-1374)"
         );
     });
 }
 
 /// The closed word for a chain-verification failure.
+#[allow(deprecated)] // the two deprecated CRL signature-algorithm variants are still what 0.103 returns
 fn reason(error: webpki::Error) -> InvalidCertificate {
     use webpki::Error;
     match error {
@@ -604,6 +666,26 @@ fn reason(error: webpki::Error) -> InvalidCertificate {
         }
         Error::BadDer | Error::BadDerTime | Error::InvalidCertValidity => {
             InvalidCertificate::Malformed
+        }
+        // A list names the certificate, the list cannot say it is not revoked, or the list itself cannot be used. The closed
+        // set has no word for "not known to be good", and the remedy is the same: refuse it.
+        Error::CertRevoked
+        | Error::UnknownRevocationStatus
+        | Error::CrlExpired { .. }
+        | Error::InvalidCrlSignatureForPublicKey
+        | Error::IssuerNotCrlSigner
+        | Error::InvalidCrlNumber
+        | Error::UnsupportedCrlIssuingDistributionPoint
+        | Error::UnsupportedCrlVersion
+        | Error::UnsupportedDeltaCrl
+        | Error::UnsupportedIndirectCrl
+        | Error::UnsupportedRevocationReason
+        | Error::UnsupportedRevocationReasonsPartitioning
+        | Error::UnsupportedCrlSignatureAlgorithm
+        | Error::UnsupportedCrlSignatureAlgorithmForPublicKey
+        | Error::UnsupportedCrlSignatureAlgorithmContext(_)
+        | Error::UnsupportedCrlSignatureAlgorithmForPublicKeyContext(_) => {
+            InvalidCertificate::Revoked
         }
         _ => InvalidCertificate::BadChain,
     }

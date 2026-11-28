@@ -87,7 +87,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-
 # with ring as its provider, so this adds no TLS stack; x509-parser reads the URI SAN, which webpki does not expose.
 rustls-pki-types = "1"
 rustls-webpki = { version = "0.103", default-features = false, features = ["std", "ring"] }
-x509-parser = "0.18"
+x509-parser = { version = "0.18", features = ["verify"] }
 # The workload listener (ANR-1011): rustls with ring, as everywhere in the lock (gate 1 of tools/check-dependencies.sh), and a PKI minted by
 # the tests of the crate that has one (never in a binary). Neither adds a TLS stack; rcgen is a dev-only, ring-backed generator.
 rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }

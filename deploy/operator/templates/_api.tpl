@@ -102,6 +102,13 @@ file and the CA bundle are the mounts of api-deployment.yaml, and each header is
 {{- with $w.maxLeafLifetimeSecs -}}
 {{- $_ := set $listener "maxLeafLifetimeSecs" (int .) -}}
 {{- end -}}
+{{- /* ANR-1373: the revocation list, only when the deployment names a URL: absent, none of the three keys is written and the file is
+   what it was. The binary applies the defaults when the URL is there and the bounds are not. */ -}}
+{{- with $w.crlUrl -}}
+{{- $_ := set $listener "crlUrl" (toString .) -}}
+{{- $_ := set $listener "crlRefreshSecs" (int $w.crlRefreshSecs) -}}
+{{- $_ := set $listener "crlMaxAgeSecs" (int $w.crlMaxAgeSecs) -}}
+{{- end -}}
 {{- $_ := set $cfg "workloadListener" $listener -}}
 {{- /* ANR-1482 (AD-077): the workload identities. `identity` set: read its `mode` and `clients`. Absent (backwards compat): the
    legacy `api.workload.clients`, all with `spiffeId`, in mode `uriSan` (AD-065/AD-068). The chart never mixes the two. */ -}}

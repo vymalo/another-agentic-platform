@@ -239,7 +239,7 @@ jobs:
           # on (tests/runpods.values.yaml: a PriorityClass, a ValidatingAdmissionPolicy and its binding, a Role), run pods on with
           # several namespaces (K6a: one Role and RoleBinding per namespace, the run pods' Role in each, the binding over both),
           # the two ServiceMonitors on
-          # (tests/metrics.values.yaml, against the vendored schema in tests/schemas/monitoring.coreos.com), traces of both on (tests/otel.values.yaml), the API's workload listener on (tests/workload.values.yaml, ANR-1011), and the CRDs chart.
+          # (tests/metrics.values.yaml, against the vendored schema in tests/schemas/monitoring.coreos.com), traces of both on (tests/otel.values.yaml), the API's workload listener on (tests/workload.values.yaml, ANR-1011), the Grafana dashboards on (tests/dashboards.values.yaml, ANR-1547, against tests/schemas/grafana.integreatly.org), and the CRDs chart.
           helm template aap-operator deploy/operator --namespace another-agentic-system > "$RUNNER_TEMP/rendered-default.yaml"
           helm template aap-operator deploy/operator --namespace another-agentic-system \
             -f deploy/operator/examples/netcup.values.yaml > "$RUNNER_TEMP/rendered-netcup.yaml"
@@ -262,6 +262,8 @@ jobs:
             -f deploy/operator/tests/otel.values.yaml > "$RUNNER_TEMP/rendered-otel.yaml"
           helm template aap-operator deploy/operator --namespace another-agentic-system \
             -f deploy/operator/tests/workload.values.yaml > "$RUNNER_TEMP/rendered-workload.yaml"
+          helm template aap-operator deploy/operator --namespace another-agentic-system \
+            -f deploy/operator/tests/dashboards.values.yaml > "$RUNNER_TEMP/rendered-dashboards.yaml"
           helm template aap-operator-crds deploy/operator-crds > "$RUNNER_TEMP/rendered-crds.yaml"
           for attempt in 1 2 3; do
             status=0
@@ -270,7 +272,7 @@ jobs:
                 -schema-location 'deploy/operator/tests/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
                 "$RUNNER_TEMP/rendered-default.yaml" "$RUNNER_TEMP/rendered-netcup.yaml" "$RUNNER_TEMP/rendered-secret.yaml" \
                 "$RUNNER_TEMP/rendered-api.yaml" "$RUNNER_TEMP/rendered-api-secretref.yaml" "$RUNNER_TEMP/rendered-api-full.yaml" \
-                "$RUNNER_TEMP/rendered-runpods.yaml" "$RUNNER_TEMP/rendered-runpods-two.yaml" "$RUNNER_TEMP/rendered-metrics.yaml" "$RUNNER_TEMP/rendered-otel.yaml" "$RUNNER_TEMP/rendered-workload.yaml" "$RUNNER_TEMP/rendered-crds.yaml" \
+                "$RUNNER_TEMP/rendered-runpods.yaml" "$RUNNER_TEMP/rendered-runpods-two.yaml" "$RUNNER_TEMP/rendered-metrics.yaml" "$RUNNER_TEMP/rendered-otel.yaml" "$RUNNER_TEMP/rendered-workload.yaml" "$RUNNER_TEMP/rendered-dashboards.yaml" "$RUNNER_TEMP/rendered-crds.yaml" \
                 > "$RUNNER_TEMP/kubeconform.out" 2>&1 || status=$?
             cat "$RUNNER_TEMP/kubeconform.out"
             if [ "$status" -eq 0 ]; then exit 0; fi

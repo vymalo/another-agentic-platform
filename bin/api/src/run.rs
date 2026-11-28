@@ -104,6 +104,15 @@ where
     Ok(workload_router(state, auth))
 }
 
+/// The workload listener, its router, its limits, and the source of the revocation list's fetch loop when the file names one
+/// (ANR-1373).
+type Workload = (
+    MtlsListener,
+    Router,
+    mtls::Limits,
+    Option<crate::crl::CrlSource>,
+);
+
 /// The workload listener, read from its files and bound: the router and the listener `serve_both` runs.
 ///
 /// # Errors
@@ -115,13 +124,19 @@ async fn workload_listener<O>(
     defaults: Defaults,
     metrics: Arc<ApiMetrics>,
     tracer: Tracer,
-) -> Result<(MtlsListener, Router, mtls::Limits)>
+) -> Result<Workload>
 where
     O: AgentObjects + 'static,
 {
     let l = &settings.listener;
     // The client CA bundle is read here, at start (a missing one stops the API before anything binds), and again when its file changes.
-    let trust = mtls::Trust::load(&l.client_ca_file, &settings.clients, mtls::RECHECK)?;
+    // The revocation list (ANR-1373), when the file names one, is one store shared by the authenticator and the fetch loop.
+    let (trust, crl) = mtls::Trust::load_with_crl(
+        &l.client_ca_file,
+        &settings.clients,
+        mtls::RECHECK,
+        settings.crl.as_ref(),
+    )?;
     let tls = mtls::server_config(&l.cert_file, &l.key_file, &trust)?;
     let router = build_workload_router(objects, mtls::TrustAuth(trust), defaults, metrics, tracer)?;
     let tcp = tokio::net::TcpListener::bind(l.listen)
@@ -136,6 +151,7 @@ where
         MtlsListener::new(tcp, tls, &limits).context("the workload listener")?,
         router,
         limits,
+        crl,
     ))
 }
 
@@ -215,7 +231,7 @@ async fn serve_both(
     check: Check,
     metrics: (tokio::net::TcpListener, Arc<ApiMetrics>),
     tracer: Tracer,
-    workload: Option<(MtlsListener, Router, mtls::Limits)>,
+    workload: Option<Workload>,
     stop: impl Future<Output = ()>,
 ) -> Result<()> {
     let draining = Arc::new(AtomicBool::new(false));
@@ -224,7 +240,11 @@ async fn serve_both(
     let (stop_metrics, metrics_stopped) = watch::channel(false);
     let (stop_workload, workload_stopped) = watch::channel(false);
     let api = tokio::spawn(serve::serve(api, router, signalled(api_stopped)));
-    let workload = workload.map(|(listener, router, limits)| {
+    let workload = workload.map(|(listener, router, limits, crl)| {
+        // The revocation list is fetched for as long as the workload listener serves, and stops with it.
+        if let Some(source) = crl {
+            tokio::spawn(crate::crl::run(source, workload_stopped.clone()));
+        }
         tokio::spawn(mtls::serve(
             listener,
             router,
