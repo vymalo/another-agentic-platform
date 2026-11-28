@@ -18,8 +18,9 @@
 //!   connection already established is not cut, and its next request is judged by the new bundle. A file that cannot be read, or a
 //!   bundle that holds no usable CA, keeps the one in use and warns once.
 //!
-//! Not built: the CRL the workload-certificate decision asks for (fetched at most 2 h ago, fail closed when it cannot be read). It needs a source to
-//! fetch from, which the deployment has not named, so a revoked certificate is refused only when it expires (ANR-1011, AD-068).
+//! The revocation list (ANR-1373) is the deployment's: `workloadListener.crlUrl` names it, `src/crl.rs` fetches it, and the authenticator checks every
+//! chain against the last list it could adopt (`aap_auth_workload::crl`). A listed leaf **or intermediate** is refused; a list that was never read or is
+//! past `crlMaxAgeSecs` refuses every certificate as `503`; a fetch that fails keeps the list in use, and its age decides.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -31,6 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::task::{Context as TaskContext, Poll};
 use std::time::{Duration, Instant};
 
+use aap_auth_workload::crl::{CrlStore, FixedAge};
 use aap_auth_workload::{WorkloadAuth, WorkloadClients};
 use aap_platform_api::PeerCertificate;
 use aap_ports::{Certificate, ClientAuthError, ClientAuthenticator, Principal};
@@ -54,6 +56,9 @@ use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::time::timeout;
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::server::TlsStream;
+
+use crate::config::CrlSettings;
+use crate::crl::CrlSource;
 
 /// How long a server certificate is kept before its file is looked at again.
 pub const RECHECK: Duration = Duration::from_secs(30);
@@ -212,6 +217,8 @@ pub struct Trust {
     clients: WorkloadClients,
     provider: Arc<CryptoProvider>,
     recheck: Duration,
+    /// The revocation list the authenticator checks (ANR-1373), shared with the fetch loop and kept across a CA reload.
+    store: Option<Arc<CrlStore>>,
     current: RwLock<Current>,
 }
 
@@ -229,15 +236,34 @@ impl Trust {
     /// # Errors
     ///
     /// The file cannot be read, holds no usable CA, or the table of `clients` is refused.
+    #[cfg(test)]
     pub fn load(ca_file: &Path, clients: &WorkloadClients, recheck: Duration) -> Result<Arc<Self>> {
+        Ok(Self::load_with_crl(ca_file, clients, recheck, None)?.0)
+    }
+
+    /// [`load`](Self::load), with the revocation list the file names (ANR-1373). It also answers the fetch loop's source, when
+    /// there is one: the store is built here so that the listener and the loop share **one** list.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read, holds no usable CA, or the table of `clients` is refused.
+    pub fn load_with_crl(
+        ca_file: &Path,
+        clients: &WorkloadClients,
+        recheck: Duration,
+        crl: Option<&CrlSettings>,
+    ) -> Result<(Arc<Self>, Option<CrlSource>)> {
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let stamp = file_id(ca_file);
-        let (auth, verifier) = Self::build(ca_file, clients, &provider)?;
-        Ok(Arc::new(Self {
+        let store =
+            crl.map(|settings| Arc::new(CrlStore::new(Box::new(FixedAge::new(settings.max_age)))));
+        let (auth, verifier) = Self::build(ca_file, clients, &provider, store.as_ref())?;
+        let trust = Arc::new(Self {
             ca_file: ca_file.to_owned(),
             clients: clients.clone(),
             provider,
             recheck,
+            store: store.clone(),
             current: RwLock::new(Current {
                 auth,
                 verifier,
@@ -245,19 +271,42 @@ impl Trust {
                 checked: Instant::now(),
                 complained: false,
             }),
-        }))
+        });
+        let source = match (&store, crl) {
+            (Some(store), Some(settings)) => Some(CrlSource {
+                url: settings.url.clone(),
+                refresh: settings.refresh,
+                store: store.clone(),
+            }),
+            _ => None,
+        };
+        Ok((trust, source))
     }
 
     fn build(
         ca_file: &Path,
         clients: &WorkloadClients,
         provider: &Arc<CryptoProvider>,
+        store: Option<&Arc<CrlStore>>,
     ) -> Result<(Arc<WorkloadAuth>, Arc<dyn ClientCertVerifier>)> {
         let pem = std::fs::read_to_string(ca_file)
             .with_context(|| format!("reading the client CA bundle {}", ca_file.display()))?;
-        let auth = WorkloadAuth::new(&pem, clients).context("the workload authenticator")?;
+        let mut auth = WorkloadAuth::new(&pem, clients).context("the workload authenticator")?;
         let verifier = client_verifier(&pem, provider)?;
+        if let Some(store) = store {
+            // The bundle's anchors are what a CRL is verified against; a reload changes them, and the list already held stays
+            // (it is used only for a chain that names its issuer). Only after both the authenticator and the verifier hold, so a
+            // bundle that is refused leaves the store's issuers as they were.
+            store.retrust(auth.anchors());
+            auth = auth.with_revocation(store.clone());
+        }
         Ok((Arc::new(auth), verifier))
+    }
+
+    /// The revocation list this trust checks, when the file names one.
+    #[cfg(test)]
+    pub fn revocation(&self) -> Option<Arc<CrlStore>> {
+        self.store.clone()
     }
 
     /// Look at the file if it has not been looked at for `recheck`, and swap in the new bundle if it changed and is usable.
@@ -278,7 +327,12 @@ impl Trust {
         if seen == cur.stamp {
             return;
         }
-        match Self::build(&self.ca_file, &self.clients, &self.provider) {
+        match Self::build(
+            &self.ca_file,
+            &self.clients,
+            &self.provider,
+            self.store.as_ref(),
+        ) {
             Ok((auth, verifier)) => {
                 cur.auth = auth;
                 cur.verifier = verifier;
@@ -731,6 +785,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::SystemTime;
 
     use aap_api::permission;
     use aap_auth_workload::testkit::{Leaf, LeafSpec, TestPki, Usage};
@@ -795,6 +850,7 @@ mod tests {
         stop: watch::Sender<bool>,
         dir: Dir,
         ca_file: PathBuf,
+        trust: Arc<Trust>,
     }
 
     fn limits() -> Limits {
@@ -806,6 +862,23 @@ mod tests {
     }
 
     async fn rig_with(limits: Limits) -> Rig {
+        rig_full(limits, None).await
+    }
+
+    /// A rig whose authenticator checks a revocation list with `max_age` as its bound.
+    async fn rig_with_crl(max_age: Duration) -> Rig {
+        rig_full(
+            limits(),
+            Some(crate::config::CrlSettings {
+                url: "http://127.0.0.1:9/crl".to_owned(),
+                refresh: Duration::from_secs(60),
+                max_age,
+            }),
+        )
+        .await
+    }
+
+    async fn rig_full(limits: Limits, crl: Option<crate::config::CrlSettings>) -> Rig {
         let dir = Dir::new();
         let server_pki = TestPki::new("server CA");
         let workload_pki = TestPki::new("workload CA");
@@ -833,13 +906,14 @@ mod tests {
             max_leaf_lifetime_secs: None,
         };
         // Every file is looked at on each handshake and request (a recheck of zero): the reloads are tested, not waited for.
-        let trust = Trust::load(&ca_file, &clients, Duration::ZERO).unwrap();
+        let (trust, _crl) =
+            Trust::load_with_crl(&ca_file, &clients, Duration::ZERO, crl.as_ref()).unwrap();
         let tls = server_config_rechecking(&cert, &key, &trust, Duration::ZERO).unwrap();
         let metrics = Arc::new(ApiMetrics::new());
         let objects = MemoryObjects::in_namespace(&defaults().namespace);
         let router = build_workload_router(
             objects,
-            TrustAuth(trust),
+            TrustAuth(trust.clone()),
             defaults(),
             metrics.clone(),
             Tracer::off(),
@@ -861,6 +935,7 @@ mod tests {
             stop,
             dir,
             ca_file,
+            trust,
         }
     }
 
@@ -1325,6 +1400,125 @@ mod tests {
         mixed.intermediates = foreign.leaf(&LeafSpec::client(ORCHESTRATOR)).intermediates;
         let refused = rig.call(Some(&mixed), OWNER_LIST, "").await;
         assert!(refused.is_err(), "{refused:?}");
+    }
+
+    // ---- The revocation list (ANR-1373): a listed leaf or intermediate is refused, and a list that cannot be used fails closed --
+
+    /// The store of a rig whose listener checks one, and the word a revocation refusal must carry.
+    fn store(rig: &Rig) -> std::sync::Arc<aap_auth_workload::crl::CrlStore> {
+        rig.trust
+            .revocation()
+            .expect("the rig was built with a revocation list")
+    }
+
+    #[tokio::test]
+    async fn a_leaf_the_list_names_is_refused_and_an_unlisted_one_is_served() {
+        let rig = rig_with_crl(Duration::from_secs(7200)).await;
+        let revoked = rig.leaf(&LeafSpec::client(ORCHESTRATOR));
+        let listed = rig.workload_pki.crl(&[&revoked], (2099, 1, 1));
+        store(&rig)
+            .adopt(&listed, SystemTime::now())
+            .expect("a fresh list of the configured CA");
+
+        let (status, body) = rig.call(Some(&revoked), OWNER_LIST, "").await.unwrap();
+        assert_eq!(status, 401, "{body}");
+        assert!(body.contains("revoked"), "{body}");
+        assert_eq!(
+            rig.metrics
+                .get(metric::AUTH_FAILURES, &[("reason", "cert_revoked")]),
+            1
+        );
+
+        // Another leaf of the same CA and identity, with a serial the list does not name, is served.
+        let unlisted = rig.leaf(&LeafSpec::client(ORCHESTRATOR));
+        let (status, body) = rig.call(Some(&unlisted), OWNER_LIST, "").await.unwrap();
+        assert_eq!(status, 200, "{body}");
+    }
+
+    #[tokio::test]
+    async fn an_intermediate_the_list_names_is_refused() {
+        let rig = rig_with_crl(Duration::from_secs(7200)).await;
+        // root -> intermediate -> leaf, with the root alone in the bundle. The root's list revokes the intermediate.
+        let issuing = rig.workload_pki.intermediate("issuing");
+        let leaf = issuing.leaf(&LeafSpec::client(ORCHESTRATOR));
+        let serial = issuing.serial();
+        let listed = rig
+            .workload_pki
+            .crl_serials(&[serial.as_slice()], (2099, 1, 1));
+        store(&rig)
+            .adopt(&listed, SystemTime::now())
+            .expect("a fresh list of the configured CA");
+
+        let (status, body) = rig.call(Some(&leaf), OWNER_LIST, "").await.unwrap();
+        assert_eq!(status, 401, "{body}");
+        assert!(body.contains("revoked"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_list_never_read_or_past_its_bound_refuses_every_certificate() {
+        let rig = rig_with_crl(Duration::from_secs(7200)).await;
+        let leaf = rig.leaf(&LeafSpec::client(ORCHESTRATOR));
+
+        // Never read: the endpoint has not answered since the process started.
+        let (status, body) = rig.call(Some(&leaf), OWNER_LIST, "").await.unwrap();
+        assert_eq!(status, 503, "{body}");
+        assert!(body.contains("trust-unavailable"), "{body}");
+        assert_eq!(
+            rig.metrics
+                .get(metric::AUTH_FAILURES, &[("reason", "cert_unavailable")]),
+            1
+        );
+
+        // Read once, three hours ago, with a two-hour bound: stale, and every certificate is refused.
+        let list = rig.workload_pki.crl(&[], (2099, 1, 1));
+        store(&rig)
+            .adopt(&list, SystemTime::now() - Duration::from_secs(3 * 60 * 60))
+            .expect("a fresh list of the configured CA");
+        let (status, body) = rig.call(Some(&leaf), OWNER_LIST, "").await.unwrap();
+        assert_eq!(status, 503, "{body}");
+        assert!(body.contains("trust-unavailable"), "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_failed_fetch_keeps_the_list_in_use_and_a_bad_one_is_not_adopted() {
+        let rig = rig_with_crl(Duration::from_secs(7200)).await;
+        let leaf = rig.leaf(&LeafSpec::client(ORCHESTRATOR));
+        let list = rig.workload_pki.crl(&[], (2099, 1, 1));
+        store(&rig)
+            .adopt(&list, SystemTime::now())
+            .expect("a fresh list of the configured CA");
+        assert_eq!(rig.call(Some(&leaf), OWNER_LIST, "").await.unwrap().0, 200);
+
+        // The fetch fails: no adoption happens, and the list in use is unchanged.
+        assert!(
+            store(&rig)
+                .adopt(b"not a certificate revocation list", SystemTime::now())
+                .is_err()
+        );
+        assert_eq!(
+            rig.call(Some(&leaf), OWNER_LIST, "").await.unwrap().0,
+            200,
+            "a failed fetch is not an outage before the bound"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_list_of_another_ca_is_not_adopted() {
+        let rig = rig_with_crl(Duration::from_secs(7200)).await;
+        let leaf = rig.leaf(&LeafSpec::client(ORCHESTRATOR));
+        let good = rig.workload_pki.crl(&[], (2099, 1, 1));
+        store(&rig)
+            .adopt(&good, SystemTime::now())
+            .expect("a fresh list of the configured CA");
+        assert_eq!(rig.call(Some(&leaf), OWNER_LIST, "").await.unwrap().0, 200);
+
+        // Another CA's list parses and is fresh, and is still not adopted: the one in use keeps serving.
+        let foreign = TestPki::new("another CA").crl(&[], (2099, 1, 1));
+        assert!(
+            store(&rig).adopt(&foreign, SystemTime::now()).is_err(),
+            "a foreign list must not replace the trust's"
+        );
+        assert_eq!(rig.call(Some(&leaf), OWNER_LIST, "").await.unwrap().0, 200);
     }
 
     // ---- Handshakes and connections are bounded ----------------------------------------------------------------------------------

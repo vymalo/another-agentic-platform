@@ -1143,8 +1143,8 @@ a clash of ports, an identity-mode that is not one). Off, nothing is checked and
 {{- if include "aap.api.workloadEnabled" . -}}
 {{- $w := $api.workload -}}
 {{- range $k, $v := $w -}}
-{{- if not (has $k (list "enabled" "port" "handshakeTimeoutSecs" "maxHandshakesPerIp" "maxConnections" "maxLeafLifetimeSecs" "clients" "identity" "tls" "clientCa" "from")) -}}
-{{- fail (printf "api.workload.%s is not a setting: enabled, port, handshakeTimeoutSecs, maxHandshakesPerIp, maxConnections, maxLeafLifetimeSecs, clients, identity, tls, clientCa or from" $k) -}}
+{{- if not (has $k (list "enabled" "port" "handshakeTimeoutSecs" "maxHandshakesPerIp" "maxConnections" "maxLeafLifetimeSecs" "crlUrl" "crlRefreshSecs" "crlMaxAgeSecs" "crlTo" "clients" "identity" "tls" "clientCa" "from")) -}}
+{{- fail (printf "api.workload.%s is not a setting: enabled, port, handshakeTimeoutSecs, maxHandshakesPerIp, maxConnections, maxLeafLifetimeSecs, crlUrl, crlRefreshSecs, crlMaxAgeSecs, crlTo, clients, identity, tls, clientCa or from" $k) -}}
 {{- end -}}
 {{- end -}}
 {{- if not (include "aap.isPort" $w.port) -}}
@@ -1158,6 +1158,41 @@ a clash of ports, an identity-mode that is not one). Off, nothing is checked and
 {{- $v := $w.maxLeafLifetimeSecs -}}
 {{- if not (and (include "aap.isWholeNumber" $v) (ge (int $v) 1) (le (int $v) 31536000)) -}}
 {{- fail (printf "api.workload.maxLeafLifetimeSecs must be a whole number from 1 to 31536000, got %v" $v) -}}
+{{- end -}}
+{{- end -}}
+{{- /* ANR-1373: the revocation list. Empty or absent `crlUrl`: no check, and the two bounds must stay at their defaults (a key
+   that would do nothing is a mistake). With a URL: both bounds are whole numbers, and the refresh leaves room for two attempts. */ -}}
+{{- if and (hasKey $w "crlUrl") (not (kindIs "invalid" $w.crlUrl)) (not (kindIs "string" $w.crlUrl)) -}}
+{{- fail (printf "api.workload.crlUrl must be a string (an http:// or https:// URL), got %v" $w.crlUrl) -}}
+{{- end -}}
+{{- if $w.crlUrl -}}
+{{- if not (regexMatch `^https?://[^[:space:]]+$` (toString $w.crlUrl)) -}}
+{{- fail (printf "api.workload.crlUrl must be an http:// or https:// URL with no spaces, got %q" (toString $w.crlUrl)) -}}
+{{- end -}}
+{{- /* Plain HTTP is only for a loopback or a Kubernetes Service endpoint: anything else can be rewritten before the CRL's
+   signature is checked. The binary applies the same rule at start. */ -}}
+{{- $crl := urlParse (toString $w.crlUrl) -}}
+{{- if eq $crl.scheme "http" -}}
+{{- $host := toString $crl.hostname -}}
+{{- if not (or (eq $host "localhost") (eq $host "127.0.0.1") (eq $host "::1") (hasSuffix ".svc" $host) (hasSuffix ".svc.cluster.local" $host)) -}}
+{{- fail (printf "api.workload.crlUrl: %q uses plain http:// to a host that is not loopback or cluster-internal: use https://, or an http://<service>.<namespace>.svc address" (toString $w.crlUrl)) -}}
+{{- end -}}
+{{- end -}}
+{{- $refresh := int $w.crlRefreshSecs -}}
+{{- $maxAge := int $w.crlMaxAgeSecs -}}
+{{- if not (and (include "aap.isWholeNumber" $w.crlRefreshSecs) (ge $refresh 1) (le $refresh 86400)) -}}
+{{- fail (printf "api.workload.crlRefreshSecs must be a whole number from 1 to 86400, got %v" $w.crlRefreshSecs) -}}
+{{- end -}}
+{{- if not (and (include "aap.isWholeNumber" $w.crlMaxAgeSecs) (ge $maxAge 60) (le $maxAge 86400)) -}}
+{{- fail (printf "api.workload.crlMaxAgeSecs must be a whole number from 60 to 86400, got %v" $w.crlMaxAgeSecs) -}}
+{{- end -}}
+{{- if gt (mul $refresh 2) $maxAge -}}
+{{- fail (printf "api.workload.crlRefreshSecs (%d) must leave room for at least two attempts before crlMaxAgeSecs (%d): a slow fetch would otherwise become a fail-closed outage" $refresh $maxAge) -}}
+{{- end -}}
+{{- include "aap.checkPeerList" (dict "what" "api.workload.crlTo" "peers" $w.crlTo) -}}
+{{- else -}}
+{{- if or (ne (int $w.crlRefreshSecs) 600) (ne (int $w.crlMaxAgeSecs) 7200) $w.crlTo -}}
+{{- fail "api.workload.crlRefreshSecs, crlMaxAgeSecs and crlTo are set and api.workload.crlUrl is empty: a revocation list has no source" -}}
 {{- end -}}
 {{- end -}}
 {{- range $b := list (list "handshakeTimeoutSecs" 60) (list "maxHandshakesPerIp" 1024) (list "maxConnections" 65536) -}}

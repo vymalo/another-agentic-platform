@@ -746,8 +746,7 @@ api:
   # every other path is a 404. The workload's identity is its certificate's SAN (a DNS SAN, a URI SAN, or, in mode 3, a SPIRE SVID),
   # and only `platform:agents.own` and `platform:agents.read.owner` are grantable (AD-072: the orchestrator holds both, the staff
   # service only the read-only one).
-  # Not built: the CRL the workload-certificate decision asks for (no source to fetch it from has been named): a revoked certificate is
-  # refused only when it expires.
+  # ANR-1373: the CRL is `crlUrl` below. Off, a revoked certificate is refused only when it expires.
   workload:
     enabled: false
     # The TLS port of the pod and of the Service `<fullname>-api-workload`. A port of its own: not `port`, `healthPort` or `metrics.port`.
@@ -768,6 +767,20 @@ api:
     # OpenBao sets `notBefore` 30 s before the issue (its `not_before_duration` default), so a `ttl: 24h` role yields a lifetime of
     # 86 430 s, and a maximum of 86 400 would warn about every correctly issued leaf. 90 000 (25 h) is the value the guide suggests.
     # maxLeafLifetimeSecs: 90000
+    # The workload PKI's CRL (ANR-1373, AD-068's amendment): the endpoint the API fetches, how often, and how old it may be. Empty or
+    # absent: no revocation check, and then none of the four keys is written into the API's file (the goldens are unmoved). With a URL,
+    # every certificate is checked against the list: a listed leaf **or intermediate** is refused (`401`), and a list that was never
+    # read or is older than `crlMaxAgeSecs` refuses every certificate (`503`, never `401`). A fetch that fails keeps the list in use,
+    # and its age decides. `crlRefreshSecs` (default 600) must leave room for at least two attempts before `crlMaxAgeSecs` (default
+    # 7200, 2 h; 60 to 86400): **raising the bound admits a revoked certificate for that long**, so it is changed on purpose.
+    # `crlTo` is the NetworkPolicy peers of the endpoint (NetworkPolicyPeers), required only to narrow it; empty means any address on
+    # the URL's port, as the API server's and the issuer's rules are until their lists are set. Plain `http://` is accepted only for a
+    # loopback or a cluster-internal `*.svc` host: anything else can be rewritten before the list's signature is checked, so an
+    # external endpoint must be `https://` (the binary refuses the rest at start too).
+    crlUrl: ""
+    crlRefreshSecs: 600
+    crlMaxAgeSecs: 7200
+    crlTo: []
     # The workloads (ANR-1482, AD-077): required while `identity` is the source, at least one. **Backwards-compatible**:
     # when `identity` is absent (the default for a values file from before ANR-1482), the legacy `clients` block is read with
     # mode `uriSan` (each `spiffeId` is the exact URI SAN, `spiffe://...`). When `identity` is set, the legacy block is
@@ -800,6 +813,8 @@ api:
     clientCa:
       # REQUIRED: a ConfigMap whose `key` holds the PEM bundle client certificates must chain to (the PKI's CA, never a leaf). Mounted at
       # /etc/aap-api-workload/ca and re-read when it changes (within about a minute): a rotation needs no restart, and a bundle that cannot be used keeps the old one and the API warns.
+      # It must also hold the **issuer of the CRL** (`crlUrl`): the root, or the intermediate that signs the leaves and the list. A list
+      # whose issuer is not in this bundle is not adopted (the API keeps the one in use and warns).
       configMap: ""
       key: ca.crt
     # Who may reach the TLS port (NetworkPolicyPeers): the orchestrator's pods. REQUIRED while `networkPolicy.enabled`: an empty list would make the listener unreachable.

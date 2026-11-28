@@ -102,6 +102,7 @@ pub(crate) fn certificate_reason_label(error: &ClientAuthError) -> &'static str 
             InvalidCertificate::Expired => "cert_expired",
             InvalidCertificate::UnknownIdentity => "cert_unknown_identity",
             InvalidCertificate::NoIdentity => "cert_no_identity",
+            InvalidCertificate::Revoked => "cert_revoked",
         },
     }
 }

@@ -1059,13 +1059,14 @@ check "a secretRef name without {name} is refused (every agent would share one l
 check "with the policy off, no peer is needed" renders_ok -f "$here/api.values.yaml" --set api.networkPolicy.enabled=false --set api.networkPolicy.from=null
 check "the secretref shape renders (a Secret per agent, no policy, no Ingress)" renders_ok -f "$here/api-secretref.values.yaml"
 
-# The shapes CI hands to the binary's `--check` (api-shapes.sh): four files, and the one that sets every value holds the ports it set.
+# The shapes CI hands to the binary's `--check` (api-shapes.sh), and the one that sets every value holds the ports it set.
 api_shapes_are_written() {
   d=$(mktemp -d) || return 1
   sh "$here/api-shapes.sh" "$d" > /dev/null 2>&1 \
-    && [ "$(find "$d" -type f | wc -l)" -eq 11 ] && [ -s "$d/golden.yaml" ] && [ -s "$d/secretref.yaml" ] && [ -s "$d/minimal.yaml" ] && [ -s "$d/runpods.yaml" ] && [ -s "$d/metrics.yaml" ] && [ -s "$d/otel.yaml" ] && [ -s "$d/otel-ratio.yaml" ] && [ -s "$d/workload.yaml" ] && [ -s "$d/workload-dnssan.yaml" ] \
+    && [ "$(find "$d" -type f | wc -l)" -eq 12 ] && [ -s "$d/golden.yaml" ] && [ -s "$d/secretref.yaml" ] && [ -s "$d/minimal.yaml" ] && [ -s "$d/runpods.yaml" ] && [ -s "$d/metrics.yaml" ] && [ -s "$d/otel.yaml" ] && [ -s "$d/otel-ratio.yaml" ] && [ -s "$d/workload.yaml" ] && [ -s "$d/workload-crl.yaml" ] && [ -s "$d/workload-dnssan.yaml" ] \
     && grep -q '^    samplerRatio: 0.05$' "$d/otel-ratio.yaml" \
     && grep -q '^workloadListener:$' "$d/workload.yaml" && ! grep -q 'workload' "$d/golden.yaml" \
+    && grep -q '^  crlUrl: https://openbao.example.com/v1/pki/crl$' "$d/workload-crl.yaml" && ! grep -q crlUrl "$d/workload.yaml" \
     && grep -q '^workloadClientsMode: dnsSan$' "$d/workload-dnssan.yaml" && grep -q '^- dnsSan: orchestrator.agents.svc$' "$d/workload-dnssan.yaml" \
     && grep -q '^  - standard$' "$d/runpods.yaml" && ! grep -q 'runPodSizeClasses' "$d/golden.yaml" \
     && grep -q '^listen: 0.0.0.0:8443$' "$d/full.yaml" && grep -q '^healthListen: 0.0.0.0:9091$' "$d/full.yaml" \
@@ -1076,7 +1077,7 @@ api_shapes_are_written() {
   rm -rf "$d"
   return "$r"
 }
-check "api: api-shapes.sh writes the file of ten shapes and one that must be refused (golden, secretref, minimal, full, runpods, metrics, otel, otel-ratio, workload, workload-dnssan; refused/clash), the full one with the ports it sets, run pods alone with size classes, metrics alone with metricsListen, the traces with a number for the ratio, the workload listener alone with workloadListener and in DNS-SAN mode with workloadClientsMode: dnsSan" api_shapes_are_written
+check "api: api-shapes.sh writes the file of eleven shapes and one that must be refused (golden, secretref, minimal, full, runpods, metrics, otel, otel-ratio, workload, workload-crl, workload-dnssan; refused/clash), the full one with the ports it sets, run pods alone with size classes, metrics alone with metricsListen, the traces with a number for the ratio, the workload listener alone with workloadListener, with the revocation list when it is on, and in DNS-SAN mode with workloadClientsMode: dnsSan" api_shapes_are_written
 check "api: the shape that sets every value (tests/api-full.values.yaml) renders" renders_ok -f "$here/api-full.values.yaml"
 
 # ---- The values of the kind end-to-end of the Platform API (D7b2) ------------------------------------------------------------
@@ -2655,6 +2656,8 @@ check "api.workload off (the default): not a trace of it in the API's render (no
   lacks 'workload|8443|aap-api-workload'
 check "api.workload: the lifetime warning is off by default (no maxLeafLifetimeSecs in the file)" dlacks ConfigMap aap-operator-api 'maxLeafLifetimeSecs'
 render -f "$here/workload.values.yaml"
+wl=aap-operator-api
+wl_config() { doc ConfigMap $wl | awk '/^  config.yaml: \|$/ { f = 1; next } f { print }'; }
 # ANR-1374: the lifetime warning is off by default, the shape sets 90000 (25 h: a `ttl: 24h` OpenBao role is backdated 30 s, so 86 400
 # would warn about every correct leaf), and a maximum of 0 or past a year is a mistake and not "off".
 wl_lifetime() {
@@ -2665,8 +2668,37 @@ wl_lifetime() {
   refused 'api.workload.maxLeafLifetimeSecs must be a whole number from 1 to 31536000' -f "$here/workload.values.yaml" --set-string api.workload.maxLeafLifetimeSecs=abc
 }
 check "api.workload: the lifetime warning is the workload shape's 90000, and 0, a negative or past a year is refused (ANR-1374)" wl_lifetime
-wl=aap-operator-api
-wl_config() { doc ConfigMap $wl | awk '/^  config.yaml: \|$/ { f = 1; next } f { print }'; }
+# ANR-1373: the revocation list is off unless the deployment names a URL; on, the file carries the three keys and the policy opens
+# the endpoint's port (443 from an https URL, 8200 from an http one).
+render -f "$here/workload.values.yaml" --set api.workload.crlUrl=https://openbao.example.com/v1/pki/crl
+wl_crl() {
+  all_of "$(wl_config)" 'crlUrl: https://openbao\.example\.com/v1/pki/crl' 'crlRefreshSecs: 600' 'crlMaxAgeSecs: 7200' \
+    && all_of "$(api_egress_rule 4)" 'port: 443$' && none_of "$(api_egress_rule 4)" '^      to:$'
+}
+check "api.workload.crl on: the file carries the URL and the two bounds, and the policy opens the endpoint's port" wl_crl
+render -f "$here/workload.values.yaml" --set api.workload.crlUrl=http://openbao.openbao.svc:8200/v1/pki/crl --set api.workload.crlRefreshSecs=60 --set api.workload.crlMaxAgeSecs=180
+wl_crl_http() {
+  all_of "$(wl_config)" 'crlUrl: http://openbao\.openbao\.svc:8200/v1/pki/crl' 'crlRefreshSecs: 60' 'crlMaxAgeSecs: 180' \
+    && all_of "$(api_egress_rule 4)" 'port: 8200$' && none_of "$(api_egress_rule 4)" '^      to:$'
+}
+check "api.workload.crl on: an http URL to a cluster-internal Service renders its port and its own bounds" wl_crl_http
+wl_crl_refusals() {
+  for t in 'crlUrl=ftp://openbao/crl|must be an http:// or https:// URL' \
+           'crlUrl=https://openbao/crl x|must be an http:// or https:// URL' \
+           'crlUrl=http://openbao:8200/crl|plain http://' \
+           'crlRefreshSecs=0|crlRefreshSecs must be a whole number from 1 to 86400' \
+           'crlRefreshSecs=86401|crlRefreshSecs must be a whole number from 1 to 86400' \
+           'crlMaxAgeSecs=59|crlMaxAgeSecs must be a whole number from 60 to 86400' \
+           'crlMaxAgeSecs=86401|crlMaxAgeSecs must be a whole number from 60 to 86400'; do
+    set_=${t%%|*}; frag=${t#*|}; key=${set_%%=*}; val=${set_#*=}
+    refused "$frag" -f "$here/workload.values.yaml" --set api.workload.crlUrl=https://openbao.example.com/crl --set "api.workload.$key=$val" || return 1
+  done
+  refused 'must leave room for at least two attempts' -f "$here/workload.values.yaml" --set api.workload.crlUrl=https://openbao.example.com/crl --set api.workload.crlRefreshSecs=100 --set api.workload.crlMaxAgeSecs=150 || return 1
+  refused 'a revocation list has no source' -f "$here/workload.values.yaml" --set api.workload.crlRefreshSecs=120 || return 1
+  refused 'a peer needs a namespaceSelector' -f "$here/workload.values.yaml" --set api.workload.crlUrl=https://openbao.example.com/crl --set-json 'api.workload.crlTo=[{"cidr":"10.0.0.0/8"}]' || return 1
+}
+check "api.workload.crl refuses a bad URL, a bad bound, a refresh too close to the bound, bounds without a URL and a bad peer" wl_crl_refusals
+render -f "$here/workload.values.yaml"
 # (`check` runs one command: a `&&` after it would not be part of the check, so each check that needs two conditions is a function.)
 wl_service() { dhas Service $wl-workload 'port: 9443' 'targetPort: workload' 'app.kubernetes.io/component: api' && dcount Service $wl-workload '^    - name:' 1; }
 check "api.workload on: the Service $wl-workload selects the API's pods and exposes the TLS port, and nothing else" wl_service
