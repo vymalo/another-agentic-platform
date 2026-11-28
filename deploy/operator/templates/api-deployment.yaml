@@ -10,7 +10,10 @@ metadata:
   labels:
     {{- include "aap.api.labels" . | nindent 4 }}
 spec:
+  {{- /* An HPA owns the count while api.autoscaling.enabled: a rendered `replicas` is what a GitOps sync reverts. */}}
+  {{- if not $api.autoscaling.enabled }}
   replicas: {{ $api.replicas }}
+  {{- end }}
   strategy:
     type: RollingUpdate
     rollingUpdate:

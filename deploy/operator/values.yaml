@@ -561,6 +561,14 @@ api:
     pullPolicy: IfNotPresent
   # The API is stateless. With more than one, give `affinity` or `topologySpreadConstraints` a reason to spread them.
   replicas: 1
+  # An HPA owns the replica count when this is on: the Deployment then renders no `replicas` at all, so a GitOps sync and the
+  # HPA cannot fight over it. It needs metrics-server in the cluster, which this chart does not ship.
+  autoscaling:
+    enabled: false
+    # 1 to 100: a percentage of the container's CPU request, which is `resources.requests.cpu` below.
+    targetCPUUtilizationPercentage: 80
+    minReplicas: 1
+    maxReplicas: 3
   # The API listens on `port` and serves /healthz and /readyz on `healthPort`: the chart writes both into the configuration file
   # (`listen`, `healthListen`), so a probe, the Service and the file cannot disagree. Neither is a key of `config`.
   port: 8080
