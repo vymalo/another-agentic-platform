@@ -15,7 +15,8 @@ use std::time::Duration;
 
 use aap_api::AgentService;
 use aap_ports::{
-    Activity, ActivityError, ActivitySource, LeaderElection, RuntimeId, RuntimeProvider,
+    Activity, ActivityError, ActivityProbe, ActivitySource, LeaderElection, RuntimeId,
+    RuntimeProvider,
 };
 use kube::{Api, Client, ResourceExt};
 use tokio::sync::{mpsc, watch};
@@ -28,7 +29,10 @@ pub const DEFAULT_POLL: Duration = Duration::from_secs(30);
 
 /// An [`ActivitySource`] behind a pointer, so the operator is not generic over it.
 pub type ActivityFn = Arc<
-    dyn Fn(RuntimeId) -> Pin<Box<dyn Future<Output = Result<Activity, ActivityError>> + Send>>
+    dyn Fn(
+            RuntimeId,
+            Option<ActivityProbe>,
+        ) -> Pin<Box<dyn Future<Output = Result<Activity, ActivityError>> + Send>>
         + Send
         + Sync,
 >;
@@ -36,9 +40,15 @@ pub type ActivityFn = Arc<
 /// Erase the type of `source`.
 pub fn erase<A: ActivitySource + 'static>(source: A) -> ActivityFn {
     let source = Arc::new(source);
-    Arc::new(move |id| {
+    Arc::new(move |id, probe| {
         let source = source.clone();
-        Box::pin(async move { source.poll(&id).await })
+        Box::pin(async move {
+            match probe {
+                // A declared probe asks the address the service names (AD-075, ANR-1509).
+                Some(probe) => source.poll_at(&id, probe).await,
+                None => source.poll(&id).await,
+            }
+        })
     })
 }
 
@@ -291,7 +301,19 @@ pub async fn step(
         // Nothing to ask: the agent's pod serves no listener, and a refused connection would count as busy for ever.
         return Outcome::Stayed;
     }
-    let polled = activity(id.clone()).await;
+    // The probe the service declares (AD-075), or the source's own address (the operator's activity settings, which is
+    // where an adam-rs agent's listener is derived). A declared probe wins; its port and timeout are the CRD's bounds.
+    let probe = service
+        .spec
+        .scaling
+        .activity_probe
+        .as_ref()
+        .map(|p| ActivityProbe {
+            port: u16::try_from(p.http_get.port).unwrap_or(0),
+            path: p.http_get.path.clone(),
+            timeout: Duration::from_secs(u64::try_from(p.timeout_seconds).unwrap_or(2)),
+        });
+    let polled = activity(id.clone(), probe.clone()).await;
     // A failed poll counts as busy, so a wrong token, a missing Secret or a `activity.to` that misses the agents' namespace
     // would keep every agent awake in silence: the first failure of each kind says so, once, at `warn`.
     let failure = polled.as_ref().err().map(failure_kind);
@@ -313,7 +335,7 @@ pub async fn step(
         return Outcome::Stayed;
     }
     // Drain: ask again, and let the same rules say whether it is still idle.
-    let again = activity(id.clone()).await;
+    let again = activity(id.clone(), probe).await;
     let confirmed = decide(&policy, step.state, false, &again, now);
     sleepers.set_idle(&id, confirmed.state);
     if confirmed.decision != Decision::Sleep {
@@ -475,7 +497,7 @@ mod tests {
 
         // The kinds come from the error, and `step` records them (a repeat of the recorded kind is no news).
         let refusing: ActivityFn =
-            Arc::new(|_| Box::pin(async { Err(ActivityError::Refused { status: 401 }) }));
+            Arc::new(|_, _| Box::pin(async { Err(ActivityError::Refused { status: 401 }) }));
         let sleepers = Sleepers::default();
         let svc = service(sleepy(), false);
         step(&refusing, &sleepers, &svc, 0, MAX_AGE).await;
@@ -656,7 +678,7 @@ mod tests {
             let source = r.source.clone();
             let id = r.id.clone();
             let inner = erase(source.clone());
-            Arc::new(move |i: RuntimeId| {
+            Arc::new(move |i: RuntimeId, probe: Option<ActivityProbe>| {
                 if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
                     source.set(
                         &id,
@@ -666,7 +688,7 @@ mod tests {
                         },
                     );
                 }
-                inner(i)
+                inner(i, probe)
             }) as ActivityFn
         };
         let out = step(&flip, &r.sleepers, &svc, 600, MAX_AGE).await;
@@ -783,5 +805,54 @@ mod tests {
         assert!(r.sleepers.is_marked(&r.id, 600, MAX_AGE));
         r.sleepers.drop_mark(&r.id, 600);
         assert!(!r.sleepers.is_marked(&r.id, 600, MAX_AGE));
+    }
+
+    /// ANR-1509: a service that declares `scaling.activityProbe` is asked there, not at the source's own address; a
+    /// service that declares none is asked the source's own way.
+    #[tokio::test]
+    async fn a_declared_probe_is_what_the_loop_asks() {
+        #[derive(Clone, Default)]
+        struct Recording(Arc<std::sync::Mutex<Vec<ActivityProbe>>>);
+        impl ActivitySource for Recording {
+            async fn poll(&self, _id: &RuntimeId) -> Result<Activity, ActivityError> {
+                Ok(Activity::IDLE)
+            }
+            async fn poll_at(
+                &self,
+                _id: &RuntimeId,
+                probe: ActivityProbe,
+            ) -> Result<Activity, ActivityError> {
+                self.0.lock().unwrap().push(probe);
+                Ok(Activity::IDLE)
+            }
+        }
+        let source = Recording::default();
+        let activity = erase(source.clone());
+        let declared = service(
+            json!({
+                "idleTimeout": "10m",
+                "activityProbe": {
+                    "httpGet": { "port": 8081, "path": "/internal/activity" },
+                    "timeoutSeconds": 3
+                }
+            }),
+            false,
+        );
+        let _ = step(&activity, &Sleepers::default(), &declared, 1_000, MAX_AGE).await;
+        let probes = source.0.lock().unwrap().clone();
+        assert!(!probes.is_empty(), "the declared probe was asked");
+        assert_eq!(probes[0].port, 8081);
+        assert_eq!(probes[0].path, "/internal/activity");
+        assert_eq!(probes[0].timeout, Duration::from_secs(3));
+
+        // With no probe declared, the source's own `poll` is used and `poll_at` is not.
+        let source = Recording::default();
+        let activity = erase(source.clone());
+        let plain = service(sleepy(), false);
+        let _ = step(&activity, &Sleepers::default(), &plain, 1_000, MAX_AGE).await;
+        assert!(
+            source.0.lock().unwrap().is_empty(),
+            "no probe declared, no poll_at"
+        );
     }
 }

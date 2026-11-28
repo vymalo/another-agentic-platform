@@ -3,8 +3,10 @@
 The HTTP [`ActivitySource`](../ports/src/activity.rs) (AD-058, slice P2c): it asks an agent service's `GET /internal/activity` what
 work it holds, so the idle controller (P2b) can tell when the service may sleep.
 
-The wire is [`activity/v1`](../../docs/extensions/activity-v1.md) (AD-075). The client reads the body of any `2xx`, where the
-contract allows only `200`; that gap is to be closed in slice 3 (ANR-1177). The contract lists the client's other differences.
+The wire is [`activity/v1`](../../docs/extensions/activity-v1.md) (AD-075). The client answers only `200`, as the contract
+says (ANR-1509 closed the `2xx` gap). The contract lists the client's other differences.
+
+A service that declares `spec.scaling.activityProbe` is asked at **that** probe (`poll_at`, ANR-1509): the agent's own Service address, the probe's port and path, under its `timeoutSeconds`, with the operator's bearer. The host is the Service's, so `probe_url` is the only place the address is made.
 
 ## What it does
 
