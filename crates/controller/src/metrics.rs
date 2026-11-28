@@ -30,6 +30,10 @@ pub mod name {
     pub const RETENTION_PURGED: &str = "aap_retention_purged_total";
     /// Agents the idle loop scaled to zero (AD-058).
     pub const SLEEPS: &str = "aap_agent_sleeps_total";
+    /// MCP probes of a `ToolProvider`, by `result` (ANR-1520): `Probed`, `NeedsHeader`, `Invalid`, `Unreachable`,
+    /// `NotMcp` or `Timeout` — the words of `ProbeReason::as_str`, a closed set. `Reachable` is a status, and a
+    /// dashboard cannot query a status.
+    pub const TOOL_PROBE: &str = "aap_tool_probe_total";
     /// Pod-minute events the meter handed to its sink (ANR-673, AD-069).
     pub const METER_EVENTS: &str = "aap_meter_events_total";
     /// Pod-minutes the meter made no line for, by `reason` (`no-weight`, `unknown-node-type`, `unknown-account`,
@@ -87,6 +91,7 @@ fn help(series: &str) -> &'static str {
             "Retained databases and volumes deleted after the retention period."
         }
         name::SLEEPS => "Agents scaled to zero after reporting no work.",
+        name::TOOL_PROBE => "MCP probes of a ToolProvider, by result.",
         name::METER_EVENTS => "Pod-minute events handed to the usage sink.",
         name::METER_UNATTRIBUTED => "Pod-minutes with no line, by reason.",
         name::METER_BACKFILL_SKIPPED => "Pod-minutes older than the backfill bound, skipped.",
