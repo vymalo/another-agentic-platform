@@ -306,15 +306,10 @@ enum Identity {
 }
 
 impl WorkloadIdentity for Identity {
-    fn identify(
-        &self,
-        certificate: &Certificate,
-    ) -> impl std::future::Future<Output = Result<Principal, IdentityError>> + Send {
-        async move {
-            match self {
-                Self::UriSan(adapter) => adapter.identify(certificate).await,
-                Self::DnsSan(adapter) => adapter.identify(certificate).await,
-            }
+    async fn identify(&self, certificate: &Certificate) -> Result<Principal, IdentityError> {
+        match self {
+            Self::UriSan(adapter) => adapter.identify(certificate).await,
+            Self::DnsSan(adapter) => adapter.identify(certificate).await,
         }
     }
 }
@@ -416,10 +411,7 @@ impl WorkloadAuth {
     pub fn identities(&self) -> Vec<&str> {
         // Both modes keep the table beside the adapter, so the identities are enumerable without
         // a downcast from the enum.
-        self.identity_table
-            .iter()
-            .map(|(k, _)| k.as_str())
-            .collect()
+        self.identity_table.keys().map(|k| k.as_str()).collect()
     }
 }
 
@@ -562,6 +554,10 @@ fn map_identity_error(err: IdentityError) -> ClientAuthError {
     match err {
         IdentityError::Malformed => invalid(InvalidCertificate::Malformed),
         IdentityError::NoIdentity => invalid(InvalidCertificate::NoIdentity),
+        // The listener answers one `401` with one closed word either way: an ambiguous
+        // certificate and an unknown one are both "not a workload this API knows", and
+        // `InvalidCertificate` has no `Ambiguous`. The distinction stays in the port, where an
+        // adapter's own suite can see it.
         IdentityError::Ambiguous | IdentityError::UnknownIdentity => {
             invalid(InvalidCertificate::UnknownIdentity)
         }
