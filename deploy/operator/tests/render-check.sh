@@ -2065,6 +2065,41 @@ metrics_values() {
 }
 check "tests/metrics.values.yaml (both ServiceMonitors, every metrics value set, the schema vendored for kubeconform) renders what CI validates" metrics_values
 
+# ---- Grafana dashboards (ANR-1547): off by default and then not a trace; on, a folder and one dashboard per JSON file --------
+# The chart ships `dashboards/` (tools/dashboards writes the JSON) and renders the Grafana operator's objects over it. The
+# dashboards' own uid is in the JSON, so the assertion is that each rendered `json:` block is the file, byte for byte.
+grafana_gone='GrafanaFolder|GrafanaDashboard|grafana.integreatly.org'
+dashboards_off() { ! grep -Eq "$grafana_gone" "$out"; }
+check "dashboards off: no Grafana object is rendered" dashboards_off
+render -f "$here/dashboards.values.yaml"
+dashboards_render() {
+  dhas GrafanaFolder aap-operator-dashboards 'title: "another-platform"' 'dashboards: grafana' 'grafana.com/folder: another-platform' || return 1
+  dhas GrafanaDashboard aap-operator-operator 'folderRef: aap-operator-dashboards' 'dashboards: grafana' || return 1
+  dhas GrafanaDashboard aap-operator-api 'folderRef: aap-operator-dashboards' 'dashboards: grafana' || return 1
+}
+check "tests/dashboards.values.yaml (the folder, both dashboards, the instance selector, the label) renders what CI validates" dashboards_render
+# The n-th `json: |` block of the render, de-indented, is the file tools/dashboards wrote.
+json_block_is() { # json_block_is <n> <file>
+  python3 - "$1" "$2" "$out" <<'PY'
+import re, sys
+n, path, out = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+blocks = re.findall(r"  json: \|\n((?:    .*\n)+)", open(out).read())
+text = "".join(l[4:] if l.startswith("    ") else l for l in blocks[n - 1].splitlines(keepends=True))
+sys.exit(0 if text == open(path).read() else 1)
+PY
+}
+check "the first dashboard's json is dashboards/operator.json, byte for byte" json_block_is 1 "$chart/dashboards/operator.json"
+check "the second dashboard's json is dashboards/api.json, byte for byte" json_block_is 2 "$chart/dashboards/api.json"
+check "dashboards.enabled without instanceSelector is refused (the CRD refuses an empty one)" \
+  refused 'dashboards.instanceSelector is required while dashboards.enabled is true' --set dashboards.enabled=true
+check "dashboards.enabled with an empty folder is refused" \
+  refused 'dashboards.folder must be the folder' -f "$here/dashboards.values.yaml" --set dashboards.folder=
+check "an unknown dashboards key is refused" \
+  refused 'dashboards.typo is not a setting' -f "$here/dashboards.values.yaml" --set dashboards.typo=1
+check "dashboards.labels that is not a map is refused" \
+  refused 'dashboards.labels must be a map' -f "$here/dashboards.values.yaml" --set-json 'dashboards.labels="x"'
+check "the dashboards render (tests/dashboards.values.yaml) equals tests/golden/dashboards.yaml" golden dashboards -f "$here/dashboards.values.yaml"
+
 # ---- Traces (slice K5) ----------------------------------------------------------------------------------------------------------
 # `otel` (operator) and `api.otel` (API): off by default, and then not a trace of them in any render; on, the OTEL_* variables, a headers
 # file from a Secret volume (never a variable), a CA bundle from a ConfigMap, and egress to the named collector peers and nowhere else.
