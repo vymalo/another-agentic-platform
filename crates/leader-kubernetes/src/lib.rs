@@ -134,6 +134,8 @@ pub struct LeaseElection {
     timings: Timings,
     killed: Arc<AtomicBool>,
     leadership: watch::Sender<Leadership>,
+    /// The `leaseTransitions` of the last record this candidate saw (ANR-1551), `None` before the first read.
+    transitions: Arc<std::sync::Mutex<Option<u64>>>,
 }
 
 impl std::fmt::Debug for LeaseElection {
@@ -156,6 +158,7 @@ impl LeaseElection {
             timings: Timings::default(),
             killed: Arc::new(AtomicBool::new(false)),
             leadership: watch::channel(Leadership::Follower).0,
+            transitions: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -194,12 +197,23 @@ impl LeaseElection {
         );
     }
 
+    /// Remember the `leaseTransitions` of the record this candidate just read or wrote (ANR-1551): the API
+    /// server's own count, which only the leader publishes.
+    fn observed(&self, transitions: Option<i32>) {
+        let value = transitions.and_then(|n| u64::try_from(n).ok()).unwrap_or(0);
+        *self
+            .transitions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(value);
+    }
+
     /// One call of the loop: read, then create, renew or take over.
     async fn hold(&self) -> Result<Hold, kube::Error> {
         let Some(current) = self.api.get_opt(&self.name).await? else {
             return self.create().await;
         };
         let spec = current.spec.clone().unwrap_or_default();
+        self.observed(spec.lease_transitions);
         let now = now();
         if spec.holder_identity.as_deref() == Some(self.candidate.as_str()) {
             let renewed = self.renewed_spec(&spec, now);
@@ -237,7 +251,10 @@ impl LeaseElection {
             }),
         };
         match self.api.create(&PostParams::default(), &lease).await {
-            Ok(_) => Ok(Hold::Acquired),
+            Ok(_) => {
+                self.observed(Some(0));
+                Ok(Hold::Acquired)
+            }
             Err(error) if conflict(&error) => Ok(Hold::Lost),
             Err(error) => Err(error),
         }
@@ -245,6 +262,7 @@ impl LeaseElection {
 
     /// Write `spec` over the lease we read, with the `resourceVersion` we read it at.
     async fn write(&self, current: &Lease, spec: LeaseSpec) -> Result<Hold, kube::Error> {
+        let transitions = spec.lease_transitions;
         let mut object = current.clone();
         object.spec = Some(spec);
         match self
@@ -252,7 +270,10 @@ impl LeaseElection {
             .replace(&self.name, &PostParams::default(), &object)
             .await
         {
-            Ok(_) => Ok(Hold::Acquired),
+            Ok(_) => {
+                self.observed(transitions);
+                Ok(Hold::Acquired)
+            }
             Err(error) if conflict(&error) => Ok(Hold::Lost),
             Err(error) => Err(error),
         }
@@ -432,6 +453,13 @@ impl LeaderElection for LeaseElection {
         })
         .boxed()
     }
+
+    fn lease_transitions(&self) -> Option<u64> {
+        *self
+            .transitions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 #[cfg(feature = "testkit")]
@@ -444,6 +472,7 @@ impl aap_ports::testkit::LeaderElectionUnderTest for LeaseElection {
             timings: self.timings,
             killed: Arc::new(AtomicBool::new(false)),
             leadership: watch::channel(Leadership::Follower).0,
+            transitions: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
@@ -455,6 +484,7 @@ impl aap_ports::testkit::LeaderElectionUnderTest for LeaseElection {
             timings: self.timings,
             killed: Arc::new(AtomicBool::new(false)),
             leadership: watch::channel(Leadership::Follower).0,
+            transitions: Arc::new(std::sync::Mutex::new(None)),
         }
     }
 

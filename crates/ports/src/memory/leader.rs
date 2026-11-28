@@ -45,6 +45,10 @@ struct Shared {
     holder: Option<String>,
     /// When the holder last renewed, on our clock.
     renewed: Option<tokio::time::Instant>,
+    /// Whether anybody ever held it: a first acquisition is not a transition, one after a release is.
+    ever_held: bool,
+    /// How many times it changed hands, as the `leaseTransitions` of a `Lease` counts them.
+    transitions: u64,
     timings: MemoryTimings,
 }
 
@@ -78,6 +82,8 @@ impl MemoryElection {
             shared: Arc::new(Mutex::new(Shared {
                 holder: None,
                 renewed: None,
+                ever_held: false,
+                transitions: 0,
                 timings,
             })),
             candidate: CandidateId::new(candidate),
@@ -119,6 +125,12 @@ impl MemoryElection {
             .renewed
             .is_none_or(|renewed| now.duration_since(renewed) >= lease);
         if mine || s.holder.is_none() || expired {
+            // A first acquisition is not a transition; taking it from somebody, or from a lease a release left
+            // free, is one — the same count a `Lease`'s `leaseTransitions` makes (ANR-1551).
+            if !mine && s.ever_held {
+                s.transitions = s.transitions.saturating_add(1);
+            }
+            s.ever_held = true;
             s.holder = Some(self.candidate.as_str().to_owned());
             s.renewed = Some(now);
             true
@@ -185,6 +197,10 @@ impl LeaderElection for MemoryElection {
             Some((value, (rx, false)))
         })
         .boxed()
+    }
+
+    fn lease_transitions(&self) -> Option<u64> {
+        Some(lock(&self.shared).transitions)
     }
 }
 

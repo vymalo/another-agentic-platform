@@ -834,7 +834,7 @@ Decisions: **(1) OpenBao is the vault and the issuer.** Workload certificates co
 
 #### AD-080 — The leader's transitions and the run pods' quota are the operator's own gauges, not a component's
 
-*(2026-11-28, ANR-1538; the rest of the dashboard gaps of ANR-1171, after ANR-1520's tool-probe series. **Decided, not built**: the two gauges and their panels are the successor card.)*
+*(2026-11-28, ANR-1538; the rest of the dashboard gaps of ANR-1171, after ANR-1520's tool-probe series. **Built by ANR-1551**: the two gauges, a test per gauge, and the panels.)*
 
 Decisions: **(1) The leader's `leaseTransitions` becomes a gauge the operator samples: `aap_leader_lease_transitions`, with no labels.** The value is the API server's own `leaseTransitions` on the `Lease` the election holds (`crates/leader-kubernetes`'s `LeaseElection`), sampled by the **leader only**. A follower that sampled its own read would publish a stale number over the holder's, and a label naming the replica or the holder would be a generated name — not a closed set, which is K4's rule. A panel therefore draws the gauge as it is, and **a gap means no leader**, which is the honest reading of the series. *(Alternative rejected:* a `holder` or `pod` label with the panel taking `max` — it answers the same question while making the label set unbounded, and the holder is already visible in the `Lease`.)*
 

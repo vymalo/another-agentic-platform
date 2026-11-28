@@ -10,7 +10,7 @@ Install the operator first: [Install the CRDs and the operator](../deploy/instal
 
 ## What the operator exports
 
-`/metrics` is on port 9090 of the operator pod. It holds counters, written by hand with no client library. A series appears the first time it is counted, so a fresh pod shows few lines. A counter is per process and starts again at 0 when the pod restarts.
+`/metrics` is on port 9090 of the operator pod. It holds counters and gauges, written by hand with no client library. A series appears the first time it is counted, so a fresh pod shows few lines. A counter is per process and starts again at 0 when the pod restarts; a gauge is replaced, and the leader clears the ones it publishes when it stops leading.
 
 | Series | Labels | Counts |
 |---|---|---|
@@ -24,6 +24,13 @@ Install the operator first: [Install the CRDs and the operator](../deploy/instal
 | `aap_services_deleted_total` | none | Agents whose workload and store the finalizer released |
 | `aap_retention_purged_total` | none | Retained databases and volumes the retention sweep deleted |
 | `aap_agent_sleeps_total` | none | Agents scaled to zero because they reported no work. Counted when the record `status.sleep` is written, just before the scale-down (it can undercount by one if the write reaches the server and the pass then times out) |
+
+Two **gauges** are the operator's own, not a component's (AD-080, ANR-1551). A gauge says what is true now, and the leader publishes both: a follower clears them rather than repeating the last value it saw, so a panel can tell a real reading from a stale one.
+
+| Series | Labels | Says |
+|---|---|---|
+| `aap_leader_lease_transitions` | none | The API server's `leaseTransitions` on the `Lease` the election holds, sampled by the **leader only**. A gap means no leader; a deployment without leader election has no `Lease` and no series. |
+| `aap_run_pods_quota` | `state` (`used` or `hard`) | Run pods in use and what the quota allows in all, summed over the namespaces the operator watches. Read back every 30 s, and only with `runPods` on (that is when the `Role` grants `list` on `resourcequotas`). No `namespace` label: the panel is the deployment's total. |
 
 With the pod-minute meter on ([Turn on the pod-minute meter](../deploy/metering.md)), seven more series appear, in the same place:
 

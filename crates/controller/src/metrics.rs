@@ -8,6 +8,7 @@ use std::sync::{Mutex, PoisonError};
 #[derive(Debug, Default)]
 pub struct Metrics {
     series: Mutex<BTreeMap<(&'static str, String), u64>>,
+    gauges: Mutex<BTreeMap<(&'static str, String), u64>>,
 }
 
 /// Names of the series, and what they count.
@@ -76,6 +77,12 @@ pub mod name {
     pub const METER_HELD_EXPIRED: &str = "aap_meter_vanished_held_expired_total";
     /// Reads and writes of the tombstone store that failed, by `op` (`load`, `save`) (ANR-1198).
     pub const METER_TOMBSTONE_ERRORS: &str = "aap_meter_tombstone_errors_total";
+    /// The API server's `leaseTransitions` on the `Lease` the election holds, sampled by the **leader only** and
+    /// with no labels (AD-080, ANR-1551): a follower publishes nothing, so a gap means no leader.
+    pub const LEADER_LEASE_TRANSITIONS: &str = "aap_leader_lease_transitions";
+    /// Run pods in use against the quota's hard count, summed over the namespaces this operator watches, by
+    /// `state` (`used` or `hard`) (AD-080, ANR-1551). No `namespace` label: a namespace name is not a closed set.
+    pub const RUN_PODS_QUOTA: &str = "aap_run_pods_quota";
 }
 
 fn help(series: &str) -> &'static str {
@@ -118,6 +125,12 @@ fn help(series: &str) -> &'static str {
         name::METER_TOMBSTONES_INVALID => "Tombstone records that were not valid, dropped.",
         name::METER_HELD_EXPIRED => "Vanished pods held for want of a store, past the 24 h bound.",
         name::METER_TOMBSTONE_ERRORS => "Tombstone store calls that failed, by op.",
+        name::LEADER_LEASE_TRANSITIONS => {
+            "The lease's leaseTransitions, sampled by the leader only; a gap means no leader."
+        }
+        name::RUN_PODS_QUOTA => {
+            "Run pods in use against the quota's hard count, by state (used or hard)."
+        }
         _ => "",
     }
 }
@@ -172,25 +185,53 @@ impl Metrics {
             .unwrap_or(0)
     }
 
-    /// The text of a scrape.
+    /// Set the gauge `series{labels}` to `value`, creating it if it is new. A gauge is replaced, never added
+    /// to: it says what is true now (ANR-1551).
+    pub fn set(&self, series: &'static str, label_pairs: &[(&str, &str)], value: u64) {
+        let mut map = self.gauges.lock().unwrap_or_else(PoisonError::into_inner);
+        map.insert((series, labels(label_pairs)), value);
+    }
+
+    /// Remove the gauge `series{labels}`: a scrape then has no line for it. A follower that loses the election
+    /// clears the leader's gauge rather than publishing the value it last saw (ANR-1551).
+    pub fn clear(&self, series: &'static str, label_pairs: &[(&str, &str)]) {
+        let mut map = self.gauges.lock().unwrap_or_else(PoisonError::into_inner);
+        map.remove(&(series, labels(label_pairs)));
+    }
+
+    /// The value of a gauge, `None` when it is not published.
+    pub fn gauge(&self, series: &'static str, label_pairs: &[(&str, &str)]) -> Option<u64> {
+        let map = self.gauges.lock().unwrap_or_else(PoisonError::into_inner);
+        map.get(&(series, labels(label_pairs))).copied()
+    }
+
+    /// The text of a scrape: the counters, then the gauges, each name with its `# HELP` and `# TYPE`.
     pub fn render(&self) -> String {
-        let map = self.series.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut out = String::new();
-        let mut last = "";
-        for ((series, label_text), value) in map.iter() {
-            if *series != last {
-                out.push_str(&format!(
-                    "# HELP {series} {}\n# TYPE {series} counter\n",
-                    help(series)
-                ));
-                last = series;
-            }
-            if label_text.is_empty() {
-                out.push_str(&format!("{series} {value}\n"));
-            } else {
-                out.push_str(&format!("{series}{{{label_text}}} {value}\n"));
-            }
-        }
+        let counters = self.series.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut out = render_series(&counters, "counter");
+        let gauges = self.gauges.lock().unwrap_or_else(PoisonError::into_inner);
+        out.push_str(&render_series(&gauges, "gauge"));
         out
     }
+}
+
+/// The lines of one map, in name order, with one `# HELP`/`# TYPE` per series name.
+fn render_series(map: &BTreeMap<(&'static str, String), u64>, kind: &str) -> String {
+    let mut out = String::new();
+    let mut last = "";
+    for ((series, label_text), value) in map.iter() {
+        if *series != last {
+            out.push_str(&format!(
+                "# HELP {series} {}\n# TYPE {series} {kind}\n",
+                help(series)
+            ));
+            last = series;
+        }
+        if label_text.is_empty() {
+            out.push_str(&format!("{series} {value}\n"));
+        } else {
+            out.push_str(&format!("{series}{{{label_text}}} {value}\n"));
+        }
+    }
+    out
 }
