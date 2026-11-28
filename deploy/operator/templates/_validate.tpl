@@ -783,6 +783,26 @@ for each tested shape (tests/api-shapes.sh) to find such a value before it is de
 {{- if not (and (or (kindIs "float64" $api.replicas) (kindIs "int" $api.replicas) (kindIs "int64" $api.replicas)) (ge (int $api.replicas) 1)) -}}
 {{- fail (printf "api.replicas must be a whole number of at least 1, got %v" $api.replicas) -}}
 {{- end -}}
+{{- $as := default (dict) $api.autoscaling -}}
+{{- if not (kindIs "map" $as) -}}
+{{- fail "api.autoscaling must be a map (enabled, minReplicas, maxReplicas, targetCPUUtilizationPercentage)" -}}
+{{- end -}}
+{{- range $k, $v := $as -}}
+{{- if not (has $k (list "enabled" "minReplicas" "maxReplicas" "targetCPUUtilizationPercentage")) -}}
+{{- fail (printf "api.autoscaling.%s is not a setting: enabled, minReplicas, maxReplicas or targetCPUUtilizationPercentage" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if $as.enabled -}}
+{{- if not (and (or (kindIs "float64" $as.minReplicas) (kindIs "int" $as.minReplicas) (kindIs "int64" $as.minReplicas)) (ge (int $as.minReplicas) 1)) -}}
+{{- fail (printf "api.autoscaling.minReplicas must be a whole number of at least 1, got %v" $as.minReplicas) -}}
+{{- end -}}
+{{- if not (and (or (kindIs "float64" $as.maxReplicas) (kindIs "int" $as.maxReplicas) (kindIs "int64" $as.maxReplicas)) (ge (int $as.maxReplicas) (int $as.minReplicas))) -}}
+{{- fail (printf "api.autoscaling.maxReplicas must be a whole number of at least minReplicas (%v), got %v" $as.minReplicas $as.maxReplicas) -}}
+{{- end -}}
+{{- if not (and (or (kindIs "float64" $as.targetCPUUtilizationPercentage) (kindIs "int" $as.targetCPUUtilizationPercentage) (kindIs "int64" $as.targetCPUUtilizationPercentage)) (ge (int $as.targetCPUUtilizationPercentage) 1) (le (int $as.targetCPUUtilizationPercentage) 100)) -}}
+{{- fail (printf "api.autoscaling.targetCPUUtilizationPercentage must be a whole number from 1 to 100, got %v" $as.targetCPUUtilizationPercentage) -}}
+{{- end -}}
+{{- end -}}
 {{- if not (include "aap.isPort" $api.port) -}}
 {{- fail (printf "api.port: %v is not a port number" $api.port) -}}
 {{- end -}}
