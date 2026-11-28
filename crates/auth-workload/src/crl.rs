@@ -195,11 +195,12 @@ impl CrlStore {
             let trusted = issuers
                 .iter()
                 .find(|trusted| {
-                    trusted.subject.as_slice() == issuer || name_der(&trusted.subject) == issuer
+                    trusted.subject.as_slice() == issuer || sequence_der(&trusted.subject) == issuer
                 })
                 .ok_or(CrlRejected::Issuer)?;
-            let (_, spki) = x509_parser::x509::SubjectPublicKeyInfo::from_der(&trusted.spki)
-                .map_err(|_| CrlRejected::Malformed)?;
+            let (_, spki) =
+                x509_parser::x509::SubjectPublicKeyInfo::from_der(&sequence_der(&trusted.spki))
+                    .map_err(|_| CrlRejected::Malformed)?;
             crl.verify_signature(&spki)
                 .map_err(|_| CrlRejected::Signature)?;
         }
@@ -236,10 +237,11 @@ impl CrlStore {
     }
 }
 
-/// The DER of a `Name` from its content. `webpki`'s `TrustAnchor.subject` is the RDNSequence — the **value** of the SEQUENCE, because
-/// `expect_tag` returns the tag's content — while `x509-parser`'s `X509Name::as_raw` is the **whole TLV**. A CRL's issuer is compared as
-/// the whole TLV, so the anchor's content is wrapped in the SEQUENCE header first.
-fn name_der(content: &[u8]) -> Vec<u8> {
+/// The DER of a SEQUENCE from its content. `webpki`'s `TrustAnchor` keeps the **content** of the certificate's `subject` and
+/// `subjectPublicKeyInfo` — `expect_tag` returns the value of the tag — while `x509-parser` parses the **whole TLV**. A CRL's issuer is
+/// compared as the whole TLV, and its signature is verified against the whole `SubjectPublicKeyInfo`, so the anchor's content is
+/// wrapped in the SEQUENCE header first.
+fn sequence_der(content: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(content.len() + 6);
     out.push(0x30);
     match content.len() {
