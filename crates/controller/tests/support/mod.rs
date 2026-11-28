@@ -80,6 +80,9 @@ struct State {
     /// The core `ConfigMap`s (ANR-1198), by `<namespace>/<name>`: get, list, create and a merge patch, with the
     /// `resourceVersion` check and the 1 MiB limit of a real API server.
     configmaps: BTreeMap<String, Value>,
+    /// The core `ResourceQuota`s (ANR-1551), by `<namespace>/<name>`: listed by label selector, never written by the
+    /// controller.
+    quotas: BTreeMap<String, Value>,
     /// The objects the meter's owner chain walks (ANR-1327), by `<group>/<plural>/<namespace>/<name>`: `get` only.
     owners: BTreeMap<String, Value>,
 }
@@ -142,6 +145,7 @@ impl Fake {
                 failures: Vec::new(),
                 pods: BTreeMap::new(),
                 configmaps: BTreeMap::new(),
+                quotas: BTreeMap::new(),
                 owners: BTreeMap::new(),
             })),
             changes: broadcast::channel(1024).0,
@@ -292,6 +296,22 @@ impl Fake {
         s.version += 1;
         object["metadata"]["resourceVersion"] = json!(s.version.to_string());
         s.configmaps.insert(format!("{ns}/{name}"), object);
+    }
+
+    /// Put a core `ResourceQuota` in the fake, as the operator's quota loop lists it (ANR-1551).
+    pub fn put_quota(&self, mut object: Value) {
+        let ns = object["metadata"]["namespace"]
+            .as_str()
+            .unwrap_or("default")
+            .to_owned();
+        let name = object["metadata"]["name"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        let mut s = lock(&self.state);
+        s.version += 1;
+        object["metadata"]["resourceVersion"] = json!(s.version.to_string());
+        s.quotas.insert(format!("{ns}/{name}"), object);
     }
 
     pub fn get(&self, plural: &str, ns: &str, name: &str) -> Option<Value> {
@@ -457,6 +477,49 @@ impl Fake {
             && let Some(resp) = configmaps(&mut s, &call, rest)
         {
             return resp;
+        }
+
+        // `/api/v1/[namespaces/<ns>/]resourcequotas`: the quota loop's list, filtered by `labelSelector` (ANR-1551).
+        if call.method == "GET"
+            && let Some(rest) = call.path.strip_prefix("/api/v1/")
+        {
+            let in_ns = match rest.split('/').collect::<Vec<_>>().as_slice() {
+                ["resourcequotas"] => Some(None),
+                ["namespaces", ns, "resourcequotas"] => Some(Some((*ns).to_owned())),
+                _ => None,
+            };
+            if let Some(in_ns) = in_ns {
+                let wanted: Vec<(String, String)> = call
+                    .query
+                    .split('&')
+                    .find_map(|p| p.strip_prefix("labelSelector="))
+                    .map(percent_decode)
+                    .unwrap_or_default()
+                    .split(',')
+                    .filter_map(|t| t.split_once('='))
+                    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                    .collect();
+                let items: Vec<&Value> = s
+                    .quotas
+                    .iter()
+                    .filter(|(key, _)| {
+                        in_ns
+                            .as_ref()
+                            .is_none_or(|ns| key.starts_with(&format!("{ns}/")))
+                    })
+                    .map(|(_, q)| q)
+                    .filter(|q| {
+                        wanted.iter().all(|(k, v)| {
+                            q["metadata"]["labels"][k.as_str()].as_str() == Some(v.as_str())
+                        })
+                    })
+                    .collect();
+                return respond(
+                    200,
+                    &json!({"apiVersion": "v1", "kind": "ResourceQuotaList",
+                            "metadata": {"resourceVersion": s.version.to_string()}, "items": items}),
+                );
+            }
         }
 
         // `/api/v1/[namespaces/<ns>/]pods`: a list, filtered by `labelSelector` (equality terms only).

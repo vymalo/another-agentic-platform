@@ -411,6 +411,33 @@ fn the_counters_render_as_prometheus_text() {
     );
 }
 
+#[test]
+fn the_gauges_render_as_prometheus_text_and_clear() {
+    let m = Metrics::new();
+    m.set("aap_leader_lease_transitions", &[], 3);
+    m.set("aap_run_pods_quota", &[("state", "used")], 2);
+    m.set("aap_run_pods_quota", &[("state", "hard")], 8);
+    assert_eq!(m.gauge("aap_leader_lease_transitions", &[]), Some(3));
+    let text = m.render();
+    assert!(
+        text.contains("# TYPE aap_leader_lease_transitions gauge\n"),
+        "{text}"
+    );
+    assert!(text.contains("aap_leader_lease_transitions 3\n"), "{text}");
+    assert!(
+        text.contains("aap_run_pods_quota{state=\"used\"} 2\n"),
+        "{text}"
+    );
+    assert_eq!(
+        text.matches("# TYPE aap_run_pods_quota").count(),
+        1,
+        "one header per series name, however many labels: {text}"
+    );
+    m.clear("aap_leader_lease_transitions", &[]);
+    assert_eq!(m.gauge("aap_leader_lease_transitions", &[]), None);
+    assert!(!m.render().contains("aap_leader_lease_transitions"));
+}
+
 // ----------------------------------------------------------------- directory
 
 fn service(ns: &str, name: &str, extra: serde_json::Value) -> AgentService {

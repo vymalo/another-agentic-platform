@@ -70,6 +70,17 @@ pub trait LeaderElection: Send + Sync {
 
     /// Every change of this candidate's leadership, **the current one first**, then each transition.
     fn following(&self) -> BoxStream<'static, Leadership>;
+
+    /// How many times the election's record has changed hands, as its backend reports it: the
+    /// `leaseTransitions` of the `Lease` a [`LeaseElection`](crate::LeaderElection) holds. `None` when the
+    /// backend keeps no such record (an election of one replica has no lease), and a leader publishes nothing
+    /// then.
+    ///
+    /// It is a reading of the last record this candidate saw, not a lock: a follower sees it too, and only the
+    /// leader publishes it (`aap_leader_lease_transitions`, ANR-1551).
+    fn lease_transitions(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// The election of a single replica: this candidate always holds it, and [`run`](LeaderElection::run) waits
