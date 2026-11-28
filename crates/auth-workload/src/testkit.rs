@@ -60,10 +60,14 @@ impl Default for LeafSpec {
 }
 
 impl LeafSpec {
-    /// A client leaf for `spiffe_id`, valid until 2099.
+    /// A client leaf for `spiffe_id`, valid until 2099, with the client-authentication EKU.
+    ///
+    /// The EKU is **not** left out: the authenticator requires it (`WrongUse` otherwise, ANR-1010), so a client leaf without it is a
+    /// case of its own — build one with `LeafSpec { usages: Vec::new(), ..LeafSpec::client(id) }`.
     pub fn client(spiffe_id: &str) -> Self {
         Self {
             uris: vec![spiffe_id.to_owned()],
+            usages: vec![Usage::Client],
             ..Self::default()
         }
     }
