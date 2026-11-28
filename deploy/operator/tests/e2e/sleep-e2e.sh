@@ -16,26 +16,28 @@
 #      the agent's pods on the agents' port plus DNS, and the agents' NetworkPolicy admits the operator's pods to the listener);
 #   2. the coder (`sleep.yaml`) is Ready on the real image, and its pod carries the listener's variables (`ACTIVITY_LISTEN_ADDR=0.0.0.0:8081`,
 #      `ACTIVITY_BEARER_TOKENS` from `e2e-activity-bearer/token`) and a container port named `activity` on 8081;
-#   3. a run is started through the model's `[hold:/tmp/release-A]` marker and left parked; its `task_id` is recorded; the task is
-#      `TASK_STATE_WORKING` (not ended);
+#   3. a run is started through the model's `[run:a]` and `[hold:/tmp/release-A]` markers and left parked; its `task_id` is recorded;
+#      the task is `TASK_STATE_WORKING` (not ended);
 #   4. the parked run is released (touch the hold file), the task ends, the janitor sweeps it (workspaceSweepSecs: 10), and after
 #      `idleTimeout` (1 m) the operator has polled the agent twice with `busy: 0` and writes the sleep record: `status.runtime.phase:
 #      Sleeping`, the workload at 0 replicas, `status.sleep.since` and `status.sleep.wakeAtSeen` set, `Ready=False` with reason `Sleeping`;
 #   5. **wake by the annotation:** `kubectl annotate agentservice <name> agents.vymalo.com/wake-at=<a value different from wakeAtSeen>`;
-#      a parked run was started just before to be the one that survives; the phase is `Waking` (`status.sleep.waking.cause: Request`,
-#      `waking.since` set) and then `Ready`, and the annotation is left as it is (the operator never removes it);
+#      the phase is `Waking` (`status.sleep.waking.cause: Request`, `waking.since` set) and then `Ready`, and the annotation is left as it
+#      is (the operator never removes it);
 #   6. **scheduled wake:** documented as **not run**. The scripted model does not return a `nextDueAt` (`ACTIVITY_LISTEN_ADDR` answers from
 #      the run store; the store does not see a future schedule from our parked task), so the agent cannot have a `wakeAhead`-window
 #      schedule due. The cause `Schedule` is therefore not tested in this script;
-#   7. **the run survives:** `GetTask <task_id>` after the wake returns the same task (its state, its answer), and the model's journal
-#      holds each turn of that run, once;
+#   7. **the run started before the sleep is answered after the wake:** `GetTask <task_id>` returns the same task (completed when the hold
+#      was released, with its answer), and the model's journal holds each turn of that run, once. A run that stays **parked through** the
+#      sleep would need a scheduled run (`nextDueAt`), which step 6 says is not run;
 #   8. no secret value and no token in any answer or log: a log counts only if its `kubectl logs` succeeded, it is not empty and it
 #      holds a line only that component logs.
 #
 # What it does NOT prove: a coder image without an activity listener (ANR-1200; the pin is the one that has #474); a `nextDueAt` from a
-# cron or a queued schedule (the model does not return one); IPv6 egress; a Kubernetes older than the cluster's (kind's node image,
-# v1.37.0); a CNI that has no NetworkPolicy support; an operator restart mid-sleep (ANR-1067 says the record is read back); a wake by
-# the activator (ANR-1068 is blocked). deploy/operator/tests/e2e/README.md says what each step shows.
+# cron or a queued schedule (the model does not return one), so neither a scheduled wake nor a run that stays parked through the sleep;
+# IPv6 egress; a Kubernetes older than the cluster's (kind's node image, v1.37.0); a CNI that has no NetworkPolicy support; an operator
+# restart mid-sleep (ANR-1067 says the record is read back); a wake by the activator (ANR-1068 is blocked). deploy/operator/tests/e2e/README.md
+# says what each step shows.
 #
 # Safety. As api-e2e.sh and run-pods-e2e.sh: this script installs and uninstalls a Helm release (which makes and deletes
 # cluster-scoped objects), applies CRDs, makes Secrets and deletes a namespace, so it runs only against a throwaway cluster and touches
@@ -452,7 +454,7 @@ kubectl -n "$ns" logs "$coder-0" -c agent --tail=-1 > "$work/coder-start.log" 2>
 ok "the coder's pod is up, with the activity listener's env and port, and the operator reaches it"
 
 step "3. a run is parked; its task_id is recorded; the task is TASK_STATE_WORKING"
-send_task "$coder" A "[run:A] [hold:/tmp/release-A] Look around."
+send_task "$coder" A "[run:a] [hold:/tmp/release-A] Look around."
 a_id=$task_id
 [ -n "$a_id" ] || die "parked run A gave no task id"
 # Confirm the task is working (not ended). One poll, with a 5 s wait, since the run is parked in `until`.
@@ -487,14 +489,10 @@ wake_at="2099-01-01T00:00:00Z"
 [ "$wake_at" != "$seen" ] || die "the annotation value $wake_at equals wakeAtSeen; a value that differs is a wake"
 printf '     the operator wrote wakeAtSeen=%s; the annotation will be wake-at=%s (a different value, the wake)\n' "$seen" "$wake_at"
 
-step "5. a parked run is started (it will survive the wake); the wake-at annotation is set; the agent wakes"
-# Start the parked run FIRST, so the busy list is non-empty when the operator lifts the scale. The run is parked in the coder's own
-# container (no run pods); the script releases it after the wake has settled.
-send_task "$coder" B "[run:B] [hold:/tmp/release-B] Look around."
-b_id=$task_id
-get_task "$coder" "$b_id"
-[ "$state" = TASK_STATE_WORKING ] || die "parked run B is in state '$state', not TASK_STATE_WORKING"
-ok "run B (task $b_id) is TASK_STATE_WORKING, parked on /tmp/release-B: the run that survives the wake"
+step "5. the wake-at annotation is set; the agent wakes"
+# A run cannot be started while the agent is Sleeping: there is no pod to exec into (the activator, ANR-1068, is what will hold a
+# request). The run started before the sleep is run A, and step 7 checks its task id and journal after the wake. A run that stays
+# parked *through* the sleep needs a scheduled run (`nextDueAt`), which the scripted model does not produce; step 6 says so.
 # The annotation, on the AgentService. `kubectl annotate` overwrites; the value is one that differs from wakeAtSeen.
 kubectl -n "$ns" annotate agentservice "$coder" agents.vymalo.com/wake-at="$wake_at" --overwrite=true >/dev/null
 printf '     the agentservice %s is annotated agents.vymalo.com/wake-at=%s\n' "$coder" "$wake_at"
@@ -522,30 +520,16 @@ step "6. **a scheduled wake is not run in this script.** Documented in the scrip
 # The scripted model does not return a `nextDueAt`, and the coder's run store does not see a future schedule from our parked task.
 # The cause `Schedule` is therefore not tested here. The annotation path (cause `Request`) is proven in step 5.
 
-step "7. the run survives the wake: the same task, its state, and the model's journal"
-# GetTask returns the same task, in TASK_STATE_WORKING (the run is still parked in the coder's container: turn 3 has not been written
-# yet, the parked command is still waiting on /tmp/release-B).
-get_task "$coder" "$b_id"
-[ "$state" = TASK_STATE_WORKING ] || die "run B after the wake is in state '$state', not TASK_STATE_WORKING"
-ok "GetTask $b_id after the wake returns the same task, TASK_STATE_WORKING: the run is still alive"
-# The model's journal has every turn of run B, once each. Turns 1 and 2 ran before the wake (turn 2 is the parked command); turn 3 has
-# not been written yet because the command is still parked.
+step "7. the run started before the sleep is answered after the wake: the same task and the model's journal"
+# GetTask returns the same task, completed when the hold was released in step 4. Its task id is the one recorded before the sleep,
+# and its journal has every turn once: the run's state survived the sleep and the wake.
+get_task "$coder" "$a_id"
+[ "$state" = TASK_STATE_COMPLETED ] || die "run A after the wake is in state '$state', not TASK_STATE_COMPLETED: $(head -c 500 "$work/answer.txt")"
+ok "GetTask $a_id after the wake returns the same task, TASK_STATE_COMPLETED: the run's state is intact"
 journal
-turns_b=$(turns B)
-case $turns_b in
-  "1 2"|"1 2 3") ;;
-  *) die "the model was not asked turn 1 and 2 of run B before the wake, and turn 3 only if the run was released: $(jq -c --arg r B '[.[] | select(.run == $r) | .step]' "$work/journal.json")" ;;
-esac
-ok "the model was asked turn 1 and 2 of run B before the wake ($turns_b); turn 3 follows when /tmp/release-B is touched"
-# Release run B and let it complete.
-kubectl -n "$ns" exec "$coder-0" -c agent -- touch /tmp/release-B || die "cannot release run B (touch /tmp/release-B in $coder-0)"
-task_done "$coder" "$b_id" "$task_timeout"
-[ "$state" = TASK_STATE_COMPLETED ] || die "run B ended $state: $(head -c 500 "$work/answer.txt")"
-ok "run B (task $b_id) ended TASK_STATE_COMPLETED after the hold was released"
-# And the model was asked turn 3 of run B.
-journal
-[ "$(turns B)" = "1 2 3" ] || die "the model was not asked turn 3 of run B after the release: $(jq -c --arg r B '[.[] | select(.run == $r) | .step]' "$work/journal.json")"
-ok "the model was asked all three turns of run B (1 2 3), once each: the run survived the wake and the release"
+turns_a=$(turns a)
+[ "$turns_a" = "1 2 3" ] || die "the model was not asked all three turns of run A: $(jq -c --arg r a '[.[] | select(.run == $r) | .step]' "$work/journal.json")"
+ok "the model was asked all three turns of run A (1 2 3), once each: the run started before the sleep is intact after the wake"
 
 step "8. no secret value and no token in any answer or log"
 esc=$(printf '\033')
