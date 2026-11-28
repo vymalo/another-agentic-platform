@@ -423,6 +423,17 @@ async fn pass<K: Shared>(object: &K, ctx: &SharedContext) -> Result<Action, Erro
     let previous = object.current().cloned().unwrap_or_default();
     let verdict = object.judge();
     let probe = object.probe(ctx, verdict.is_ok()).await;
+    // The probe's outcome as a series (ANR-1520): `Reachable` is a condition of the status, and a dashboard cannot
+    // query a status. The label is `ProbeReason::as_str`, a closed set.
+    if let Some(outcome) = probe.as_ref() {
+        ctx.metrics.inc(
+            name::TOOL_PROBE,
+            &[
+                ("controller", K::CONTROLLER),
+                ("result", outcome.reason.as_str()),
+            ],
+        );
+    }
     let status = shared_status(
         &verdict,
         object.meta().generation,
