@@ -81,6 +81,10 @@ impl fmt::Display for IdentityError {
     }
 }
 
+// `Classify` is a bound on `Error`, and the closed set is a complete error: its `Display` is the
+// word, and it carries no source (the trust failure is `UnavailableTrust`, not this).
+impl std::error::Error for IdentityError {}
+
 impl Classify for IdentityError {
     fn class(&self) -> ErrorClass {
         match self {
