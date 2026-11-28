@@ -8,13 +8,10 @@
 
 use std::collections::BTreeMap;
 
+use aap_auth_workload::DnsSanIdentity;
 use aap_auth_workload::testkit::{LeafSpec, TestPki};
-use aap_auth_workload::{IdentityMode, WorkloadAuth, WorkloadClient, WorkloadClients};
 use aap_ports::testkit::workload_identity::{Accepted, WorkloadIdentityUnderTest};
-use aap_ports::{
-    Certificate, ClientAuthError, ClientAuthenticator, IdentityError, InvalidCertificate,
-    Principal, WorkloadIdentity,
-};
+use aap_ports::{Certificate, IdentityError, Principal, WorkloadIdentity};
 
 /// The accepted DNS SAN: `orchestrator.agents.svc`, lower-cased.
 const ACCEPTED_DNS_SAN: &str = "orchestrator.agents.svc";
@@ -24,40 +21,21 @@ const UPPERCASE_DNS_SAN: &str = "ORCHESTRATOR.AGENTS.SVC";
 const UNKNOWN_DNS_SAN: &str = "unknown.agents.svc";
 
 /// The fixture is a `DnsSanIdentity` adapter built from a `BTreeMap`, plus the `TestPki` the
-/// testkit uses. The `WorkloadAuth` is built for the **adapter**, not the `WorkloadIdentity`
-/// directly, because the conformance suite asserts the four words of `IdentityError` and the
-/// adapter is what produces them. The wrapper exists only because the conformance suite needs
-/// the full pipeline (chain, EKU, validity window) to pass.
+/// testkit uses.
+///
+/// The suite runs on the **adapter**, not through `WorkloadAuth`: the suite asserts the words of
+/// `IdentityError`, and `WorkloadAuth` answers `ClientAuthError`, whose closed set has no
+/// `Ambiguous` (it folds an ambiguous certificate into `UnknownIdentity`, since the listener
+/// answers one `401` either way). Going through it would make two cases pass for the wrong reason.
+/// The chain, the EKU and the validity window are the `client_authenticator_conformance!` suite's.
 struct Fixture {
     root: TestPki,
-    auth: WorkloadAuth,
-}
-
-/// Translate the `WorkloadAuth`'s [`ClientAuthError`] into the [`IdentityError`] the adapter
-/// would have produced. The conformance cases don't reach the chain/EKU/validity checks (the
-/// fixtures chain to the trusted CA), so `Malformed`, `BadChain`, `WrongUse` and `Expired` map
-/// to `Malformed` here (a non-identity refusal of the chain is a refusal of identity, too).
-fn map_to_identity_error(err: ClientAuthError) -> IdentityError {
-    match err {
-        ClientAuthError::Missing => IdentityError::Malformed,
-        ClientAuthError::Invalid(InvalidCertificate::NoIdentity) => IdentityError::NoIdentity,
-        ClientAuthError::Invalid(InvalidCertificate::UnknownIdentity) => {
-            IdentityError::UnknownIdentity
-        }
-        ClientAuthError::Invalid(_) => IdentityError::Malformed,
-        ClientAuthError::Unavailable(_) => IdentityError::Unavailable,
-    }
+    identity: DnsSanIdentity,
 }
 
 impl WorkloadIdentity for Fixture {
     async fn identify(&self, certificate: &Certificate) -> Result<Principal, IdentityError> {
-        // The `WorkloadAuth` runs the chain, the EKU and the validity window, then delegates to
-        // the `DnsSanIdentity` adapter. The conformance cases need the adapter's verdict: walk
-        // through `WorkloadAuth::authenticate` and translate.
-        self.auth
-            .authenticate(Some(certificate))
-            .await
-            .map_err(map_to_identity_error)
+        self.identity.identify(certificate).await
     }
 }
 
@@ -138,23 +116,10 @@ async fn make() -> Option<Fixture> {
     let mut perms = std::collections::BTreeSet::new();
     perms.insert("platform:agents.own".to_owned());
     table.insert(ACCEPTED_DNS_SAN.to_owned(), perms);
-    // Build a `WorkloadAuth` for the conformance cases that need the full pipeline (chain, EKU,
-    // validity window). The adapter is the verifier.
-    let clients = WorkloadClients {
-        mode: IdentityMode::DnsSan,
-        clients: vec![WorkloadClient {
-            spiffe_id: None,
-            dns_san: Some(ACCEPTED_DNS_SAN.to_owned()),
-            permissions: vec!["platform:agents.own".to_owned()],
-        }],
-        max_leaf_lifetime_secs: None,
-    };
-    let bundle = root.ca_pem();
-    let auth = WorkloadAuth::new(&bundle, &clients).expect("the test PKI and DNS-SAN table");
-    // Hold the adapter alive so the Fixture owns it; the conformance suite is run on the
-    // `WorkloadAuth`'s identity port.
-    let _adapter = aap_auth_workload::DnsSanIdentity::new(table);
-    Some(Fixture { root, auth })
+    Some(Fixture {
+        root,
+        identity: DnsSanIdentity::new(table),
+    })
 }
 
 aap_ports::workload_identity_conformance!(make);

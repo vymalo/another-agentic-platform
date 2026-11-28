@@ -554,6 +554,10 @@ fn map_identity_error(err: IdentityError) -> ClientAuthError {
     match err {
         IdentityError::Malformed => invalid(InvalidCertificate::Malformed),
         IdentityError::NoIdentity => invalid(InvalidCertificate::NoIdentity),
+        // The listener answers one `401` with one closed word either way: an ambiguous
+        // certificate and an unknown one are both "not a workload this API knows", and
+        // `InvalidCertificate` has no `Ambiguous`. The distinction stays in the port, where an
+        // adapter's own suite can see it.
         IdentityError::Ambiguous | IdentityError::UnknownIdentity => {
             invalid(InvalidCertificate::UnknownIdentity)
         }
