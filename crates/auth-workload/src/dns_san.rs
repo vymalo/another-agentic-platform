@@ -60,7 +60,7 @@ impl WorkloadIdentity for DnsSanIdentity {
         let mut uri_san: Option<String> = None;
         for name in &names {
             match name {
-                GeneralName::DNS(d) => {
+                GeneralName::DNSName(d) => {
                     if dns_san.is_some() || uri_san.is_some() {
                         return Err(IdentityError::Ambiguous);
                     }
