@@ -719,10 +719,11 @@ api:
   # certificate and not a token (the orchestrator). OFF by default, and then not a trace of it in any render. The person's listener
   # (`port`) reads a bearer token and never a certificate; this one reads a certificate and never a token; neither falls back to the
   # other. It serves ONLY the owner routes (`/v1/owners/{owner}/agents...`, `platform:agents.own` or `platform:agents.read.owner`):
-  # every other path is a 404. The workload's identity is its certificate's exact URI SAN (a SPIFFE id) and only
-  # `platform:agents.own` and `platform:agents.read.owner` are grantable (AD-072: the orchestrator holds both, the staff service
-  # only the read-only one).
-  # Not built: the CRL the workload-certificate decision asks for (no source to fetch it from has been named): a revoked certificate is refused only when it expires.
+  # every other path is a 404. The workload's identity is its certificate's SAN (a DNS SAN, a URI SAN, or, in mode 3, a SPIRE SVID),
+  # and only `platform:agents.own` and `platform:agents.read.owner` are grantable (AD-072: the orchestrator holds both, the staff
+  # service only the read-only one).
+  # Not built: the CRL the workload-certificate decision asks for (no source to fetch it from has been named): a revoked certificate is
+  # refused only when it expires.
   workload:
     enabled: false
     # The TLS port of the pod and of the Service `<fullname>-api-workload`. A port of its own: not `port`, `healthPort` or `metrics.port`.
@@ -743,14 +744,31 @@ api:
     # OpenBao sets `notBefore` 30 s before the issue (its `not_before_duration` default), so a `ttl: 24h` role yields a lifetime of
     # 86 430 s, and a maximum of 86 400 would warn about every correctly issued leaf. 90 000 (25 h) is the value the guide suggests.
     # maxLeafLifetimeSecs: 90000
-    # The workloads: REQUIRED, at least one. Each `spiffeId` is the exact URI SAN (spiffe://...), once; `permissions` is any of
-    # `platform:agents.own`, `platform:agents.read.owner`, both, or empty (AD-072: the orchestrator holds both, the staff service the
-    # read-only one; anything else is refused at render and at load).
+    # The workloads (ANR-1482, AD-077): required while `identity` is the source, at least one. **Backwards-compatible**:
+    # when `identity` is absent (the default for a values file from before ANR-1482), the legacy `clients` block is read with
+    # mode `uriSan` (each `spiffeId` is the exact URI SAN, `spiffe://...`). When `identity` is set, the legacy block is
+    # ignored — see `identity` below for the new modes.
     clients: []
     #  - spiffeId: spiffe://another/ns/another-agents/sa/orchestrator
     #    permissions: [platform:agents.own, platform:agents.read.owner]
     #  - spiffeId: spiffe://another/ns/another-agents/sa/staff
     #    permissions: [platform:agents.read.owner]
+    # The workload identity (ANR-1482, AD-077): the mode the listener uses to read a certificate's SAN. **Absent by
+    # default**: the chart falls back to the legacy `clients` block above with mode `uriSan` (AD-065, AD-068). On: `mode` and
+    # `clients` are read here, the legacy block is ignored, and the chart renders `workloadClientsMode` into the
+    # configuration file. **Mode 1 (AD-077, ANR-1482) names a workload by its DNS SAN, of the shape
+    # `<serviceaccount>.<namespace>.svc`**, lower-cased; mode 2 (AD-065, AD-068) names it by its URI SAN, exactly; mode 3
+    # (AD-077) is a SPIRE SVID — reserved, not built. The chart makes no OpenBao object.
+    # identity:
+    #   # mode `dnsSan|uriSan|spiffe` (`spiffe` is reserved). The block is absent by default (no workload identity).
+    #   mode: uriSan
+    #   # The trust domain (AD-077 decision 4): a deployment value, never a constant. Required for `uriSan`.
+    #   trustDomain: ""
+    #   clients: []
+    #   #  - dnsSan: orchestrator.agents.svc
+    #   #    permissions: [platform:agents.own]
+    #   #  - spiffeId: spiffe://another/ns/another-agents/sa/orchestrator  # in mode `uriSan` only
+    #   #    permissions: [platform:agents.own]
     tls:
       # REQUIRED: a Secret of type kubernetes.io/tls (tls.crt, tls.key) the deployment makes: the server certificate the API presents, which
       # the workload checks against its own trust. Mounted at /etc/aap-api-workload/tls and re-read by the API when the file changes (30 s).

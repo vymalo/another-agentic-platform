@@ -573,6 +573,7 @@ pub mod auth;
 pub mod client_auth;
 pub mod leader;
 pub mod objects;
+pub mod workload_identity;
 
 pub use objects::{SECRET_VALUE, event_seed, sample_agent, sample_agent_using, sample_shared};
 

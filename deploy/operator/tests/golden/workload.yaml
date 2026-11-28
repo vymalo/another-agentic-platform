@@ -188,6 +188,7 @@ data:
       spiffeId: spiffe://another/ns/another-agents/sa/staff
     - permissions: []
       spiffeId: spiffe://another/ns/another-agents/sa/watcher
+    workloadClientsMode: uriSan
     workloadListener:
       certFile: /etc/aap-api-workload/tls/tls.crt
       clientCaFile: /etc/aap-api-workload/ca/ca.crt
@@ -486,7 +487,7 @@ spec:
         app.kubernetes.io/component: api
       annotations:
         # A change of the configuration rolls the pods (the file is read once, at start).
-        checksum/config: 39e713e59b51e287ecaa6274c27c86e67b6672cef90060e5ec7f82e85a91d893
+        checksum/config: c90fbdcedfc2ca86d934862c876f36c0b775d52a5002a852213c1ffac9f26b35
     spec:
       serviceAccountName: aap-operator-api
       # The API token is the API's way to the cluster.

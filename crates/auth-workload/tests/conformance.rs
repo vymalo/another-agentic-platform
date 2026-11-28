@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use aap_auth_workload::testkit::{LeafSpec, TestPki};
-use aap_auth_workload::{WorkloadAuth, WorkloadClient, WorkloadClients};
+use aap_auth_workload::{IdentityMode, WorkloadAuth, WorkloadClient, WorkloadClients};
 use aap_ports::testkit::client_auth::{Accepted, ClientAuthenticatorUnderTest};
 use aap_ports::{Certificate, ClientAuthError, ClientAuthenticator, Principal};
 
@@ -32,8 +32,10 @@ fn der(pem: &str) -> Certificate {
 /// The checked-in CA and a root minted at run time (the checked-in one has no key, so it cannot sign an intermediate).
 fn authenticator(runtime_root: &TestPki) -> WorkloadAuth {
     let clients = WorkloadClients {
+        mode: IdentityMode::UriSan,
         clients: vec![WorkloadClient {
-            spiffe_id: ORCHESTRATOR.to_owned(),
+            spiffe_id: Some(ORCHESTRATOR.to_owned()),
+            dns_san: None,
             permissions: vec!["platform:agents.own".to_owned()],
         }],
         max_leaf_lifetime_secs: None,
@@ -136,13 +138,16 @@ aap_ports::client_authenticator_conformance!(make);
 #[tokio::test]
 async fn an_identity_mapped_to_no_permissions_holds_nothing() {
     let clients = WorkloadClients {
+        mode: IdentityMode::UriSan,
         clients: vec![
             WorkloadClient {
-                spiffe_id: ORCHESTRATOR.to_owned(),
+                spiffe_id: Some(ORCHESTRATOR.to_owned()),
+                dns_san: None,
                 permissions: vec!["platform:agents.own".to_owned()],
             },
             WorkloadClient {
-                spiffe_id: NO_PERMISSIONS_IDENTITY.to_owned(),
+                spiffe_id: Some(NO_PERMISSIONS_IDENTITY.to_owned()),
+                dns_san: None,
                 permissions: Vec::new(),
             },
         ],
@@ -163,8 +168,10 @@ async fn an_identity_mapped_to_no_permissions_holds_nothing() {
 #[tokio::test]
 async fn a_leaf_longer_lived_than_the_maximum_is_still_accepted() {
     let clients = WorkloadClients {
+        mode: IdentityMode::UriSan,
         clients: vec![WorkloadClient {
-            spiffe_id: ORCHESTRATOR.to_owned(),
+            spiffe_id: Some(ORCHESTRATOR.to_owned()),
+            dns_san: None,
             permissions: vec!["platform:agents.own".to_owned()],
         }],
         max_leaf_lifetime_secs: Some(1),
@@ -182,8 +189,10 @@ async fn a_leaf_longer_lived_than_the_maximum_is_still_accepted() {
 #[tokio::test]
 async fn the_configured_bundle_decides() {
     let clients = WorkloadClients {
+        mode: IdentityMode::UriSan,
         clients: vec![WorkloadClient {
-            spiffe_id: ORCHESTRATOR.to_owned(),
+            spiffe_id: Some(ORCHESTRATOR.to_owned()),
+            dns_san: None,
             permissions: vec!["platform:agents.own".to_owned()],
         }],
         max_leaf_lifetime_secs: None,

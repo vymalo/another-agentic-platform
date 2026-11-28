@@ -9,7 +9,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 
 use aap_auth_oidc::OidcConfig;
-use aap_auth_workload::{WorkloadClient, WorkloadClients};
+use aap_auth_workload::{IdentityMode, WorkloadClient, WorkloadClients};
 use aap_forms::Defaults;
 use aap_platform_api::CorsOrigins;
 use aap_trace_otlp::OtlpSection;
@@ -75,11 +75,21 @@ pub struct ApiConfig {
     pub cors: CorsSection,
     /// What a new agent gets besides what its form sets; its `namespace` is the API's.
     pub defaults: Defaults,
-    /// The workloads the mutual-TLS listener accepts (ANR-1011): each a SPIFFE id and what it may do, of which only the two workload
-    /// permissions are grantable (`platform:agents.own` and `platform:agents.read.owner`, AD-072). Absent or empty with no
-    /// `workloadListener`: there is no such listener.
+    /// The workloads the mutual-TLS listener accepts (ANR-1011, ANR-1482, AD-077): each an identity (a
+    /// SPIFFE id in `uriSan` mode, a DNS SAN in `dnsSan`) and what it may do, of which only the two
+    /// workload permissions are grantable (`platform:agents.own` and `platform:agents.read.owner`,
+    /// AD-072). Absent or empty with no `workloadListener`: there is no such listener.
     #[serde(default)]
     pub workload_clients: Vec<WorkloadClient>,
+    /// Which identity mode the listener reads (ANR-1482, AD-077). Default: `uriSan` (the legacy
+    /// mode-2 behaviour, where the `workloadClients` list is keyed by SPIFFE id).
+    #[serde(default)]
+    pub workload_clients_mode: IdentityMode,
+    /// The trust domain (AD-077 decision 4) — a deployment value the chart names and the PKI role
+    /// uses. The binary matches a URI SAN by the full SPIFFE id and does not require it; empty by
+    /// default.
+    #[serde(default)]
+    pub workload_trust_domain: String,
     /// The mutual-TLS listener of the workloads (ANR-1011). Absent: no workload can call the API, and the person's listener is
     /// all there is.
     #[serde(default)]
@@ -257,7 +267,11 @@ impl ApiConfig {
             );
         }
         check_image_registries(self.defaults.allowed_image_registries.as_deref())?;
-        let workload = workload(self.workload_clients, self.workload_listener)?;
+        let workload = workload(
+            self.workload_clients,
+            self.workload_listener,
+            self.workload_clients_mode,
+        )?;
         let mut listeners = vec![
             ("listen", self.listen),
             ("healthListen", self.health_listen),
@@ -287,6 +301,7 @@ impl ApiConfig {
 fn workload(
     clients: Vec<WorkloadClient>,
     listener: Option<WorkloadListener>,
+    mode: IdentityMode,
 ) -> Result<Option<WorkloadSettings>> {
     let Some(listener) = listener else {
         if clients.is_empty() {
@@ -299,6 +314,7 @@ fn workload(
     // ANR-1374: the longest lifetime a presented leaf may have before the listener warns. It is the listener's, not the clients', so it
     // is carried into the block the authenticator reads.
     let clients = WorkloadClients {
+        mode,
         clients,
         max_leaf_lifetime_secs: listener.max_leaf_lifetime_secs.map(|s| s as i64),
     };

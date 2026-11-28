@@ -379,7 +379,7 @@ flowchart LR
 | `api.terminationGracePeriodSeconds`, `api.preStopSleepSeconds` | `40`, `5` | [Below](#a-pod-that-leaves) |
 | `api.ingress.enabled`, `.className`, `.host`, `.path`, `.pathType`, `.annotations`, `.tls.enabled`, `.tls.secretName` | off, none, none, `/v1`, `Prefix`, none, `true`, none | The edge's route (below). `host` is required when it is on |
 | `api.networkPolicy.enabled`, `.from`, `.apiServer`, `.dns`, `.issuer` | `true`, `[]`, `443, 6443`, `kube-dns:53`, `443` | [Below](#the-networkpolicy) |
-| `api.workload.enabled`, `.port`, `.handshakeTimeoutSecs`, `.maxHandshakesPerIp`, `.maxConnections`, `.maxLeafLifetimeSecs`, `.clients`, `.tls.secretName`, `.clientCa.configMap`, `.clientCa.key`, `.from` | off, `8443`, `5`, `8`, `256`, off, `[]`, none, none, `ca.crt`, `[]` | The mutual-TLS listener of the workloads ([below](#the-workload-listener-anr-1011)); `maxLeafLifetimeSecs` warns once about a long-lived presented leaf and never refuses (ANR-1374) |
+| `api.workload.enabled`, `.port`, `.handshakeTimeoutSecs`, `.maxHandshakesPerIp`, `.maxConnections`, `.maxLeafLifetimeSecs`, `.clients`, `.identity.{mode,trustDomain,clients}`, `.tls.secretName`, `.clientCa.configMap`, `.clientCa.key`, `.from` | off, `8443`, `5`, `8`, `256`, off, `[]`, `mode: none`, none, none, `ca.crt`, `[]` | The mutual-TLS listener of the workloads ([below](#the-workload-listener-anr-1011)); `maxLeafLifetimeSecs` warns once about a long-lived presented leaf and never refuses (ANR-1374); `identity.mode` is the workload-identity mode of AD-077 (`none|dnsSan|uriSan|spiffe`, `none` by default) |
 | `api.extraEnv`, `api.extraVolumes`, `api.extraVolumeMounts` | `[]` | The container's extra environment (a list of `EnvVar`), volumes (`Volume`) and mounts (`VolumeMount` of them): for an issuer behind a private CA or a proxy, [below](#an-issuer-behind-a-private-ca-or-a-proxy). Refused: the variables the binary no longer reads (`API_CONFIG_FILE`, `RUST_LOG`, `API_LISTEN_ADDR`, `HEALTH_ADDR`, `METRICS_ADDR`: everything is the file's, ANR-970), a volume named `config`, a mount of a volume that is not in `extraVolumes`, and any mount at or under `/etc/aap-api`, where the configuration file is |
 | `api.logLevel`, `api.resources`, `api.podAnnotations`, `api.podLabels`, `api.priorityClassName`, `api.nodeSelector`, `api.tolerations`, `api.affinity`, `api.topologySpreadConstraints` | `info`, 50m / 64Mi requested and 256Mi limit, empty | |
 
@@ -588,15 +588,35 @@ list is empty (`templates/NOTES.txt`).
 **Off by default, and then not a trace of it in any render** (the goldens are what they were). It serves **only** `/v1/owners/{owner}/agents...` (`platform:agents.own` or `platform:agents.read.owner`): every other path is a `404`.
 The person's listener (`api.port`) reads a bearer token and never a certificate; this one reads a certificate and never a token; neither falls back to the other.
 
+The **workload identity** ([AD-077](../../docs/architecture/11-decisions.md), ANR-1482) is read through a
+port: each mode reads a different SAN, and **mode 1's DNS SAN, `<serviceaccount>.<namespace>.svc`,
+names the workload by a name Kubernetes already owns**, never the CN. Three modes:
+
+| `identity.mode` | Identity | When |
+|---|---|---|
+| `uriSan` (default) | the certificate's **URI SAN** (a SPIFFE id) | mode 2, AD-065 / AD-068 |
+| `dnsSan` | the certificate's **DNS SAN**, of the shape `<sa>.<ns>.svc`, lower-cased | mode 1, AD-077 decision 3 |
+| `spiffe` | an attested SPIFFE SVID | mode 3, AD-077 — reserved, not built |
+
+The `trustDomain` is a deployment value (AD-077 decision 4) — required for `uriSan` (the SPIFFE id
+carries it), empty for `dnsSan`. The chart makes no OpenBao object; mode 1's PKI role is documented
+at [§40](../../docs/architecture/08-security.md#40-workload-identity-openbao-spiffe-and-spire).
+
 ```yaml
 api:
   workload:
     enabled: true
-    clients:                                   # REQUIRED: the certificate's exact URI SAN; only platform:agents.own and platform:agents.read.owner are grantable
+    clients:                                   # mode-2 shape (AD-065); required while `identity` is absent, the default
       - spiffeId: spiffe://another/ns/another-agents/sa/orchestrator
         permissions: [platform:agents.own, platform:agents.read.owner]
       - spiffeId: spiffe://another/ns/another-agents/sa/staff
         permissions: [platform:agents.read.owner]
+    # identity:                                # the new mode block; when present, the legacy `clients` is ignored
+    #   mode: dnsSan                            # none | dnsSan | uriSan | spiffe
+    #   trustDomain: ""                         # required for mode uriSan
+    #   clients:
+    #     - dnsSan: orchestrator.agents.svc
+    #       permissions: [platform:agents.own]
     tls:
       secretName: aap-api-workload-tls         # REQUIRED: a kubernetes.io/tls Secret you make (the chart makes none and holds no key)
     clientCa:
@@ -605,6 +625,11 @@ api:
       - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: another-agents}}
         podSelector: {matchLabels: {app.kubernetes.io/name: orchestrator}}
 ```
+
+[`tests/workload.values.yaml`](tests/workload.values.yaml) sets every value, the legacy URI-SAN
+mode; its render is the golden [`tests/golden/workload.yaml`](tests/golden/workload.yaml).
+[`tests/workload-dnssan.values.yaml`](tests/workload-dnssan.values.yaml) is the same shape in
+`dnsSan` mode.
 
 It adds a container port `workload`, a Service `<fullname>-api-workload` (the person's Service and the Ingress never name it), a NetworkPolicy ingress rule from `from` on the TLS port, the Secret
 mounted read-only at `/etc/aap-api-workload/tls` (mode 0440; the pod's `fsGroup` lets the non-root user read it) and the CA key as `/etc/aap-api-workload/ca/ca.crt`, and `workloadListener` and

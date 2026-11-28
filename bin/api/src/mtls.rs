@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::task::{Context as TaskContext, Poll};
 use std::time::{Duration, Instant};
 
-use aap_auth_workload::{WorkloadAuth, WorkloadClients};
+use aap_auth_workload::{IdentityMode, WorkloadAuth, WorkloadClients};
 use aap_platform_api::PeerCertificate;
 use aap_ports::{Certificate, ClientAuthError, ClientAuthenticator, Principal};
 use anyhow::{Context, Result, bail};
@@ -814,16 +814,19 @@ mod tests {
         let key = dir.write("tls.key", &server.key_pem);
         let ca_file = dir.write("ca.crt", &workload_pki.ca_pem());
         let clients = WorkloadClients {
+            mode: IdentityMode::UriSan,
             clients: vec![
                 WorkloadClient {
-                    spiffe_id: ORCHESTRATOR.to_owned(),
+                    spiffe_id: Some(ORCHESTRATOR.to_owned()),
+                    dns_san: None,
                     permissions: vec![
                         permission::AGENTS_OWN.to_owned(),
                         permission::AGENTS_READ_OWNER.to_owned(),
                     ],
                 },
                 WorkloadClient {
-                    spiffe_id: NOBODY.to_owned(),
+                    spiffe_id: Some(NOBODY.to_owned()),
+                    dns_san: None,
                     permissions: Vec::new(),
                 },
             ],

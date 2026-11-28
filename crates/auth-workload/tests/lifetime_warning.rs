@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use aap_auth_workload::{WorkloadAuth, WorkloadClient, WorkloadClients};
+use aap_auth_workload::{IdentityMode, WorkloadAuth, WorkloadClient, WorkloadClients};
 use aap_ports::{Certificate, ClientAuthenticator};
 use tracing_subscriber::layer::SubscriberExt;
 
@@ -57,8 +57,10 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Captured {
 
 fn authenticator(max: Option<i64>) -> WorkloadAuth {
     let clients = WorkloadClients {
+        mode: IdentityMode::UriSan,
         clients: vec![WorkloadClient {
-            spiffe_id: ORCHESTRATOR.to_owned(),
+            spiffe_id: Some(ORCHESTRATOR.to_owned()),
+            dns_san: None,
             permissions: vec!["platform:agents.own".to_owned()],
         }],
         max_leaf_lifetime_secs: max,
