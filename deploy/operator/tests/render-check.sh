@@ -2050,6 +2050,13 @@ api_hpa_null_is_off() {
   doc Deployment aap-operator-api | grep -q '^  replicas:'
 }
 check "api.autoscaling: null is off, not an error: no HPA and the Deployment keeps its replicas" api_hpa_null_is_off
+
+# ---- A null that cannot mean "off" is refused by name (ANR-1560) -------------------------------
+# A values file can delete a default with a null. These three cannot be absent, and the refusal says what is missing instead of
+# dying with a nil pointer.
+check "a null networkPolicy is refused, saying what a null would render" refused 'networkPolicy must be a map' --set-json 'networkPolicy=null'
+check "a null externalSecrets is refused, naming the Secret that would never be created" refused 'externalSecrets must be a map' --set-json 'externalSecrets=null'
+check "a null registry is refused, naming what the binary would refuse at start" refused 'registry must be a map' --set-json 'registry=null'
 check "api off: an API ServiceMonitor is neither rendered nor checked" sm_off --set api.metrics.serviceMonitor.enabled=true
 metrics_values() {
   render -f "$here/metrics.values.yaml" || return 1

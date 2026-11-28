@@ -3,6 +3,21 @@ Value checks that must stop a render, not surface as a broken rollout or a quiet
 Included from deployment.yaml, which every render has, so they always run.
 */}}
 {{- define "aap.validate" -}}
+{{- /*
+Three blocks every render reads, and what a null means for each (ANR-1560). A values file can delete a default with a null, and
+these three cannot be absent: their templates read their keys, so without the refusal the render dies with "nil pointer evaluating
+interface {}.enabled" instead of saying what is missing. The other blocks either take a null as off (api.autoscaling, tuning) or
+already refuse one by name (metering, activity, toolProbe, runPods, api.otel, api.metrics, api.networkPolicy, api.ingress).
+*/ -}}
+{{- if not (kindIs "map" .Values.networkPolicy) -}}
+{{- fail "networkPolicy must be a map (enabled, registry, metrics, apiServer): a null renders no policy at all, so a deployment that means it sets enabled: false" -}}
+{{- end -}}
+{{- if not (kindIs "map" .Values.externalSecrets) -}}
+{{- fail "externalSecrets must be a map (enabled, secretStoreRef, properties): a null renders no ExternalSecret, so the registry's token Secret is never created" -}}
+{{- end -}}
+{{- if not (kindIs "map" .Values.registry) -}}
+{{- fail "registry must be a map (token, publicUrl): a null renders a registry with no token, which the operator refuses at start" -}}
+{{- end -}}
 {{- /* The operator's ServiceMonitor. */ -}}
 {{- if not (and (kindIs "map" .Values.metrics) (kindIs "map" .Values.metrics.serviceMonitor)) -}}
 {{- fail "metrics.serviceMonitor must be a map (the defaults of values.yaml are its keys; a null removes them)" -}}
