@@ -2044,6 +2044,12 @@ check "an api.autoscaling CPU target above 100 is refused" refused_api 'api.auto
 check "an unknown api.autoscaling key is refused" refused_api 'api.autoscaling.nope is not a setting' \
   --set api.autoscaling.enabled=true --set api.autoscaling.nope=1
 check "api.autoscaling must be a map" refused_api 'api.autoscaling must be a map' --set-json 'api.autoscaling="on"'
+api_hpa_null_is_off() {
+  render -f "$here/api.values.yaml" --set-json 'api.autoscaling=null' || return 1
+  lacks '^kind: HorizontalPodAutoscaler' || return 1
+  doc Deployment aap-operator-api | grep -q '^  replicas:'
+}
+check "api.autoscaling: null is off, not an error: no HPA and the Deployment keeps its replicas" api_hpa_null_is_off
 check "api off: an API ServiceMonitor is neither rendered nor checked" sm_off --set api.metrics.serviceMonitor.enabled=true
 metrics_values() {
   render -f "$here/metrics.values.yaml" || return 1

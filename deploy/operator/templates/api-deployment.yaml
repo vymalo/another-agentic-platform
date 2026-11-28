@@ -1,6 +1,7 @@
 {{- include "aap.validate" . -}}
 {{- if .Values.api.enabled }}
 {{- $api := .Values.api }}
+{{- $as := default (dict) $api.autoscaling }}
 # The Platform API (bin/api): stateless, so more than one replica is fine. A rolling update that surges and loses no pod; the pod stays in
 # the Service for a few seconds before the signal (preStop), then the API drains for at most 25 s, inside the grace period.
 apiVersion: apps/v1
@@ -11,7 +12,7 @@ metadata:
     {{- include "aap.api.labels" . | nindent 4 }}
 spec:
   {{- /* An HPA owns the count while api.autoscaling.enabled: a rendered `replicas` is what a GitOps sync reverts. */}}
-  {{- if not $api.autoscaling.enabled }}
+  {{- if not $as.enabled }}
   replicas: {{ $api.replicas }}
   {{- end }}
   strategy:
