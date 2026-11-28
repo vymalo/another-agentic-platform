@@ -1,0 +1,50 @@
+# The Platform API with the workload listener in mode 1 (ANR-1482, AD-077, DNS SAN): mutual TLS for a
+# service that calls the owner routes with a client certificate whose identity is a DNS SAN of the shape
+# `<serviceaccount>.<namespace>.svc`. The trust domain is a deployment value. The listener's port is
+# not on this values file; the chart defaults carry it.
+watchNamespace: agents
+api:
+  enabled: true
+  config:
+    oidc:
+      issuer: https://keycloak.example.com/realms/another-agentic
+      audiences: [another-agentic]
+      rolesClaim: agentic_roles
+    defaults:
+      allowedImageRegistries: [ghcr.io]
+  networkPolicy:
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+  workload:
+    enabled: true
+    port: 9443
+    handshakeTimeoutSecs: 3
+    maxHandshakesPerIp: 4
+    maxConnections: 100
+    maxLeafLifetimeSecs: 90000
+    identity:
+      mode: dnsSan
+      trustDomain: ""
+      clients:
+        - dnsSan: orchestrator.agents.svc
+          permissions: [platform:agents.own, platform:agents.read.owner]
+        - dnsSan: staff.agents.svc
+          permissions: [platform:agents.read.owner]
+        - dnsSan: watcher.agents.svc
+    tls:
+      secretName: aap-api-workload-tls
+    clientCa:
+      configMap: aap-api-workload-ca
+      key: ca-bundle.pem
+    from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: another-agents
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: orchestrator

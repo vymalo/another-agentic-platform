@@ -29,6 +29,9 @@ pub struct LeafSpec {
     pub usages: Vec<Usage>,
     /// `notAfter` as (year, month, day).
     pub not_after: (i32, u8, u8),
+    /// The Common Name of the leaf. `None` means **no CN** at all (AD-077 decision 3: the CN
+    /// alone is refused as the identity).
+    pub cn: Option<String>,
 }
 
 /// An extended key usage.
@@ -40,24 +43,66 @@ pub enum Usage {
     Server,
 }
 
+impl Default for LeafSpec {
+    fn default() -> Self {
+        Self {
+            uris: Vec::new(),
+            hosts: Vec::new(),
+            usages: Vec::new(),
+            not_after: (2099, 1, 1),
+            cn: Some("leaf".to_owned()),
+        }
+    }
+}
+
 impl LeafSpec {
     /// A client leaf for `spiffe_id`, valid until 2099.
     pub fn client(spiffe_id: &str) -> Self {
         Self {
             uris: vec![spiffe_id.to_owned()],
-            hosts: Vec::new(),
-            usages: vec![Usage::Client],
-            not_after: (2099, 1, 1),
+            ..Self::default()
         }
     }
 
     /// A server leaf for `hosts` (names or IP addresses), valid until 2099.
     pub fn server(hosts: &[&str]) -> Self {
         Self {
-            uris: Vec::new(),
             hosts: hosts.iter().map(|h| (*h).to_owned()).collect(),
             usages: vec![Usage::Server],
-            not_after: (2099, 1, 1),
+            ..Self::default()
+        }
+    }
+
+    /// A client leaf whose only identity-bearing name is the DNS SAN `dns_san` (mode 1 of
+    /// AD-077, ANR-1482). The leaf also has the EKU of client authentication, valid until 2099.
+    pub fn dns_san_client(dns_san: &str) -> Self {
+        Self {
+            hosts: vec![dns_san.to_owned()],
+            usages: vec![Usage::Client],
+            ..Self::default()
+        }
+    }
+
+    /// A client leaf whose only identity-bearing names are the DNS SANs `dns_sans` (mode 1 of
+    /// AD-077, ANR-1482): the conformance case `two_dns_sans` reuses this to make a leaf the
+    /// adapter must refuse as `Ambiguous`.
+    pub fn multi_dns_san_client(dns_sans: &[&str]) -> Self {
+        Self {
+            hosts: dns_sans.iter().map(|s| (*s).to_owned()).collect(),
+            usages: vec![Usage::Client],
+            ..Self::default()
+        }
+    }
+
+    /// A client leaf whose only identity-bearing names are a DNS SAN and a URI SAN. Mode 1 of
+    /// AD-077 (ANR-1482) refuses this as `Ambiguous`: mode 2's URI SAN is not allowed to silently
+    /// win.
+    pub fn dns_and_uri_client(dns_san: &str, spiffe_id: &str) -> Self {
+        Self {
+            hosts: vec![dns_san.to_owned()],
+            uris: vec![spiffe_id.to_owned()],
+            usages: vec![Usage::Client],
+            ..Self::default()
         }
     }
 }
@@ -147,7 +192,14 @@ impl TestPki {
                 Usage::Server => ExtendedKeyUsagePurpose::ServerAuth,
             })
             .collect();
-        params.distinguished_name.push(DnType::CommonName, "leaf");
+        // The CN is what `x509-parser` reads of the leaf's subject; a CN of `None` means the
+        // subject carries no common name (AD-077 decision 3: the CN alone is never the identity).
+        params.distinguished_name = rcgen::DistinguishedName::new();
+        if let Some(cn) = &spec.cn {
+            params
+                .distinguished_name
+                .push(DnType::CommonName, cn.clone());
+        }
         let (y, m, d) = spec.not_after;
         params.not_after = date_time_ymd(y, m, d);
         let key = KeyPair::generate().expect("a key");

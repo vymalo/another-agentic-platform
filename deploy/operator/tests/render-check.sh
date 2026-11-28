@@ -1060,9 +1060,10 @@ check "the secretref shape renders (a Secret per agent, no policy, no Ingress)" 
 api_shapes_are_written() {
   d=$(mktemp -d) || return 1
   sh "$here/api-shapes.sh" "$d" > /dev/null 2>&1 \
-    && [ "$(find "$d" -type f | wc -l)" -eq 10 ] && [ -s "$d/golden.yaml" ] && [ -s "$d/secretref.yaml" ] && [ -s "$d/minimal.yaml" ] && [ -s "$d/runpods.yaml" ] && [ -s "$d/metrics.yaml" ] && [ -s "$d/otel.yaml" ] && [ -s "$d/otel-ratio.yaml" ] && [ -s "$d/workload.yaml" ] \
+    && [ "$(find "$d" -type f | wc -l)" -eq 11 ] && [ -s "$d/golden.yaml" ] && [ -s "$d/secretref.yaml" ] && [ -s "$d/minimal.yaml" ] && [ -s "$d/runpods.yaml" ] && [ -s "$d/metrics.yaml" ] && [ -s "$d/otel.yaml" ] && [ -s "$d/otel-ratio.yaml" ] && [ -s "$d/workload.yaml" ] && [ -s "$d/workload-dnssan.yaml" ] \
     && grep -q '^    samplerRatio: 0.05$' "$d/otel-ratio.yaml" \
     && grep -q '^workloadListener:$' "$d/workload.yaml" && ! grep -q 'workload' "$d/golden.yaml" \
+    && grep -q '^workloadClientsMode: dnsSan$' "$d/workload-dnssan.yaml" && grep -q '^- dnsSan: orchestrator.agents.svc$' "$d/workload-dnssan.yaml" \
     && grep -q '^  - standard$' "$d/runpods.yaml" && ! grep -q 'runPodSizeClasses' "$d/golden.yaml" \
     && grep -q '^listen: 0.0.0.0:8443$' "$d/full.yaml" && grep -q '^healthListen: 0.0.0.0:9091$' "$d/full.yaml" \
     && grep -q '^listen: 0.0.0.0:8080$' "$d/minimal.yaml" \
@@ -1072,7 +1073,7 @@ api_shapes_are_written() {
   rm -rf "$d"
   return "$r"
 }
-check "api: api-shapes.sh writes the file of nine shapes and one that must be refused (golden, secretref, minimal, full, runpods, metrics, otel, otel-ratio, workload; refused/clash), the full one with the ports it sets, run pods alone with size classes, metrics alone with metricsListen, the traces with a number for the ratio, the workload listener alone with workloadListener" api_shapes_are_written
+check "api: api-shapes.sh writes the file of ten shapes and one that must be refused (golden, secretref, minimal, full, runpods, metrics, otel, otel-ratio, workload, workload-dnssan; refused/clash), the full one with the ports it sets, run pods alone with size classes, metrics alone with metricsListen, the traces with a number for the ratio, the workload listener alone with workloadListener and in DNS-SAN mode with workloadClientsMode: dnsSan" api_shapes_are_written
 check "api: the shape that sets every value (tests/api-full.values.yaml) renders" renders_ok -f "$here/api-full.values.yaml"
 
 # ---- The values of the kind end-to-end of the Platform API (D7b2) ------------------------------------------------------------
@@ -2663,6 +2664,55 @@ check "api.workload refuses a mount over its directory" \
   refused "where api.workload mounts" -f "$here/workload.values.yaml" \
   --set-json 'api.extraVolumes=[{"name":"x","emptyDir":{}}]' --set-json 'api.extraVolumeMounts=[{"name":"x","mountPath":"/etc/aap-api-workload/more"}]'
 check "api.workload refuses a block that is not a map" refused "api.workload must be a map" -f "$here/api.values.yaml" --set api.workload=yes
+
+# ---- ANR-1482 (AD-077): the workload identity mode. Three modes (dnsSan, uriSan, spiffe); the identity block absent is the off state; the legacy `clients` is
+# the backwards-compatible source when `identity` is absent. Each mode refuses the wrong shape; the unknown mode is refused; the
+# off-default goldens (the rest of the test suite) don't move.
+render -f "$here/workload-dnssan.values.yaml" --show-only templates/api-configmap.yaml > "$out"
+dns_clients() { awk '/^    workloadClients:/,/^    workloadClientsMode:/' "$out"; }
+check "api.workload in mode dnsSan (AD-077, ANR-1482): the file holds workloadClientsMode: dnsSan and dnsSan entries with the right shape" \
+  has_all 'workloadClientsMode: dnsSan$' 'dnsSan: orchestrator\.agents\.svc$' 'dnsSan: staff\.agents\.svc$' 'dnsSan: watcher\.agents\.svc$' \
+  && ! grep -Eq '^      spiffeId:' "$out"
+render -f "$here/workload.values.yaml" --show-only templates/api-configmap.yaml > "$out"
+check "api.workload with the legacy clients (default): the file holds workloadClientsMode: uriSan and spiffeId entries, and no dnsSan" \
+  has_all 'workloadClientsMode: uriSan$' 'spiffeId: spiffe://another/ns/another-agents/sa/orchestrator$' \
+  && ! grep -Eq '^      dnsSan:' "$out"
+render -f "$here/api.values.yaml" --show-only templates/api-configmap.yaml > "$out"
+check "api.workload off (the default): workloadClientsMode is never written, no clients are written" \
+  lacks 'workloadClientsMode|workloadClients:'
+check "api.workload.identity.mode is refused for an unknown value" \
+  refused "api.workload.identity.mode must be dnsSan, uriSan or spiffe" \
+  -f "$here/workload-dnssan.values.yaml" --set api.workload.identity.mode=bogus
+check "api.workload.identity.mode dnsSan with a spiffeId is refused (the field is mode-conditional)" \
+  refused "api.workload.identity.clients[0].spiffeId in mode dnsSan" \
+  -f "$here/workload-dnssan.values.yaml" --set api.workload.identity.clients[0].spiffeId=spiffe://another/ns/agents/sa/orchestrator
+check "api.workload.identity.mode uriSan with a dnsSan is refused (the field is mode-conditional)" \
+  refused "api.workload.identity.clients[0].dnsSan in mode uriSan" \
+  --set api.workload.identity.mode=uriSan --set api.workload.identity.trustDomain=example \
+  --set-json 'api.workload.identity.clients=[{"dnsSan":"foo.agents.svc","permissions":["platform:agents.own"]}]' \
+  -f "$here/workload-dnssan.values.yaml"
+check "api.workload.identity.mode dnsSan with a wrong-shape dnsSan is refused (<sa>.<ns>.svc only)" \
+  refused "must be <sa>.<ns>.svc" \
+  --set-json 'api.workload.identity.clients=[{"dnsSan":"foo.agents","permissions":["platform:agents.own"]}]' \
+  -f "$here/workload-dnssan.values.yaml"
+check "api.workload.identity.mode dnsSan with a duplicate dnsSan is refused" \
+  refused "is named twice: one identity has one set of permissions" \
+  --set-json 'api.workload.identity.clients=[{"dnsSan":"a.agents.svc","permissions":["platform:agents.own"]},{"dnsSan":"a.agents.svc","permissions":["platform:agents.own"]}]' \
+  -f "$here/workload-dnssan.values.yaml"
+check "api.workload.identity.mode none is refused (the binary has no none; omit the block for off)" \
+  refused "api.workload.identity.mode must be dnsSan, uriSan or spiffe" \
+  --set api.workload.identity.mode=none --set-json 'api.workload.identity.clients=[{"dnsSan":"a.agents.svc","permissions":["platform:agents.own"]}]' \
+  -f "$here/workload-dnssan.values.yaml"
+check "api.workload.identity.mode uriSan without trustDomain is refused (the SPIFFE id carries it, AD-077 decision 4)" \
+  refused "trustDomain is required for mode uriSan" \
+  --set api.workload.identity.mode=uriSan \
+  --set-json 'api.workload.identity.clients=[{"spiffeId":"spiffe://another/ns/agents/sa/a","permissions":["platform:agents.own"]}]' \
+  -f "$here/workload-dnssan.values.yaml"
+check "api.workload.identity.mode spiffe is refused (mode 3, AD-077, is reserved)" \
+  refused "mode 3 (AD-077, SPIRE SVID) is reserved and not built" \
+  --set api.workload.identity.mode=spiffe \
+  --set-json 'api.workload.identity.clients=[]' \
+  -f "$here/workload-dnssan.values.yaml"
 render
 
 # ---- A release (AD-070): the packaged chart pins both images by the release's tag AND digest; git keeps sha-<7> -----------------

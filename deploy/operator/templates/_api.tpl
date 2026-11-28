@@ -103,9 +103,26 @@ file and the CA bundle are the mounts of api-deployment.yaml, and each header is
 {{- $_ := set $listener "maxLeafLifetimeSecs" (int .) -}}
 {{- end -}}
 {{- $_ := set $cfg "workloadListener" $listener -}}
+{{- /* ANR-1482 (AD-077): the workload identities. `identity` set: read its `mode` and `clients`. Absent (backwards compat): the
+   legacy `api.workload.clients`, all with `spiffeId`, in mode `uriSan` (AD-065/AD-068). The chart never mixes the two. */ -}}
 {{- $clients := list -}}
+{{- if hasKey $w "identity" -}}
+{{- range $c := $w.identity.clients -}}
+{{- if $c.dnsSan -}}
+{{- $clients = append $clients (dict "dnsSan" $c.dnsSan "permissions" (default (list) $c.permissions)) -}}
+{{- else -}}
+{{- $clients = append $clients (dict "spiffeId" $c.spiffeId "permissions" (default (list) $c.permissions)) -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $cfg "workloadClientsMode" $w.identity.mode -}}
+{{- if $w.identity.trustDomain -}}
+{{- $_ := set $cfg "workloadTrustDomain" $w.identity.trustDomain -}}
+{{- end -}}
+{{- else -}}
 {{- range $c := $w.clients -}}
 {{- $clients = append $clients (dict "spiffeId" $c.spiffeId "permissions" (default (list) $c.permissions)) -}}
+{{- end -}}
+{{- $_ := set $cfg "workloadClientsMode" "uriSan" -}}
 {{- end -}}
 {{- $_ := set $cfg "workloadClients" $clients -}}
 {{- end -}}

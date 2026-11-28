@@ -32,12 +32,14 @@ cors:
     - https://agents.example.com
     - tauri://localhost
 
-# The workload listener (ANR-1011, AD-068): mutual TLS, for a service that calls the API with a certificate and not a token (the
-# orchestrator). OFF unless both keys below are present, and then it is a fourth port of its own: the person's listener above reads a
+# The workload listener (ANR-1011, AD-068; ANR-1482, AD-077): mutual TLS, for a service that calls the API with a certificate and not a
+# token (the orchestrator). OFF unless both keys below are present, and then it is a fourth port of its own: the person's listener above reads a
 # bearer token and never a certificate, this one reads a certificate and never a token, and neither falls back to the other. It serves
 # ONLY the owner routes (/v1/owners/{owner}/agents...); every other path is a 404. The three files are mounted by the deployment: the
 # server certificate and key the API presents (re-read when the file changes), and the CA bundle client certificates must chain to
-# (the one trust: re-read when it changes). Each workload is its certificate's exact URI SAN, and only `platform:agents.own` and `platform:agents.read.owner` are grantable.
+# (the one trust: re-read when it changes). A workload is its certificate's SAN, and only `platform:agents.own` and `platform:agents.read.owner`
+# are grantable. `workloadClientsMode` is the mode the listener reads (default `uriSan`, mode 2 of AD-077; `dnsSan` is mode 1, AD-077
+# decision 3); `workloadTrustDomain` is required in `uriSan` (the SPIFFE id carries it).
 # A client certificate is always required: a peer with none does not complete the handshake. Both files that hold the trust are re-read
 # when they change (the server certificate and key, and the CA bundle): a renewal or a rotation needs no restart.
 # workloadListener:
@@ -49,11 +51,16 @@ cors:
 #   # leaf lives longer than this. A workload certificate should live about 24 h; leave room for the issuer's backdating (OpenBao sets
 #   # `notBefore` 30 s early, so a `ttl: 24h` role gives 86 430 s: 90 000, 25 h, is the value the guide suggests).
 #   maxLeafLifetimeSecs: 90000
+# workloadClientsMode: uriSan
+# workloadTrustDomain: another
 # workloadClients:
 #   - spiffeId: spiffe://another/ns/another-agents/sa/orchestrator
 #     permissions: [platform:agents.own, platform:agents.read.owner]
 #   - spiffeId: spiffe://another/ns/another-agents/sa/staff
 #     permissions: [platform:agents.read.owner]
+#   # in mode `dnsSan`, each entry names a DNS SAN of the shape <sa>.<ns>.svc (mode 1 of AD-077):
+#   - dnsSan: orchestrator.agents.svc
+#     permissions: [platform:agents.own]
 
 # What every new agent gets besides what its form sets (§60a, "Deployment defaults"); shown read-only on each form
 # (GET /v1/info). `namespace` is the one namespace the API reads and writes.

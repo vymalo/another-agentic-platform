@@ -1076,8 +1076,9 @@ compares it with the `iss` of a token; the JWKS URL (.query true) may have them.
 {{- end -}}
 
 {{/*
-api.workload (ANR-1011): what the chart can refuse of the mutual-TLS listener, and what the binary refuses at start all the same (a
-SPIFFE id that is not one, a permission that is neither platform:agents.own nor platform:agents.read.owner, a clash of ports). Off, nothing is checked and nothing is rendered.
+api.workload (ANR-1011, AD-068; ANR-1482, AD-077): what the chart can refuse of the mutual-TLS listener, and what the binary refuses at
+start all the same (a SPIFFE id that is not one, a permission that is neither platform:agents.own nor platform:agents.read.owner,
+a clash of ports, an identity-mode that is not one). Off, nothing is checked and nothing is rendered.
 */}}
 {{- define "aap.api.workload.validate" -}}
 {{- $api := .Values.api -}}
@@ -1087,8 +1088,8 @@ SPIFFE id that is not one, a permission that is neither platform:agents.own nor 
 {{- if include "aap.api.workloadEnabled" . -}}
 {{- $w := $api.workload -}}
 {{- range $k, $v := $w -}}
-{{- if not (has $k (list "enabled" "port" "handshakeTimeoutSecs" "maxHandshakesPerIp" "maxConnections" "maxLeafLifetimeSecs" "clients" "tls" "clientCa" "from")) -}}
-{{- fail (printf "api.workload.%s is not a setting: enabled, port, handshakeTimeoutSecs, maxHandshakesPerIp, maxConnections, maxLeafLifetimeSecs, clients, tls, clientCa or from" $k) -}}
+{{- if not (has $k (list "enabled" "port" "handshakeTimeoutSecs" "maxHandshakesPerIp" "maxConnections" "maxLeafLifetimeSecs" "clients" "identity" "tls" "clientCa" "from")) -}}
+{{- fail (printf "api.workload.%s is not a setting: enabled, port, handshakeTimeoutSecs, maxHandshakesPerIp, maxConnections, maxLeafLifetimeSecs, clients, identity, tls, clientCa or from" $k) -}}
 {{- end -}}
 {{- end -}}
 {{- if not (include "aap.isPort" $w.port) -}}
@@ -1110,11 +1111,17 @@ SPIFFE id that is not one, a permission that is neither platform:agents.own nor 
 {{- fail (printf "api.workload.%s must be a whole number from 1 to %d, got %v" (index $b 0) (int (index $b 1)) $v) -}}
 {{- end -}}
 {{- end -}}
-{{- if not (and (kindIs "slice" $w.clients) $w.clients) -}}
-{{- fail "api.workload.clients is required while api.workload.enabled: at least one workload ({spiffeId, permissions}); a listener that accepts no one is a mistake" -}}
+{{- /* The legacy `clients` (URI SAN mode, AD-065). Always a list; the `identity` block is the alternative. With
+   `identity` absent, the legacy `clients` is required (one entry at least). With `identity` set, the legacy
+   block is ignored (its shape is `spiffeId`, which is the wrong shape for `dnsSan`). */ -}}
+{{- if not (or (kindIs "slice" $w.clients) (kindIs "invalid" $w.clients)) -}}
+{{- fail "api.workload.clients must be a list" -}}
+{{- end -}}
+{{- if and (not (hasKey $w "identity")) (hasKey $w "clients") (or (kindIs "invalid" $w.clients) (eq (len $w.clients) 0)) -}}
+{{- fail "api.workload.clients is required while api.workload.enabled and api.workload.identity is absent: at least one workload ({spiffeId, permissions})" -}}
 {{- end -}}
 {{- $seen := dict -}}
-{{- range $i, $c := $w.clients -}}
+{{- range $i, $c := (default (list) $w.clients) -}}
 {{- if not (kindIs "map" $c) -}}
 {{- fail (printf "api.workload.clients[%d] must be a map with spiffeId and permissions" $i) -}}
 {{- end -}}
@@ -1136,6 +1143,77 @@ SPIFFE id that is not one, a permission that is neither platform:agents.own nor 
 {{- range $p := (default (list) $c.permissions) -}}
 {{- if not (has (toString $p) (list "platform:agents.own" "platform:agents.read.owner")) -}}
 {{- fail (printf "api.workload.clients[%d].permissions names %q, which a workload certificate may not carry: only platform:agents.own and platform:agents.read.owner are grantable this way" $i (toString $p)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- /* The identity block (ANR-1482, AD-077): the mode the listener reads a certificate's SAN with. Absent, the legacy `clients`
+   above stands with mode `uriSan`. */ -}}
+{{- if hasKey $w "identity" -}}
+{{- if not (kindIs "map" $w.identity) -}}
+{{- fail "api.workload.identity must be a map (mode, trustDomain, clients)" -}}
+{{- end -}}
+{{- range $k, $_ := $w.identity -}}
+{{- if not (has $k (list "mode" "trustDomain" "clients")) -}}
+{{- fail (printf "api.workload.identity.%s is not a setting: mode, trustDomain or clients" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (has (toString $w.identity.mode) (list "dnsSan" "uriSan" "spiffe")) -}}
+{{- fail (printf "api.workload.identity.mode must be dnsSan, uriSan or spiffe, got %q (omit the identity block for no workload identity)" (toString $w.identity.mode)) -}}
+{{- end -}}
+{{- if eq (toString $w.identity.mode) "spiffe" -}}
+{{- fail "api.workload.identity.mode is spiffe: mode 3 (AD-077, SPIRE SVID) is reserved and not built" -}}
+{{- end -}}
+{{- /* trustDomain is required for `uriSan` (the trust domain lives in the SPIFFE id). Empty for `none` and `dnsSan`. */ -}}
+{{- if and (eq (toString $w.identity.mode) "uriSan") (eq (trim (toString (default "" $w.identity.trustDomain))) "") -}}
+{{- fail "api.workload.identity.trustDomain is required for mode uriSan: the SPIFFE id carries the trust domain (AD-077 decision 4)" -}}
+{{- end -}}
+{{- /* The shape of each entry depends on the mode. */ -}}
+{{- if not (or (kindIs "slice" $w.identity.clients) (kindIs "invalid" $w.identity.clients)) -}}
+{{- fail "api.workload.identity.clients must be a list" -}}
+{{- end -}}
+{{- if or (kindIs "invalid" $w.identity.clients) (eq (len (default (list) $w.identity.clients)) 0) -}}
+{{- fail "api.workload.identity.clients is required: at least one workload (dnsSan or spiffeId by mode)" -}}
+{{- end -}}
+{{- $seen := dict -}}
+{{- range $i, $c := (default (list) $w.identity.clients) -}}
+{{- if not (kindIs "map" $c) -}}
+{{- fail (printf "api.workload.identity.clients[%d] must be a map with dnsSan or spiffeId and permissions" $i) -}}
+{{- end -}}
+{{- range $k, $v := $c -}}
+{{- if not (has $k (list "dnsSan" "spiffeId" "permissions")) -}}
+{{- fail (printf "api.workload.identity.clients[%d].%s is not a setting: dnsSan, spiffeId or permissions" $i $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if eq (toString $w.identity.mode) "dnsSan" -}}
+{{- if not (and (kindIs "string" $c.dnsSan) (regexMatch `^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?\.svc$` $c.dnsSan)) -}}
+{{- fail (printf "api.workload.identity.clients[%d].dnsSan must be <sa>.<ns>.svc, lower-cased (mode 1, AD-077 decision 3), got %q" $i (toString $c.dnsSan)) -}}
+{{- end -}}
+{{- if $c.spiffeId -}}
+{{- fail (printf "api.workload.identity.clients[%d].spiffeId in mode dnsSan: a DNS SAN is the identity (AD-077, mode 1)" $i) -}}
+{{- end -}}
+{{- if hasKey $seen $c.dnsSan -}}
+{{- fail (printf "api.workload.identity.clients[%d].dnsSan %s is named twice: one identity has one set of permissions" $i $c.dnsSan) -}}
+{{- end -}}
+{{- $_ := set $seen $c.dnsSan true -}}
+{{- else -}}
+{{- if $c.dnsSan -}}
+{{- fail (printf "api.workload.identity.clients[%d].dnsSan in mode uriSan: a URI SAN is the identity (AD-077, mode 2)" $i) -}}
+{{- end -}}
+{{- if not (and (kindIs "string" $c.spiffeId) (regexMatch `^spiffe://[^[:space:]/]+(/[^[:space:]]*)?$` $c.spiffeId)) -}}
+{{- fail (printf "api.workload.identity.clients[%d].spiffeId must be the certificate's exact URI SAN, spiffe://<trust domain>/<path> with no spaces, got %q" $i (toString $c.spiffeId)) -}}
+{{- end -}}
+{{- if hasKey $seen $c.spiffeId -}}
+{{- fail (printf "api.workload.identity.clients[%d].spiffeId %s is named twice" $i $c.spiffeId) -}}
+{{- end -}}
+{{- $_ := set $seen $c.spiffeId true -}}
+{{- end -}}
+{{- if not (or (kindIs "slice" $c.permissions) (kindIs "invalid" $c.permissions)) -}}
+{{- fail (printf "api.workload.identity.clients[%d].permissions must be a list" $i) -}}
+{{- end -}}
+{{- range $p := (default (list) $c.permissions) -}}
+{{- if not (has (toString $p) (list "platform:agents.own" "platform:agents.read.owner")) -}}
+{{- fail (printf "api.workload.identity.clients[%d].permissions names %q, which a workload certificate may not carry: only platform:agents.own and platform:agents.read.owner are grantable this way" $i (toString $p)) -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

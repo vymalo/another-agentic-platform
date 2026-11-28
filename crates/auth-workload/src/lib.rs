@@ -1,24 +1,35 @@
 //! `aap-auth-workload`: the Platform API's [`ClientAuthenticator`] for a workload certificate
-//! (AD-065, ANR-1010).
+//! (AD-065, ANR-1010; ANR-1482, AD-077).
 //!
-//! The orchestrator calls the Platform API over mutual TLS with a leaf from the OpenBao PKI, under a role
-//! of its own (`platform-caller`), and the Platform API maps that leaf's **exact URI SAN** (its SPIFFE id)
-//! to a fixed set of permissions. Nothing of the person's roles claim is involved, and a person's token
-//! can never carry what this grants.
+//! The orchestrator calls the Platform API over mutual TLS with a leaf from the OpenBao PKI, under
+//! a role of its own (`platform-caller`). The leaf's **identity** is read through the
+//! [`WorkloadIdentity`] port (AD-077 decision 5): three modes, three adapters behind it, no mode
+//! in any signature.
 //!
-//! What it checks, in this order, each with its own word ([`InvalidCertificate`]):
+//! - **Mode 1 (DNS SAN, AD-077, ANR-1482).** A workload is named by **exactly one DNS SAN** of
+//!   the shape `<serviceaccount>.<namespace>.svc`, lower-cased. The CN is **never** the identity
+//!   (AD-077 decision 3).
+//! - **Mode 2 (URI SAN, AD-065, AD-068).** The certificate's URI SAN, exactly. The original
+//!   `ClientAuthenticator` reads it inline; an adapter behind `WorkloadIdentity` would be the
+//!   future ANR-1482 follow-up, so the inline code is left alone.
+//! - **Mode 3 (SPIRE SVID).** A future adapter. Not built.
+//!
+//! What the `ClientAuthenticator` checks, in this order, each with its own word
+//! ([`InvalidCertificate`]):
 //!
 //! 1. the certificate parses (`Malformed`);
 //! 2. it chains to **the configured CA bundle** (`BadChain`);
 //! 3. its extended key usage names **client authentication** (`WrongUse`);
 //! 4. it is inside its validity window (`Expired`);
-//! 5. it carries a URI SAN (`NoIdentity`), and the configuration names that exact URI (`UnknownIdentity`).
+//! 5. it carries an identity the [`WorkloadIdentity`] adapter accepts: `NoIdentity` (no usable
+//!    SAN, or one that is not the shape the adapter expects), `UnknownIdentity` (one SAN the
+//!    table does not name) or `Ambiguous` (multiple SANs).
 //!
-//! **Only `platform:agents.own` and `platform:agents.read.owner` are grantable this way** (AD-072: the
-//! orchestrator holds both, the staff service the read-only one), and a permission outside that set is
-//! refused when the configuration is loaded, not when a request arrives. A certificate for another use is never
-//! accepted for this one: the extended key usage is checked, so the prompt-signing leaf of the same PKI
-//! cannot call the Platform API.
+//! **Only `platform:agents.own` and `platform:agents.read.owner` are grantable this way** (AD-072:
+//! the orchestrator holds both, the staff service the read-only one), and a permission outside
+//! that set is refused when the configuration is loaded, not when a request arrives. A
+//! certificate for another use is never accepted for this one: the extended key usage is checked,
+//! so the prompt-signing leaf of the same PKI cannot call the Platform API.
 //!
 //! No type of this crate holds a key, a token or a certificate's bytes in a printable form: a
 //! [`Certificate`]'s `Debug` says how long it is, and every error is a closed word.
@@ -28,15 +39,19 @@
 #[cfg(feature = "testkit")]
 pub mod testkit;
 
+mod dns_san;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use aap_ports::{
-    Certificate, ClientAuthError, ClientAuthenticator, InvalidCertificate, MAX_INTERMEDIATES,
-    Principal,
+    Certificate, ClientAuthError, ClientAuthenticator, IdentityError, InvalidCertificate,
+    MAX_INTERMEDIATES, Principal, WorkloadIdentity,
 };
 use rustls_pki_types::{CertificateDer, TrustAnchor, UnixTime};
 use serde::Deserialize;
 use x509_parser::prelude::{FromDer, GeneralName, X509Certificate};
+
+pub use dns_san::DnsSanIdentity;
 
 /// The permissions a workload certificate may carry (AD-065; AD-072 adds the read-only owner permission).
 ///
@@ -44,11 +59,35 @@ use x509_parser::prelude::{FromDer, GeneralName, X509Certificate};
 /// else is grantable this way, whatever the configuration says.
 pub const GRANTABLE: &[&str] = &["platform:agents.own", "platform:agents.read.owner"];
 
+/// Which identity mode the workload listener accepts (AD-077, ANR-1482).
+///
+/// `uriSan` is the **default**: the certificate's exact URI SAN, a SPIFFE id, is the workload's
+/// name. `dnsSan` is mode 1 (AD-077 decision 3): the certificate's DNS SAN, of the shape
+/// `<serviceaccount>.<namespace>.svc`, is the workload's name. `spiffe` is reserved for mode 3
+/// (SPIRE SVID); not built.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IdentityMode {
+    /// Mode 2 (AD-065, AD-068): the certificate's URI SAN. **The default**, for backward
+    /// compatibility with mode-2 configurations.
+    #[default]
+    UriSan,
+    /// Mode 1 (AD-077, ANR-1482): the certificate's DNS SAN, exactly one, `<sa>.<ns>.svc`,
+    /// lower-cased.
+    DnsSan,
+    /// Mode 3 (AD-077): an attested SPIFFE SVID. Reserved; not built.
+    Spiffe,
+}
+
 /// The `workloadClients` block of the Platform API's configuration file.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkloadClients {
-    /// The identities the workload listener accepts, each with what it may do.
+    /// The identity mode (AD-077): how the certificate names the workload. Default: `uriSan`.
+    #[serde(default)]
+    pub mode: IdentityMode,
+    /// The identities the workload listener accepts, each with what it may do. The shape of an
+    /// entry depends on the mode: `spiffeId` in `uriSan`, `dnsSan` in `dnsSan`.
     #[serde(default)]
     pub clients: Vec<WorkloadClient>,
     /// The longest lifetime a presented leaf may have before the listener warns, in seconds (`workloadListener.maxLeafLifetimeSecs`).
@@ -58,12 +97,20 @@ pub struct WorkloadClients {
     pub max_leaf_lifetime_secs: Option<i64>,
 }
 
-/// One workload the listener accepts.
+/// One workload the listener accepts. The identity field is mode-dependent: `spiffeId` in
+/// `uriSan` (mode 2), `dnsSan` in `dnsSan` (mode 1). A wrong-mode field is refused at load.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkloadClient {
-    /// The certificate's URI SAN, exactly: `spiffe://another/ns/<ns>/sa/<sa>`.
-    pub spiffe_id: String,
+    /// The certificate's URI SAN, exactly: `spiffe://another/ns/<ns>/sa/<sa>`. Required in
+    /// `uriSan` mode; **absent** in `dnsSan` mode (AD-077: the CN is free text, the DNS SAN is a
+    /// name Kubernetes already owns).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spiffe_id: Option<String>,
+    /// The certificate's DNS SAN, exactly: `<sa>.<ns>.svc`, lower-cased. Required in `dnsSan`
+    /// mode; absent in `uriSan` mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dns_san: Option<String>,
     /// What it may do. Only [`GRANTABLE`] is accepted.
     #[serde(default)]
     pub permissions: Vec<String>,
@@ -72,11 +119,37 @@ pub struct WorkloadClient {
 /// Why a `workloadClients` block is not usable. Each names its entry, never a value of the certificate.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    /// An entry names no identity.
+    /// An entry in `uriSan` mode names no SPIFFE id.
     #[error(
-        "workloadClients.clients[{index}].spiffeId is empty: a certificate is known by its URI SAN"
+        "workloadClients.clients[{index}] is missing spiffeId in mode uriSan: a certificate is known by its URI SAN"
     )]
-    EmptyIdentity {
+    EmptySpiffeId {
+        /// The entry's position.
+        index: usize,
+    },
+    /// An entry in `dnsSan` mode names no DNS SAN.
+    #[error(
+        "workloadClients.clients[{index}] is missing dnsSan in mode dnsSan: a certificate is known by its DNS SAN (<sa>.<ns>.svc)"
+    )]
+    EmptyDnsSan {
+        /// The entry's position.
+        index: usize,
+    },
+    /// An entry in `uriSan` mode also names a DNS SAN: the field is mode-conditional and the
+    /// mode is `uriSan`, so the DNS SAN is a mistake and not a hint.
+    #[error(
+        "workloadClients.clients[{index}] names dnsSan in mode uriSan: a URI SAN is the identity (AD-077, mode 2)"
+    )]
+    SpiffeIdRequired {
+        /// The entry's position.
+        index: usize,
+    },
+    /// An entry in `dnsSan` mode also names a SPIFFE id: the field is mode-conditional and the
+    /// mode is `dnsSan`.
+    #[error(
+        "workloadClients.clients[{index}] names spiffeId in mode dnsSan: a DNS SAN is the identity (AD-077, mode 1)"
+    )]
+    DnsSanRequired {
         /// The entry's position.
         index: usize,
     },
@@ -90,13 +163,25 @@ pub enum ConfigError {
         /// The value, which is a name and not a secret.
         spiffe_id: String,
     },
+    /// An entry's DNS SAN is not `<sa>.<ns>.svc`, lower-cased: a DNS label, a DNS label, `svc`.
+    #[error(
+        "workloadClients.clients[{index}].dnsSan {dns_san:?} is not the shape <sa>.<ns>.svc (AD-077, mode 1)"
+    )]
+    NotADnsIdentity {
+        /// The entry's position.
+        index: usize,
+        /// The value, which is a name and not a secret.
+        dns_san: String,
+    },
     /// The same identity is named twice: one identity has one set of permissions.
-    #[error("workloadClients.clients[{index}].spiffeId {spiffe_id:?} is named twice")]
+    #[error("workloadClients.clients[{index}].{field} {identity:?} is named twice")]
     Duplicate {
         /// The entry's position.
         index: usize,
+        /// Which field was duplicated (`spiffeId` or `dnsSan`).
+        field: &'static str,
         /// The identity.
-        spiffe_id: String,
+        identity: String,
     },
     /// A permission a workload may not carry.
     #[error(
@@ -118,20 +203,56 @@ impl WorkloadClients {
     ///
     /// # Errors
     ///
-    /// [`ConfigError::EmptyIdentity`], [`ConfigError::Duplicate`] or [`ConfigError::NotGrantable`].
+    /// [`ConfigError::EmptySpiffeId`], [`ConfigError::EmptyDnsSan`], [`ConfigError::Duplicate`],
+    /// [`ConfigError::NotGrantable`], [`ConfigError::NotAnIdentity`], [`ConfigError::NotADnsIdentity`].
     pub fn table(&self) -> Result<BTreeMap<String, BTreeSet<String>>, ConfigError> {
         let mut table: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for (index, client) in self.clients.iter().enumerate() {
-            let identity = client.spiffe_id.trim();
-            if identity.is_empty() {
-                return Err(ConfigError::EmptyIdentity { index });
-            }
-            if !identity.starts_with("spiffe://") {
-                return Err(ConfigError::NotAnIdentity {
-                    index,
-                    spiffe_id: identity.to_owned(),
-                });
-            }
+            let identity = match self.mode {
+                IdentityMode::UriSan => match client.spiffe_id.as_deref().map(str::trim) {
+                    Some(s) if !s.is_empty() => {
+                        if client.dns_san.is_some() {
+                            return Err(ConfigError::SpiffeIdRequired { index });
+                        }
+                        if !s.starts_with("spiffe://") {
+                            return Err(ConfigError::NotAnIdentity {
+                                index,
+                                spiffe_id: s.to_owned(),
+                            });
+                        }
+                        s.to_owned()
+                    }
+                    _ => return Err(ConfigError::EmptySpiffeId { index }),
+                },
+                IdentityMode::DnsSan => match client.dns_san.as_deref().map(str::trim) {
+                    Some(s) if !s.is_empty() => {
+                        if client.spiffe_id.is_some() {
+                            return Err(ConfigError::DnsSanRequired { index });
+                        }
+                        // The configuration is loaded before the adapter is built: the same shape
+                        // check runs there. A workload's identity is the lower-cased form.
+                        let lowered = s.to_ascii_lowercase();
+                        let parts: Vec<&str> = lowered.split('.').collect();
+                        if parts.len() != 3
+                            || parts[2] != "svc"
+                            || parts.iter().any(|p| !is_dns_label(p))
+                        {
+                            return Err(ConfigError::NotADnsIdentity {
+                                index,
+                                dns_san: s.to_owned(),
+                            });
+                        }
+                        lowered
+                    }
+                    _ => return Err(ConfigError::EmptyDnsSan { index }),
+                },
+                IdentityMode::Spiffe => {
+                    return Err(ConfigError::Bundle(
+                        "identity mode `spiffe` is reserved (AD-077 mode 3, SPIRE SVID); not built"
+                            .to_owned(),
+                    ));
+                }
+            };
             let mut permissions = BTreeSet::new();
             for permission in &client.permissions {
                 let permission = permission.trim();
@@ -143,10 +264,16 @@ impl WorkloadClients {
                 }
                 permissions.insert(permission.to_owned());
             }
+            let field = match self.mode {
+                IdentityMode::UriSan => "spiffeId",
+                IdentityMode::DnsSan => "dnsSan",
+                IdentityMode::Spiffe => unreachable!(),
+            };
             if table.insert(identity.to_owned(), permissions).is_some() {
                 return Err(ConfigError::Duplicate {
                     index,
-                    spiffe_id: identity.to_owned(),
+                    field,
+                    identity: identity.to_owned(),
                 });
             }
         }
@@ -154,11 +281,52 @@ impl WorkloadClients {
     }
 }
 
-/// The [`ClientAuthenticator`] of the workload listener: one CA bundle, and the exact identities the
-/// configuration names.
+/// A DNS label is one of `[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?`: lower-case letters, digits and
+/// `-`, starting and ending with a letter or a digit, at most 63 characters. The check is what
+/// RFC 1123 says a Kubernetes name is.
+fn is_dns_label(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 63
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && s.bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        && s.bytes()
+            .last()
+            .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+/// The identity adapter the configuration's mode chose (AD-077, ANR-1482). An enum, not a
+/// `dyn WorkloadIdentity`: the trait's `identify` returns `impl Future`, which is not dyn-compatible,
+/// and the mode is a closed set anyway.
+enum Identity {
+    UriSan(UriSanIdentity),
+    DnsSan(DnsSanIdentity),
+}
+
+impl WorkloadIdentity for Identity {
+    fn identify(
+        &self,
+        certificate: &Certificate,
+    ) -> impl std::future::Future<Output = Result<Principal, IdentityError>> + Send {
+        async move {
+            match self {
+                Self::UriSan(adapter) => adapter.identify(certificate).await,
+                Self::DnsSan(adapter) => adapter.identify(certificate).await,
+            }
+        }
+    }
+}
+
+/// The [`ClientAuthenticator`] of the workload listener: one CA bundle, and the [`WorkloadIdentity`]
+/// adapter the configuration's mode names (AD-077, ANR-1482).
 pub struct WorkloadAuth {
     anchors: Vec<TrustAnchor<'static>>,
-    identities: BTreeMap<String, BTreeSet<String>>,
+    identity: Identity,
+    /// The identities the configuration names, kept here for [`identities`](Self::identities) so
+    /// the mode-1 (DNS SAN) and mode-2 (URI SAN) tables are both enumerable without a downcast.
+    identity_table: BTreeMap<String, BTreeSet<String>>,
     max_leaf_lifetime_secs: Option<i64>,
 }
 
@@ -167,7 +335,7 @@ impl std::fmt::Debug for WorkloadAuth {
         // Never the bundle's bytes or the identities' permissions: the shape only.
         f.debug_struct("WorkloadAuth")
             .field("anchors", &self.anchors.len())
-            .field("identities", &self.identities.len())
+            .field("identities", &self.identity_table.len())
             .field("max_leaf_lifetime_secs", &self.max_leaf_lifetime_secs)
             .finish()
     }
@@ -218,16 +386,40 @@ impl WorkloadAuth {
             })?;
             anchors.push(anchor.to_owned());
         }
+        let table = clients.table()?;
+        // The identity port is mode-specific. Mode 1 reads DNS SANs; mode 2 reads URI SANs
+        // (URI SAN mode keeps the legacy inline logic: a future ANR-1482 follow-up would
+        // wrap it behind the port, too).
+        let identity = match clients.mode {
+            IdentityMode::UriSan => Identity::UriSan(UriSanIdentity::new(table.clone())),
+            IdentityMode::DnsSan => Identity::DnsSan(DnsSanIdentity::new(table.clone())),
+            IdentityMode::Spiffe => {
+                return Err(ConfigError::Bundle(
+                    "identity mode `spiffe` is reserved (AD-077 mode 3, SPIRE SVID); not built"
+                        .to_owned(),
+                ));
+            }
+        };
         Ok(Self {
             anchors,
-            identities: clients.table()?,
+            identity,
+            identity_table: table,
             max_leaf_lifetime_secs: clients.max_leaf_lifetime_secs,
         })
     }
 
     /// The identities this authenticator accepts, in byte order.
-    pub fn identities(&self) -> &BTreeMap<String, BTreeSet<String>> {
-        &self.identities
+    ///
+    /// - In `uriSan` mode: the SPIFFE ids the configuration names.
+    /// - In `dnsSan` mode: the DNS SANs the configuration names.
+    /// - In `spiffe` mode: empty (mode 3 is reserved; not built).
+    pub fn identities(&self) -> Vec<&str> {
+        // Both modes keep the table beside the adapter, so the identities are enumerable without
+        // a downcast from the enum.
+        self.identity_table
+            .iter()
+            .map(|(k, _)| k.as_str())
+            .collect()
     }
 }
 
@@ -280,7 +472,58 @@ impl ClientAuthenticator for WorkloadAuth {
             return Err(invalid(InvalidCertificate::WrongUse));
         }
 
-        // 5. It names exactly one workload, and the configuration names that exact URI.
+        // 5. The identity port picks the workload out of the certificate (AD-077, ANR-1482).
+        let principal = self
+            .identity
+            .identify(certificate)
+            .await
+            .map_err(map_identity_error)?;
+        // A workload certificate should be short-lived: its lifetime is the revocation story (ANR-1374, AD-068's amendment). A longer
+        // one is warned about **once**, with its length and never the identity, and is still accepted: the lifetime is the issuer's, and
+        // refusing would break a working deployment whose PKI is not this one's. It is checked here, after every refusal, so a leaf the
+        // listener turns away cannot spend the one warning on a certificate nobody is using.
+        if let Some(max) = self.max_leaf_lifetime_secs {
+            let lifetime = leaf_lifetime_secs(&parsed);
+            if too_long(lifetime, max) {
+                warn_once(lifetime, max);
+            }
+        }
+        Ok(principal)
+    }
+}
+
+/// The [`WorkloadIdentity`] adapter for mode 2 (uriSan): the certificate's **exact** URI SAN,
+/// mapped to a fixed set of permissions.
+///
+/// The legacy inline URI-SAN logic of AD-065/AD-068, kept here so the rest of the crate stays
+/// unchanged and a future ANR-1482 follow-up can move the adapter behind the port, too.
+struct UriSanIdentity {
+    table: BTreeMap<String, Box<[String]>>,
+}
+
+impl std::fmt::Debug for UriSanIdentity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UriSanIdentity")
+            .field("entries", &self.table.len())
+            .finish()
+    }
+}
+
+impl UriSanIdentity {
+    fn new(table: BTreeMap<String, BTreeSet<String>>) -> Self {
+        Self {
+            table: table
+                .into_iter()
+                .map(|(k, v)| (k, v.into_iter().collect()))
+                .collect(),
+        }
+    }
+}
+
+impl WorkloadIdentity for UriSanIdentity {
+    async fn identify(&self, certificate: &Certificate) -> Result<Principal, IdentityError> {
+        let (_, parsed) = X509Certificate::from_der(certificate.as_der())
+            .map_err(|_| IdentityError::Malformed)?;
         let uris: Vec<&str> = parsed
             .subject_alternative_name()
             .ok()
@@ -298,26 +541,36 @@ impl ClientAuthenticator for WorkloadAuth {
             })
             .unwrap_or_default();
         let identity = match uris.as_slice() {
-            [] => return Err(invalid(InvalidCertificate::NoIdentity)),
+            [] => return Err(IdentityError::NoIdentity),
             // More than one URI SAN is ambiguous, and the set has no separate word for that.
-            [_first, _second, ..] => return Err(invalid(InvalidCertificate::UnknownIdentity)),
+            [_first, _second, ..] => return Err(IdentityError::Ambiguous),
             [only] => *only,
         };
         let permissions = self
-            .identities
+            .table
             .get(identity)
-            .ok_or_else(|| invalid(InvalidCertificate::UnknownIdentity))?;
-        // A workload certificate should be short-lived: its lifetime is the revocation story (ANR-1374, AD-068's amendment). A longer
-        // one is warned about **once**, with its length and never the identity, and is still accepted: the lifetime is the issuer's, and
-        // refusing would break a working deployment whose PKI is not this one's. It is checked here, after every refusal, so a leaf the
-        // listener turns away cannot spend the one warning on a certificate nobody is using.
-        if let Some(max) = self.max_leaf_lifetime_secs {
-            let lifetime = leaf_lifetime_secs(&parsed);
-            if too_long(lifetime, max) {
-                warn_once(lifetime, max);
-            }
-        }
+            .ok_or(IdentityError::UnknownIdentity)?;
         Ok(Principal::new(identity, permissions.iter().cloned()))
+    }
+}
+
+/// Map an [`IdentityError`] to the closed [`InvalidCertificate`] set the
+/// [`ClientAuthenticator`] answers. Mode 2's `Ambiguous` (two URI SANs) and mode 1's
+/// `Ambiguous` (two DNS SANs, or DNS + URI) both fall under `UnknownIdentity`: the set has no
+/// separate word for "ambiguous" — the identity is unknown because there is more than one.
+fn map_identity_error(err: IdentityError) -> ClientAuthError {
+    match err {
+        IdentityError::Malformed => invalid(InvalidCertificate::Malformed),
+        IdentityError::NoIdentity => invalid(InvalidCertificate::NoIdentity),
+        IdentityError::Ambiguous | IdentityError::UnknownIdentity => {
+            invalid(InvalidCertificate::UnknownIdentity)
+        }
+        IdentityError::Unavailable => {
+            // The identity table is local state, not a network call: `Unavailable` is reserved for
+            // adapters that fetch their trust. Surface as `Malformed` so the listener answers 401,
+            // not 503, which would be misleading here.
+            invalid(InvalidCertificate::Malformed)
+        }
     }
 }
 
