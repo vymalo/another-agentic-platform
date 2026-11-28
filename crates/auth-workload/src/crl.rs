@@ -198,9 +198,9 @@ impl CrlStore {
                     trusted.subject.as_slice() == issuer || sequence_der(&trusted.subject) == issuer
                 })
                 .ok_or(CrlRejected::Issuer)?;
-            let (_, spki) =
-                x509_parser::x509::SubjectPublicKeyInfo::from_der(&sequence_der(&trusted.spki))
-                    .map_err(|_| CrlRejected::Malformed)?;
+            let spki_der = sequence_der(&trusted.spki);
+            let (_, spki) = x509_parser::x509::SubjectPublicKeyInfo::from_der(&spki_der)
+                .map_err(|_| CrlRejected::Malformed)?;
             crl.verify_signature(&spki)
                 .map_err(|_| CrlRejected::Signature)?;
         }
