@@ -812,6 +812,22 @@ Decisions: **(1) OpenBao is the vault and the issuer.** Workload certificates co
 
 *Not decided here:* whether the trace exporter should grow a metrics sidecar (K5 stays a trace exporter only, AD-069); whether the meter adapter's `StatsSnapshot` (`aap-usage-otlp`) belongs on a third listener — it is appended to the operator's `/metrics` today. Both are open; neither is this slice.
 
+#### AD-079 — Logs are read by a collector, not exported by the platform
+
+*(2026-11-28, ANR-1521 (the logs half of ANR-1171); the implementer's, **for the owner to confirm**.)* ANR-1171 asked for "complete OTel (metrics and logs beside K5's traces)". The metrics half is AD-078's scrape. The logs half: **the platform ships no logs exporter. The binaries log to their container's log stream, and a collector's `filelog` receiver reads it and exports OTLP.**
+
+**The single path.** Each binary writes one text line per event to stderr with `tracing_subscriber::fmt()`, filtered by the `log.filter` of its configuration file (`info` when absent); neither reads `RUST_LOG` (ANR-970). The kubelet writes that stream to `/var/log/pods/<namespace>_<pod>_<uid>/<container>/<n>.log`, and the OpenTelemetry Collector's `filelog` receiver reads those files, with the `k8sattributes` processor attaching the pod's namespace, name, container and node. `kubectl logs` reads the same stream, so nothing about the platform changes when a collector is added.
+
+**Why not an exporter in the binaries. (1)** The lines already exist and are already what an operator reads; an exporter would send a second copy of the same text over a protocol the binary would then own. **(2)** As AD-078 records for metrics, a hand-rolled OTLP encoder is not what this repository does: K5's trace exporter is the one OTLP wire it ships, and a logs exporter would need its own queue, batch, backoff and drop policy beside the meter adapter's (`aap-usage-otlp`, AD-069). **(3)** The collector is where a deployment already decides its backend, its redaction, its sampling and its retention; a binary that sent its own logs would take that decision away from it. **(4)** The static musl images (AD-076) gain nothing, and no chart value, volume or egress rule is added: the collector reads files on the node and asks the API server, so the rights and the network are the collector's, not the platform's.
+
+**What a log line holds.** The API's request line carries the method, the route **template** (never the path), the status, the latency **and the token's `sub`** — the one personal datum in a log line, which makes a logs backend a place personal data lands, with the retention that implies. No token, header, body or form value, no secret key and no Secret's name, no URL with credentials; the class of an error, never its text. The operator's lines carry the object's namespace and name. The rule is kept by the code that writes the line and by the tests that capture the subscriber's output; **a collector does not redact**.
+
+**Three streams, named apart.** Container logs are this decision. K5's traces are the exporter the binaries do have. The pod-minute meter's OTLP **logs** (AD-069, ANR-1102) are usage records with an opaque account and a contract of their own (`docs/api/usage-ingest-v1.md`), sent to the endpoint the meter names — not the operator's log.
+
+**Not chosen:** an app-side OTLP logs exporter (above); a logging sidecar per pod (the collector runs per node or as a gateway already, and a sidecar per pod is a second container to secure and to size); a `/logs` endpoint (there is none and there should not be).
+
+**Not built, and said so:** no kind end-to-end reads a backend's line; no JSON format option exists (a deployment that wants JSON needs a code change, `fmt().json()`); there is no per-component log level beyond the filter's target directives. The page for people is [Send logs to a collector](../guides/operate/logs.md), its agent page holds the evidence, and no code, chart or dependency changed.
+
 
 #### AD-066 — A run pod size class has a size weight on a fixed grid, and run pods can be pinned to the node types the deployment admits
 
