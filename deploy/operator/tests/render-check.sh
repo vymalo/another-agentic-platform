@@ -2012,6 +2012,38 @@ check "an API interval that is not a duration is refused" refused_api 'api.metri
   --set api.metrics.serviceMonitor.enabled=true --set api.networkPolicy.enabled=false --set api.metrics.serviceMonitor.interval=soon
 check "METRICS_ADDR is read by nothing since ANR-970, as the other two addresses are" refused_api 'api.extraEnv: METRICS_ADDR is read by nothing' \
   --set-json 'api.extraEnv=[{"name":"METRICS_ADDR","value":"0.0.0.0:1"}]'
+
+# ---- The Platform API's HPA (ANR-1553) ---------------------------------------------------------
+# `api.autoscaling` is off by default and then not a trace of it. On, an HPA owns the count and the Deployment renders no
+# `replicas` at all, so a GitOps sync and the HPA cannot fight over it (no Argo `ignoreDifferences` needed).
+check "no HPA is rendered by default" lacks '^kind: HorizontalPodAutoscaler'
+api_hpa() {
+  render -f "$here/api.values.yaml" --set api.autoscaling.enabled=true || return 1
+  all_of "$(doc HorizontalPodAutoscaler aap-operator-api)" \
+    'minReplicas: 1' 'maxReplicas: 3' 'averageUtilization: 80' 'name: cpu' 'kind: Deployment' 'name: aap-operator-api'
+}
+check "api.autoscaling renders an HPA for the API, min 1, max 3 and a CPU target of 80 by default" api_hpa
+api_hpa_owns_the_count() {
+  render -f "$here/api.values.yaml" --set api.autoscaling.enabled=true || return 1
+  ! doc Deployment aap-operator-api | grep -q '^  replicas:'
+}
+check "with api.autoscaling on the API's Deployment renders no replicas: the HPA owns the count" api_hpa_owns_the_count
+api_hpa_bounds() {
+  render -f "$here/api.values.yaml" --set api.autoscaling.enabled=true \
+    --set api.autoscaling.minReplicas=2 --set api.autoscaling.maxReplicas=5 \
+    --set api.autoscaling.targetCPUUtilizationPercentage=60 || return 1
+  all_of "$(doc HorizontalPodAutoscaler aap-operator-api)" 'minReplicas: 2' 'maxReplicas: 5' 'averageUtilization: 60'
+}
+check "api.autoscaling carries the bounds it is given" api_hpa_bounds
+check "api.autoscaling.minReplicas of 0 is refused" refused_api 'api.autoscaling.minReplicas must be a whole number of at least 1' \
+  --set api.autoscaling.enabled=true --set api.autoscaling.minReplicas=0
+check "api.autoscaling.maxReplicas below minReplicas is refused" refused_api 'api.autoscaling.maxReplicas must be a whole number of at least minReplicas' \
+  --set api.autoscaling.enabled=true --set api.autoscaling.minReplicas=3 --set api.autoscaling.maxReplicas=2
+check "an api.autoscaling CPU target above 100 is refused" refused_api 'api.autoscaling.targetCPUUtilizationPercentage must be a whole number from 1 to 100' \
+  --set api.autoscaling.enabled=true --set api.autoscaling.targetCPUUtilizationPercentage=101
+check "an unknown api.autoscaling key is refused" refused_api 'api.autoscaling.nope is not a setting' \
+  --set api.autoscaling.enabled=true --set api.autoscaling.nope=1
+check "api.autoscaling must be a map" refused_api 'api.autoscaling must be a map' --set-json 'api.autoscaling="on"'
 check "api off: an API ServiceMonitor is neither rendered nor checked" sm_off --set api.metrics.serviceMonitor.enabled=true
 metrics_values() {
   render -f "$here/metrics.values.yaml" || return 1
