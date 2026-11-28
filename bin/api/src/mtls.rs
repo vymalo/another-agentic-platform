@@ -33,7 +33,7 @@ use std::task::{Context as TaskContext, Poll};
 use std::time::{Duration, Instant};
 
 use aap_auth_workload::crl::{CrlStore, FixedAge};
-use aap_auth_workload::{IdentityMode, WorkloadAuth, WorkloadClients};
+use aap_auth_workload::{WorkloadAuth, WorkloadClients};
 use aap_platform_api::PeerCertificate;
 use aap_ports::{Certificate, ClientAuthError, ClientAuthenticator, Principal};
 use anyhow::{Context, Result, bail};
@@ -789,7 +789,7 @@ mod tests {
 
     use aap_api::permission;
     use aap_auth_workload::testkit::{Leaf, LeafSpec, TestPki, Usage};
-    use aap_auth_workload::{WorkloadClient, WorkloadClients};
+    use aap_auth_workload::{IdentityMode, WorkloadClient, WorkloadClients};
     use aap_platform_api::{ApiMetrics, metric};
     use aap_ports::memory::{MemoryAuthenticator, MemoryObjects};
     use aap_trace::Tracer;
