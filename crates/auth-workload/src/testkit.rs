@@ -56,10 +56,11 @@ impl Default for LeafSpec {
 }
 
 impl LeafSpec {
-    /// A client leaf for `spiffe_id`, valid until 2099.
+    /// A client leaf for `spiffe_id`, valid until 2099, with the EKU of client authentication.
     pub fn client(spiffe_id: &str) -> Self {
         Self {
             uris: vec![spiffe_id.to_owned()],
+            usages: vec![Usage::Client],
             ..Self::default()
         }
     }
