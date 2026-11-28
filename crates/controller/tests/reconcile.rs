@@ -1958,6 +1958,14 @@ async fn a_probe_writes_reachable_and_the_tools_sorted() {
     assert!(status["probe"].get("toolsMore").is_none(), "{status}");
     assert!(status["probe"].get("incomplete").is_none(), "{status}");
     assert_eq!(message_of(&status, "Reachable"), "2 tools");
+    // ANR-1520: the outcome is a series too, because `Reachable` is a status and a dashboard cannot query a status.
+    assert_eq!(
+        w.metrics.get(
+            metric::TOOL_PROBE,
+            &[("controller", "toolprovider"), ("result", "Probed")]
+        ),
+        1
+    );
     // The endpoint has no MCP server: no `Reachable` condition and no `probe`, even with the probe on.
     endpoint_pass(&w, &ctx).await;
     let endpoint = endpoint_status(&w);

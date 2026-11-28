@@ -38,6 +38,16 @@ def build():
             width=8,
         ),
         rate("Status patches", "sum(rate(aap_status_patches_total[5m]))", "patches", width=8),
+        # ANR-1520: `Reachable` is a condition of a ToolProvider's status, so the probe's outcome is counted as a series
+        # (`ProbeReason::as_str` is the closed label set) and the dashboard can query it.
+        rate(
+            "Tool probes, by result",
+            "sum by (result) (rate(aap_tool_probe_total[5m]))",
+            "{{result}}",
+            "MCP probes of a ToolProvider. `Probed` answered, `NeedsHeader` names a header the operator does not read, "
+            "`Unreachable`, `NotMcp` and `Timeout` are the refusals, `Invalid` is an object that was not probed.",
+            width=8,
+        ),
         rate(
             "Runtime signals",
             "sum(rate(aap_runtime_signals_total[5m]))",
