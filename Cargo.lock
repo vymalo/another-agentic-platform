@@ -57,6 +57,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "kube",
+ "reqwest",
  "rustls",
  "rustls-pki-types",
  "serde",

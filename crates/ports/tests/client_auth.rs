@@ -13,6 +13,7 @@ fn the_reason_a_certificate_is_invalid_is_one_of_a_fixed_set_of_words() {
         (InvalidCertificate::Expired, "expired"),
         (InvalidCertificate::UnknownIdentity, "unknown identity"),
         (InvalidCertificate::NoIdentity, "no identity"),
+        (InvalidCertificate::Revoked, "revoked"),
     ];
     // The set is exhaustive: a new variant is a word, a row and a test.
     assert_eq!(words.len(), InvalidCertificate::ALL.len());

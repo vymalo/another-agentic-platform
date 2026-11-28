@@ -51,6 +51,15 @@ cors:
 #   # leaf lives longer than this. A workload certificate should live about 24 h; leave room for the issuer's backdating (OpenBao sets
 #   # `notBefore` 30 s early, so a `ttl: 24h` role gives 86 430 s: 90 000, 25 h, is the value the guide suggests).
 #   maxLeafLifetimeSecs: 90000
+#   # The workload PKI's CRL (ANR-1373). Absent or empty: no revocation check, and the two bounds below must be absent too. With it,
+#   # every certificate is checked against the list at the handshake: a listed leaf or intermediate is refused, and a list that was
+#   # never read or is older than crlMaxAgeSecs refuses every certificate (503, never 401). A fetch that fails keeps the list in use;
+#   # its age decides. `crlRefreshSecs` defaults to 600 and must leave room for at least two attempts before `crlMaxAgeSecs`
+#   # (default 7200, 2 h; 60 to 86400): raising the bound admits a revoked certificate for that long, so change it on purpose.
+#   # Plain `http://` is accepted only for a loopback or a cluster-internal `*.svc` host; an external endpoint must be `https://`.
+#   crlUrl: https://openbao.example.com/v1/pki/crl
+#   crlRefreshSecs: 600
+#   crlMaxAgeSecs: 7200
 # workloadClientsMode: uriSan
 # workloadTrustDomain: another
 # workloadClients:

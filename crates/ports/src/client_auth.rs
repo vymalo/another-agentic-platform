@@ -107,17 +107,22 @@ pub enum InvalidCertificate {
     UnknownIdentity,
     /// A valid certificate with no URI SAN at all: it names no workload.
     NoIdentity,
+    /// The certificate is listed in the deployment's revocation list, or the list cannot say that it is not (it is stale, its
+    /// signature does not hold, or it names no CA of the chain). The set has no word for "not known to be good", and the
+    /// remedy is the same: refuse it (ANR-1373).
+    Revoked,
 }
 
 impl InvalidCertificate {
     /// Every reason, for a test that has to see each.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Malformed,
         Self::BadChain,
         Self::WrongUse,
         Self::Expired,
         Self::UnknownIdentity,
         Self::NoIdentity,
+        Self::Revoked,
     ];
 
     /// The word for a log and for the problem detail.
@@ -129,6 +134,7 @@ impl InvalidCertificate {
             Self::Expired => "expired",
             Self::UnknownIdentity => "unknown identity",
             Self::NoIdentity => "no identity",
+            Self::Revoked => "revoked",
         }
     }
 }

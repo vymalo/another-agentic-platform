@@ -14,7 +14,10 @@
 # and the CA a path) and `otel-ratio` (`traceidratio`, whose ratio the chart renders as a **number**: the review of ANR-970 found that a
 # quoted `"1"` makes `OtlpSection` refuse the file and the pod crash-loop).
 # and `workload` (tests/workload.values.yaml: the workload listener on, ANR-1011: the file carries `workloadListener` and `workloadClients`, and
-# the binary checks that a SPIFFE id, a permission and a port are ones it accepts; it reads none of the files the listener names).
+# the binary checks that a SPIFFE id, a permission and a port are ones it accepts; it reads none of the files the listener names) and
+# `workload-crl` (the same with ANR-1373's revocation list on: the file carries `crlUrl`, `crlRefreshSecs` and `crlMaxAgeSecs`) and
+# `workload-dnssan` (tests/workload-dnssan.values.yaml: the workload listener in mode 1, AD-077/ANR-1482, so the file carries
+# `workloadClientsMode: dnsSan` and each client names a `dnsSan` instead of a `spiffeId`).
 # Needs `helm` and `awk` (api-config.sh).
 set -eu
 
@@ -40,6 +43,8 @@ sh "$here/api-config.sh" "$dir/otel.yaml" -f "$here/otel.values.yaml"
 sh "$here/api-config.sh" "$dir/otel-ratio.yaml" -f "$here/otel.values.yaml" \
   --set api.otel.sampler=traceidratio --set api.otel.samplerRatio=0.05
 sh "$here/api-config.sh" "$dir/workload.yaml" -f "$here/workload.values.yaml"
+sh "$here/api-config.sh" "$dir/workload-crl.yaml" -f "$here/workload.values.yaml" \
+  --set api.workload.crlUrl=https://openbao.example.com/v1/pki/crl
 # ANR-1482, AD-077: the workload listener in mode 1 (DNS SAN), what the file looks like with `workloadClientsMode: dnsSan`.
 sh "$here/api-config.sh" "$dir/workload-dnssan.yaml" -f "$here/workload-dnssan.values.yaml"
 

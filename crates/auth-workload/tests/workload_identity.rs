@@ -12,7 +12,8 @@ use aap_auth_workload::testkit::{LeafSpec, TestPki};
 use aap_auth_workload::{IdentityMode, WorkloadAuth, WorkloadClient, WorkloadClients};
 use aap_ports::testkit::workload_identity::{Accepted, WorkloadIdentityUnderTest};
 use aap_ports::{
-    Certificate, ClientAuthError, IdentityError, InvalidCertificate, Principal, WorkloadIdentity,
+    Certificate, ClientAuthError, ClientAuthenticator, IdentityError, InvalidCertificate,
+    Principal, WorkloadIdentity,
 };
 
 /// The accepted DNS SAN: `orchestrator.agents.svc`, lower-cased.

@@ -7,6 +7,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use aap_auth_oidc::OidcConfig;
 use aap_auth_workload::{IdentityMode, WorkloadClient, WorkloadClients};
@@ -148,6 +149,18 @@ pub struct WorkloadListener {
     /// warning. **Never a refusal** (ANR-1374): the lifetime is the issuer's, and a deployment whose PKI is not this one's would break.
     #[serde(default)]
     pub max_leaf_lifetime_secs: Option<u64>,
+    /// The URL of the workload PKI's CRL (ANR-1373). Absent or empty: no revocation check. With it, every certificate is
+    /// checked against the list, and a list that was never read or is past `crlMaxAgeSecs` refuses every certificate.
+    #[serde(default)]
+    pub crl_url: Option<String>,
+    /// How often the CRL is fetched, in seconds (default 600; 1 to 86400). It must leave room for at least two attempts before
+    /// `crlMaxAgeSecs`, or a slow fetch becomes a fail-closed outage.
+    #[serde(default)]
+    pub crl_refresh_secs: Option<u64>,
+    /// The oldest a CRL may be and still be used, in seconds (default 7200, 2 h; 60 to 86400). **Raising it admits a revoked
+    /// certificate for that long**: it is the one bound a deployment should think about before changing.
+    #[serde(default)]
+    pub crl_max_age_secs: Option<u64>,
 }
 
 fn default_handshake_timeout_secs() -> u64 {
@@ -161,6 +174,11 @@ fn default_max_handshakes_per_ip() -> usize {
 fn default_max_connections() -> usize {
     256
 }
+
+/// The refresh period of the workload revocation list when the file names no other: ten minutes.
+const DEFAULT_CRL_REFRESH_SECS: u64 = 600;
+/// The oldest a workload revocation list may be: two hours, the bound the workload-certificate decision names.
+const DEFAULT_CRL_MAX_AGE_SECS: u64 = 2 * 60 * 60;
 
 /// The `cors` block.
 #[derive(Debug, Default, Deserialize)]
@@ -201,6 +219,19 @@ pub struct WorkloadSettings {
     pub listener: WorkloadListener,
     /// The identities it accepts, validated (the two workload permissions only).
     pub clients: WorkloadClients,
+    /// The revocation list it checks certificates against (ANR-1373). Absent: no check.
+    pub crl: Option<CrlSettings>,
+}
+
+/// Where the workload revocation list comes from and how old it may be (ANR-1373, `workloadListener.crlUrl`).
+#[derive(Debug, Clone)]
+pub struct CrlSettings {
+    /// The endpoint.
+    pub url: String,
+    /// How often it is fetched.
+    pub refresh: Duration,
+    /// The oldest it may be and still be used.
+    pub max_age: Duration,
 }
 
 impl ApiConfig {
@@ -358,7 +389,68 @@ fn workload(
             "workloadListener.maxLeafLifetimeSecs: {secs} is not between 1 and 31536000 (a year): a lifetime beyond that is no lifetime, and the setting is a warning"
         );
     }
-    Ok(Some(WorkloadSettings { listener, clients }))
+    let crl = crl(&listener)?;
+    Ok(Some(WorkloadSettings {
+        listener,
+        clients,
+        crl,
+    }))
+}
+
+/// The revocation list the file names, or none. A list needs a source: the two bounds without a URL are a setting that would do
+/// nothing, and a refresh too close to the bound would turn a slow fetch into a fail-closed outage.
+fn crl(listener: &WorkloadListener) -> Result<Option<CrlSettings>> {
+    let url = listener.crl_url.as_deref().map_or("", str::trim);
+    if url.is_empty() {
+        if listener.crl_refresh_secs.is_some() || listener.crl_max_age_secs.is_some() {
+            bail!(
+                "workloadListener.crlRefreshSecs and crlMaxAgeSecs are set and workloadListener.crlUrl is not: a revocation list has no source"
+            );
+        }
+        return Ok(None);
+    }
+    if url.chars().any(char::is_whitespace) {
+        bail!("workloadListener.crlUrl: {url:?} is not an http:// or https:// URL");
+    }
+    let parsed = reqwest::Url::parse(url)
+        .map_err(|_| anyhow::anyhow!("workloadListener.crlUrl: {url:?} is not a URL"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        bail!("workloadListener.crlUrl: {url:?} is not an http:// or https:// URL");
+    }
+    // Plain HTTP is for an endpoint the network path cannot be an attacker on: loopback, or a Kubernetes Service name.
+    // Anything else can be rewritten before the list's signature is checked, so it must be HTTPS.
+    if parsed.scheme() == "http" {
+        let host = parsed.host_str().unwrap_or("");
+        let loopback = matches!(host, "localhost" | "127.0.0.1" | "::1");
+        let in_cluster = host.ends_with(".svc") || host.ends_with(".svc.cluster.local");
+        if !loopback && !in_cluster {
+            bail!(
+                "workloadListener.crlUrl: {url:?} uses plain http:// to a host that is not loopback or cluster-internal: a network path that can rewrite the list before its signature is checked. Use https://, or an http://<service>.<namespace>.svc address"
+            );
+        }
+    }
+    let refresh = listener
+        .crl_refresh_secs
+        .unwrap_or(DEFAULT_CRL_REFRESH_SECS);
+    let max_age = listener
+        .crl_max_age_secs
+        .unwrap_or(DEFAULT_CRL_MAX_AGE_SECS);
+    if !(1..=86_400).contains(&refresh) {
+        bail!("workloadListener.crlRefreshSecs: {refresh} is not between 1 and 86400 (a day)");
+    }
+    if !(60..=86_400).contains(&max_age) {
+        bail!("workloadListener.crlMaxAgeSecs: {max_age} is not between 60 and 86400 (a day)");
+    }
+    if refresh.saturating_mul(2) > max_age {
+        bail!(
+            "workloadListener.crlRefreshSecs ({refresh}) must leave room for at least two attempts before crlMaxAgeSecs ({max_age}): a slow fetch would otherwise become a fail-closed outage"
+        );
+    }
+    Ok(Some(CrlSettings {
+        url: url.to_owned(),
+        refresh: Duration::from_secs(refresh),
+        max_age: Duration::from_secs(max_age),
+    }))
 }
 
 /// No two listeners on one port: the second `bind` would fail at start ("Address already in use"), so `--check` says it first.
@@ -969,6 +1061,120 @@ workloadClients:
             .workload
             .unwrap();
         assert!(w.clients.max_leaf_lifetime_secs.is_none(), "null: off");
+    }
+
+    #[test]
+    fn the_revocation_list_is_the_listeners_and_needs_a_source() {
+        let off = ApiConfig::parse(&serde_yaml::to_string(&with_workload()).unwrap())
+            .unwrap()
+            .validate()
+            .unwrap()
+            .workload
+            .unwrap();
+        assert!(off.crl.is_none(), "absent: no revocation check");
+
+        // The two bounds without a URL are a setting that would do nothing.
+        for key in ["crlRefreshSecs", "crlMaxAgeSecs"] {
+            let mut v = with_workload();
+            v["workloadListener"][key] = 600.into();
+            let error = format!(
+                "{:#}",
+                ApiConfig::parse(&serde_yaml::to_string(&v).unwrap())
+                    .and_then(ApiConfig::validate)
+                    .unwrap_err()
+            );
+            assert!(error.contains("crlUrl"), "{key}: {error}");
+        }
+
+        // A URL, and the defaults: ten minutes of refresh, two hours of age.
+        let mut v = with_workload();
+        v["workloadListener"]["crlUrl"] = "https://openbao.example.com/v1/pki/crl".into();
+        let w = ApiConfig::parse(&serde_yaml::to_string(&v).unwrap())
+            .unwrap()
+            .validate()
+            .unwrap()
+            .workload
+            .unwrap();
+        let crl = w.crl.unwrap();
+        assert_eq!(crl.url, "https://openbao.example.com/v1/pki/crl");
+        assert_eq!(crl.refresh, Duration::from_secs(600));
+        assert_eq!(crl.max_age, Duration::from_secs(7200));
+
+        // Explicit values, both schemes; plain http is accepted for a cluster-internal Service name.
+        let mut v = with_workload();
+        v["workloadListener"]["crlUrl"] = "http://openbao.openbao.svc:8200/v1/pki/crl".into();
+        v["workloadListener"]["crlRefreshSecs"] = 60.into();
+        v["workloadListener"]["crlMaxAgeSecs"] = 120.into();
+        let w = ApiConfig::parse(&serde_yaml::to_string(&v).unwrap())
+            .unwrap()
+            .validate()
+            .unwrap()
+            .workload
+            .unwrap();
+        assert_eq!(w.crl.unwrap().max_age, Duration::from_secs(120));
+
+        // Refusals.
+        for (key, value, why) in [
+            (
+                "crlUrl",
+                serde_yaml::Value::from("ftp://openbao/crl"),
+                "crlUrl",
+            ),
+            (
+                "crlUrl",
+                serde_yaml::Value::from("https://openbao/crl x"),
+                "crlUrl",
+            ),
+            (
+                "crlUrl",
+                serde_yaml::Value::from("http://openbao:8200/crl"),
+                "plain http",
+            ),
+            (
+                "crlRefreshSecs",
+                serde_yaml::Value::from(0),
+                "crlRefreshSecs",
+            ),
+            (
+                "crlRefreshSecs",
+                serde_yaml::Value::from(86_401),
+                "crlRefreshSecs",
+            ),
+            (
+                "crlMaxAgeSecs",
+                serde_yaml::Value::from(59),
+                "crlMaxAgeSecs",
+            ),
+            (
+                "crlMaxAgeSecs",
+                serde_yaml::Value::from(86_401),
+                "crlMaxAgeSecs",
+            ),
+        ] {
+            let mut v = with_workload();
+            v["workloadListener"]["crlUrl"] = "https://openbao.example.com/crl".into();
+            v["workloadListener"][key] = value;
+            let error = format!(
+                "{:#}",
+                ApiConfig::parse(&serde_yaml::to_string(&v).unwrap())
+                    .and_then(ApiConfig::validate)
+                    .unwrap_err()
+            );
+            assert!(error.contains(why), "{key}: {error}");
+        }
+
+        // A refresh too close to the bound: at least two attempts must fit.
+        let mut v = with_workload();
+        v["workloadListener"]["crlUrl"] = "https://openbao.example.com/crl".into();
+        v["workloadListener"]["crlRefreshSecs"] = 100.into();
+        v["workloadListener"]["crlMaxAgeSecs"] = 150.into();
+        let error = format!(
+            "{:#}",
+            ApiConfig::parse(&serde_yaml::to_string(&v).unwrap())
+                .and_then(ApiConfig::validate)
+                .unwrap_err()
+        );
+        assert!(error.contains("two attempts"), "{error}");
     }
 
     #[test]
