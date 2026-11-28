@@ -23,7 +23,7 @@
 use std::fmt;
 use std::future::Future;
 
-use crate::{BoxError, Certificate, Classify, ErrorClass, Principal};
+use crate::{Certificate, Classify, ErrorClass, Principal};
 
 /// Why a certificate was not turned into a workload identity. **A closed set of words**, so the
 /// reason of an error cannot be made of the certificate, of its subject or of a SAN.
@@ -82,7 +82,7 @@ impl fmt::Display for IdentityError {
 }
 
 // `Classify` is a bound on `Error`, and the closed set is a complete error: its `Display` is the
-// word, and it carries no source (the trust failure is `UnavailableTrust`, not this).
+// word, and it carries no source.
 impl std::error::Error for IdentityError {}
 
 impl Classify for IdentityError {
@@ -117,16 +117,4 @@ pub trait WorkloadIdentity: Send + Sync {
         &self,
         certificate: &Certificate,
     ) -> impl Future<Output = Result<Principal, IdentityError>> + Send;
-}
-
-/// A failure to read the trust an adapter needs. Carried by the [`IdentityError::Unavailable`]
-/// variant so the cause can be inspected without putting it in the message.
-#[derive(Debug, thiserror::Error)]
-#[error("the workload identity trust is unavailable")]
-pub struct UnavailableTrust(#[source] pub BoxError);
-
-impl From<UnavailableTrust> for IdentityError {
-    fn from(value: UnavailableTrust) -> Self {
-        Self::Unavailable
-    }
 }

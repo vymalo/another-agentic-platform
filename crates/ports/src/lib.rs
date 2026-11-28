@@ -66,4 +66,4 @@ pub use store::{
     CNPG_URI_KEY, CnpgSpec, ReleaseOutcome, RetainedStore, StoreCapabilities, StoreKind,
     StoreProvisioner, StoreSpec, StoreState, StoreStatus, cnpg_connection,
 };
-pub use workload_identity::{IdentityError, UnavailableTrust, WorkloadIdentity};
+pub use workload_identity::{IdentityError, WorkloadIdentity};

@@ -329,7 +329,7 @@ operator holds one `Arc<dyn LeaderElection>` and names no implementation.
 | `DeletionPolicy::{Retain, Delete}` | the neutral form of `aap_api::DeletionPolicy` |
 | `Kind`, `SharedKind`, `Stored`, `Agent`, `AgentDraft`, `SharedDraft`, `Precondition`, `ResourceVersion`, `ETag`, `Owner`, `OfferedSecret`, `FieldError`, `ObjectsError`, `Principal`, `AuthError` | the vocabulary of `AgentObjects` and `Authenticator` (D4): [above](#what-crosses-agentobjects) |
 | `Certificate`, `InvalidCertificate`, `ClientAuthError` | the vocabulary of `ClientAuthenticator` (AD-065): a certificate whose `Debug` says only how long it is, the six words a refusal has (`Malformed`, `BadChain`, `WrongUse`, `Expired`, `UnknownIdentity`, `NoIdentity`), and the error (`Missing`, `Invalid`, `Unavailable`) |
-| `IdentityError`, `UnavailableTrust` | the vocabulary of `WorkloadIdentity` (AD-077, ANR-1482): the five words a refusal has (`Malformed`, `NoIdentity`, `Ambiguous`, `UnknownIdentity`, `Unavailable`), the closed word the reason is |
+| `IdentityError` | the vocabulary of `WorkloadIdentity` (AD-077, ANR-1482): the five words a refusal has (`Malformed`, `NoIdentity`, `Ambiguous`, `UnknownIdentity`, `Unavailable`), the closed word the reason is |
 
 Choices worth knowing, because §59a does not say:
 

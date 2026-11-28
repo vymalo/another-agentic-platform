@@ -14,7 +14,7 @@
 //! name Kubernetes already owns.
 
 use super::*;
-use crate::{Certificate, IdentityError, WorkloadIdentity};
+use crate::{Certificate, IdentityError};
 
 /// A certificate the identity port accepts, and what it must make of it.
 #[derive(Clone, Debug)]
