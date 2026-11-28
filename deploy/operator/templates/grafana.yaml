@@ -1,0 +1,53 @@
+{{- include "aap.validate" . -}}
+{{- if .Values.dashboards.enabled }}
+{{- $d := .Values.dashboards }}
+{{- $folder := printf "%s-dashboards" (include "aap.fullname" .) }}
+{{- $labels := include "aap.labels" . }}
+# The Grafana operator's objects (grafana.integreatly.org/v1beta1, ANR-1547): one folder and one dashboard per JSON file the
+# chart ships (`dashboards/`, written by tools/dashboards). Rendered only with dashboards.enabled.
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaFolder
+metadata:
+  name: {{ $folder }}
+  labels:
+    {{- $labels | nindent 4 }}
+    {{- with $d.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  title: {{ $d.folder | quote }}
+  instanceSelector:
+    {{- toYaml $d.instanceSelector | nindent 4 }}
+---
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: {{ printf "%s-operator" (include "aap.fullname" .) }}
+  labels:
+    {{- $labels | nindent 4 }}
+    {{- with $d.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  folderRef: {{ $folder }}
+  instanceSelector:
+    {{- toYaml $d.instanceSelector | nindent 4 }}
+  json: |
+    {{- .Files.Get "dashboards/operator.json" | trimSuffix "\n" | nindent 4 }}
+---
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: {{ printf "%s-api" (include "aap.fullname" .) }}
+  labels:
+    {{- $labels | nindent 4 }}
+    {{- with $d.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  folderRef: {{ $folder }}
+  instanceSelector:
+    {{- toYaml $d.instanceSelector | nindent 4 }}
+  json: |
+    {{- .Files.Get "dashboards/api.json" | trimSuffix "\n" | nindent 4 }}
+{{- end }}

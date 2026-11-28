@@ -815,6 +815,8 @@ Decisions: **(1) OpenBao is the vault and the issuer.** Workload certificates co
 
 *Not decided here:* whether the trace exporter should grow a metrics sidecar (K5 stays a trace exporter only, AD-069); whether the meter adapter's `StatsSnapshot` (`aap-usage-otlp`) belongs on a third listener — it is appended to the operator's `/metrics` today. Both are open; neither is this slice.
 
+*(Amended 2026-11-28, ANR-1547: the two dashboards moved to `deploy/operator/dashboards/`, inside the chart, so that `dashboards.enabled` renders them as `GrafanaFolder` and `GrafanaDashboard` objects of the Grafana operator. The series, the generators and the pages are unchanged; `deploy/dashboards/` no longer exists.)*
+
 #### AD-079 — Logs are read by a collector, not exported by the platform
 
 *(2026-11-28, ANR-1521 (the logs half of ANR-1171); the implementer's, **for the owner to confirm**.)* ANR-1171 asked for "complete OTel (metrics and logs beside K5's traces)". The metrics half is AD-078's scrape. The logs half: **the platform ships no logs exporter. The binaries log to their container's log stream, and a collector's `filelog` receiver reads it and exports OTLP.**

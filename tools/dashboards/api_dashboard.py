@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes deploy/dashboards/api.json. The series are those of crates/platform-api/src/metrics.rs."""
+"""Writes deploy/operator/dashboards/api.json. The series are those of crates/platform-api/src/metrics.rs."""
 
 import sys
 

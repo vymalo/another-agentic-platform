@@ -16,6 +16,26 @@ Included from deployment.yaml, which every render has, so they always run.
 {{- fail "metrics.serviceMonitor.labels must be a map of label names to values" -}}
 {{- end -}}
 {{- end -}}
+{{- /* The Grafana operator's dashboards (ANR-1547): off by default, and then the block is only checked to be a block. */ -}}
+{{- if not (kindIs "map" .Values.dashboards) -}}
+{{- fail "dashboards must be a map (enabled, instanceSelector, folder, labels)" -}}
+{{- end -}}
+{{- if .Values.dashboards.enabled -}}
+{{- range $k, $_ := .Values.dashboards -}}
+{{- if not (has $k (list "enabled" "instanceSelector" "folder" "labels")) -}}
+{{- fail (printf "dashboards.%s is not a setting: enabled, instanceSelector, folder or labels" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (and (kindIs "map" (default (dict) .Values.dashboards.instanceSelector)) (not (empty .Values.dashboards.instanceSelector))) -}}
+{{- fail "dashboards.instanceSelector is required while dashboards.enabled is true: the labels of your Grafana object (the Grafana operator refuses an empty instanceSelector)" -}}
+{{- end -}}
+{{- if eq (trim (toString (default "" .Values.dashboards.folder))) "" -}}
+{{- fail "dashboards.folder must be the folder's title in Grafana" -}}
+{{- end -}}
+{{- if not (kindIs "map" (default (dict) .Values.dashboards.labels)) -}}
+{{- fail "dashboards.labels must be a map of label names to values" -}}
+{{- end -}}
+{{- end -}}
 {{- /* The operator's traces (slice K5): off by default, and then the block is only checked to be a block. */ -}}
 {{- include "aap.otel.validate" (dict "what" "otel" "block" .Values.otel "policy" .Values.networkPolicy.enabled "dns" true "headersInConfig" true) -}}
 {{- /* AD-069: the usage ingest component is gone; a values file that still has it is an old one. */ -}}

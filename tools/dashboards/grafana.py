@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OUTPUT_DIR = ROOT / "deploy" / "dashboards"
+OUTPUT_DIR = ROOT / "deploy" / "operator" / "dashboards"
 
 # The Prometheus to read is chosen in Grafana, from the variable of this name.
 DATASOURCE = {"type": "prometheus", "uid": "${datasource}"}

@@ -512,6 +512,22 @@ metrics:
     # Labels the Prometheus selects ServiceMonitors by (`release: kube-prometheus-stack`).
     labels: {}
 
+# The two Grafana dashboards as objects of the Grafana operator (grafana.integreatly.org/v1beta1): a `GrafanaFolder` and one
+# `GrafanaDashboard` per JSON file of `dashboards/`, which tools/dashboards writes. Off: nothing is rendered, and the operator's
+# CRDs need not be installed. On: they need a `Grafana` object and the operator watching this namespace (ANR-1547).
+dashboards:
+  enabled: false
+  # The Grafana the objects are bound to: the labels of your `Grafana` object (`dashboards: grafana` is the operator's own
+  # convention). Required while enabled: the CRDs refuse an empty `instanceSelector`.
+  instanceSelector: {}
+    # matchLabels:
+    #   dashboards: grafana
+  # The folder's title in Grafana. The dashboards' own `uid` is in the JSON (`aap-operator`, `aap-platform-api`), so two
+  # installs in one Grafana overwrite each other's dashboards.
+  folder: another-platform
+  # Labels every object carries, beside the chart's (`release: kube-prometheus-stack` matches the operator's watch).
+  labels: {}
+
 # The log's `tracing` filter, the file's `log.filter`.
 logLevel: info
 # Settings of `operator run` that have a default, the file's `reconcile` block (bin/operator/README.md, "run: the configuration file"); a key
