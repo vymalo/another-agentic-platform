@@ -20,7 +20,7 @@ aap-ports.workspace = true
 [dev-dependencies]
 aap-store-secret = { workspace = true, features = ["testkit"] }
 aap-ports = { workspace = true, features = ["testkit"] }
-tokio = { workspace = true, features = ["macros", "rt", "time"] }
+tokio.workspace = true
 
 [lints]
 workspace = true

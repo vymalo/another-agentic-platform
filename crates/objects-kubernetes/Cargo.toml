@@ -18,7 +18,7 @@ kube = { workspace = true, features = ["client", "rustls-tls", "ring"] }
 serde_json.workspace = true
 thiserror.workspace = true
 # The bounded wait of a delete, and the log of a write that stopped halfway.
-tokio = { workspace = true, features = ["time"] }
+tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
@@ -28,7 +28,7 @@ http.workspace = true
 serde.workspace = true
 serde_yaml.workspace = true
 sha2.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+tokio.workspace = true
 tower = { workspace = true, features = ["util"] }
 tracing-subscriber.workspace = true
 url.workspace = true

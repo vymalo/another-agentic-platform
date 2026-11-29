@@ -28,7 +28,7 @@ rcgen = { workspace = true, optional = true }
 aap-auth-workload = { path = ".", features = ["testkit"] }
 aap-ports = { workspace = true, features = ["testkit"] }
 serde_yaml.workspace = true
-tokio = { workspace = true, features = ["macros", "rt"] }
+tokio.workspace = true
 tracing-subscriber.workspace = true
 
 [lints]

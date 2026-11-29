@@ -15,11 +15,11 @@ aap-ports.workspace = true
 futures.workspace = true
 # No `json`, `query` or `form`: the body is read here, with a cap, and every refusal is a fixed word.
 axum.workspace = true
-tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tokio.workspace = true
 
 [dev-dependencies]
 aap-ports = { workspace = true, features = ["testkit"] }
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "time", "net", "io-util", "test-util"] }
+tokio.workspace = true
 tower = { workspace = true, features = ["util"] }
 
 [lints]

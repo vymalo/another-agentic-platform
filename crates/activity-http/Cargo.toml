@@ -16,12 +16,12 @@ aap-ports.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["time"] }
+tokio.workspace = true
 
 [dev-dependencies]
 aap-ports = { workspace = true, features = ["testkit"] }
 axum = { workspace = true, features = ["json"] }
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "net", "time"] }
+tokio.workspace = true
 
 [lints]
 workspace = true

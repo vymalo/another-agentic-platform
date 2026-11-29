@@ -107,7 +107,10 @@ serde_yaml = { package = "serde_yaml_ng", version = "0.10" }
 sha2 = "0.10"
 subtle = "2"
 thiserror = "2"
-tokio = { version = "1", default-features = false }
+# The union of the features the members use, in one place (ANR-1599, fifth check): a member writes
+# `tokio.workspace = true` and never lists features of its own. `test-util` is here because two crates
+# drive paused clocks in their tests; it adds no dependency.
+tokio = { version = "1", default-features = false, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "test-util", "time"] }
 # `util` (`service_fn`, `ServiceExt::oneshot`) is what tests drive a router and a fake API server with; a crate that uses it
 # names the feature.
 tower = { version = "0.5", default-features = false }

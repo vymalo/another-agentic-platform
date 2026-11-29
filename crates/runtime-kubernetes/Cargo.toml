@@ -32,7 +32,7 @@ aap-ports = { workspace = true, features = ["testkit"] }
 # The fake API server of tests/api.rs: a tower service in place of the HTTP client.
 http.workspace = true
 serde_yaml.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "time"] }
+tokio.workspace = true
 tower = { workspace = true, features = ["util"] }
 
 [lints]

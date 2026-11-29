@@ -50,7 +50,7 @@ schemars.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
 url.workspace = true
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
@@ -61,7 +61,7 @@ aap-usage = { workspace = true, features = ["testkit"] }
 aap-usage-otlp = { workspace = true, features = ["testkit"] }
 http.workspace = true
 k8s-openapi.workspace = true
-tokio = { workspace = true, features = ["io-util"] }
+tokio.workspace = true
 tower = { workspace = true, features = ["util"] }
 
 [lints]
