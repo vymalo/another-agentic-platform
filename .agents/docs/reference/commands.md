@@ -1,0 +1,22 @@
+# Commands
+
+Moved whole from the Commands section of [`CLAUDE.md`](../../../CLAUDE.md), which keeps the checks CI runs first.
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked           # includes the CRD drift check; the cluster tests skip
+cargo deny --locked check                # deny.toml: advisories, licences, bans, sources (CI job `deny` of operator.yml); versions of third-party crates live only in the root [workspace.dependencies]
+AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-runtime-kubernetes --test cluster   # a throwaway cluster, e.g. kind
+docker build -t aap-stub:ci bin/operator/tests/stub && kind load docker-image aap-stub:ci --name aap   # the stand-in image
+AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-operator --test cluster   # the operator binary against that cluster
+AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-store-cnpg --test cluster   # a cluster with CloudNativePG installed (see operator.yml, job store-cnpg)
+sh deploy/operator/tests/render-check.sh  # needs Helm 4 (AD-067; it refuses Helm 3): the operator chart's guarantees, its goldens, and the CRDs chart against deploy/crds
+sh deploy/operator/tests/bump-tag-test.sh # the tag bump edits image.tag only
+sh deploy/operator/tests/e2e/coder-e2e.sh # in a kind cluster that has the operator image loaded (README in that directory): the real coder, 2.9 GB
+npm --prefix tools/docs-check ci          # once per clone
+node tools/docs-check/check-docs.mjs      # every diagram parses, every relative link resolves
+node --test tools/release/release.test.mjs # the aapctl release's tap tooling (also the `scripts` job of operator-image.yml)
+docker compose --profile api-docs up -d swagger-ui   # Swagger UI over docs/api/*.openapi.json on http://127.0.0.1:8104 (CONTRIBUTING.md)
+git config core.hooksPath .githooks       # once per clone: local Conventional Commits hook
+```

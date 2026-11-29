@@ -106,6 +106,7 @@ const sidebar = [
     items: [
       { text: "How to contribute", link: "/contributing" },
       { text: "Writing docs", link: "/writing-docs" },
+      { text: "Repository layout", link: "/reference/layout" },
     ],
   },
 ];

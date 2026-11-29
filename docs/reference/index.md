@@ -6,3 +6,4 @@
 - **CLI:** [`aapctl`](cli.md): `validate` and `render` offline, and the Platform API's commands.
 - **Extensions:** [the three contracts](../extensions/index.md): [release channels](../extensions/release-channels-v1.md), the
   [agent registry](../extensions/agent-registry-v1.md) and [activity](../extensions/activity-v1.md).
+- **Layout:** [the repository's folders](layout.md), and what each holds.
