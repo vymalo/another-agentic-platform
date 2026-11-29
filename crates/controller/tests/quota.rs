@@ -12,8 +12,9 @@ use std::time::Duration;
 
 use aap_controller::{Metrics, metric};
 use aap_ports::AlwaysLeader;
+use aap_ports::LeaderElection;
 use aap_ports::memory::MemoryElection;
-use aap_ports::testkit::unique;
+use aap_ports::testkit::{LeaderElectionUnderTest, unique};
 use serde_json::{Value, json};
 use support::Fake;
 use tokio::sync::watch;
