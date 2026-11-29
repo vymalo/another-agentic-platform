@@ -25,7 +25,7 @@ x509-parser.workspace = true
 rcgen = { workspace = true, optional = true }
 
 [dev-dependencies]
-aap-auth-workload = { path = ".", features = ["testkit"] }
+aap-auth-workload = { workspace = true, features = ["testkit"] }
 aap-ports = { workspace = true, features = ["testkit"] }
 serde_yaml.workspace = true
 tokio.workspace = true

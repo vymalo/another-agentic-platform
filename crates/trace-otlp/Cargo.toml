@@ -31,7 +31,7 @@ axum = { workspace = true, optional = true }
 
 [dev-dependencies]
 aap-trace = { workspace = true, features = ["testkit"] }
-aap-trace-otlp = { path = ".", features = ["testkit"] }
+aap-trace-otlp = { workspace = true, features = ["testkit"] }
 tokio.workspace = true
 # Already in the lock file (the binaries and four other crates' tests use it): to read the one line the exporter logs.
 tracing-subscriber.workspace = true
