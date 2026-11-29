@@ -5,6 +5,8 @@
 # THERE IS NO SECRET IN THIS FILE, and there is no place for one: the registry's token and the tracing headers are
 # references (`{ file: /path }` of a mounted Secret, or `{ env: NAME }`), and an agent names a Secret key by reference.
 # `POD_NAME`, `POD_NAMESPACE` and `HOSTNAME` are not here: they are the downward API's identity of this replica.
+# `HOST` and `PORT` are the two exceptions (ANR-1564, AD-064 amended): they fill `listen.registry` when this file leaves
+# it out, and a `listen.registry` written here wins over them.
 
 # Required, and 1: a file of another shape is refused rather than read as this one.
 version: 1

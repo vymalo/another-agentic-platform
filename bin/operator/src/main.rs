@@ -82,7 +82,10 @@ fn real_main(cli: Cli) -> Result<ExitCode> {
                 }
             };
             if args.check {
+                // The first line stays exactly `<file>: ok` — scripts and the image's smoke test match it — and the second
+                // says the address `HOST`/`PORT` resolved to (ANR-1564).
                 println!("{}: ok", args.config.display());
+                println!("the registry on {}", settings.listen.registry);
                 return Ok(ExitCode::SUCCESS);
             }
             tracing_subscriber::fmt()

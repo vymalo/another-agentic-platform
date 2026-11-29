@@ -382,7 +382,7 @@
           "default": "0.0.0.0:9090"
         },
         "registry": {
-          "description": "Where the agent registry is served (only with a token).",
+          "description": "Where the agent registry is served (only with a token). `HOST`/`PORT` fill it when the file leaves it out.",
           "type": "string",
           "default": "0.0.0.0:8080"
         }

@@ -31,7 +31,9 @@ chart).
 
 **There is no secret in the file.** The registry's token and the traces' headers are references: `{ file: /path }` (a mounted
 Secret) or `{ env: NAME }`. `POD_NAME`, `POD_NAMESPACE` and `HOSTNAME` are not settings: they are the downward API's identity
-of this replica (the `reportingInstance` of Events, the lease's `holderIdentity`, the traces' resource).
+of this replica (the `reportingInstance` of Events, the lease's `holderIdentity`, the traces' resource). **`HOST` and `PORT`
+are read** (ANR-1564, AD-064 amended): they fill `listen.registry` when the file leaves it out, and a `listen.registry` the
+file writes wins.
 
 | Key | Default | Meaning |
 |---|---|---|

@@ -21,7 +21,7 @@ tokio.workspace = true
 
 [dev-dependencies]
 # The tests use the testkit through the crate's own feature.
-aap-trace = { path = ".", features = ["testkit"] }
+aap-trace = { workspace = true, features = ["testkit"] }
 tokio.workspace = true
 
 [lints]

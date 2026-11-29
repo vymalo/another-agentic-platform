@@ -21,10 +21,41 @@ const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
 const DEFAULT_HEALTH: &str = "0.0.0.0:8081";
 const DEFAULT_METRICS: &str = "127.0.0.1:9090";
 
-fn listen() -> SocketAddr {
+fn default_listen() -> SocketAddr {
     DEFAULT_LISTEN
         .parse()
         .unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 8080)))
+}
+
+/// The main listener: the file's `listen` when it says one, else `HOST` and `PORT` (ANR-1564, AD-064 amended), else the
+/// default. `serde` calls this only when the key is **absent**, which is exactly the precedence: a file that names
+/// `listen` — even the default address — wins, and the environment fills in when the file leaves it out.
+fn listen() -> SocketAddr {
+    host_and_port()
+        .ok()
+        .flatten()
+        .unwrap_or_else(default_listen)
+}
+
+/// `HOST` and `PORT`, the pair a platform that randomises a listen address sets: **both or neither**, and a pair that
+/// does not make an address is refused by [`ApiConfig::validate`] rather than silently ignored. An IPv6 host is
+/// bracketed (`::` becomes `[::]:8080`).
+pub fn host_and_port() -> Result<Option<SocketAddr>, String> {
+    let (Ok(host), Ok(port)) = (std::env::var("HOST"), std::env::var("PORT")) else {
+        return Ok(None);
+    };
+    let (host, port) = (host.trim(), port.trim());
+    if host.is_empty() || port.is_empty() {
+        return Ok(None);
+    }
+    let host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    format!("{host}:{port}").parse().map(Some).map_err(|_| {
+        format!("HOST and PORT are set but do not make a listen address: {host} and {port}")
+    })
 }
 
 fn health() -> SocketAddr {
@@ -289,6 +320,8 @@ impl ApiConfig {
         {
             bail!("telemetry.otlp: {why}");
         }
+        // A `HOST`/`PORT` pair that does not parse is refused here, so `--check` and the start say so (ANR-1564).
+        host_and_port().map_err(|why| anyhow::anyhow!("{why}"))?;
         self.oidc.validate().context("oidc")?;
         let cors = CorsOrigins::new(&self.cors.allowed_origins).context("cors")?;
         let problems = self.defaults.check();
