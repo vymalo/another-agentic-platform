@@ -49,6 +49,7 @@ addressable AI agent services on disposable compute**. Formerly the
   infrastructure seam is a Rust trait with a conformance testkit;
   implementations are separate crates; binaries only compose them. No
   implementation types in trait signatures, no runtime plugins.
+- **No `std::sync` primitive anywhere (AD-081).** No `Mutex`, `RwLock`, `Condvar`, `Barrier`, `Once`, `OnceLock`, `LazyLock` or `mpsc` of `std`, nor `parking_lot`, `once_cell::sync` or `lazy_static`, in code, tests, test kits or statics. Use `tokio::sync` (a `Mutex` awaited, an `OnceCell`, a channel), an atomic, or, where synchronous code must change state in place, a `watch` channel used as a cell (never `blocking_lock`). `clippy.toml` fails the build on the rest.
 - **Extensions are versioned by URI.** A breaking change to
   `release-channels/v1` means a `v2` URI and file, not an edit.
 - **Mark facts.** Third-party claims are *verified* (checked against source,

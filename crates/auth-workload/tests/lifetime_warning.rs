@@ -1,12 +1,14 @@
 //! ANR-1374: the lifetime warning. One line per process, with both numbers, and **never the identity**; and a leaf the listener
 //! refuses cannot spend the one warning, because the check runs after every refusal.
 //!
-//! A test binary of its own, as the crate's other logs are: `std::sync::Once` is per process, so the count is only meaningful where
+//! A test binary of its own, as the crate's other logs are: the one-warning guard is per process, so the count is only meaningful where
 //! nothing else in the binary has warned.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+
+use tokio::sync::watch;
 
 use aap_auth_workload::{IdentityMode, WorkloadAuth, WorkloadClient, WorkloadClients};
 use aap_ports::{Certificate, ClientAuthenticator};
@@ -25,11 +27,11 @@ fn der(pem: &str) -> Certificate {
 
 /// Every event's fields, as `name=value` pairs on one line each.
 #[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<String>>>);
+struct Captured(Arc<watch::Sender<Vec<String>>>);
 
 impl Captured {
     fn lines(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
+        self.0.borrow().clone()
     }
 }
 
@@ -51,7 +53,7 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Captured {
         }
         let mut fields = Fields::default();
         event.record(&mut fields);
-        self.0.lock().unwrap().push(fields.0);
+        self.0.send_modify(|c| c.push(fields.0));
     }
 }
 

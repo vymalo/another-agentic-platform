@@ -40,7 +40,7 @@
 mod metrics;
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use aap_ports::{
@@ -128,23 +128,7 @@ enum Flight {
     Refused(RefusedReason),
 }
 
-type Flights = Mutex<HashMap<RuntimeId, watch::Receiver<Option<Flight>>>>;
-
-/// Removes an agent's flight when the task that ran it ends, by a panic as well as normally, so a stale entry never
-/// makes later requests wait on a wake that no longer runs.
-struct Landing {
-    flights: Arc<Flights>,
-    agent: RuntimeId,
-}
-
-impl Drop for Landing {
-    fn drop(&mut self) {
-        self.flights
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&self.agent);
-    }
-}
+type Flights = tokio::sync::Mutex<HashMap<RuntimeId, watch::Receiver<Option<Flight>>>>;
 
 struct Inner<W, U, C> {
     waker: Arc<W>,
@@ -216,11 +200,7 @@ where
     /// Wait for the wake of `agent`, making the call to the `Waker` only if no one has.
     async fn wake(&self, agent: &RuntimeId) -> Flight {
         let mut rx = {
-            let mut flights = self
-                .inner
-                .flights
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let mut flights = self.inner.flights.lock().await;
             if let Some(rx) = flights.get(agent) {
                 self.inner.metrics.wake(WakeKind::Shared);
                 rx.clone()
@@ -230,23 +210,27 @@ where
                 flights.insert(agent.clone(), rx.clone());
                 let inner = Arc::clone(&self.inner);
                 let agent = agent.clone();
-                tokio::spawn(async move {
-                    let landing = Landing {
-                        flights: Arc::clone(&inner.flights),
-                        agent: agent.clone(),
-                    };
-                    let result =
+                // The wake runs on a task of its own, and a second task waits for it: a panic in the `Waker` comes back
+                // as a `JoinError` there, so the entry is removed whatever happened (no `Drop` to do it, which could not
+                // await the lock).
+                let work = tokio::spawn({
+                    let inner = Arc::clone(&inner);
+                    let agent = agent.clone();
+                    async move {
                         tokio::time::timeout(inner.settings.wake_timeout, inner.waker.wake(&agent))
-                            .await;
-                    let flight = match result {
-                        Ok(Ok(WakeOutcome::Ready)) => Flight::Ready,
-                        Ok(Ok(WakeOutcome::TimedOut)) | Err(_) => Flight::TimedOut,
-                        Ok(Err(WakeError::Unavailable(_))) => Flight::Unavailable,
-                        Ok(Err(WakeError::Refused(why))) => Flight::Refused(why),
+                            .await
+                    }
+                });
+                tokio::spawn(async move {
+                    let flight = match work.await {
+                        Ok(Ok(Ok(WakeOutcome::Ready))) => Flight::Ready,
+                        Ok(Ok(Ok(WakeOutcome::TimedOut)) | Err(_)) => Flight::TimedOut,
+                        Ok(Ok(Err(WakeError::Unavailable(_)))) | Err(_) => Flight::Unavailable,
+                        Ok(Ok(Err(WakeError::Refused(why)))) => Flight::Refused(why),
                     };
                     // The entry goes first, so a request that arrives after the answer makes a wake of its own; a
                     // request that joined before it reads the value from its receiver.
-                    drop(landing);
+                    inner.flights.lock().await.remove(&agent);
                     let _ = tx.send(Some(flight));
                 });
                 rx

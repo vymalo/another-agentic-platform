@@ -3,8 +3,10 @@
 #![allow(clippy::expect_used)]
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+
+use tokio::sync::watch;
 
 use axum::Router;
 use axum::body::Bytes;
@@ -31,9 +33,9 @@ pub enum Behaviour {
 
 #[derive(Default)]
 struct Inner {
-    bodies: Mutex<Vec<Json>>,
-    headers: Mutex<Vec<HeaderMap>>,
-    behaviour: Mutex<Option<Behaviour>>,
+    bodies: watch::Sender<Vec<Json>>,
+    headers: watch::Sender<Vec<HeaderMap>>,
+    behaviour: watch::Sender<Option<Behaviour>>,
     elsewhere: AtomicUsize,
 }
 
@@ -52,12 +54,10 @@ impl Drop for TestCollector {
 }
 
 async fn traces(State(s): State<Arc<Inner>>, headers: HeaderMap, body: Bytes) -> impl IntoResponse {
-    let behaviour =
-        (*s.behaviour.lock().unwrap_or_else(PoisonError::into_inner)).unwrap_or(Behaviour::Accept);
-    s.headers
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push(headers.clone());
+    let behaviour = (*s.behaviour.borrow()).unwrap_or(Behaviour::Accept);
+    s.headers.send_modify(|c| {
+        c.push(headers.clone());
+    });
     let ct = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok());
@@ -76,10 +76,9 @@ async fn traces(State(s): State<Arc<Inner>>, headers: HeaderMap, body: Bytes) ->
             (StatusCode::FOUND, [(header::LOCATION, "/elsewhere")]).into_response()
         }
         Behaviour::Accept | Behaviour::Reject(_) => {
-            s.bodies
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(json);
+            s.bodies.send_modify(|c| {
+                c.push(json);
+            });
             match behaviour {
                 Behaviour::Reject(n) => (
                     StatusCode::OK,
@@ -140,31 +139,19 @@ impl TestCollector {
 
     /// Answer as `behaviour` says from now on.
     pub fn set_behaviour(&self, behaviour: Behaviour) {
-        *self
-            .inner
-            .behaviour
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(behaviour);
+        self.inner.behaviour.send_replace(Some(behaviour));
     }
 
     /// The bodies accepted, in order.
     #[must_use]
     pub fn requests(&self) -> Vec<Json> {
-        self.inner
-            .bodies
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.inner.bodies.borrow().clone()
     }
 
     /// The headers of every request, accepted or not.
     #[must_use]
     pub fn request_headers(&self) -> Vec<HeaderMap> {
-        self.inner
-            .headers
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.inner.headers.borrow().clone()
     }
 
     /// How many times `/elsewhere` was asked for: a redirect that was followed.

@@ -17,8 +17,8 @@ let status = store.ensure(&id, &spec).await?;   // StoreState::SecretReferenced,
 | `ensure` of a spec that fails `check` (an empty name or key) | `StoreError::InvalidSpec` |
 | `release(id)` | `existed` is true when this provisioner ensured the id; `retained` is always false: a Secret someone else owns holds no data of ours, whatever the deletion policy says |
 
-**It never reads a Secret, and it has no Kubernetes client at all** (the crate depends on `aap-ports` and nothing
-else). That is not an omission: the operator has **no RBAC on Secrets** (AD-024), because a `get` returns the values, and
+**It never reads a Secret, and it has no Kubernetes client at all** (the crate depends on `aap-ports` and `tokio`, for the
+`tokio::sync::Mutex` that holds the ids it was asked about, and nothing else). That is not an omission: the operator has **no RBAC on Secrets** (AD-024), because a `get` returns the values, and
 Kubernetes has no verb that tells a Secret's keys without them. So *whether the Secret and its key exist* is not this
 crate's to say. The kubelet says it: a pod that references a missing Secret or key stays in `CreateContainerConfigError`,
 the runtime provider reports it as the issue `MissingSecret`, and the controller as `RuntimeReady: False`, reason

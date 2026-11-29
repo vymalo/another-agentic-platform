@@ -2,8 +2,8 @@
 
 use std::future::Future;
 use std::pin::{Pin, pin};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use aap_usage::{Fate, Outcome, PodMinuteEvent, UsageError, UsageSink};
@@ -32,20 +32,22 @@ struct Flush(oneshot::Sender<()>);
 const MAX_OUTCOMES: usize = 65_536;
 
 #[derive(Default)]
-struct Outcomes(Mutex<Vec<Outcome>>);
+/// A `watch` channel used as a cell: [`UsageSink::outcomes`] is synchronous, so no async lock can hold the list.
+struct Outcomes(watch::Sender<Vec<Outcome>>);
 
 impl Outcomes {
     fn push(&self, events: &[PodMinuteEvent], fate: Fate, stats: &Stats) {
-        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        held.extend(events.iter().map(|e| Outcome {
-            event_id: e.event_id.clone(),
-            fate,
-        }));
-        if held.len() > MAX_OUTCOMES {
-            let over = held.len() - MAX_OUTCOMES;
-            held.drain(..over);
-            Stats::add(&stats.outcomes_dropped, over as u64);
-        }
+        self.0.send_modify(|held| {
+            held.extend(events.iter().map(|e| Outcome {
+                event_id: e.event_id.clone(),
+                fate,
+            }));
+            if held.len() > MAX_OUTCOMES {
+                let over = held.len() - MAX_OUTCOMES;
+                held.drain(..over);
+                Stats::add(&stats.outcomes_dropped, over as u64);
+            }
+        });
     }
 }
 
@@ -63,7 +65,7 @@ pub struct OtlpUsageSink {
     closing: watch::Sender<Option<Instant>>,
     stats: Arc<Stats>,
     outcomes: Arc<Outcomes>,
-    task: Mutex<Option<JoinHandle<()>>>,
+    task: tokio::sync::Mutex<Option<JoinHandle<()>>>,
 }
 
 impl std::fmt::Debug for OtlpUsageSink {
@@ -113,7 +115,7 @@ impl OtlpUsageSink {
             closing,
             stats,
             outcomes,
-            task: Mutex::new(Some(task)),
+            task: tokio::sync::Mutex::new(Some(task)),
         })
     }
 
@@ -136,11 +138,7 @@ impl OtlpUsageSink {
     /// Stops taking events, delivers what it holds within `deadline` and ends the task. After it `send` is
     /// [`UsageError::Unavailable`]. Safe to call twice.
     pub async fn shutdown(&self, deadline: Duration) -> ShutdownReport {
-        let handle = self
-            .task
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        let handle = self.task.lock().await.take();
         if let Some(mut handle) = handle {
             self.closing.send_replace(Some(Instant::now() + deadline));
             if timeout(deadline + Duration::from_millis(500), &mut handle)
@@ -184,13 +182,7 @@ impl UsageSink for OtlpUsageSink {
     /// `refused` and still reported delivered); a request refused for good says **Refused**. A batch the shutdown
     /// deadline gave up says nothing.
     fn outcomes(&self) -> Option<Vec<Outcome>> {
-        Some(std::mem::take(
-            &mut *self
-                .outcomes
-                .0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        ))
+        Some(self.outcomes.0.send_replace(Vec::new()))
     }
 }
 

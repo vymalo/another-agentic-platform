@@ -19,10 +19,11 @@
 //! deployment's value is [`FixedAge`] (2 h by default, `workloadListener.crlMaxAgeSecs`).
 
 use std::fmt;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rustls_pki_types::TrustAnchor;
+use tokio::sync::watch;
 use x509_parser::prelude::FromDer;
 
 /// How old a revocation list may be and still be used (ANR-1373; the deployment's `workloadListener.crlMaxAgeSecs`).
@@ -129,15 +130,17 @@ struct TrustedIssuer {
 /// to use or why there is none.
 pub struct CrlStore {
     policy: Box<dyn CrlAgePolicy>,
-    issuers: RwLock<Vec<TrustedIssuer>>,
-    held: RwLock<Option<Held>>,
+    // `watch` channels used as cells: `retrust`, `adopt` and `current` are synchronous and called from the authenticator
+    // and the fetch loop alike, and `send_replace` and `borrow` swap and read a value with no receiver and no wait.
+    issuers: watch::Sender<Vec<TrustedIssuer>>,
+    held: watch::Sender<Option<Held>>,
 }
 
 impl fmt::Debug for CrlStore {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Never the DER: its length, the issuers' count and whether one is held.
-        let issuers = self.issuers.read().map_or(0, |issuers| issuers.len());
-        let held = self.held.read().is_ok_and(|held| held.is_some());
+        let issuers = self.issuers.borrow().len();
+        let held = self.held.borrow().is_some();
         f.debug_struct("CrlStore")
             .field("max_age", &self.policy.max_age())
             .field("issuers", &issuers)
@@ -151,8 +154,8 @@ impl CrlStore {
     pub fn new(policy: Box<dyn CrlAgePolicy>) -> Self {
         Self {
             policy,
-            issuers: RwLock::new(Vec::new()),
-            held: RwLock::new(None),
+            issuers: watch::Sender::new(Vec::new()),
+            held: watch::Sender::new(None),
         }
     }
 
@@ -173,7 +176,7 @@ impl CrlStore {
                 spki: anchor.subject_public_key_info.as_ref().to_vec(),
             })
             .collect();
-        *self.issuers.write().unwrap_or_else(PoisonError::into_inner) = issuers;
+        self.issuers.send_replace(issuers);
     }
 
     /// Adopt `der` as the list to use, read at `read_at`.
@@ -191,7 +194,7 @@ impl CrlStore {
             .map_err(|_| CrlRejected::Malformed)?;
         {
             let issuer = crl.issuer().as_raw();
-            let issuers = self.issuers.read().unwrap_or_else(PoisonError::into_inner);
+            let issuers = self.issuers.borrow();
             let trusted = issuers
                 .iter()
                 .find(|trusted| {
@@ -210,10 +213,10 @@ impl CrlStore {
         if SystemTime::UNIX_EPOCH + Duration::from_secs(next) <= read_at {
             return Err(CrlRejected::Expired);
         }
-        *self.held.write().unwrap_or_else(PoisonError::into_inner) = Some(Held {
+        self.held.send_replace(Some(Held {
             der: Arc::new(der.to_vec()),
             read_at,
-        });
+        }));
         Ok(())
     }
 
@@ -223,7 +226,7 @@ impl CrlStore {
     ///
     /// [`CrlUnusable::NeverRead`] or [`CrlUnusable::Aged`] — both mean **refuse every certificate**, as `Unavailable` (`503`).
     pub fn current(&self, now: SystemTime) -> Result<Arc<Vec<u8>>, CrlUnusable> {
-        let held = self.held.read().unwrap_or_else(PoisonError::into_inner);
+        let held = self.held.borrow();
         let Some(held) = held.as_ref() else {
             return Err(CrlUnusable::NeverRead);
         };

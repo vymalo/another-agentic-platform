@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
 use http::{Request, Response};
 use kube::Client;
@@ -44,7 +44,7 @@ struct State {
 /// The fake server. Clones share one state.
 #[derive(Clone)]
 pub struct Fake {
-    state: Arc<Mutex<State>>,
+    state: Arc<Cell<State>>,
 }
 
 impl Default for Fake {
@@ -53,8 +53,27 @@ impl Default for Fake {
     }
 }
 
-fn lock(s: &Mutex<State>) -> MutexGuard<'_, State> {
-    s.lock().unwrap_or_else(PoisonError::into_inner)
+/// The state of the fake: a `watch` channel used as a cell, because the fake is driven from synchronous setters and readers
+/// as well as from its async handler; `send_modify` changes the value in place from any thread, with no receiver and no wait.
+pub struct Cell<T>(tokio::sync::watch::Sender<T>);
+
+impl<T> Cell<T> {
+    pub fn new(value: T) -> Self {
+        Self(tokio::sync::watch::Sender::new(value))
+    }
+
+    /// Runs `f` on the state and gives back what it returns. Never held across an await.
+    pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut out = None;
+        self.0.send_modify(|state| out = Some(f(state)));
+        out.expect("send_modify runs its closure")
+    }
+}
+
+impl<T: Default> Default for Cell<T> {
+    fn default() -> Self {
+        Self::new(T::default())
+    }
 }
 
 fn path(ns: &str, name: &str) -> String {
@@ -64,7 +83,7 @@ fn path(ns: &str, name: &str) -> String {
 impl Fake {
     pub fn new() -> Self {
         Self {
-            state: Arc::new(Mutex::new(State {
+            state: Arc::new(Cell::new(State {
                 objects: BTreeMap::new(),
                 calls: Vec::new(),
                 version: 0,
@@ -89,30 +108,32 @@ impl Fake {
     pub fn put(&self, ns: &str, name: &str, mut object: Value) {
         object["metadata"]["name"] = json!(name);
         object["metadata"]["namespace"] = json!(ns);
-        let mut s = lock(&self.state);
-        s.version += 1;
-        object["metadata"]["resourceVersion"] = json!(s.version.to_string());
-        s.objects.insert(path(ns, name), object);
+        self.state.with(|s| {
+            s.version += 1;
+            object["metadata"]["resourceVersion"] = json!(s.version.to_string());
+            s.objects.insert(path(ns, name), object);
+        })
     }
 
     /// The lease, as the server holds it.
     pub fn get(&self, ns: &str, name: &str) -> Option<Value> {
-        lock(&self.state).objects.get(&path(ns, name)).cloned()
+        self.state.with(|s| s.objects.get(&path(ns, name)).cloned())
     }
 
     /// Every request, in order.
     pub fn calls(&self) -> Vec<Call> {
-        lock(&self.state).calls.clone()
+        self.state.with(|s| s.calls.clone())
     }
 
     /// Answer `method` with `code` until [`clear_failures`](Self::clear_failures).
     pub fn fail(&self, method: &str, code: u16) {
-        lock(&self.state).failing = Some((method.to_owned(), code));
+        self.state
+            .with(|s| s.failing = Some((method.to_owned(), code)));
     }
 
     /// Answer every method as usual again.
     pub fn clear_failures(&self) {
-        lock(&self.state).failing = None;
+        self.state.with(|s| s.failing = None);
     }
 
     async fn handle(&self, req: Request<Body>) -> Response<Body> {
@@ -123,72 +144,73 @@ impl Fake {
             path: parts.uri.path().to_owned(),
             body: serde_json::from_slice(&bytes).ok(),
         };
-        let mut s = lock(&self.state);
-        s.calls.push(call.clone());
-        if let Some((method, code)) = &s.failing
-            && *method == call.method
-        {
-            return status(*code, "the fake fails this method on purpose", "Conflict");
-        }
-        let Some(rest) = call.path.strip_prefix(GROUP) else {
-            return status(404, "not a path of the fake", "NotFound");
-        };
-        let segments: Vec<&str> = rest.trim_start_matches('/').split('/').collect();
-        let (ns, tail) = match segments.as_slice() {
-            ["namespaces", ns, "leases", tail @ ..] => (*ns, tail),
-            _ => return status(404, "not a path of the fake", "NotFound"),
-        };
-        match (call.method.as_str(), tail) {
-            ("GET", [name]) => match s.objects.get(&path(ns, name)) {
-                Some(lease) => respond(200, lease),
-                None => not_found(name),
-            },
-            ("POST", []) => {
-                let Some(lease) = call.body.clone() else {
-                    return status(400, "no body", "BadRequest");
-                };
-                let Some(name) = lease["metadata"]["name"].as_str() else {
-                    return status(422, "a lease has a name", "Invalid");
-                };
-                let key = path(ns, name);
-                if s.objects.contains_key(&key) {
-                    return status(409, "the lease is there", "AlreadyExists");
-                }
-                s.version += 1;
-                let version = s.version.to_string();
-                let mut stored = lease;
-                stored["metadata"]["namespace"] = json!(ns);
-                stored["metadata"]["resourceVersion"] = json!(version);
-                stored["metadata"]["uid"] = json!(format!("uid-{version}"));
-                s.objects.insert(key, stored.clone());
-                respond(201, &stored)
+        self.state.with(|s| {
+            s.calls.push(call.clone());
+            if let Some((method, code)) = &s.failing
+                && *method == call.method
+            {
+                return status(*code, "the fake fails this method on purpose", "Conflict");
             }
-            ("PUT", [name]) => {
-                let Some(mut lease) = call.body.clone() else {
-                    return status(400, "no body", "BadRequest");
-                };
-                let key = path(ns, name);
-                let Some(existing) = s.objects.get(&key) else {
-                    return not_found(name);
-                };
-                let (uid, version) = (
-                    existing["metadata"]["uid"].clone(),
-                    existing["metadata"]["resourceVersion"].clone(),
-                );
-                if lease["metadata"]["resourceVersion"] != version {
-                    return status(409, "the lease moved", "Conflict");
+            let Some(rest) = call.path.strip_prefix(GROUP) else {
+                return status(404, "not a path of the fake", "NotFound");
+            };
+            let segments: Vec<&str> = rest.trim_start_matches('/').split('/').collect();
+            let (ns, tail) = match segments.as_slice() {
+                ["namespaces", ns, "leases", tail @ ..] => (*ns, tail),
+                _ => return status(404, "not a path of the fake", "NotFound"),
+            };
+            match (call.method.as_str(), tail) {
+                ("GET", [name]) => match s.objects.get(&path(ns, name)) {
+                    Some(lease) => respond(200, lease),
+                    None => not_found(name),
+                },
+                ("POST", []) => {
+                    let Some(lease) = call.body.clone() else {
+                        return status(400, "no body", "BadRequest");
+                    };
+                    let Some(name) = lease["metadata"]["name"].as_str() else {
+                        return status(422, "a lease has a name", "Invalid");
+                    };
+                    let key = path(ns, name);
+                    if s.objects.contains_key(&key) {
+                        return status(409, "the lease is there", "AlreadyExists");
+                    }
+                    s.version += 1;
+                    let version = s.version.to_string();
+                    let mut stored = lease;
+                    stored["metadata"]["namespace"] = json!(ns);
+                    stored["metadata"]["resourceVersion"] = json!(version);
+                    stored["metadata"]["uid"] = json!(format!("uid-{version}"));
+                    s.objects.insert(key, stored.clone());
+                    respond(201, &stored)
                 }
-                s.version += 1;
-                let version = s.version.to_string();
-                lease["metadata"]["name"] = json!(name);
-                lease["metadata"]["namespace"] = json!(ns);
-                lease["metadata"]["resourceVersion"] = json!(version);
-                lease["metadata"]["uid"] = uid;
-                s.objects.insert(key, lease.clone());
-                respond(200, &lease)
+                ("PUT", [name]) => {
+                    let Some(mut lease) = call.body.clone() else {
+                        return status(400, "no body", "BadRequest");
+                    };
+                    let key = path(ns, name);
+                    let Some(existing) = s.objects.get(&key) else {
+                        return not_found(name);
+                    };
+                    let (uid, version) = (
+                        existing["metadata"]["uid"].clone(),
+                        existing["metadata"]["resourceVersion"].clone(),
+                    );
+                    if lease["metadata"]["resourceVersion"] != version {
+                        return status(409, "the lease moved", "Conflict");
+                    }
+                    s.version += 1;
+                    let version = s.version.to_string();
+                    lease["metadata"]["name"] = json!(name);
+                    lease["metadata"]["namespace"] = json!(ns);
+                    lease["metadata"]["resourceVersion"] = json!(version);
+                    lease["metadata"]["uid"] = uid;
+                    s.objects.insert(key, lease.clone());
+                    respond(200, &lease)
+                }
+                _ => status(405, "not served by the fake", "MethodNotAllowed"),
             }
-            _ => status(405, "not served by the fake", "MethodNotAllowed"),
-        }
+        })
     }
 }
 

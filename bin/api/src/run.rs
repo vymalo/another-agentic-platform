@@ -463,8 +463,8 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use std::net::SocketAddr;
-    use std::sync::Mutex;
     use std::sync::atomic::AtomicUsize;
+    use tokio::sync::Mutex;
 
     use aap_auth_oidc::testkit::TestAuthenticator;
     use aap_ports::memory::{MemoryAuthenticator, MemoryObjects};
@@ -862,12 +862,11 @@ mod tests {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let record = seen.clone();
         let service = tower::service_fn(move |request: axum::http::Request<kube::client::Body>| {
-            record
-                .lock()
-                .unwrap()
-                .push(format!("{} {}", request.method(), request.uri()));
+            let line = format!("{} {}", request.method(), request.uri());
+            let record = record.clone();
             let body = body.clone();
             async move {
+                record.lock().await.push(line);
                 Ok::<_, std::convert::Infallible>(
                     axum::http::Response::builder()
                         .status(status)
@@ -891,7 +890,7 @@ mod tests {
         );
         let probe = cluster_probe(client, "agents-ns");
         probe().await.unwrap();
-        let seen = seen.lock().unwrap().clone();
+        let seen = seen.lock().await.clone();
         assert_eq!(
             seen,
             ["GET /apis/agents.vymalo.com/v1alpha1/namespaces/agents-ns/modelendpoints?&limit=1"],

@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
 use http::{Request, Response};
 use kube::Client;
@@ -113,11 +113,31 @@ struct State {
 /// The fake server. Clones share one state.
 #[derive(Clone, Default)]
 pub struct Fake {
-    state: Arc<Mutex<State>>,
+    state: Arc<Cell<State>>,
 }
 
-fn lock(s: &Mutex<State>) -> MutexGuard<'_, State> {
-    s.lock().unwrap_or_else(PoisonError::into_inner)
+/// The state of the fake: a `watch` channel used as a cell. The fake is driven from synchronous setters and readers as well as
+/// from its async handler, so no async lock can hold it; `send_modify` changes the value in place from any thread, with no
+/// receiver and no wait, and no lock of std's is involved.
+pub struct Cell<T>(tokio::sync::watch::Sender<T>);
+
+impl<T> Cell<T> {
+    pub fn new(value: T) -> Self {
+        Self(tokio::sync::watch::Sender::new(value))
+    }
+
+    /// Runs `f` on the state and gives back what it returns. Never held across an await.
+    pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut out = None;
+        self.0.send_modify(|state| out = Some(f(state)));
+        out.expect("send_modify runs its closure")
+    }
+}
+
+impl<T: Default> Default for Cell<T> {
+    fn default() -> Self {
+        Self::new(T::default())
+    }
 }
 
 impl Fake {
@@ -139,52 +159,56 @@ impl Fake {
     pub fn put(&self, kind: K, ns: &str, name: &str, mut object: Value) {
         object["metadata"]["name"] = json!(name);
         object["metadata"]["namespace"] = json!(ns);
-        let mut s = lock(&self.state);
-        s.next_version += 1;
-        let version = s.next_version;
-        object["metadata"]["resourceVersion"] = json!(version.to_string());
-        object["metadata"]["generation"] = json!(1);
-        s.objects
-            .insert(format!("{}/{name}", kind.collection(ns)), object);
+        self.state.with(|s| {
+            s.next_version += 1;
+            let version = s.next_version;
+            object["metadata"]["resourceVersion"] = json!(version.to_string());
+            object["metadata"]["generation"] = json!(1);
+            s.objects
+                .insert(format!("{}/{name}", kind.collection(ns)), object);
+        })
     }
 
     pub fn get(&self, kind: K, ns: &str, name: &str) -> Option<Value> {
-        lock(&self.state)
-            .objects
-            .get(&format!("{}/{name}", kind.collection(ns)))
-            .cloned()
+        self.state.with(|s| {
+            s.objects
+                .get(&format!("{}/{name}", kind.collection(ns)))
+                .cloned()
+        })
     }
 
     /// Every object of a kind in a namespace, by name.
     pub fn all(&self, kind: K, ns: &str) -> Vec<(String, Value)> {
         let prefix = format!("{}/", kind.collection(ns));
-        lock(&self.state)
-            .objects
-            .iter()
-            .filter_map(|(p, o)| Some((p.strip_prefix(&prefix)?.to_owned(), o.clone())))
-            .collect()
+        self.state.with(|s| {
+            s.objects
+                .iter()
+                .filter_map(|(p, o)| Some((p.strip_prefix(&prefix)?.to_owned(), o.clone())))
+                .collect()
+        })
     }
 
     /// Set the status of an object, as its controller would.
     pub fn set_status(&self, kind: K, ns: &str, name: &str, status: Value) {
-        let mut s = lock(&self.state);
-        let key = format!("{}/{name}", kind.collection(ns));
-        if let Some(o) = s.objects.get_mut(&key) {
-            o["status"] = status;
-        }
+        self.state.with(|s| {
+            let key = format!("{}/{name}", kind.collection(ns));
+            if let Some(o) = s.objects.get_mut(&key) {
+                o["status"] = status;
+            }
+        })
     }
 
     /// Answer every request with this HTTP status, or go back to answering.
     pub fn fail_with(&self, code: Option<u16>) {
-        lock(&self.state).fail_with = code;
+        self.state.with(|s| s.fail_with = code);
     }
 
     pub fn calls(&self) -> Vec<Call> {
-        lock(&self.state).calls.clone()
+        self.state.with(|s| s.calls.clone())
     }
 
     pub fn clear_calls(&self) {
-        lock(&self.state).calls.clear();
+        self.state.with(|s| s.calls.clear());
     }
 
     /// `(account, workload)` for each `ServiceAccount` that was deleted while the pod template of a StatefulSet or
@@ -192,7 +216,7 @@ impl Fake {
     /// workload stays at 0 pods until somebody takes the name out.
     #[allow(dead_code)] // only tests/run_pods_api.rs asks
     pub fn accounts_deleted_while_named(&self) -> Vec<(String, String)> {
-        lock(&self.state).dangling.clone()
+        self.state.with(|s| s.dangling.clone())
     }
 
     /// The calls that change something.
@@ -215,7 +239,7 @@ impl Fake {
                 .to_owned(),
             body: serde_json::from_slice(&bytes).ok(),
         };
-        let mut s = lock(&self.state);
+        self.state.with(|s| {
         s.calls.push(call.clone());
         if let Some(code) = s.fail_with {
             return status(code, "the fake is failing on purpose", "InternalError");
@@ -318,6 +342,7 @@ impl Fake {
             }
             _ => status(405, "not supported by the fake", "MethodNotAllowed"),
         }
+        })
     }
 }
 

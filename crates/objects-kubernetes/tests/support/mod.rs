@@ -36,7 +36,7 @@ pub mod scenarios;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
 use http::{Request, Response};
 use kube::Client;
@@ -139,7 +139,7 @@ struct Obj {
 struct Hook {
     plural: String,
     name: String,
-    run: Box<dyn FnOnce(&mut State) + Send>,
+    run: Box<dyn FnOnce(&mut State) + Send + Sync>,
 }
 
 #[derive(Default)]
@@ -161,20 +161,39 @@ pub struct State {
 /// The fake server. Clones share one state.
 #[derive(Clone, Default)]
 pub struct Fake {
-    state: Arc<Mutex<State>>,
+    state: Arc<Cell<State>>,
 }
 
-fn lock(s: &Mutex<State>) -> MutexGuard<'_, State> {
-    s.lock().unwrap_or_else(PoisonError::into_inner)
+/// The state of the fake: a `watch` channel used as a cell. The fake is driven from synchronous setters and readers as well as
+/// from its async handler, so no async lock can hold it; `send_modify` changes the value in place from any thread, with no
+/// receiver and no wait, and no lock of std's is involved.
+pub struct Cell<T>(tokio::sync::watch::Sender<T>);
+
+impl<T> Cell<T> {
+    pub fn new(value: T) -> Self {
+        Self(tokio::sync::watch::Sender::new(value))
+    }
+
+    /// Runs `f` on the state and gives back what it returns. Never held across an await.
+    pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut out = None;
+        self.0.send_modify(|state| out = Some(f(state)));
+        out.expect("send_modify runs its closure")
+    }
+}
+
+impl<T: Default> Default for Cell<T> {
+    fn default() -> Self {
+        Self::new(T::default())
+    }
 }
 
 impl Fake {
     pub fn new() -> Self {
         let fake = Self::default();
         // The External Secrets Operator is not installed until a test installs it.
-        lock(&fake.state)
-            .unserved
-            .insert("externalsecrets".to_owned());
+        fake.state
+            .with(|s| s.unserved.insert("externalsecrets".to_owned()));
         fake
     }
 
@@ -203,55 +222,56 @@ impl Fake {
 
     /// Serve (or stop serving) a kind: the External Secrets Operator's CRD is installed or not.
     pub fn serve(&self, plural: &str, served: bool) {
-        let mut s = lock(&self.state);
-        if served {
-            s.unserved.remove(plural);
-        } else {
-            s.unserved.insert(plural.to_owned());
-        }
+        self.state.with(|s| {
+            if served {
+                s.unserved.remove(plural);
+            } else {
+                s.unserved.insert(plural.to_owned());
+            }
+        })
     }
 
     /// Answer every request with this HTTP status, or go back to answering.
     pub fn fail_with(&self, code: Option<u16>) {
-        lock(&self.state).fail_with = code;
+        self.state.with(|s| s.fail_with = code);
     }
 
     pub fn calls(&self) -> Vec<Call> {
-        lock(&self.state).calls.clone()
+        self.state.with(|s| s.calls.clone())
     }
 
     pub fn clear_calls(&self) {
-        lock(&self.state).calls.clear();
+        self.state.with(|s| s.calls.clear());
     }
 
     /// The object as stored (without the bookkeeping the server adds to an answer), or `None`.
     pub fn stored(&self, plural: &str, name: &str) -> Option<Value> {
-        lock(&self.state)
-            .objects
-            .get(&key(plural, name))
-            .map(|o| o.value.clone())
+        self.state
+            .with(|s| s.objects.get(&key(plural, name)).map(|o| o.value.clone()))
     }
 
     /// Store an object as it is, with no defaults and no managed fields: an Event, which an API server's recorders write
     /// and the dashboard only reads.
     pub fn put_raw(&self, plural: &str, name: &str, value: Value) {
-        lock(&self.state).objects.insert(
-            key(plural, name),
-            Obj {
-                value,
-                entries: Vec::new(),
-            },
-        );
+        self.state.with(|s| {
+            s.objects.insert(
+                key(plural, name),
+                Obj {
+                    value,
+                    entries: Vec::new(),
+                },
+            )
+        });
     }
 
     /// The next `n` lists that continue with a token answer `410 Expired`.
     pub fn expire_continue_tokens(&self, n: u32) {
-        lock(&self.state).gone_continues = n;
+        self.state.with(|s| s.gone_continues = n);
     }
 
     /// Change an object as somebody else would, now.
     pub fn edit(&self, edit: impl FnOnce(&mut State)) {
-        edit(&mut lock(&self.state));
+        self.state.with(edit);
     }
 
     /// Run `edit` once, just before the next delete that is not a dry run of the object.
@@ -259,21 +279,24 @@ impl Fake {
         &self,
         plural: &str,
         name: &str,
-        edit: impl FnOnce(&mut State) + Send + 'static,
+        edit: impl FnOnce(&mut State) + Send + Sync + 'static,
     ) {
-        lock(&self.state).delete_hooks.push(Hook {
-            plural: plural.to_owned(),
-            name: name.to_owned(),
-            run: Box::new(edit),
+        self.state.with(|s| {
+            s.delete_hooks.push(Hook {
+                plural: plural.to_owned(),
+                name: name.to_owned(),
+                run: Box::new(edit),
+            })
         });
     }
 
     /// The next apply that is not a dry run of the object fails with this HTTP status, and changes nothing: the API
     /// server is unavailable for one request, between the dry runs and the real writes.
     pub fn fail_the_next_real_apply_of(&self, plural: &str, name: &str, code: u16) {
-        lock(&self.state)
-            .failing_applies
-            .push((plural.to_owned(), name.to_owned(), code));
+        self.state.with(|s| {
+            s.failing_applies
+                .push((plural.to_owned(), name.to_owned(), code))
+        });
     }
 
     /// Run `edit` once, just before the next apply that is not a dry run of the object: somebody else got there
@@ -282,12 +305,14 @@ impl Fake {
         &self,
         plural: &str,
         name: &str,
-        edit: impl FnOnce(&mut State) + Send + 'static,
+        edit: impl FnOnce(&mut State) + Send + Sync + 'static,
     ) {
-        lock(&self.state).hooks.push(Hook {
-            plural: plural.to_owned(),
-            name: name.to_owned(),
-            run: Box::new(edit),
+        self.state.with(|s| {
+            s.hooks.push(Hook {
+                plural: plural.to_owned(),
+                name: name.to_owned(),
+                run: Box::new(edit),
+            })
         });
     }
 
@@ -310,11 +335,12 @@ impl Fake {
             body: serde_json::from_slice(&bytes).ok(),
             code: 0,
         };
-        let mut s = lock(&self.state);
-        let (code, body) = s.route(&call);
-        call.code = code;
-        s.calls.push(call);
-        reply(code, &body)
+        self.state.with(|s| {
+            let (code, body) = s.route(&call);
+            call.code = code;
+            s.calls.push(call);
+            reply(code, &body)
+        })
     }
 }
 

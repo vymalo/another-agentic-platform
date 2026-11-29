@@ -3,8 +3,10 @@
 //! time any thread reaches it, so a test that reads the log must not share a process with tests that reach the same call
 //! sites with no subscriber.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+use tokio::sync::watch;
 
 use aap_usage::UsageSink;
 use aap_usage::testkit::event;
@@ -32,14 +34,11 @@ async fn until(what: &str, mut f: impl FnMut() -> bool) {
 }
 
 #[derive(Clone, Default)]
-struct Capture(Arc<Mutex<Vec<u8>>>);
+struct Capture(Arc<watch::Sender<Vec<u8>>>);
 
 impl std::io::Write for Capture {
     fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .extend_from_slice(b);
+        self.0.send_modify(|c| c.extend_from_slice(b));
         Ok(b.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -75,7 +74,7 @@ async fn the_logs_say_counts_and_statuses_and_never_a_subject_or_an_event_id() {
     sink.send(e.clone()).await.unwrap();
     assert!(sink.flush(Duration::from_secs(5)).await);
 
-    let text = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
+    let text = String::from_utf8(capture.0.borrow().clone()).unwrap();
     assert!(
         text.contains("status_class=\"5xx\""),
         "the class of the 503 was not logged: {text}"

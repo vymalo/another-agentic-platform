@@ -6,7 +6,9 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+
+use super::Cell;
 use std::task::{Context, Poll};
 
 use http::{Request, Response};
@@ -14,7 +16,7 @@ use kube::Client;
 use kube::client::Body;
 use tower::Service;
 
-type Hook = Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send>;
+type Hook = Box<dyn FnOnce() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 struct Pending {
     method: &'static str,
@@ -26,14 +28,14 @@ struct Pending {
 /// Where hooks are put.
 #[derive(Clone, Default)]
 pub struct Hooks {
-    pending: Arc<Mutex<Vec<Pending>>>,
+    pending: Arc<Cell<Vec<Pending>>>,
 }
 
 impl Hooks {
     /// Run `run` once, just before the next server-side apply of `plural/name` that is not a dry run.
     pub fn before_the_next_apply<F, Fut>(&self, plural: &str, name: &str, run: F)
     where
-        F: FnOnce() -> Fut + Send + 'static,
+        F: FnOnce() -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
         self.push("PATCH", plural, name, run);
@@ -42,7 +44,7 @@ impl Hooks {
     /// Run `run` once, just before the next delete of `plural/name` that is not a dry run.
     pub fn before_the_next_delete<F, Fut>(&self, plural: &str, name: &str, run: F)
     where
-        F: FnOnce() -> Fut + Send + 'static,
+        F: FnOnce() -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
         self.push("DELETE", plural, name, run);
@@ -50,29 +52,29 @@ impl Hooks {
 
     fn push<F, Fut>(&self, method: &'static str, plural: &str, name: &str, run: F)
     where
-        F: FnOnce() -> Fut + Send + 'static,
+        F: FnOnce() -> Fut + Send + Sync + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
-        self.pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(Pending {
+        self.pending.with(|pending| {
+            pending.push(Pending {
                 method,
                 plural: plural.to_owned(),
                 name: name.to_owned(),
                 run: Box::new(move || Box::pin(run())),
             });
+        });
     }
 
     fn take(&self, method: &str, path: &str, dry_run: bool) -> Option<Hook> {
         if dry_run {
             return None;
         }
-        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
-        let at = pending.iter().position(|p| {
-            p.method == method && path.ends_with(&format!("/{}/{}", p.plural, p.name))
-        })?;
-        Some(pending.remove(at).run)
+        self.pending.with(|pending| {
+            let at = pending.iter().position(|p| {
+                p.method == method && path.ends_with(&format!("/{}/{}", p.plural, p.name))
+            })?;
+            Some(pending.remove(at).run)
+        })
     }
 }
 

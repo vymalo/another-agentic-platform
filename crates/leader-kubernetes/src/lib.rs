@@ -135,7 +135,7 @@ pub struct LeaseElection {
     killed: Arc<AtomicBool>,
     leadership: watch::Sender<Leadership>,
     /// The `leaseTransitions` of the last record this candidate saw (ANR-1551), `None` before the first read.
-    transitions: Arc<std::sync::Mutex<Option<u64>>>,
+    transitions: Arc<watch::Sender<Option<u64>>>,
 }
 
 impl std::fmt::Debug for LeaseElection {
@@ -158,7 +158,7 @@ impl LeaseElection {
             timings: Timings::default(),
             killed: Arc::new(AtomicBool::new(false)),
             leadership: watch::channel(Leadership::Follower).0,
-            transitions: Arc::new(std::sync::Mutex::new(None)),
+            transitions: Arc::new(watch::Sender::new(None)),
         }
     }
 
@@ -201,10 +201,7 @@ impl LeaseElection {
     /// server's own count, which only the leader publishes.
     fn observed(&self, transitions: Option<i32>) {
         let value = transitions.and_then(|n| u64::try_from(n).ok()).unwrap_or(0);
-        *self
-            .transitions
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(value);
+        self.transitions.send_replace(Some(value));
     }
 
     /// One call of the loop: read, then create, renew or take over.
@@ -455,10 +452,7 @@ impl LeaderElection for LeaseElection {
     }
 
     fn lease_transitions(&self) -> Option<u64> {
-        *self
-            .transitions
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        *self.transitions.borrow()
     }
 }
 
@@ -472,7 +466,7 @@ impl aap_ports::testkit::LeaderElectionUnderTest for LeaseElection {
             timings: self.timings,
             killed: Arc::new(AtomicBool::new(false)),
             leadership: watch::channel(Leadership::Follower).0,
-            transitions: Arc::new(std::sync::Mutex::new(None)),
+            transitions: Arc::new(watch::Sender::new(None)),
         }
     }
 
@@ -484,7 +478,7 @@ impl aap_ports::testkit::LeaderElectionUnderTest for LeaseElection {
             timings: self.timings,
             killed: Arc::new(AtomicBool::new(false)),
             leadership: watch::channel(Leadership::Follower).0,
-            transitions: Arc::new(std::sync::Mutex::new(None)),
+            transitions: Arc::new(watch::Sender::new(None)),
         }
     }
 

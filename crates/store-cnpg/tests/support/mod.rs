@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
 use http::{Request, Response};
 use kube::Client;
@@ -56,11 +56,31 @@ impl Default for State {
 /// The fake server. Clones share one state.
 #[derive(Clone, Default)]
 pub struct Fake {
-    state: Arc<Mutex<State>>,
+    state: Arc<Cell<State>>,
 }
 
-fn lock(s: &Mutex<State>) -> MutexGuard<'_, State> {
-    s.lock().unwrap_or_else(PoisonError::into_inner)
+/// The state of the fake: a `watch` channel used as a cell. The fake is driven from synchronous setters and readers as well as
+/// from its async handler, so no async lock can hold it; `send_modify` changes the value in place from any thread, with no
+/// receiver and no wait, and no lock of std's is involved.
+pub struct Cell<T>(tokio::sync::watch::Sender<T>);
+
+impl<T> Cell<T> {
+    pub fn new(value: T) -> Self {
+        Self(tokio::sync::watch::Sender::new(value))
+    }
+
+    /// Runs `f` on the state and gives back what it returns. Never held across an await.
+    pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut out = None;
+        self.0.send_modify(|state| out = Some(f(state)));
+        out.expect("send_modify runs its closure")
+    }
+}
+
+impl<T: Default> Default for Cell<T> {
+    fn default() -> Self {
+        Self::new(T::default())
+    }
 }
 
 const PREFIX: &str = "/apis/postgresql.cnpg.io/v1";
@@ -86,46 +106,49 @@ impl Fake {
 
     /// Whether the API group exists (CloudNativePG is installed).
     pub fn set_installed(&self, installed: bool) {
-        lock(&self.state).installed = installed;
+        self.state.with(|s| s.installed = installed);
     }
 
     /// Whether the API group lists `clusters` among its resources (a group can exist without them).
     pub fn set_serves_clusters(&self, serves: bool) {
-        lock(&self.state).serves_clusters = serves;
+        self.state.with(|s| s.serves_clusters = serves);
     }
 
     /// Put a Cluster there, as if someone had made it.
     pub fn put(&self, ns: &str, name: &str, mut object: Value) {
         object["metadata"]["name"] = json!(name);
         object["metadata"]["namespace"] = json!(ns);
-        let mut s = lock(&self.state);
-        s.next_version += 1;
-        object["metadata"]["resourceVersion"] = json!(s.next_version.to_string());
-        s.objects.insert(path(ns, name), object);
+        self.state.with(|s| {
+            s.next_version += 1;
+            object["metadata"]["resourceVersion"] = json!(s.next_version.to_string());
+            s.objects.insert(path(ns, name), object);
+        })
     }
 
     pub fn get(&self, ns: &str, name: &str) -> Option<Value> {
-        lock(&self.state).objects.get(&path(ns, name)).cloned()
+        self.state.with(|s| s.objects.get(&path(ns, name)).cloned())
     }
 
     /// Set the status of a Cluster, as CloudNativePG would.
     pub fn set_status(&self, ns: &str, name: &str, status: Value) {
-        if let Some(o) = lock(&self.state).objects.get_mut(&path(ns, name)) {
-            o["status"] = status;
-        }
+        self.state.with(|s| {
+            if let Some(o) = s.objects.get_mut(&path(ns, name)) {
+                o["status"] = status;
+            }
+        });
     }
 
     /// Answer every request with this HTTP status, or go back to answering.
     pub fn fail_with(&self, code: Option<u16>) {
-        lock(&self.state).fail_with = code;
+        self.state.with(|s| s.fail_with = code);
     }
 
     pub fn calls(&self) -> Vec<Call> {
-        lock(&self.state).calls.clone()
+        self.state.with(|s| s.calls.clone())
     }
 
     pub fn clear_calls(&self) {
-        lock(&self.state).calls.clear();
+        self.state.with(|s| s.calls.clear());
     }
 
     pub fn writes(&self) -> Vec<Call> {
@@ -147,7 +170,7 @@ impl Fake {
                 .to_owned(),
             body: serde_json::from_slice(&bytes).ok(),
         };
-        let mut s = lock(&self.state);
+        self.state.with(|s| {
         s.calls.push(call.clone());
         if let Some(code) = s.fail_with {
             return status(code, "the fake is failing on purpose", "InternalError");
@@ -223,6 +246,7 @@ impl Fake {
             }
             _ => status(405, "not supported by the fake", "MethodNotAllowed"),
         }
+        })
     }
 }
 

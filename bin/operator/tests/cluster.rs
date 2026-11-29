@@ -389,20 +389,18 @@ fn unique() -> u64 {
 }
 
 /// Held by whoever is choosing ports in this binary: a start, until its child listens, and the tests over the ports.
-static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static START: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The invariant the operator child depends on: it holds its listeners (three, with a registry token) at the same time,
 /// and if one cannot bind it exits. The guarantee is `free_ports`' construction — three listeners held before any is
 /// released — and this is the test over it, which runs without a cluster. On this kernel a sequential bind-and-drop
 /// returns a duplicate about once in 500 triples, so 256 iterations would see a regression about 1 run in 20 and 50 000
 /// see it practically always (ANR-1358, the review).
-#[test]
-fn the_three_ports_a_case_is_given_can_all_be_bound_at_once() {
+#[tokio::test]
+async fn the_three_ports_a_case_is_given_can_all_be_bound_at_once() {
     for _ in 0..50_000 {
         // The loop must not choose a port while a case is choosing one.
-        let _starting = START
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _starting = START.lock().await;
         let (health, metrics, registry) = free_ports();
         assert!(
             health != metrics && metrics != registry && health != registry,
@@ -499,12 +497,10 @@ fn bind_line(log: &str) -> Option<&str> {
 /// The predicate of the retry, tested against the real binary without a cluster: a health port that is held makes
 /// `operator run` exit with a line `bind_line` matches. The kubeconfig names a server nobody answers, which is enough
 /// to build the client: it connects lazily.
-#[test]
-fn a_taken_health_port_is_what_bind_line_matches() {
+#[tokio::test]
+async fn a_taken_health_port_is_what_bind_line_matches() {
     // The child is a start too.
-    let _starting = START
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _starting = START.lock().await;
     let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let health = held.local_addr().unwrap().port();
     let (_, metrics, registry) = free_ports();
@@ -581,12 +577,10 @@ impl OperatorProc {
     /// Returns once the child listens. A child that **exits** first is retried on three fresh ports, but **only** when
     /// its log says a port was taken (`Address already in use`): `free_ports()` cannot reserve a port, so another
     /// process can take one before the child binds it. Any other exit fails the case with the child's log (ANR-1363).
-    fn spawn(cluster: &Cluster, namespaces: &[&str], registry_token: Option<&str>) -> Self {
+    async fn spawn(cluster: &Cluster, namespaces: &[&str], registry_token: Option<&str>) -> Self {
         // The cases start in parallel, and each releases its ports before its child binds them: without this, one
-        // case's child could take, or be answered on, another's port. Held until the child listens. No `.await` here.
-        let _starting = START
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // case's child could take, or be answered on, another's port. Held until the child listens (a `tokio` mutex, taken once at the top: no `.await` follows while it is held).
+        let _starting = START.lock().await;
         let namespace = namespaces.first().copied().unwrap_or_default();
         let mut why = String::new();
         for attempt in 1..=3 {
@@ -728,7 +722,7 @@ impl<'a> Case<'a> {
         let emulator = cluster
             .no_workloads
             .then(|| tokio::spawn(emulate_workloads(cluster.client.clone(), ns.clone())));
-        let operator = Some(OperatorProc::spawn(cluster, &[ns.as_str()], registry_token));
+        let operator = Some(OperatorProc::spawn(cluster, &[ns.as_str()], registry_token).await);
         Case {
             cluster,
             ns,
@@ -1417,7 +1411,7 @@ async fn a_deletion_that_happens_while_the_operator_is_down_completes_when_it_re
         "nothing has run the delete yet"
     );
 
-    case.operator = Some(OperatorProc::spawn(&cluster, &[case.ns.as_str()], None));
+    case.operator = Some(OperatorProc::spawn(&cluster, &[case.ns.as_str()], None).await);
     case.gone::<AgentService>("chat", 120).await;
     case.gone::<Deployment>("chat", 60).await;
     case.finish().await;
@@ -1823,7 +1817,8 @@ async fn an_operator_over_two_namespaces_lists_neither_of_a_shared_id_until_one_
         &cluster,
         &namespaces.iter().map(String::as_str).collect::<Vec<_>>(),
         Some(TOKEN),
-    );
+    )
+    .await;
     let port = operator.registry;
 
     // The same service and config in both namespaces: a name is unique only within one.

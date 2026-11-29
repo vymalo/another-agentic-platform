@@ -2099,11 +2099,11 @@ async fn an_agent_with_three_workers_wakes_to_three_replicas_not_one() {
 // ---- The activity source over HTTP, and the a2a agent that cannot sleep (ANR-1030b) ----
 
 /// A stub agent: answers `GET /internal/activity` with `answer` to whoever asks, counts the questions and keeps the head of each.
-async fn stub_agent(answer: &'static str) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+async fn stub_agent(answer: &'static str) -> (u16, Arc<tokio::sync::Mutex<Vec<String>>>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let heads = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let heads = Arc::new(tokio::sync::Mutex::new(Vec::new()));
     let kept = heads.clone();
     tokio::spawn(async move {
         loop {
@@ -2115,7 +2115,7 @@ async fn stub_agent(answer: &'static str) -> (u16, Arc<std::sync::Mutex<Vec<Stri
                 let mut buf = [0u8; 4096];
                 let n = stream.read(&mut buf).await.unwrap_or(0);
                 kept.lock()
-                    .unwrap()
+                    .await
                     .push(String::from_utf8_lossy(&buf[..n]).into_owned());
                 let _ = stream
                     .write_all(
@@ -2236,7 +2236,7 @@ async fn an_agent_that_answers_over_http_that_it_holds_no_run_sleeps_and_was_ask
     .await;
     assert_eq!(r.state("team", "chat").as_deref(), Some("Suspended"));
     assert_eq!(r.metrics.get(aap_controller::metric::SLEEPS, &[]), 1);
-    let heads = heads.lock().unwrap().clone();
+    let heads = heads.lock().await.clone();
     assert!(!heads.is_empty(), "the stub was asked");
     for head in &heads {
         let lower = head.to_ascii_lowercase();
@@ -2312,7 +2312,7 @@ async fn an_a2a_agent_with_an_idle_timeout_is_never_asked_and_is_told_once() {
     }
     assert_eq!(r.state("team", &name).as_deref(), Some("Ready"));
     assert!(
-        heads.lock().unwrap().is_empty(),
+        heads.lock().await.is_empty(),
         "an agent with no listener was asked"
     );
     let told: Vec<_> = r

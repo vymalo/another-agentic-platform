@@ -9,9 +9,11 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+
 use std::time::{Duration, Instant};
+use tokio::sync::watch;
 
 use aap_forms::{AgentForm, Defaults, ModelEndpointForm, ToolServerForm, to_resources};
 use aap_platform_api::{ApiState, router};
@@ -62,8 +64,17 @@ pub fn all_permissions() -> Vec<&'static str> {
 
 // ----------------------------------------------------------------------- a store that can be made to move
 
-type Hook = Box<dyn FnOnce(&MemoryObjects) + Send>;
-type EveryHook = Box<dyn FnMut(&MemoryObjects) + Send>;
+/// Runs `f` on what a `watch` channel holds, in place. The hooks are set by a test thread that is not async and read by the
+/// store's async methods, so no async lock can hold them; `send_modify` changes the value from any thread with no receiver and
+/// no wait. `f` must not touch the same channel again.
+fn with<T, R>(cell: &watch::Sender<T>, f: impl FnOnce(&mut T) -> R) -> R {
+    let mut out = None;
+    cell.send_modify(|value| out = Some(f(value)));
+    out.expect("send_modify runs its closure")
+}
+
+type Hook = Box<dyn FnOnce(&MemoryObjects) + Send + Sync>;
+type EveryHook = Box<dyn FnMut(&MemoryObjects) + Send + Sync>;
 
 /// Labels and annotations the store's answers carry that the API never wrote (a person's own label, a tool's annotation), as a
 /// cluster can hold them: `MemoryObjects` has no way to plant one.
@@ -79,24 +90,26 @@ pub struct Extra {
 #[derive(Clone)]
 pub struct Moving {
     inner: MemoryObjects,
-    hook: Arc<Mutex<Option<Hook>>>,
-    every: Arc<Mutex<Option<EveryHook>>>,
-    extra: Arc<Mutex<Extra>>,
+    hook: Arc<watch::Sender<Option<Hook>>>,
+    every: Arc<watch::Sender<Option<EveryHook>>>,
+    extra: Arc<watch::Sender<Extra>>,
 }
 
 impl Moving {
     fn fire(&self) {
-        let hook = self.hook.lock().unwrap().take();
+        let hook = self.hook.send_replace(None);
         if let Some(hook) = hook {
             hook(&self.inner);
         }
-        if let Some(every) = self.every.lock().unwrap().as_mut() {
-            every(&self.inner);
-        }
+        with(&self.every, |every| {
+            if let Some(every) = every.as_mut() {
+                every(&self.inner);
+            }
+        });
     }
 
     fn dressed(&self, mut agent: Agent) -> Agent {
-        let extra = self.extra.lock().unwrap().clone();
+        let extra = self.extra.borrow().clone();
         for stored in std::iter::once(&mut agent.service).chain(agent.config.as_mut()) {
             stored.labels.extend(extra.labels.clone());
             stored.annotations.extend(extra.annotations.clone());
@@ -175,9 +188,9 @@ pub struct Api {
     pub url: String,
     pub objects: MemoryObjects,
     pub auth: MemoryAuthenticator,
-    hook: Arc<Mutex<Option<Hook>>>,
-    every: Arc<Mutex<Option<EveryHook>>>,
-    extra: Arc<Mutex<Extra>>,
+    hook: Arc<watch::Sender<Option<Hook>>>,
+    every: Arc<watch::Sender<Option<EveryHook>>>,
+    extra: Arc<watch::Sender<Extra>>,
     /// How many requests the router has been asked, of anything.
     pub requests: Arc<AtomicUsize>,
     pub dir: PathBuf,
@@ -198,9 +211,9 @@ impl Api {
         objects.offer("a2a-secrets", "API_TOKEN", "a2a-secrets-es");
         let auth = MemoryAuthenticator::new();
         auth.grant(TOKEN, "tester", all_permissions());
-        let hook = Arc::new(Mutex::new(None));
-        let every = Arc::new(Mutex::new(None));
-        let extra = Arc::new(Mutex::new(Extra::default()));
+        let hook = Arc::new(watch::Sender::new(None));
+        let every = Arc::new(watch::Sender::new(None));
+        let extra = Arc::new(watch::Sender::new(Extra::default()));
         let moving = Moving {
             inner: objects.clone(),
             hook: hook.clone(),
@@ -240,17 +253,18 @@ impl Api {
     }
 
     /// Run `f` after **every** read the API makes of an agent or a shared object, until the test ends.
-    pub fn after_every_read(&self, f: impl FnMut(&MemoryObjects) + Send + 'static) {
-        *self.every.lock().unwrap() = Some(Box::new(f));
+    pub fn after_every_read(&self, f: impl FnMut(&MemoryObjects) + Send + Sync + 'static) {
+        self.every.send_replace(Some(Box::new(f)));
     }
 
     /// From now on every agent the store answers carries this label on both objects, and this annotation.
     pub fn dress_agents(&self, label: (&str, &str), annotation: (&str, &str)) {
-        let mut extra = self.extra.lock().unwrap();
-        extra.labels.insert(label.0.to_owned(), label.1.to_owned());
-        extra
-            .annotations
-            .insert(annotation.0.to_owned(), annotation.1.to_owned());
+        self.extra.send_modify(|extra| {
+            extra.labels.insert(label.0.to_owned(), label.1.to_owned());
+            extra
+                .annotations
+                .insert(annotation.0.to_owned(), annotation.1.to_owned());
+        });
     }
 
     pub fn request_count(&self) -> usize {
@@ -258,8 +272,8 @@ impl Api {
     }
 
     /// Run `f` once, after the next read the API makes of an agent or a shared object.
-    pub fn after_next_read(&self, f: impl FnOnce(&MemoryObjects) + Send + 'static) {
-        *self.hook.lock().unwrap() = Some(Box::new(f));
+    pub fn after_next_read(&self, f: impl FnOnce(&MemoryObjects) + Send + Sync + 'static) {
+        self.hook.send_replace(Some(Box::new(f)));
     }
 
     /// Await something of the store from a test.

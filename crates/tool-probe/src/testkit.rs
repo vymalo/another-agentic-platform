@@ -8,8 +8,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
+
+use tokio::sync::watch;
 
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
@@ -57,14 +59,14 @@ pub struct StubConfig {
 #[derive(Clone)]
 struct Stub {
     config: Arc<StubConfig>,
-    requests: Arc<Mutex<Vec<String>>>,
+    requests: Arc<watch::Sender<Vec<String>>>,
 }
 
 /// A running stub server. Dropping it stops the server.
 pub struct StubMcp {
     url: String,
     addr: SocketAddr,
-    requests: Arc<Mutex<Vec<String>>>,
+    requests: Arc<watch::Sender<Vec<String>>>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -86,7 +88,7 @@ impl StubMcp {
     pub async fn start_at(addr: SocketAddr, config: StubConfig) -> Self {
         let stub = Stub {
             config: Arc::new(config),
-            requests: Arc::new(Mutex::new(Vec::new())),
+            requests: Arc::new(watch::Sender::new(Vec::new())),
         };
         let app = Router::new()
             .route("/mcp", post(mcp).get(mcp_get).delete(mcp_delete))
@@ -126,7 +128,7 @@ impl StubMcp {
     /// The methods it was asked, in order.
     #[must_use]
     pub fn requests(&self) -> Vec<String> {
-        self.requests.lock().map(|r| r.clone()).unwrap_or_default()
+        self.requests.borrow().clone()
     }
 }
 
@@ -139,9 +141,8 @@ impl Drop for StubMcp {
 /// A `GET /mcp`: only a probe that followed a redirect makes one. It answers a valid JSON-RPC result (with a tool) and records
 /// `get`, so a test can show that no redirect was followed.
 async fn mcp_get(State(stub): State<Stub>) -> Response {
-    if let Ok(mut requests) = stub.requests.lock() {
-        requests.push("get".to_owned());
-    }
+    stub.requests
+        .send_modify(|requests| requests.push("get".to_owned()));
     Json(json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -159,9 +160,8 @@ async fn mcp(State(stub): State<Stub>, headers: HeaderMap, Json(body): Json<Valu
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
-    if let Ok(mut requests) = stub.requests.lock() {
-        requests.push(method.clone());
-    }
+    stub.requests
+        .send_modify(|requests| requests.push(method.clone()));
     if stub.config.session
         && method != "initialize"
         && (headers.get("mcp-session-id").and_then(|v| v.to_str().ok()) != Some("stub-session")
@@ -290,9 +290,8 @@ async fn mcp(State(stub): State<Stub>, headers: HeaderMap, Json(body): Json<Valu
 
 /// The end of a session: the probe's `DELETE`, recorded as `delete`.
 async fn mcp_delete(State(stub): State<Stub>, headers: HeaderMap) -> Response {
-    if let Ok(mut requests) = stub.requests.lock() {
-        requests.push("delete".to_owned());
-    }
+    stub.requests
+        .send_modify(|requests| requests.push("delete".to_owned()));
     if stub.config.session
         && headers.get("mcp-session-id").and_then(|v| v.to_str().ok()) != Some("stub-session")
     {

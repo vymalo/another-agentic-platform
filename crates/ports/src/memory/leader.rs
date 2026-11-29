@@ -6,8 +6,8 @@
 //! holder outright (there is no lease left to expire), and every candidate of one election shares one `Mutex`
 //! and one clock.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -15,6 +15,7 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use tokio::sync::watch;
 
+use super::Cell;
 use crate::CandidateId;
 use crate::leader::{LeaderElection, Leadership};
 
@@ -52,10 +53,6 @@ struct Shared {
     timings: MemoryTimings,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// One candidate of an in-memory election. Clones are the same candidate (they share the state, the killed flag
 /// and the channel of its leadership changes); [`candidate`](crate::testkit::LeaderElectionUnderTest::candidate)
 /// is a second one.
@@ -63,7 +60,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct MemoryElection {
     /// The election this candidate is in. Two elections of different names never share a holder.
     election: String,
-    shared: Arc<Mutex<Shared>>,
+    shared: Arc<Cell<Shared>>,
     candidate: CandidateId,
     killed: Arc<AtomicBool>,
     leadership: watch::Sender<Leadership>,
@@ -79,7 +76,7 @@ impl MemoryElection {
     pub fn with_timings(election: &str, candidate: &str, timings: MemoryTimings) -> Self {
         Self {
             election: election.to_owned(),
-            shared: Arc::new(Mutex::new(Shared {
+            shared: Arc::new(Cell::new(Shared {
                 holder: None,
                 renewed: None,
                 ever_held: false,
@@ -105,12 +102,12 @@ impl MemoryElection {
     }
 
     fn release(&self) {
-        let mut s = lock(&self.shared);
-        if s.holder.as_deref() == Some(self.candidate.as_str()) {
-            s.holder = None;
-            s.renewed = None;
-        }
-        drop(s);
+        self.shared.with(|s| {
+            if s.holder.as_deref() == Some(self.candidate.as_str()) {
+                s.holder = None;
+                s.renewed = None;
+            }
+        });
         self.publish(Leadership::Follower);
     }
 
@@ -118,25 +115,26 @@ impl MemoryElection {
     /// than the lease.
     fn try_hold(&self) -> bool {
         let now = tokio::time::Instant::now();
-        let mut s = lock(&self.shared);
-        let lease = s.timings.lease;
-        let mine = s.holder.as_deref() == Some(self.candidate.as_str());
-        let expired = s
-            .renewed
-            .is_none_or(|renewed| now.duration_since(renewed) >= lease);
-        if mine || s.holder.is_none() || expired {
-            // A first acquisition is not a transition; taking it from somebody, or from a lease a release left
-            // free, is one — the same count a `Lease`'s `leaseTransitions` makes (ANR-1551).
-            if !mine && s.ever_held {
-                s.transitions = s.transitions.saturating_add(1);
+        self.shared.with(|s| {
+            let lease = s.timings.lease;
+            let mine = s.holder.as_deref() == Some(self.candidate.as_str());
+            let expired = s
+                .renewed
+                .is_none_or(|renewed| now.duration_since(renewed) >= lease);
+            if mine || s.holder.is_none() || expired {
+                // A first acquisition is not a transition; taking it from somebody, or from a lease a release left
+                // free, is one — the same count a `Lease`'s `leaseTransitions` makes (ANR-1551).
+                if !mine && s.ever_held {
+                    s.transitions = s.transitions.saturating_add(1);
+                }
+                s.ever_held = true;
+                s.holder = Some(self.candidate.as_str().to_owned());
+                s.renewed = Some(now);
+                true
+            } else {
+                false
             }
-            s.ever_held = true;
-            s.holder = Some(self.candidate.as_str().to_owned());
-            s.renewed = Some(now);
-            true
-        } else {
-            false
-        }
+        })
     }
 
     async fn campaign(self, shutdown: BoxFuture<'static, ()>) {
@@ -153,12 +151,13 @@ impl MemoryElection {
                 Leadership::Follower
             });
             let wait = {
-                let s = lock(&self.shared);
-                if held {
-                    s.timings.renew
-                } else {
-                    s.timings.retry
-                }
+                self.shared.with(|s| {
+                    if held {
+                        s.timings.renew
+                    } else {
+                        s.timings.retry
+                    }
+                })
             };
             tokio::select! {
                 () = &mut shutdown => {
@@ -200,7 +199,7 @@ impl LeaderElection for MemoryElection {
     }
 
     fn lease_transitions(&self) -> Option<u64> {
-        Some(lock(&self.shared).transitions)
+        Some(self.shared.with(|s| s.transitions))
     }
 }
 
@@ -216,7 +215,7 @@ impl crate::testkit::LeaderElectionUnderTest for MemoryElection {
     }
 
     fn another(&self) -> Self {
-        let timings = lock(&self.shared).timings;
+        let timings = self.shared.with(|s| s.timings);
         Self::with_timings(
             &crate::testkit::unique("election"),
             self.candidate.as_str(),
@@ -225,7 +224,7 @@ impl crate::testkit::LeaderElectionUnderTest for MemoryElection {
     }
 
     async fn holder(&self) -> Option<String> {
-        lock(&self.shared).holder.clone()
+        self.shared.with(|s| s.holder.clone())
     }
 
     async fn kill(&self) {

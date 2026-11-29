@@ -16,8 +16,8 @@
 pub mod issuer_cli;
 mod login;
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use aap_ports::testkit::AuthenticatorUnderTest;
@@ -153,8 +153,13 @@ impl Generation {
 }
 
 fn generations() -> &'static (Generation, Generation) {
-    static KEYS: OnceLock<(Generation, Generation)> = OnceLock::new();
-    KEYS.get_or_init(|| (Generation::make("pub"), Generation::make("unpub")))
+    // Made once per process: `set` keeps the first pair, and a racing caller's own pair is dropped.
+    static KEYS: tokio::sync::OnceCell<(Generation, Generation)> =
+        tokio::sync::OnceCell::const_new();
+    if KEYS.get().is_none() {
+        let _ = KEYS.set((Generation::make("pub"), Generation::make("unpub")));
+    }
+    KEYS.get().unwrap()
 }
 
 /// What signs a token's signing input.

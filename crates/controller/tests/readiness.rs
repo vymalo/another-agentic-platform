@@ -17,22 +17,20 @@ use aap_controller::{Operator, Options, OwnerOf, Resync};
 use aap_ports::OwnerHandle;
 use aap_ports::memory::MemoryStore;
 use support::Fake;
+use tokio::sync::watch;
 
 /// Every warning logged while it is the default subscriber, as `field=value` text.
 #[derive(Clone, Default)]
-struct Warnings(Arc<std::sync::Mutex<Vec<String>>>);
+struct Warnings(Arc<watch::Sender<Vec<String>>>);
 
 impl Warnings {
     fn lines(&self) -> Vec<String> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+        self.0.borrow().clone()
     }
 }
 
 /// The subscriber that keeps them: only the fields, and only warnings.
-struct Capture(Arc<std::sync::Mutex<Vec<String>>>);
+struct Capture(Arc<watch::Sender<Vec<String>>>);
 
 struct Fields(String);
 
@@ -55,10 +53,7 @@ impl tracing::Subscriber for Capture {
         if *event.metadata().level() == tracing::Level::WARN {
             let mut fields = Fields(String::new());
             event.record(&mut fields);
-            self.0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(fields.0);
+            self.0.send_modify(|c| c.push(fields.0));
         }
     }
     fn enter(&self, _: &tracing::span::Id) {}

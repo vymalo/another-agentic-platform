@@ -5,8 +5,10 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
+
+use tokio::sync::watch;
 
 /// What the stub does with a request.
 pub enum Answer {
@@ -27,7 +29,7 @@ pub struct Seen {
 
 pub struct Stub {
     pub url: String,
-    seen: Arc<Mutex<Vec<Seen>>>,
+    seen: Arc<watch::Sender<Vec<Seen>>>,
 }
 
 impl Stub {
@@ -35,10 +37,10 @@ impl Stub {
     pub fn start(handler: impl Fn(&str, usize) -> Answer + Send + Sync + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let seen: Arc<Mutex<Vec<Seen>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen: Arc<watch::Sender<Vec<Seen>>> = Arc::new(watch::Sender::new(Vec::new()));
         let handler = Arc::new(handler);
         let log = seen.clone();
-        let held: Arc<Mutex<Vec<TcpStream>>> = Arc::new(Mutex::new(Vec::new()));
+        let held: Arc<watch::Sender<Vec<TcpStream>>> = Arc::new(watch::Sender::new(Vec::new()));
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { continue };
@@ -58,7 +60,7 @@ impl Stub {
     }
 
     pub fn seen(&self) -> Vec<Seen> {
-        self.seen.lock().unwrap().clone()
+        self.seen.borrow().clone()
     }
 
     pub fn lines(&self) -> Vec<String> {
@@ -88,8 +90,8 @@ pub fn problem(status: u16, slug: &str, detail: &str, more: &str) -> String {
 fn serve(
     mut stream: TcpStream,
     handler: &(dyn Fn(&str, usize) -> Answer + Send + Sync),
-    log: &Arc<Mutex<Vec<Seen>>>,
-    held: &Arc<Mutex<Vec<TcpStream>>>,
+    log: &Arc<watch::Sender<Vec<Seen>>>,
+    held: &Arc<watch::Sender<Vec<TcpStream>>>,
 ) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let mut buffer = Vec::new();
@@ -126,17 +128,18 @@ fn serve(
             Ok(n) => buffer.extend_from_slice(&chunk[..n]),
         }
     }
-    let nth = {
-        let mut log = log.lock().unwrap();
+    // A `watch` channel used as a cell: this runs on a thread of its own, with no runtime, so no async lock can hold the log.
+    let mut nth = 0;
+    log.send_modify(|log| {
         log.push(Seen {
             line: line.clone(),
             authorization,
         });
-        log.iter().filter(|s| s.line == line).count()
-    };
+        nth = log.iter().filter(|s| s.line == line).count();
+    });
     match handler(&line, nth) {
         Answer::Hang => {
-            held.lock().unwrap().push(stream);
+            held.send_modify(|held| held.push(stream));
         }
         Answer::Say(status, headers, body) => {
             let mut out = format!(

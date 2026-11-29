@@ -540,14 +540,12 @@ struct Logs;
 
 impl Logs {
     fn capture() -> Self {
-        static INSTALLED: std::sync::Once = std::sync::Once::new();
-        INSTALLED.call_once(|| {
-            tracing_subscriber::fmt()
-                .with_writer(|| ThreadLog)
-                .with_ansi(false)
-                .with_max_level(tracing::Level::WARN)
-                .init();
-        });
+        // The global subscriber is set once: every call tries, and only the first can succeed.
+        let _ = tracing_subscriber::fmt()
+            .with_writer(|| ThreadLog)
+            .with_ansi(false)
+            .with_max_level(tracing::Level::WARN)
+            .try_init();
         LOGGED.with(|l| l.borrow_mut().clear());
         Self
     }

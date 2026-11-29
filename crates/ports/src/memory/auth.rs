@@ -1,10 +1,10 @@
 //! `MemoryAuthenticator`: a table of tokens.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 
-use super::lock;
+use super::Cell;
 use crate::testkit::AuthenticatorUnderTest;
 use crate::{AuthError, Authenticator, InvalidToken, Principal};
 
@@ -18,7 +18,7 @@ struct State {
 /// when it is in the table. Cheap to clone: every clone is a handle on the same table.
 #[derive(Clone, Default)]
 pub struct MemoryAuthenticator {
-    state: Arc<Mutex<State>>,
+    state: Arc<Cell<State>>,
 }
 
 impl MemoryAuthenticator {
@@ -44,14 +44,15 @@ impl MemoryAuthenticator {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        lock(&self.state)
-            .tokens
-            .insert(token.to_owned(), Principal::new(subject, permissions));
+        self.state.with(|s| {
+            s.tokens
+                .insert(token.to_owned(), Principal::new(subject, permissions))
+        });
     }
 
     /// The keys cannot be fetched while this is on: a token is neither valid nor invalid.
     pub fn set_unavailable(&self, on: bool) {
-        lock(&self.state).unavailable = on;
+        self.state.with(|s| s.unavailable = on);
     }
 }
 
@@ -60,16 +61,17 @@ impl Authenticator for MemoryAuthenticator {
         let Some(token) = token.filter(|t| !t.is_empty()) else {
             return Err(AuthError::Missing);
         };
-        let s = lock(&self.state);
-        if s.unavailable {
-            return Err(AuthError::Unavailable(
-                "the in-memory keys are switched off".into(),
-            ));
-        }
-        s.tokens
-            .get(token)
-            .cloned()
-            .ok_or(AuthError::Invalid(InvalidToken::BadSignature))
+        self.state.with(|s| {
+            if s.unavailable {
+                return Err(AuthError::Unavailable(
+                    "the in-memory keys are switched off".into(),
+                ));
+            }
+            s.tokens
+                .get(token)
+                .cloned()
+                .ok_or(AuthError::Invalid(InvalidToken::BadSignature))
+        })
     }
 }
 

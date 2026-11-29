@@ -1,0 +1,43 @@
+# AD-081: no `std::sync` synchronisation primitive anywhere, in code, tests, test kits or build scripts. Only `tokio::sync`,
+# `Arc`, and atomics. State changed from synchronous code (a `Drop`, a callback, a plain getter) is a `tokio::sync::watch`
+# channel used as a cell (`send_modify`, `send_replace`, `borrow`), an atomic, or owned by a task and reached by a channel;
+# a one-time static is a `tokio::sync::OnceCell`. See docs/architecture/11-decisions.md.
+
+disallowed-types = [
+    { path = "std::sync::Mutex", reason = "AD-081: use tokio::sync::Mutex, or a tokio::sync::watch cell in synchronous code" },
+    { path = "std::sync::MutexGuard", reason = "AD-081: use tokio::sync::Mutex" },
+    { path = "std::sync::RwLock", reason = "AD-081: use tokio::sync::RwLock, or a tokio::sync::watch cell in synchronous code" },
+    { path = "std::sync::RwLockReadGuard", reason = "AD-081: use tokio::sync::RwLock" },
+    { path = "std::sync::RwLockWriteGuard", reason = "AD-081: use tokio::sync::RwLock" },
+    { path = "std::sync::Condvar", reason = "AD-081: use tokio::sync::Notify" },
+    { path = "std::sync::Barrier", reason = "AD-081: use tokio::sync::Barrier" },
+    { path = "std::sync::Once", reason = "AD-081: use tokio::sync::OnceCell (set returns Ok once)" },
+    { path = "std::sync::OnceLock", reason = "AD-081: use tokio::sync::OnceCell" },
+    { path = "std::sync::LazyLock", reason = "AD-081: build at start-up and pass the value in, or use tokio::sync::OnceCell" },
+    { path = "std::sync::PoisonError", reason = "AD-081: tokio's primitives do not poison" },
+    { path = "std::sync::mpsc::Sender", reason = "AD-081: use tokio::sync::mpsc" },
+    { path = "std::sync::mpsc::SyncSender", reason = "AD-081: use tokio::sync::mpsc" },
+    { path = "std::sync::mpsc::Receiver", reason = "AD-081: use tokio::sync::mpsc" },
+    { path = "parking_lot::Mutex", reason = "AD-081: use tokio::sync::Mutex" },
+    { path = "parking_lot::RwLock", reason = "AD-081: use tokio::sync::RwLock" },
+    { path = "parking_lot::Condvar", reason = "AD-081: use tokio::sync::Notify" },
+    { path = "parking_lot::Once", reason = "AD-081: use tokio::sync::OnceCell" },
+    { path = "once_cell::sync::Lazy", reason = "AD-081: use tokio::sync::OnceCell" },
+    { path = "once_cell::sync::OnceCell", reason = "AD-081: use tokio::sync::OnceCell" },
+]
+
+disallowed-methods = [
+    { path = "std::sync::mpsc::channel", reason = "AD-081: use tokio::sync::mpsc" },
+    { path = "std::sync::mpsc::sync_channel", reason = "AD-081: use tokio::sync::mpsc" },
+    { path = "tokio::sync::Mutex::blocking_lock", reason = "AD-081: await lock(); never block a thread on a tokio primitive" },
+    { path = "tokio::sync::RwLock::blocking_read", reason = "AD-081: await read(); never block a thread on a tokio primitive" },
+    { path = "tokio::sync::RwLock::blocking_write", reason = "AD-081: await write(); never block a thread on a tokio primitive" },
+    { path = "tokio::sync::mpsc::Sender::blocking_send", reason = "AD-081: await send(); never block a thread on a tokio primitive" },
+    { path = "tokio::sync::mpsc::Receiver::blocking_recv", reason = "AD-081: await recv(); never block a thread on a tokio primitive" },
+    { path = "tokio::sync::mpsc::UnboundedReceiver::blocking_recv", reason = "AD-081: await recv(); never block a thread on a tokio primitive" },
+    { path = "tokio::sync::oneshot::Receiver::blocking_recv", reason = "AD-081: await the receiver; never block a thread on a tokio primitive" },
+]
+
+disallowed-macros = [
+    { path = "lazy_static::lazy_static", reason = "AD-081: build at start-up and pass the value in, or use tokio::sync::OnceCell" },
+]

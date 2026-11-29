@@ -6,8 +6,8 @@
 //! export, so a collector that is down costs a bounded queue and one request in flight.
 
 use std::future::Future;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio::sync::{mpsc, watch};
@@ -155,7 +155,7 @@ pub(crate) struct Shared {
     pub(crate) stats: Arc<Stats>,
     /// Set when the shutdown begins: a span that ends after it is counted and dropped.
     pub(crate) stopping: AtomicBool,
-    pub(crate) control: Mutex<Option<Control>>,
+    pub(crate) control: tokio::sync::Mutex<Option<Control>>,
 }
 
 /// Starts the pipeline.
@@ -179,7 +179,7 @@ impl Pipeline {
                 sampler,
                 stats,
                 stopping: AtomicBool::new(false),
-                control: Mutex::new(Some(Control {
+                control: tokio::sync::Mutex::new(Some(Control {
                     stop: stop_tx,
                     handle,
                 })),
@@ -197,11 +197,7 @@ impl Tracer {
             return StatsSnapshot::default();
         };
         shared.stopping.store(true, Ordering::Release);
-        let control = shared
-            .control
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        let control = shared.control.lock().await.take();
         if let Some(Control { stop, mut handle }) = control {
             let _ = stop.send(true);
             if timeout(deadline, &mut handle).await.is_err() {

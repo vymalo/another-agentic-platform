@@ -3,13 +3,13 @@
 //!
 //! A token is never printed: this module holds the text, and every type that carries one out of here has no `Display`.
 
-use std::sync::Mutex;
 use std::time::SystemTime;
 
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 
 use aap_trace_otlp::SecretRef;
+use tokio::sync::watch;
 
 /// The reference the configuration names, and the last text it gave.
 ///
@@ -18,7 +18,9 @@ use aap_trace_otlp::SecretRef;
 /// meter or a registry must not stop for that. A variable is read each time (it is already in memory).
 pub struct TokenFile {
     reference: SecretRef,
-    cached: Mutex<Option<Cached>>,
+    /// A `watch` channel used as a cell: `get` is synchronous (it is called from a token source that is a plain closure), so
+    /// no async lock can hold the text, and `send_replace` and `borrow` swap and read it with no receiver and no wait.
+    cached: watch::Sender<Option<Cached>>,
 }
 
 struct Cached {
@@ -49,7 +51,7 @@ impl TokenFile {
     pub fn new(reference: SecretRef) -> Self {
         Self {
             reference,
-            cached: Mutex::new(None),
+            cached: watch::Sender::new(None),
         }
     }
 
@@ -58,12 +60,10 @@ impl TokenFile {
     /// if it is readable (a rotation between the caller's read and this call is therefore picked up) and serves the seeded
     /// text only if the file cannot be read.
     pub fn seed(&self, text: &str) {
-        if let Ok(mut cached) = self.cached.lock() {
-            *cached = Some(Cached {
-                stamp: None,
-                text: text.to_owned(),
-            });
-        }
+        self.cached.send_replace(Some(Cached {
+            stamp: None,
+            text: text.to_owned(),
+        }));
     }
 
     /// The token as the reference gives it now: the file's text when it changed, the last text it gave when the file
@@ -85,12 +85,10 @@ impl TokenFile {
                 match std::fs::read_to_string(path) {
                     Ok(text) => {
                         let stamp = now.unwrap_or(Stamp(SystemTime::UNIX_EPOCH, 0, 0));
-                        if let Ok(mut cached) = self.cached.lock() {
-                            *cached = Some(Cached {
-                                stamp: Some(stamp),
-                                text: text.clone(),
-                            });
-                        }
+                        self.cached.send_replace(Some(Cached {
+                            stamp: Some(stamp),
+                            text: text.clone(),
+                        }));
                         Some(text)
                     }
                     // The rotation's window: the last token it read, not none.
@@ -101,11 +99,9 @@ impl TokenFile {
     }
 
     fn cached(&self) -> Option<Cached> {
-        self.cached.lock().ok().and_then(|cached| {
-            cached.as_ref().map(|cached| Cached {
-                stamp: cached.stamp,
-                text: cached.text.clone(),
-            })
+        self.cached.borrow().as_ref().map(|cached| Cached {
+            stamp: cached.stamp,
+            text: cached.text.clone(),
         })
     }
 }

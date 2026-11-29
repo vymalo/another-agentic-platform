@@ -22,11 +22,11 @@ mod op;
 mod problem;
 mod token;
 
-use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, ETAG, HeaderValue};
 use serde_json::Value;
+use tokio::sync::watch;
 use url::{Host, Url};
 
 pub use op::{Collection, Op};
@@ -172,9 +172,10 @@ pub fn normalize_server(address: &str) -> Option<String> {
 pub struct Client {
     http: reqwest::Client,
     base: Url,
-    /// Replaced when a refresh gave a new one ([`Client::replace_token`]).
-    token: Mutex<Token>,
-    trace: Mutex<Vec<String>>,
+    /// Replaced when a refresh gave a new one ([`Client::replace_token`]). A `watch` channel used as a cell: the accessors
+    /// are synchronous, and `send_replace` and `borrow` swap and read a value with no receiver and no wait.
+    token: watch::Sender<Token>,
+    trace: watch::Sender<Vec<String>>,
     encoding: Encoding,
 }
 
@@ -257,23 +258,20 @@ impl Client {
         Ok(Self {
             http,
             base,
-            token: Mutex::new(token),
-            trace: Mutex::new(Vec::new()),
+            token: watch::Sender::new(token),
+            trace: watch::Sender::new(Vec::new()),
             encoding: options.encoding,
         })
     }
 
     /// Use another token from now on: what a refresh gave. The server it is for does not change.
     pub fn replace_token(&self, token: Token) {
-        *self.token.lock().unwrap_or_else(PoisonError::into_inner) = token;
+        self.token.send_replace(token);
     }
 
     /// The token the next call sends (a refresh may have replaced the one the client was made with).
     pub fn current_token(&self) -> Token {
-        self.token
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.token.borrow().clone()
     }
 
     /// The server's origin: scheme, host and port.
@@ -284,16 +282,11 @@ impl Client {
     /// What was sent and answered since the last call of this, one line each: method, path, the precondition and status. Never a
     /// header that holds a credential.
     pub fn take_trace(&self) -> Vec<String> {
-        match self.trace.lock() {
-            Ok(mut t) => std::mem::take(&mut *t),
-            Err(_) => Vec::new(),
-        }
+        self.trace.send_replace(Vec::new())
     }
 
     fn note(&self, line: String) {
-        if let Ok(mut t) = self.trace.lock() {
-            t.push(line);
-        }
+        self.trace.send_modify(|t| t.push(line));
     }
 
     /// One call.
@@ -333,12 +326,7 @@ impl Client {
         let method = reqwest::Method::from_bytes(op.method().as_bytes())
             .map_err(|_| ClientError::Config("not a method".to_owned()))?;
         let mut request = self.http.request(method, url);
-        let text = self
-            .token
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .expose()
-            .to_owned();
+        let text = self.token.borrow().expose().to_owned();
         let mut auth = HeaderValue::from_str(&format!("Bearer {text}"))
             .map_err(|_| ClientError::Config("the token cannot be sent as a header".to_owned()))?;
         auth.set_sensitive(true);

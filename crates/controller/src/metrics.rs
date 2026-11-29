@@ -2,13 +2,14 @@
 //! exposition format is lines of text.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError};
+
+use crate::cell::Cell;
 
 /// The counters the controllers keep. Cheap to clone: share it in an `Arc`.
 #[derive(Debug, Default)]
 pub struct Metrics {
-    series: Mutex<BTreeMap<(&'static str, String), u64>>,
-    gauges: Mutex<BTreeMap<(&'static str, String), u64>>,
+    series: Cell<BTreeMap<(&'static str, String), u64>>,
+    gauges: Cell<BTreeMap<(&'static str, String), u64>>,
 }
 
 /// Names of the series, and what they count.
@@ -164,8 +165,8 @@ impl Metrics {
 
     /// Add one to the series `series{labels}`.
     pub fn inc(&self, series: &'static str, label_pairs: &[(&str, &str)]) {
-        let mut map = self.series.lock().unwrap_or_else(PoisonError::into_inner);
-        *map.entry((series, labels(label_pairs))).or_insert(0) += 1;
+        self.series
+            .with(|map| *map.entry((series, labels(label_pairs))).or_insert(0) += 1);
     }
 
     /// Add `n` to the series `series{labels}`. Adding 0 makes no series.
@@ -173,44 +174,45 @@ impl Metrics {
         if n == 0 {
             return;
         }
-        let mut map = self.series.lock().unwrap_or_else(PoisonError::into_inner);
-        *map.entry((series, labels(label_pairs))).or_insert(0) += n;
+        self.series
+            .with(|map| *map.entry((series, labels(label_pairs))).or_insert(0) += n);
     }
 
     /// The value of a series, 0 when it was never touched.
     pub fn get(&self, series: &'static str, label_pairs: &[(&str, &str)]) -> u64 {
-        let map = self.series.lock().unwrap_or_else(PoisonError::into_inner);
-        map.get(&(series, labels(label_pairs)))
-            .copied()
-            .unwrap_or(0)
+        self.series.with(|map| {
+            map.get(&(series, labels(label_pairs)))
+                .copied()
+                .unwrap_or(0)
+        })
     }
 
     /// Set the gauge `series{labels}` to `value`, creating it if it is new. A gauge is replaced, never added
     /// to: it says what is true now (ANR-1551).
     pub fn set(&self, series: &'static str, label_pairs: &[(&str, &str)], value: u64) {
-        let mut map = self.gauges.lock().unwrap_or_else(PoisonError::into_inner);
-        map.insert((series, labels(label_pairs)), value);
+        self.gauges
+            .with(|map| _ = map.insert((series, labels(label_pairs)), value));
     }
 
     /// Remove the gauge `series{labels}`: a scrape then has no line for it. A follower that loses the election
     /// clears the leader's gauge rather than publishing the value it last saw (ANR-1551).
     pub fn clear(&self, series: &'static str, label_pairs: &[(&str, &str)]) {
-        let mut map = self.gauges.lock().unwrap_or_else(PoisonError::into_inner);
-        map.remove(&(series, labels(label_pairs)));
+        self.gauges
+            .with(|map| _ = map.remove(&(series, labels(label_pairs))));
     }
 
     /// The value of a gauge, `None` when it is not published.
     pub fn gauge(&self, series: &'static str, label_pairs: &[(&str, &str)]) -> Option<u64> {
-        let map = self.gauges.lock().unwrap_or_else(PoisonError::into_inner);
-        map.get(&(series, labels(label_pairs))).copied()
+        self.gauges
+            .with(|map| map.get(&(series, labels(label_pairs))).copied())
     }
 
     /// The text of a scrape: the counters, then the gauges, each name with its `# HELP` and `# TYPE`.
     pub fn render(&self) -> String {
-        let counters = self.series.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut out = render_series(&counters, "counter");
-        let gauges = self.gauges.lock().unwrap_or_else(PoisonError::into_inner);
-        out.push_str(&render_series(&gauges, "gauge"));
+        let mut out = self
+            .series
+            .with(|counters| render_series(counters, "counter"));
+        out.push_str(&self.gauges.with(|gauges| render_series(gauges, "gauge")));
         out
     }
 }

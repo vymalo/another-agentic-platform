@@ -16,11 +16,12 @@ testkit = ["aap-ports/testkit"]
 
 [dependencies]
 aap-ports.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
 aap-store-secret = { workspace = true, features = ["testkit"] }
 aap-ports = { workspace = true, features = ["testkit"] }
-tokio.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
 
 [lints]
 workspace = true
