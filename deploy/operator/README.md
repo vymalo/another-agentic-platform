@@ -39,6 +39,7 @@ flowchart LR
 | `ExternalSecret aap-operator-registry` | Only with `externalSecrets.enabled`: the registry token from AWS Secrets Manager |
 | `Role` `aap-operator-run-pods`, `PriorityClass`, `ValidatingAdmissionPolicy` and its binding | Only with `runPods.enabled`: [run pods](#run-pods). Their settings are the `runPods` block of the operator's file. Nothing of them is rendered, or checked, while it is off, and the render is then byte for byte what it was before they existed |
 | `ServiceMonitor` `aap-operator` | Only with `metrics.serviceMonitor.enabled`: [metrics](#metrics-and-servicemonitors). Nothing of it is rendered, and the CRD need not exist, while it is off |
+| `GrafanaFolder` `<fullname>-dashboards`, `GrafanaDashboard` `<fullname>-{operator,api}` | Only with `dashboards.enabled`: [Grafana dashboards](#grafana-dashboards-anr-1547). Nothing of them is rendered, and the Grafana operator's CRDs need not exist, while it is off |
 | `Deployment`, `Service`, `ConfigMap`, `ServiceAccount`, `Role`, `RoleBinding`, `NetworkPolicy` `aap-operator-api` and an optional `Ingress` | Only with `api.enabled`: [the Platform API](#the-platform-api). Nothing of it is rendered, or checked, while it is off |
 
 ## Install
@@ -88,6 +89,8 @@ sequence them with the CRDs first (a sync wave, or their Application first). **K
 
 ## Values
 
+**A value set to `null` in a values file deletes that default**, and the chart answers it one of three ways, on purpose: **off** for a block whose absence only drops an optional feature (`api.autoscaling`, `tuning`, `leaderElection`); **refused by name** for a block the templates cannot render without (`networkPolicy`, `externalSecrets`, `registry`, and the components below), so the message says what is missing instead of a `nil pointer`; and **off** for `ingress` and `api.workload`. Nothing is silently accepted and then broken (ANR-1559, ANR-1560).
+
 | Value | Default | What |
 |---|---|---|
 | `image.repository`, `image.tag`, `image.digest`, `image.pullPolicy` | `ghcr.io/vymalo/another-agentic-platform/operator`, the chart's pin (`sha-<7 hex>`), none, `IfNotPresent` | The tag is **written by CI only** (`bump-tag.sh`), never by hand. `latest` and a malformed digest are refused |
@@ -109,6 +112,7 @@ sequence them with the CRDs first (a sync wave, or their Application first). **K
 | `networkPolicy.registry.allowFrom` | `[]` | NetworkPolicyPeers that may read the registry. **Required while there is a token and a policy**: an empty list would make the registry unreachable, which the chart refuses. A peer with only a `podSelector` means the pods of the operator's own namespace (the release's), not the watched ones |
 | `networkPolicy.metrics.allowFrom` | `[]` | Who may scrape `/metrics`. Empty: nobody. **A peer with only a `podSelector` means pods of the operator's own namespace**: a Prometheus in another namespace needs a `namespaceSelector` |
 | `metrics.serviceMonitor.enabled`, `.interval`, `.labels` | off, `30s`, `{}` | A Prometheus Operator `ServiceMonitor` for the operator's `/metrics`: [below](#metrics-and-servicemonitors). On, the chart refuses an empty `networkPolicy.metrics.allowFrom` while the policy is enabled |
+| `dashboards.enabled`, `.instanceSelector`, `.folder`, `.labels` | off, `{}`, `another-platform`, `{}` | **ANR-1547:** the two dashboards as objects of the Grafana operator (`grafana.integreatly.org/v1beta1`): [below](#grafana-dashboards-anr-1547). On, `instanceSelector` and `folder` are required (the CRD refuses an empty selector) |
 | `otel.*`, `api.otel.*` | off | **K5:** traces of the operator and of the API, OTLP/HTTP JSON to a collector: [below](#traces-k5). Off, not a trace of them in any render |
 | `networkPolicy.apiServer.ports`, `.cidrs` | `[443, 6443]`, `[]` | The API server as the pod reaches it (the Service is 443, most clusters' endpoint 6443). `cidrs`, from `kubectl get endpoints kubernetes`, narrows it to those addresses |
 | `retention.afterDeleteDays` | unset (the operator's own 90) | **ANR-770:** days the database and volumes of a deleted agent (`deletionPolicy: Retain`) are kept before the operator deletes them; `0` keeps them for ever. Unset: no variable in the render |
@@ -370,6 +374,7 @@ flowchart LR
 | `api.enabled` | `false` | |
 | `api.image.repository`, `.tag`, `.digest`, `.pullPolicy` | `ghcr.io/vymalo/another-agentic-platform/api`, the chart's pin (`sha-<7 hex>`), none, `IfNotPresent` | The tag is **written by CI only** (`bump-tag.sh <file> <tag> api`), in step with `image.tag` ([below](#the-image)). `latest` and a malformed digest are refused. `imagePullSecrets` (top level) apply to both images |
 | `api.replicas` | `1` | The API is stateless; two are fine. The operator's count is `replicas` (top-level), not `replicaCount`: this is the API's |
+| `api.autoscaling.enabled`, `.minReplicas`, `.maxReplicas`, `.targetCPUUtilizationPercentage` | off, `1`, `3`, `80` | An HPA (`autoscaling/v2`) for the API, so gitops can drop the `charts/hpa` it added for `aap-operator-api`. **On, the API Deployment renders no `replicas` at all**, so the HPA and a GitOps sync cannot fight over the count and no Argo `ignoreDifferences` is needed; `api.replicas` is then ignored. CPU only, as a percentage of the container's request (1 to 100): a memory target is not offered because a memory target with no request refuses to scale. **It needs metrics-server, which this chart does not ship** — without it the HPA reports `FailedGetResourceMetric` and leaves the count at `minReplicas`. The operator's own count stays `replicas` (top-level), and agents keep the fixed workers the operator reconciles from `scaling.workers`: there is no autoscaling field on `AgentService`. |
 | `api.port`, `api.healthPort` | `8080`, `8081` | The API, and `/healthz` and `/readyz`. The chart writes both into the file (`listen`, `healthListen`), so the probes, the Service and the file cannot disagree; they are not keys of `api.config` |
 | `api.metrics.port`, `.allowFrom`, `.serviceMonitor.enabled`, `.serviceMonitor.interval`, `.serviceMonitor.labels` | `9090`, `[]`, off, `30s`, `{}` | The API's `/metrics` and its `ServiceMonitor` (K4): [below](#metrics-and-servicemonitors). The chart writes `port` into the file (`metricsListen`) only while the port is exposed; it is not a key of `api.config` |
 | `api.config.oidc` | none | `issuer`, `audiences`, `rolesClaim` (required), `jwksUrl` (optional) |
@@ -529,6 +534,36 @@ Also refused: an interval that is not a duration (`30s`, `1m`), `api.metrics.por
 `METRICS_ADDR` in `api.extraEnv` (the binary reads none of them since ANR-970: the port is `api.metrics.port` in the file, which the Service and the policy follow). `tests/metrics.values.yaml` sets every one of
 these values: CI validates its render with kubeconform against the vendored ServiceMonitor schema (`tests/schemas/monitoring.coreos.com/`) and feeds its file, which carries
 `metricsListen: 0.0.0.0:9191`, to the image's `api --check`. *Unverified*: a scrape by a real Prometheus (the renders and the schema are what is checked).
+
+### Grafana dashboards (ANR-1547)
+
+The chart ships the two dashboards of [`dashboards/`](dashboards/README.md) — `operator.json` and `api.json`, which
+`tools/dashboards` writes — and, with `dashboards.enabled`, renders them as objects of the
+[Grafana operator](https://grafana.github.io/grafana-operator/): one `GrafanaFolder` and one `GrafanaDashboard` per file, in the
+release's namespace. **Off by default and then not a trace**: no object is rendered and the Grafana CRDs need not be installed.
+
+```yaml
+dashboards:
+  enabled: true
+  instanceSelector:          # the labels of your Grafana object; the CRD refuses an empty one
+    matchLabels:
+      dashboards: grafana
+  folder: another-platform   # the folder's title in Grafana
+  labels: {}                 # beside the chart's, for the operator's watch (e.g. release: kube-prometheus-stack)
+```
+
+The objects are `grafana.integreatly.org/v1beta1`: `spec.json` is the file's content, byte for byte, and `spec.folderRef` names
+the folder. Two things a deployment must know:
+
+- **The dashboards' `uid` is in the JSON** (`aap-operator`, `aap-platform-api`), so two releases in one Grafana overwrite each
+  other's dashboards. A deployment that runs several installs of the platform should give each its own Grafana, or edit the
+  generator.
+- **The queries do not filter by namespace or job** either, so two installs scraped by one Prometheus are added together.
+
+The chart refuses, naming the value: `dashboards.enabled` with an empty `instanceSelector` or an empty `folder`, an unknown
+`dashboards` key, and `labels` that is not a map. `tests/dashboards.values.yaml` sets every value; CI validates its render with
+kubeconform against the vendored schemas (`tests/schemas/grafana.integreatly.org/`) and `render-check.sh` holds that each
+`json:` block is the file. *Unverified*: a Grafana operator that applies these objects to a real Grafana.
 
 ### Traces (K5)
 

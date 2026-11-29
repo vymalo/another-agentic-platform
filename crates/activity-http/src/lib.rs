@@ -11,7 +11,9 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use aap_ports::{Activity, ActivityError, ActivitySource, RuntimeId, UnavailableCause};
+use aap_ports::{
+    Activity, ActivityError, ActivityProbe, ActivitySource, RuntimeId, UnavailableCause,
+};
 
 /// The most bytes of an answer that are read: the real one is a few dozen.
 pub const MAX_BODY: usize = 4096;
@@ -147,8 +149,38 @@ impl HttpActivity {
 
 impl ActivitySource for HttpActivity {
     async fn poll(&self, id: &RuntimeId) -> Result<Activity, ActivityError> {
-        let url = (self.resolve)(id);
+        self.ask((self.resolve)(id), None).await
+    }
+
+    async fn poll_at(
+        &self,
+        id: &RuntimeId,
+        probe: ActivityProbe,
+    ) -> Result<Activity, ActivityError> {
+        let url = probe_url(id, &probe);
+        self.ask(url, Some(probe.timeout)).await
+    }
+}
+
+/// The URL a declared probe asks: the agent's own Service address, the probe's port and path (AD-075).
+#[must_use]
+pub fn probe_url(id: &RuntimeId, probe: &ActivityProbe) -> String {
+    format!(
+        "http://{}.{}.svc:{}{}",
+        id.name(),
+        id.scope(),
+        probe.port,
+        probe.path
+    )
+}
+
+impl HttpActivity {
+    /// Ask `url` for the activity, with `timeout` overriding the client's when given.
+    async fn ask(&self, url: String, timeout: Option<Duration>) -> Result<Activity, ActivityError> {
         let mut request = self.client.get(url);
+        if let Some(timeout) = timeout {
+            request = request.timeout(timeout);
+        }
         if let Some(token) = self.token.as_ref().and_then(|source| source()) {
             request = request.bearer_auth(&token.0);
         }
@@ -160,7 +192,9 @@ impl ActivitySource for HttpActivity {
                 status: status.as_u16(),
             });
         }
-        if !status.is_success() {
+        // The contract allows only `200` (ANR-1509, closing the gap the README named): another success status is not
+        // an answer this operator understands.
+        if status != reqwest::StatusCode::OK {
             let cause = if status.is_server_error() {
                 UnavailableCause::ServerError
             } else {
@@ -218,4 +252,24 @@ fn parse(body: &[u8]) -> Result<Activity, ActivityError> {
         Some(_) => return Err(ActivityError::Invalid("`nextDueAt` is not a string".into())),
     };
     Ok(Activity { busy, next_due_at })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ANR-1509: a declared probe is asked at the agent's Service address, its own port and path.
+    #[test]
+    fn a_probe_is_asked_at_the_services_address_its_port_and_its_path() {
+        let id = RuntimeId::new("agents", "coder");
+        let probe = ActivityProbe {
+            port: 8081,
+            path: "/internal/activity".to_owned(),
+            timeout: Duration::from_secs(3),
+        };
+        assert_eq!(
+            probe_url(&id, &probe),
+            "http://coder.agents.svc:8081/internal/activity"
+        );
+    }
 }

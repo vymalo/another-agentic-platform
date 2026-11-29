@@ -1,0 +1,29 @@
+{{- include "aap.validate" . -}}
+{{- /* A null is off, not an error: the values comments say a default block is removed by setting it to null, and
+   `_validate.tpl` already reads it that way (`default (dict)`), so the templates must agree with the validation. */}}
+{{- $as := default (dict) .Values.api.autoscaling }}
+{{- if and .Values.api.enabled $as.enabled }}
+# The Platform API's HPA (autoscaling/v2). While it exists the Deployment renders no `replicas`, so the HPA and a GitOps sync
+# cannot fight over the count and an Argo `ignoreDifferences` is not needed. It needs metrics-server in the cluster, which this
+# chart does not ship: without it the HPA reports `FailedGetResourceMetric` and leaves the replicas at minReplicas.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "aap.api.fullname" . }}
+  labels:
+    {{- include "aap.api.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "aap.api.fullname" . }}
+  minReplicas: {{ $as.minReplicas }}
+  maxReplicas: {{ $as.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $as.targetCPUUtilizationPercentage }}
+{{- end }}

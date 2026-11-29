@@ -1,15 +1,19 @@
 # Dashboards
 
-Two Grafana dashboards over the counters of the operator and of the Platform API. What each series means is on [Scrape metrics](../../docs/guides/operate/metrics.md), and the page for people is [Dashboards](../../docs/guides/operate/dashboards.md).
+Two Grafana dashboards over the counters of the operator and of the Platform API. What each series means is on [Scrape metrics](../../../docs/guides/operate/metrics.md), and the page for people is [Dashboards](../../../docs/guides/operate/dashboards.md).
 
 | File | uid | It answers |
 |---|---|---|
-| `operator.json` | `aap-operator` | Are reconcile passes succeeding, which controller fails and with what class, and are passes cut short? How often do services change state, how many were deleted or purged, how many sleeps were counted? With the pod-minute meter on: are lines handed to the sink, acknowledged and refused, why do pod-minutes make no line, and what happens to the tombstones? |
+| `operator.json` | `aap-operator` | Are reconcile passes succeeding, which controller fails and with what class, and are passes cut short? Is there a leader, and how many times has the lease changed hands? Are the run pods within their quota? How often do services change state, how many were deleted or purged, how many sleeps were counted? With the pod-minute meter on: are lines handed to the sink, acknowledged and refused, why do pod-minutes make no line, and what happens to the tombstones? |
 | `api.json` | `aap-platform-api` | Which routes are asked, with which statuses, what share is a 5xx, and why is authentication failing? |
 
 ## Import
 
-You need a Prometheus that scrapes the services ([Scrape metrics](../../docs/guides/operate/metrics.md)). In Grafana, open **Dashboards**, **New**, **Import**, upload the JSON file, and pick your Prometheus in the **Prometheus** list at the top of the dashboard. A file-based dashboard provisioner can read this directory as it is.
+The chart ships this directory (`dashboards/`, packaged with it) and, with `dashboards.enabled`, renders the Grafana operator's
+`GrafanaFolder` and one `GrafanaDashboard` per file: `deploy/operator/README.md#grafana-dashboards-anr-1547`. The import below is
+for a Grafana that has no operator.
+
+You need a Prometheus that scrapes the services ([Scrape metrics](../../../docs/guides/operate/metrics.md)). In Grafana, open **Dashboards**, **New**, **Import**, upload the JSON file, and pick your Prometheus in the **Prometheus** list at the top of the dashboard. A file-based dashboard provisioner can read this directory as it is.
 
 The queries do not filter by namespace or job, so two installs scraped by one Prometheus are added together.
 
@@ -36,7 +40,7 @@ It reads the names only. It does not check label names or values, and it does no
 - For the same reason `rate` and `increase` do not see the first count of a new series, and `increase` can give a fraction. The panels over the time range are estimates, not exact totals.
 - **Agent sleeps counted by the running pods** is the sum of a counter. It is not the number of agents asleep now, and it starts again at 0 when a pod restarts.
 - **Service state changes** counts changes into a state, not the services in that state now.
-- **There is no leader-change panel.** The election counts its changes in `leaseTransitions`, a field of the `Lease` object, and no Prometheus series carries it.
+- **The leader and the run pods' quota are the operator's own gauges** (AD-080, ANR-1551). **Leader lease transitions** is `aap_leader_lease_transitions`, the API server's `leaseTransitions` on the `Lease` the election holds: only the leader publishes it, and it is cleared when the replica stops leading, so a gap means no leader (a deployment with leader election off has no `Lease` and no series). **Run pods against their quota** is `aap_run_pods_quota{state="used"|"hard"}`, read back from the `ResourceQuota`s the operator made and summed over the watched namespaces, with no `namespace` label (K4's closed set). Both are the operator's rather than kube-state-metrics', which the platform does not ship.
 
 ## Counters that are not on a panel
 
@@ -51,4 +55,4 @@ These are left off on purpose, to keep the meter's part to the flow of lines and
 | `aap_meter_unacknowledged_total` | Lines with no acknowledgement within the backfill bound, forgotten |
 | `aap_meter_vanished_held_expired_total` | Vanished pods held for want of a store, whose minutes passed the backfill bound |
 
-The trace series (`aap_trace_*`) are on no panel either: see [Send traces to a collector](../../docs/guides/operate/traces.md).
+The trace series (`aap_trace_*`) are on no panel either: see [Send traces to a collector](../../../docs/guides/operate/traces.md).

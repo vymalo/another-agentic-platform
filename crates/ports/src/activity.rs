@@ -5,6 +5,7 @@
 //! answer: a caller that cannot tell must treat the agent as busy.
 
 use std::future::Future;
+use std::time::Duration;
 
 use crate::{BoxError, Classify, ErrorClass, RuntimeId};
 
@@ -89,6 +90,18 @@ impl Classify for ActivityError {
     }
 }
 
+/// A probe a service declares (`spec.scaling.activityProbe`, AD-075): the agent's own Service address, this port and
+/// path, and how long one question may take. The host is the Service's, so a probe needs nothing else here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActivityProbe {
+    /// The port the agent serves the contract on.
+    pub port: u16,
+    /// The path, absolute (it starts with `/`).
+    pub path: String,
+    /// How long one question may take.
+    pub timeout: Duration,
+}
+
 /// Asks an agent service what work it holds.
 pub trait ActivitySource: Send + Sync {
     /// The activity of the service `id`.
@@ -98,4 +111,20 @@ pub trait ActivitySource: Send + Sync {
     /// [`ActivityError`] when the agent cannot be asked or its answer is not understood. **An error is not
     /// idleness**: the caller counts it as busy.
     fn poll(&self, id: &RuntimeId) -> impl Future<Output = Result<Activity, ActivityError>> + Send;
+
+    /// The activity of `id` at the probe the service declares, instead of the source's own address. The default asks
+    /// the source's own way and ignores the probe, so an implementation that predates the field keeps working; the
+    /// HTTP adapter overrides it (ANR-1509).
+    ///
+    /// # Errors
+    ///
+    /// As [`poll`](Self::poll).
+    fn poll_at(
+        &self,
+        id: &RuntimeId,
+        probe: ActivityProbe,
+    ) -> impl Future<Output = Result<Activity, ActivityError>> + Send {
+        let _ = probe;
+        self.poll(id)
+    }
 }

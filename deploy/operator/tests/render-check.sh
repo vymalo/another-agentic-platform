@@ -2013,6 +2013,51 @@ check "an API interval that is not a duration is refused" refused_api 'api.metri
   --set api.metrics.serviceMonitor.enabled=true --set api.networkPolicy.enabled=false --set api.metrics.serviceMonitor.interval=soon
 check "METRICS_ADDR is read by nothing since ANR-970, as the other two addresses are" refused_api 'api.extraEnv: METRICS_ADDR is read by nothing' \
   --set-json 'api.extraEnv=[{"name":"METRICS_ADDR","value":"0.0.0.0:1"}]'
+
+# ---- The Platform API's HPA (ANR-1553) ---------------------------------------------------------
+# `api.autoscaling` is off by default and then not a trace of it. On, an HPA owns the count and the Deployment renders no
+# `replicas` at all, so a GitOps sync and the HPA cannot fight over it (no Argo `ignoreDifferences` needed).
+check "no HPA is rendered by default" lacks '^kind: HorizontalPodAutoscaler'
+api_hpa() {
+  render -f "$here/api.values.yaml" --set api.autoscaling.enabled=true || return 1
+  all_of "$(doc HorizontalPodAutoscaler aap-operator-api)" \
+    'minReplicas: 1' 'maxReplicas: 3' 'averageUtilization: 80' 'name: cpu' 'kind: Deployment' 'name: aap-operator-api'
+}
+check "api.autoscaling renders an HPA for the API, min 1, max 3 and a CPU target of 80 by default" api_hpa
+api_hpa_owns_the_count() {
+  render -f "$here/api.values.yaml" --set api.autoscaling.enabled=true || return 1
+  ! doc Deployment aap-operator-api | grep -q '^  replicas:'
+}
+check "with api.autoscaling on the API's Deployment renders no replicas: the HPA owns the count" api_hpa_owns_the_count
+api_hpa_bounds() {
+  render -f "$here/api.values.yaml" --set api.autoscaling.enabled=true \
+    --set api.autoscaling.minReplicas=2 --set api.autoscaling.maxReplicas=5 \
+    --set api.autoscaling.targetCPUUtilizationPercentage=60 || return 1
+  all_of "$(doc HorizontalPodAutoscaler aap-operator-api)" 'minReplicas: 2' 'maxReplicas: 5' 'averageUtilization: 60'
+}
+check "api.autoscaling carries the bounds it is given" api_hpa_bounds
+check "api.autoscaling.minReplicas of 0 is refused" refused_api 'api.autoscaling.minReplicas must be a whole number of at least 1' \
+  --set api.autoscaling.enabled=true --set api.autoscaling.minReplicas=0
+check "api.autoscaling.maxReplicas below minReplicas is refused" refused_api 'api.autoscaling.maxReplicas must be a whole number of at least minReplicas' \
+  --set api.autoscaling.enabled=true --set api.autoscaling.minReplicas=3 --set api.autoscaling.maxReplicas=2
+check "an api.autoscaling CPU target above 100 is refused" refused_api 'api.autoscaling.targetCPUUtilizationPercentage must be a whole number from 1 to 100' \
+  --set api.autoscaling.enabled=true --set api.autoscaling.targetCPUUtilizationPercentage=101
+check "an unknown api.autoscaling key is refused" refused_api 'api.autoscaling.nope is not a setting' \
+  --set api.autoscaling.enabled=true --set api.autoscaling.nope=1
+check "api.autoscaling must be a map" refused_api 'api.autoscaling must be a map' --set-json 'api.autoscaling="on"'
+api_hpa_null_is_off() {
+  render -f "$here/api.values.yaml" --set-json 'api.autoscaling=null' || return 1
+  lacks '^kind: HorizontalPodAutoscaler' || return 1
+  doc Deployment aap-operator-api | grep -q '^  replicas:'
+}
+check "api.autoscaling: null is off, not an error: no HPA and the Deployment keeps its replicas" api_hpa_null_is_off
+
+# ---- A null that cannot mean "off" is refused by name (ANR-1560) -------------------------------
+# A values file can delete a default with a null. These three cannot be absent, and the refusal says what is missing instead of
+# dying with a nil pointer.
+check "a null networkPolicy is refused, saying what a null would render" refused 'networkPolicy must be a map' --set-json 'networkPolicy=null'
+check "a null externalSecrets is refused, naming the Secret that would never be created" refused 'externalSecrets must be a map' --set-json 'externalSecrets=null'
+check "a null registry is refused, naming what the binary would refuse at start" refused 'registry must be a map' --set-json 'registry=null'
 check "api off: an API ServiceMonitor is neither rendered nor checked" sm_off --set api.metrics.serviceMonitor.enabled=true
 metrics_values() {
   render -f "$here/metrics.values.yaml" || return 1
@@ -2020,6 +2065,41 @@ metrics_values() {
     && dhas ConfigMap aap-operator-api 'metricsListen: 0.0.0.0:9191' && [ -s "$here/schemas/monitoring.coreos.com/servicemonitor_v1.json" ]
 }
 check "tests/metrics.values.yaml (both ServiceMonitors, every metrics value set, the schema vendored for kubeconform) renders what CI validates" metrics_values
+
+# ---- Grafana dashboards (ANR-1547): off by default and then not a trace; on, a folder and one dashboard per JSON file --------
+# The chart ships `dashboards/` (tools/dashboards writes the JSON) and renders the Grafana operator's objects over it. The
+# dashboards' own uid is in the JSON, so the assertion is that each rendered `json:` block is the file, byte for byte.
+grafana_gone='GrafanaFolder|GrafanaDashboard|grafana.integreatly.org'
+dashboards_off() { ! grep -Eq "$grafana_gone" "$out"; }
+check "dashboards off: no Grafana object is rendered" dashboards_off
+render -f "$here/dashboards.values.yaml"
+dashboards_render() {
+  dhas GrafanaFolder aap-operator-dashboards 'title: "another-platform"' 'dashboards: grafana' 'grafana.com/folder: another-platform' || return 1
+  dhas GrafanaDashboard aap-operator-operator 'folderRef: aap-operator-dashboards' 'dashboards: grafana' || return 1
+  dhas GrafanaDashboard aap-operator-api 'folderRef: aap-operator-dashboards' 'dashboards: grafana' || return 1
+}
+check "tests/dashboards.values.yaml (the folder, both dashboards, the instance selector, the label) renders what CI validates" dashboards_render
+# The n-th `json: |` block of the render, de-indented, is the file tools/dashboards wrote.
+json_block_is() { # json_block_is <n> <file>
+  python3 - "$1" "$2" "$out" <<'PY'
+import re, sys
+n, path, out = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+blocks = re.findall(r"  json: \|\n((?:    .*\n)+)", open(out).read())
+text = "".join(l[4:] if l.startswith("    ") else l for l in blocks[n - 1].splitlines(keepends=True))
+sys.exit(0 if text == open(path).read() else 1)
+PY
+}
+check "the first dashboard's json is dashboards/operator.json, byte for byte" json_block_is 1 "$chart/dashboards/operator.json"
+check "the second dashboard's json is dashboards/api.json, byte for byte" json_block_is 2 "$chart/dashboards/api.json"
+check "dashboards.enabled without instanceSelector is refused (the CRD refuses an empty one)" \
+  refused 'dashboards.instanceSelector is required while dashboards.enabled is true' --set dashboards.enabled=true
+check "dashboards.enabled with an empty folder is refused" \
+  refused 'dashboards.folder must be the folder' -f "$here/dashboards.values.yaml" --set dashboards.folder=
+check "an unknown dashboards key is refused" \
+  refused 'dashboards.typo is not a setting' -f "$here/dashboards.values.yaml" --set dashboards.typo=1
+check "dashboards.labels that is not a map is refused" \
+  refused 'dashboards.labels must be a map' -f "$here/dashboards.values.yaml" --set-json 'dashboards.labels="x"'
+check "the dashboards render (tests/dashboards.values.yaml) equals tests/golden/dashboards.yaml" golden dashboards -f "$here/dashboards.values.yaml"
 
 # ---- Traces (slice K5) ----------------------------------------------------------------------------------------------------------
 # `otel` (operator) and `api.otel` (API): off by default, and then not a trace of them in any render; on, the OTEL_* variables, a headers

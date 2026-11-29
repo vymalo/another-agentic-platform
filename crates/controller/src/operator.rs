@@ -402,6 +402,25 @@ where
             )));
         }
 
+        // ANR-1551 (AD-080): the leader's leaseTransitions and the run pods' quota, as the operator's own gauges. The
+        // first follows the election; the second reads back the quotas the operator made, only when this deployment
+        // has run pods (the chart grants the right to read them only then).
+        running.push(Box::pin(crate::leader_gauge::watch_leader_transitions(
+            self.leader.clone(),
+            metrics.clone(),
+            stopped.clone(),
+        )));
+        if self.options.run_pods.is_some() && !scopes_for_sleep.is_empty() {
+            running.push(Box::pin(crate::quota::watch_run_pods_quota(
+                self.client.clone(),
+                scopes_for_sleep.clone(),
+                self.leader.clone(),
+                metrics.clone(),
+                crate::quota::QUOTA_PERIOD,
+                stopped.clone(),
+            )));
+        }
+
         if let (Some((sink, outcomes, accounts)), false) =
             (self.meter.clone(), scopes_for_sleep.is_empty())
         {

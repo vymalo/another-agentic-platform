@@ -26,6 +26,7 @@ mod context;
 pub mod derive;
 mod directory;
 mod error;
+mod leader_gauge;
 mod meter;
 pub mod metering;
 mod tombstones;
@@ -37,6 +38,7 @@ mod metrics;
 mod operator;
 mod options;
 mod pass;
+mod quota;
 mod retention;
 mod service;
 mod shared;
@@ -51,6 +53,7 @@ pub use context::{
 };
 pub use directory::ReflectorDirectory;
 pub use error::Error;
+pub use leader_gauge::watch_leader_transitions;
 pub use meter::{
     AccountFn, DEFAULT_PERIOD as METER_PERIOD, DEFAULT_SKEW_SECS, MAX_EVENTS_PER_PASS,
     MAX_OWNER_DEPTH, Meter, MeterConfig, OutcomesFn, OwnerFn, OwnerObject, SinkFn, TombstonesFn,
@@ -59,6 +62,7 @@ pub use meter::{
 pub use metrics::{Metrics, name as metric};
 pub use operator::{FOLLOWER_RECHECK, Operator, Readiness};
 pub use options::{Activator, Options, Probe, RegistryMode, Resync};
+pub use quota::{HARD, QUOTA_PERIOD, QuotaUsage, USED, read_run_pods_quota, watch_run_pods_quota};
 pub use retention::{DEFAULT_AFTER_DELETE, Retention, Swept, sweep};
 pub use service::{reconcile_service, service_error_policy};
 pub use shared::{

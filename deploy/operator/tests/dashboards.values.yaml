@@ -1,0 +1,11 @@
+# ANR-1547: the Grafana operator's objects on, with every value set (an instance selector, a folder, a label). Rendered by
+# render-check.sh against tests/golden/dashboards.yaml, and by the workflow's kubeconform against the vendored schemas of
+# grafana.integreatly.org.
+dashboards:
+  enabled: true
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  folder: another-platform
+  labels:
+    grafana.com/folder: another-platform

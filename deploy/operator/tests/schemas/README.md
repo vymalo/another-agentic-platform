@@ -8,6 +8,8 @@ metrics values on (K4), a `ServiceMonitor`. The
 |---|---|
 | `external-secrets.io/externalsecret_v1.json` | `external-secrets.io/v1` `ExternalSecret` |
 | `monitoring.coreos.com/servicemonitor_v1.json` | `monitoring.coreos.com/v1` `ServiceMonitor` |
+| `grafana.integreatly.org/grafanadashboard_v1beta1.json` | `grafana.integreatly.org/v1beta1` `GrafanaDashboard` (ANR-1547) |
+| `grafana.integreatly.org/grafanafolder_v1beta1.json` | `grafana.integreatly.org/v1beta1` `GrafanaFolder` (ANR-1547) |
 
 The file is a byte-for-byte copy of the one in [vymalo/another-adam-rs](https://github.com/vymalo/another-adam-rs)
 `deploy/coder/tests/schemas` and in [vymalo/another-agentic-system](https://github.com/vymalo/another-agentic-system)
@@ -32,4 +34,13 @@ curl -fsSL -o deploy/operator/tests/schemas/external-secrets.io/externalsecret_v
 ```sh
 curl -fsSL -o deploy/operator/tests/schemas/monitoring.coreos.com/servicemonitor_v1.json \
   "https://raw.githubusercontent.com/datreeio/CRDs-catalog/$C/monitoring.coreos.com/servicemonitor_v1.json"
+```
+
+The two `grafana.integreatly.org` files are copies from the same catalog at the same commit, fetched 2026-11-28:
+
+```sh
+for f in grafanadashboard_v1beta1 grafanafolder_v1beta1; do
+  curl -fsSL -o "deploy/operator/tests/schemas/grafana.integreatly.org/$f.json" \
+    "https://raw.githubusercontent.com/datreeio/CRDs-catalog/$C/grafana.integreatly.org/$f.json"
+done
 ```
