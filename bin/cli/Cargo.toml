@@ -32,7 +32,7 @@ serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
 # `current_thread`, the timers and the loopback listener of `login`: the network commands block on one runtime and phase 1's `run` stays synchronous.
-tokio = { workspace = true, features = ["rt", "time", "net", "io-util", "sync"] }
+tokio.workspace = true
 url.workspace = true
 
 [dev-dependencies]
@@ -43,7 +43,7 @@ aap-auth-oidc = { workspace = true, features = ["testkit"] }
 aap-platform-api.workspace = true
 aap-ports = { workspace = true, features = ["testkit"] }
 axum.workspace = true
-tokio = { workspace = true, features = ["rt", "rt-multi-thread", "net", "time"] }
+tokio.workspace = true
 
 [lints]
 workspace = true

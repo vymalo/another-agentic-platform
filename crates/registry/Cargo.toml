@@ -23,7 +23,7 @@ url.workspace = true
 aap-ports = { workspace = true, features = ["testkit"] }
 proptest.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "net", "time"] }
+tokio.workspace = true
 tower = { workspace = true, features = ["util"] }
 
 [lints]

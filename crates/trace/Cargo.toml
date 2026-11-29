@@ -17,12 +17,12 @@ testkit = []
 [dependencies]
 # Already in the lock file (0.2.17, `aapctl login` uses it): the ids of a trace and a span.
 getrandom.workspace = true
-tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+tokio.workspace = true
 
 [dev-dependencies]
 # The tests use the testkit through the crate's own feature.
 aap-trace = { path = ".", features = ["testkit"] }
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "sync", "time", "test-util"] }
+tokio.workspace = true
 
 [lints]
 workspace = true

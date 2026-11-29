@@ -25,14 +25,14 @@ serde_json.workspace = true
 thiserror.workspace = true
 # Already in the lock file (the binaries log with it): the one line the exporter says when exports start failing. No bridge.
 tracing.workspace = true
-tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tokio.workspace = true
 url.workspace = true
 axum = { workspace = true, optional = true }
 
 [dev-dependencies]
 aap-trace = { workspace = true, features = ["testkit"] }
 aap-trace-otlp = { path = ".", features = ["testkit"] }
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "net", "time", "sync", "test-util"] }
+tokio.workspace = true
 # Already in the lock file (the binaries and four other crates' tests use it): to read the one line the exporter logs.
 tracing-subscriber.workspace = true
 

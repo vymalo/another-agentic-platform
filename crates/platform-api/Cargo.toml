@@ -32,7 +32,7 @@ aap-trace = { workspace = true, features = ["testkit"] }
 aap-trace-otlp = { workspace = true, features = ["testkit"] }
 aap-auth-oidc = { workspace = true, features = ["testkit"] }
 aap-ports = { workspace = true, features = ["testkit"] }
-tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "net", "time"] }
+tokio.workspace = true
 tower = { workspace = true, features = ["util"] }
 regex.workspace = true
 tracing-subscriber.workspace = true
