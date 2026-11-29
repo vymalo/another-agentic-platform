@@ -152,6 +152,14 @@ fn project(spec: &RuntimeSpec, svc: &str) -> Value {
                     "sizeLimit": scratch.size_limit,
                 })),
                 VolumeSource::AccountToken => volumes.push(account_token_volume(&v.name)),
+                // AD-063: one projected token for the deployment's PKI audience, and no certificate authority or
+                // namespace beside it. The chart renders no such volume yet (the signing block is not there), so this
+                // mirror is the reference the render is held to when it is.
+                VolumeSource::AudienceToken(t) => volumes.push(json!({
+                    "name": v.name, "kind": "projectedToken",
+                    "audience": t.audience, "expirationSeconds": t.expiration_secs,
+                    "path": "token", "mode": 288,
+                })),
                 // The user's own claim: mounted by name, and no claim of the service's is made for it.
                 VolumeSource::ExistingClaim { name } => volumes
                     .push(json!({"name": v.name, "kind": "persistentVolumeClaim", "claim": name})),

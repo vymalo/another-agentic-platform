@@ -65,6 +65,10 @@ const EGRESS_ALLOW_VOLUME: &str = "allow";
 const ACCOUNT_TOKEN_EXPIRATION_SECS: i64 = 3607;
 const ROOT_CA_CONFIG_MAP: &str = "kube-root-ca.crt";
 const ACCOUNT_VOLUME_MODE: i32 = 420;
+/// The file name a [`VolumeSource::AudienceToken`] projects its token at, and the mode of the directory (`0o440`, so
+/// only the container's own user reads it). A signer names the file in `RUN_CERT_TOKEN_FILE`.
+const AUDIENCE_TOKEN_FILE: &str = "token";
+const AUDIENCE_VOLUME_MODE: i32 = 288;
 
 /// The name of the container port every agent serves.
 pub const PORT_NAME: &str = "http";
@@ -1237,6 +1241,22 @@ impl Cx<'_> {
                             ..core::VolumeProjection::default()
                         },
                     ]),
+                });
+            }
+            VolumeSource::AudienceToken(t) => {
+                // The token a run's signer presents to the broker (AD-063), and nothing else: no certificate authority,
+                // no namespace, because the signer asks one service, not the API server. `check` held the audience and
+                // the lifetime inside the bounds Kubernetes accepts.
+                volume.projected = Some(core::ProjectedVolumeSource {
+                    default_mode: Some(AUDIENCE_VOLUME_MODE),
+                    sources: Some(vec![core::VolumeProjection {
+                        service_account_token: Some(core::ServiceAccountTokenProjection {
+                            expiration_seconds: Some(i64::from(t.expiration_secs)),
+                            path: AUDIENCE_TOKEN_FILE.to_owned(),
+                            audience: Some(t.audience.clone()),
+                        }),
+                        ..core::VolumeProjection::default()
+                    }]),
                 });
             }
             VolumeSource::SecretFile { secret, file, mode } => {

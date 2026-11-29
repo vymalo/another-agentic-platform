@@ -165,6 +165,31 @@ impl RuntimeSpec {
                             ));
                         }
                     }
+                    VolumeSource::AudienceToken(t) => {
+                        if t.audience.trim().is_empty()
+                            || t.audience.trim() != t.audience
+                            || t.audience.len() > 256
+                        {
+                            return bad(format!(
+                                "workload {}: volume {} names no audience, or one with white space at its ends or longer than 256 bytes",
+                                w.name, v.name
+                            ));
+                        }
+                        if !(AUDIENCE_TOKEN_MIN_SECS..=AUDIENCE_TOKEN_MAX_SECS)
+                            .contains(&t.expiration_secs)
+                        {
+                            return bad(format!(
+                                "workload {}: volume {} asks for a token of {} s, outside {AUDIENCE_TOKEN_MIN_SECS} to {AUDIENCE_TOKEN_MAX_SECS}",
+                                w.name, v.name, t.expiration_secs
+                            ));
+                        }
+                        if w.service_account.is_none() {
+                            return bad(format!(
+                                "workload {}: volume {} is a projected token of the workload's service account, and it runs as none",
+                                w.name, v.name
+                            ));
+                        }
+                    }
                 }
             }
             // The account's token is for the agent container alone: a sidecar that holds it is a sidecar that can act as
@@ -184,6 +209,40 @@ impl RuntimeSpec {
                     return bad(format!(
                         "workload {}: the sidecar {} mounts {}, the credentials of the service account, which only the agent container may hold",
                         w.name, c.name, m.volume
+                    ));
+                }
+            }
+            // The audience token is the signer's alone (AD-063 decision 4): one container presents it to the broker, and
+            // two containers holding it are two signers for one run. Which container that is, the spec does not say —
+            // in-process the agent signs, with a sidecar the `run-signer` does.
+            let audience_volumes: BTreeSet<&str> = w
+                .volumes
+                .iter()
+                .filter(|v| matches!(v.source, VolumeSource::AudienceToken(_)))
+                .map(|v| v.name.as_str())
+                .collect();
+            if !audience_volumes.is_empty() {
+                let mounting: Vec<&str> = std::iter::once(&w.container)
+                    .chain(&w.sidecars)
+                    .filter(|c| {
+                        c.mounts
+                            .iter()
+                            .any(|m| audience_volumes.contains(m.volume.as_str()))
+                    })
+                    .map(|c| c.name.as_str())
+                    .collect();
+                if mounting.is_empty() {
+                    return bad(format!(
+                        "workload {}: the audience token is mounted by no container, so nothing in it can sign",
+                        w.name
+                    ));
+                }
+                if mounting.len() > 1 {
+                    return bad(format!(
+                        "workload {}: the audience token is the signer's alone, and {} containers mount it: {}",
+                        w.name,
+                        mounting.len(),
+                        mounting.join(", ")
                     ));
                 }
             }
@@ -683,7 +742,31 @@ pub enum VolumeSource {
     /// container). Mounted into the agent container alone, so that a sidecar holds no credential for the cluster:
     /// `RuntimeSpec::check` refuses a sidecar that mounts it, and a workload with no account.
     AccountToken,
+    /// A projected service-account token **for an audience of the deployment's PKI** (AD-063): the identity a run's
+    /// signer presents to the credential broker that issues the run's leaf certificate. Unlike
+    /// [`VolumeSource::AccountToken`] it names an audience other than the API server's, and it may be mounted by a
+    /// **sidecar** (the `run-signer` is one) — but by **exactly one container**, the one that signs, which `check`
+    /// enforces. It is the only credential a signing workload holds: the operator renders the volume and holds no key,
+    /// no certificate and no Secret (AD-024).
+    AudienceToken(AudienceToken),
 }
+
+/// A [`VolumeSource::AudienceToken`] volume: one projected service-account token, for one audience of the
+/// deployment's PKI.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudienceToken {
+    /// The audience the token is projected for: the credential broker's, never the API server's.
+    pub audience: String,
+    /// Its lifetime in seconds, within [`AUDIENCE_TOKEN_MIN_SECS`] to [`AUDIENCE_TOKEN_MAX_SECS`]. The kubelet renews
+    /// it while the pod runs.
+    pub expiration_secs: u32,
+}
+
+/// The shortest lifetime an [`AudienceToken`] may ask for: the floor Kubernetes gives a projected token (ten minutes).
+pub const AUDIENCE_TOKEN_MIN_SECS: u32 = 600;
+/// The longest lifetime an [`AudienceToken`] may ask for: a day. A run does not outlive it, and the kubelet renews a
+/// shorter one anyway.
+pub const AUDIENCE_TOKEN_MAX_SECS: u32 = 86_400;
 
 /// A [`VolumeSource::Scratch`] volume.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

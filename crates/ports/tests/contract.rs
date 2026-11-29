@@ -7,10 +7,10 @@ use aap_ports::testkit::{
     self, RuntimeUnderTest, SENTINEL, sample_spec, sample_spec_with_run_pods,
 };
 use aap_ports::{
-    AgentDirectory, Capabilities, Classify, CnpgSpec, DeleteOutcome, DeletionPolicy,
+    AgentDirectory, AudienceToken, Capabilities, Classify, CnpgSpec, DeleteOutcome, DeletionPolicy,
     DirectoryEntry, DirectoryError, Endpoint, EnvValue, ErrorClass, IssueReason, OwnerHandle,
     Phase, Role, RuntimeError, RuntimeId, RuntimeProvider, RuntimeSpec, RuntimeStatus, SecretRef,
-    StoreError, StoreId, StoreKind, StoreProvisioner, StoreSpec, Surface, VolumeSource,
+    StoreError, StoreId, StoreKind, StoreProvisioner, StoreSpec, Surface, VolumeSource, VolumeSpec,
 };
 use aap_ports::{Mount, NetworkActivity, Peer, ScratchVolume, Selector};
 use futures::StreamExt;
@@ -317,6 +317,99 @@ fn check_names_the_broken_invariant_of_the_accounts_credentials_and_the_scratch_
     ];
     for (needle, break_it) in broken {
         let mut spec = base.clone();
+        break_it(&mut spec);
+        let err = spec.check().unwrap_err();
+        assert_eq!(err.class(), ErrorClass::Invalid, "{needle}");
+        assert!(err.to_string().contains(needle), "{needle}: {err}");
+    }
+}
+
+#[test]
+fn check_names_the_broken_invariant_of_an_audience_token() {
+    // AD-063: the token a run's signer presents to the broker is one projected token, for one audience, held by the
+    // container that signs and by no other.
+    let with_token = || {
+        let mut spec = sample_spec_with_run_pods(&id());
+        let w = &mut spec.workloads[0];
+        w.volumes.push(VolumeSpec {
+            name: "run-cert-token".to_owned(),
+            source: VolumeSource::AudienceToken(AudienceToken {
+                audience: "https://broker.aap.svc".to_owned(),
+                expiration_secs: 3600,
+            }),
+        });
+        // The sidecar signs, so it is the container that mounts it.
+        w.sidecars[0].mounts.push(Mount {
+            volume: "run-cert-token".to_owned(),
+            path: "/var/run/secrets/run-cert".to_owned(),
+            read_only: true,
+        });
+        spec
+    };
+    with_token().check().unwrap();
+
+    fn token_source(s: &mut RuntimeSpec) -> &mut VolumeSource {
+        &mut s.workloads[0]
+            .volumes
+            .iter_mut()
+            .find(|v| v.name == "run-cert-token")
+            .unwrap()
+            .source
+    }
+    let broken: Vec<(&str, Break)> = vec![
+        (
+            "mounted by no container, so nothing in it can sign",
+            Box::new(|s| {
+                s.workloads[0].sidecars[0]
+                    .mounts
+                    .retain(|m| m.volume != "run-cert-token");
+            }),
+        ),
+        (
+            "is the signer's alone, and 2 containers mount it",
+            Box::new(|s| {
+                let mount = s.workloads[0].sidecars[0]
+                    .mounts
+                    .iter()
+                    .find(|m| m.volume == "run-cert-token")
+                    .cloned()
+                    .unwrap();
+                s.workloads[0].container.mounts.push(mount);
+            }),
+        ),
+        (
+            "names no audience, or one with white space",
+            Box::new(move |s| {
+                if let VolumeSource::AudienceToken(t) = token_source(s) {
+                    t.audience = " https://broker.aap.svc".to_owned();
+                }
+            }),
+        ),
+        (
+            "outside 600 to 86400",
+            Box::new(move |s| {
+                if let VolumeSource::AudienceToken(t) = token_source(s) {
+                    t.expiration_secs = 60;
+                }
+            }),
+        ),
+        (
+            "is a projected token of the workload's service account, and it runs as none",
+            Box::new(|s| {
+                // Without the account's own credentials, so that this rule and not theirs is the one that fires.
+                s.workloads[0].service_account = None;
+                s.workloads[0]
+                    .volumes
+                    .retain(|v| !matches!(v.source, VolumeSource::AccountToken));
+                s.workloads[0]
+                    .container
+                    .mounts
+                    .retain(|m| m.volume != "kube-api-access");
+            }),
+        ),
+    ];
+    for (needle, break_it) in broken {
+        let mut spec = with_token();
         break_it(&mut spec);
         let err = spec.check().unwrap_err();
         assert_eq!(err.class(), ErrorClass::Invalid, "{needle}");
