@@ -1,7 +1,7 @@
 //! What a reconciler is given.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use aap_api::AgentService;
@@ -12,6 +12,7 @@ use kube::Client;
 use kube::runtime::controller::Action;
 use kube::runtime::events::{Recorder, Reporter};
 
+use crate::cell::Cell;
 use crate::metrics::Metrics;
 use crate::options::Options;
 
@@ -38,24 +39,22 @@ pub fn system_clock() -> Clock {
 /// Consecutive failures of each object, for the back-off of the error policy.
 #[derive(Debug, Default)]
 pub(crate) struct Retries {
-    failures: Mutex<HashMap<String, u32>>,
+    failures: Cell<HashMap<String, u32>>,
 }
 
 impl Retries {
     /// Count one more failure of `key` and say how many in a row there have been.
     pub(crate) fn failed(&self, key: &str) -> u32 {
-        let mut map = self.failures.lock().unwrap_or_else(PoisonError::into_inner);
-        let n = map.entry(key.to_owned()).or_insert(0);
-        *n = n.saturating_add(1);
-        *n
+        self.failures.with(|map| {
+            let n = map.entry(key.to_owned()).or_insert(0);
+            *n = n.saturating_add(1);
+            *n
+        })
     }
 
     /// A pass succeeded.
     pub(crate) fn succeeded(&self, key: &str) {
-        self.failures
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(key);
+        self.failures.with(|map| _ = map.remove(key));
     }
 }
 

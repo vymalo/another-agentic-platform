@@ -28,7 +28,7 @@ use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll};
 use std::time::{Duration, Instant};
 
@@ -60,6 +60,38 @@ use tokio_rustls::server::TlsStream;
 use crate::config::CrlSettings;
 use crate::crl::CrlSource;
 
+/// A value changed in place from synchronous code with no lock. The certificate resolver and the verifier are called by rustls
+/// from plain functions, and an `IpSlot` is released in a `Drop`, so none of these can sit behind an async lock; and no lock of
+/// `std` holds state in this workspace (AD-081). A `watch` channel is used as a cell: [`with`](Self::with) changes the value in
+/// place through `send_modify`, and [`read`](Self::read) looks at it through `borrow`, from any thread, with no receiver and no
+/// wait. Neither runs for long, and neither is held across an await (the closures are not async).
+struct Cell<T>(watch::Sender<T>);
+
+impl<T> Cell<T> {
+    fn new(value: T) -> Self {
+        Self(watch::Sender::new(value))
+    }
+
+    /// Runs `f` on the value and gives back what it returns.
+    #[allow(clippy::expect_used)] // `send_modify` calls its closure exactly once, so `out` is set
+    fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut out = None;
+        self.0.send_modify(|value| out = Some(f(value)));
+        out.expect("send_modify runs its closure")
+    }
+
+    /// Looks at the value; several readers do not wait for one another.
+    fn read<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+        f(&self.0.borrow())
+    }
+}
+
+impl<T: Default> Default for Cell<T> {
+    fn default() -> Self {
+        Self::new(T::default())
+    }
+}
+
 /// How long a server certificate is kept before its file is looked at again.
 pub const RECHECK: Duration = Duration::from_secs(30);
 
@@ -70,7 +102,7 @@ struct Reloading {
     provider: Arc<CryptoProvider>,
     /// How long a certificate is kept before its file is looked at again.
     recheck: Duration,
-    current: RwLock<Loaded>,
+    current: Cell<Loaded>,
 }
 
 struct Loaded {
@@ -143,7 +175,7 @@ impl Reloading {
             key_file: key_file.to_owned(),
             provider,
             recheck,
-            current: RwLock::new(Loaded {
+            current: Cell::new(Loaded {
                 key,
                 stamp: stamp(cert_file, key_file),
                 checked: Instant::now(),
@@ -156,35 +188,36 @@ impl Reloading {
 impl ResolvesServerCert for Reloading {
     fn resolve(&self, _hello: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
         let now = Instant::now();
+        if let Some(key) = self
+            .current
+            .read(|cur| (now.duration_since(cur.checked) < self.recheck).then(|| cur.key.clone()))
         {
-            let cur = self.current.read().unwrap_or_else(PoisonError::into_inner);
+            return Some(key);
+        }
+        self.current.with(|cur| {
             if now.duration_since(cur.checked) < self.recheck {
                 return Some(cur.key.clone());
             }
-        }
-        let mut cur = self.current.write().unwrap_or_else(PoisonError::into_inner);
-        if now.duration_since(cur.checked) < self.recheck {
-            return Some(cur.key.clone());
-        }
-        cur.checked = now;
-        let seen = stamp(&self.cert_file, &self.key_file);
-        if seen != cur.stamp {
-            match load_certified(&self.cert_file, &self.key_file, &self.provider) {
-                Ok(fresh) => {
-                    cur.key = Arc::new(fresh);
-                    cur.stamp = seen;
-                    cur.complained = false;
-                    tracing::info!("the workload listener's server certificate was reloaded");
-                }
-                Err(error) => {
-                    if !cur.complained {
-                        cur.complained = true;
-                        tracing::warn!(error = %error, "the workload listener's server certificate changed and cannot be read: the one in use stays");
+            cur.checked = now;
+            let seen = stamp(&self.cert_file, &self.key_file);
+            if seen != cur.stamp {
+                match load_certified(&self.cert_file, &self.key_file, &self.provider) {
+                    Ok(fresh) => {
+                        cur.key = Arc::new(fresh);
+                        cur.stamp = seen;
+                        cur.complained = false;
+                        tracing::info!("the workload listener's server certificate was reloaded");
+                    }
+                    Err(error) => {
+                        if !cur.complained {
+                            cur.complained = true;
+                            tracing::warn!(error = %error, "the workload listener's server certificate changed and cannot be read: the one in use stays");
+                        }
                     }
                 }
             }
-        }
-        Some(cur.key.clone())
+            Some(cur.key.clone())
+        })
     }
 }
 
@@ -219,7 +252,7 @@ pub struct Trust {
     recheck: Duration,
     /// The revocation list the authenticator checks (ANR-1373), shared with the fetch loop and kept across a CA reload.
     store: Option<Arc<CrlStore>>,
-    current: RwLock<Current>,
+    current: Cell<Current>,
 }
 
 struct Current {
@@ -264,7 +297,7 @@ impl Trust {
             provider,
             recheck,
             store: store.clone(),
-            current: RwLock::new(Current {
+            current: Cell::new(Current {
                 auth,
                 verifier,
                 stamp,
@@ -312,49 +345,50 @@ impl Trust {
     /// Look at the file if it has not been looked at for `recheck`, and swap in the new bundle if it changed and is usable.
     fn refresh(&self) {
         let now = Instant::now();
+        if self
+            .current
+            .read(|cur| now.duration_since(cur.checked) < self.recheck)
         {
-            let cur = self.current.read().unwrap_or_else(PoisonError::into_inner);
+            return;
+        }
+        self.current.with(|cur| {
             if now.duration_since(cur.checked) < self.recheck {
                 return;
             }
-        }
-        let mut cur = self.current.write().unwrap_or_else(PoisonError::into_inner);
-        if now.duration_since(cur.checked) < self.recheck {
-            return;
-        }
-        cur.checked = now;
-        let seen = file_id(&self.ca_file);
-        if seen == cur.stamp {
-            return;
-        }
-        match Self::build(
-            &self.ca_file,
-            &self.clients,
-            &self.provider,
-            self.store.as_ref(),
-        ) {
-            Ok((auth, verifier)) => {
-                cur.auth = auth;
-                cur.verifier = verifier;
-                cur.stamp = seen;
-                cur.complained = false;
-                tracing::info!("the workload listener's client CA bundle was reloaded");
+            cur.checked = now;
+            let seen = file_id(&self.ca_file);
+            if seen == cur.stamp {
+                return;
             }
-            Err(error) => {
-                // Not remembered as seen: it is tried again when the file changes again, and warned about once until then.
-                cur.stamp = seen;
-                if !cur.complained {
-                    cur.complained = true;
-                    tracing::warn!(error = %format!("{error:#}"), "the workload listener's client CA bundle changed and cannot be used: the one in use stays");
+            match Self::build(
+                &self.ca_file,
+                &self.clients,
+                &self.provider,
+                self.store.as_ref(),
+            ) {
+                Ok((auth, verifier)) => {
+                    cur.auth = auth;
+                    cur.verifier = verifier;
+                    cur.stamp = seen;
+                    cur.complained = false;
+                    tracing::info!("the workload listener's client CA bundle was reloaded");
+                }
+                Err(error) => {
+                    // Not remembered as seen: it is tried again when the file changes again, and warned about once until then.
+                    cur.stamp = seen;
+                    if !cur.complained {
+                        cur.complained = true;
+                        tracing::warn!(error = %format!("{error:#}"), "the workload listener's client CA bundle changed and cannot be used: the one in use stays");
+                    }
                 }
             }
-        }
+        });
     }
 
     fn snapshot(&self) -> (Arc<WorkloadAuth>, Arc<dyn ClientCertVerifier>) {
         self.refresh();
-        let cur = self.current.read().unwrap_or_else(PoisonError::into_inner);
-        (cur.auth.clone(), cur.verifier.clone())
+        self.current
+            .read(|cur| (cur.auth.clone(), cur.verifier.clone()))
     }
 }
 
@@ -502,7 +536,7 @@ impl Limits {
 
 /// The handshakes each source address has in flight. Released when the guard is dropped.
 #[derive(Clone, Default)]
-struct PerIp(Arc<Mutex<HashMap<IpAddr, usize>>>);
+struct PerIp(Arc<Cell<HashMap<IpAddr, usize>>>);
 
 struct IpSlot {
     map: PerIp,
@@ -512,13 +546,15 @@ struct IpSlot {
 impl PerIp {
     /// A slot for `ip`, or `None` when it already has `max`.
     fn take(&self, ip: IpAddr, max: usize) -> Option<IpSlot> {
-        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let held = map.entry(ip).or_insert(0);
-        if *held >= max {
-            return None;
-        }
-        *held += 1;
-        Some(IpSlot {
+        let taken = self.0.with(|map| {
+            let held = map.entry(ip).or_insert(0);
+            if *held >= max {
+                return false;
+            }
+            *held += 1;
+            true
+        });
+        taken.then(|| IpSlot {
             map: self.clone(),
             ip,
         })
@@ -527,13 +563,14 @@ impl PerIp {
 
 impl Drop for IpSlot {
     fn drop(&mut self) {
-        let mut map = self.map.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(held) = map.get_mut(&self.ip) {
-            *held -= 1;
-            if *held == 0 {
-                map.remove(&self.ip);
+        self.map.0.with(|map| {
+            if let Some(held) = map.get_mut(&self.ip) {
+                *held -= 1;
+                if *held == 0 {
+                    map.remove(&self.ip);
+                }
             }
-        }
+        });
     }
 }
 

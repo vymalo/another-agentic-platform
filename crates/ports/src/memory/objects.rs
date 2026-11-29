@@ -1,11 +1,11 @@
 //! `MemoryObjects`: the dashboard's custom resources kept in memory.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use serde_json::Value;
 
-use super::lock;
+use super::Cell;
 use crate::testkit::{EventSeed, Foreign, ObjectsUnderTest};
 use crate::{
     ARGO_TRACKING_ANNOTATION, Agent, AgentDraft, AgentEvent, AgentEvents, AgentObjects,
@@ -181,7 +181,7 @@ fn not_an_object(kind: Kind) -> FieldError {
 #[derive(Clone)]
 pub struct MemoryObjects {
     namespace: String,
-    state: Arc<Mutex<State>>,
+    state: Arc<Cell<State>>,
 }
 
 impl Default for MemoryObjects {
@@ -200,148 +200,158 @@ impl MemoryObjects {
     pub fn in_namespace(namespace: impl Into<String>) -> Self {
         Self {
             namespace: namespace.into(),
-            state: Arc::new(Mutex::new(State::default())),
+            state: Arc::new(Cell::new(State::default())),
         }
     }
 
     /// Every call fails with `Unavailable` while this is on.
     pub fn set_unavailable(&self, on: bool) {
-        lock(&self.state).unavailable = on;
+        self.state.with(|s| s.unavailable = on);
     }
 
     /// An object that is not the dashboard's, as Argo CD or `kubectl` would have made it. An object of that
     /// kind and name that is there is replaced by it.
     pub fn seed_foreign(&self, kind: Kind, name: &str, spec: Value, how: Foreign) {
-        let mut s = lock(&self.state);
-        let version = s.fresh_version(kind, name);
-        let mut labels = BTreeMap::new();
-        let mut annotations = BTreeMap::new();
-        match how {
-            Foreign::Unlabelled => {}
-            Foreign::ArgoTracked => {
-                // The label is the dashboard's; the annotation makes the object GitOps's all the same.
-                labels.insert(MANAGED_BY_LABEL.to_owned(), MANAGED_BY_DASHBOARD.to_owned());
-                annotations.insert(
-                    ARGO_TRACKING_ANNOTATION.to_owned(),
-                    format!("app:agents.vymalo.com/{kind}:{}/{name}", self.namespace),
-                );
+        self.state.with(|s| {
+            let version = s.fresh_version(kind, name);
+            let mut labels = BTreeMap::new();
+            let mut annotations = BTreeMap::new();
+            match how {
+                Foreign::Unlabelled => {}
+                Foreign::ArgoTracked => {
+                    // The label is the dashboard's; the annotation makes the object GitOps's all the same.
+                    labels.insert(MANAGED_BY_LABEL.to_owned(), MANAGED_BY_DASHBOARD.to_owned());
+                    annotations.insert(
+                        ARGO_TRACKING_ANNOTATION.to_owned(),
+                        format!("app:agents.vymalo.com/{kind}:{}/{name}", self.namespace),
+                    );
+                }
             }
-        }
-        s.objects.insert(
-            (kind, name.to_owned()),
-            Stored {
-                uid: format!("{kind}-{name}-{}", version.as_str()),
-                kind,
-                namespace: self.namespace.clone(),
-                name: name.to_owned(),
-                version,
-                generation: 1,
-                labels,
-                annotations,
-                spec,
-                status: None,
-                deleting: false,
-            },
-        );
+            s.objects.insert(
+                (kind, name.to_owned()),
+                Stored {
+                    uid: format!("{kind}-{name}-{}", version.as_str()),
+                    kind,
+                    namespace: self.namespace.clone(),
+                    name: name.to_owned(),
+                    version,
+                    generation: 1,
+                    labels,
+                    annotations,
+                    spec,
+                    status: None,
+                    deleting: false,
+                },
+            );
+        })
     }
 
     /// What a create that failed between its two writes leaves: a dashboard-owned `AgentConfig` named
     /// `name` and no `AgentService`.
     pub fn seed_orphan_config(&self, name: &str, spec: &Value) {
-        let mut s = lock(&self.state);
-        s.write(&self.namespace, Kind::AgentConfig, name, spec);
+        self.state.with(|s| {
+            s.write(&self.namespace, Kind::AgentConfig, name, spec);
+        })
     }
 
     /// An object removed as an administrator would, with no precondition and whatever its finalizers.
     pub fn remove(&self, kind: Kind, name: &str) {
-        let mut s = lock(&self.state);
-        s.objects.remove(&(kind, name.to_owned()));
-        if kind == Kind::AgentService {
-            s.finalized.remove(name);
-        }
+        self.state.with(|s| {
+            s.objects.remove(&(kind, name.to_owned()));
+            if kind == Kind::AgentService {
+                s.finalized.remove(name);
+            }
+        })
     }
 
     /// The operator's finalizer is on the service `name`: a delete of it leaves it deleting until
     /// [`run_finalizer`](Self::run_finalizer).
     pub fn seed_finalizer(&self, name: &str) {
-        let mut s = lock(&self.state);
-        if s.finalized.insert(name.to_owned()) {
-            let version = s.fresh_version(Kind::AgentService, name);
-            if let Some(service) = s.objects.get_mut(&(Kind::AgentService, name.to_owned())) {
-                service.version = version;
-            }
-        }
-    }
-
-    /// The service `name` is being deleted by somebody else (`kubectl delete`): it has the finalizer and is deleting.
-    pub fn seed_terminating(&self, name: &str) {
-        self.seed_finalizer(name);
-        lock(&self.state).begin_deleting(name);
-    }
-
-    /// The finalizer on the service `name` ran: a service that was being deleted goes, the config stays.
-    pub fn run_finalizer(&self, name: &str) {
-        let mut s = lock(&self.state);
-        if s.finalized.remove(name) {
-            let deleting = s
-                .get(Kind::AgentService, name)
-                .is_some_and(|service| service.deleting);
-            if deleting {
-                s.objects.remove(&(Kind::AgentService, name.to_owned()));
-            } else {
+        self.state.with(|s| {
+            if s.finalized.insert(name.to_owned()) {
                 let version = s.fresh_version(Kind::AgentService, name);
                 if let Some(service) = s.objects.get_mut(&(Kind::AgentService, name.to_owned())) {
                     service.version = version;
                 }
             }
-        }
+        })
+    }
+
+    /// The service `name` is being deleted by somebody else (`kubectl delete`): it has the finalizer and is deleting.
+    pub fn seed_terminating(&self, name: &str) {
+        self.seed_finalizer(name);
+        self.state.with(|s| s.begin_deleting(name));
+    }
+
+    /// The finalizer on the service `name` ran: a service that was being deleted goes, the config stays.
+    pub fn run_finalizer(&self, name: &str) {
+        self.state.with(|s| {
+            if s.finalized.remove(name) {
+                let deleting = s
+                    .get(Kind::AgentService, name)
+                    .is_some_and(|service| service.deleting);
+                if deleting {
+                    s.objects.remove(&(Kind::AgentService, name.to_owned()));
+                } else {
+                    let version = s.fresh_version(Kind::AgentService, name);
+                    if let Some(service) = s.objects.get_mut(&(Kind::AgentService, name.to_owned()))
+                    {
+                        service.version = version;
+                    }
+                }
+            }
+        })
     }
 
     /// The status the operator would have written.
     pub fn set_status(&self, kind: Kind, name: &str, status: Value) {
-        let mut s = lock(&self.state);
-        let version = s.fresh_version(kind, name);
-        if let Some(o) = s.objects.get_mut(&(kind, name.to_owned())) {
-            o.status = Some(status);
-            o.version = version;
-        }
+        self.state.with(|s| {
+            let version = s.fresh_version(kind, name);
+            if let Some(o) = s.objects.get_mut(&(kind, name.to_owned())) {
+                o.status = Some(status);
+                o.version = version;
+            }
+        })
     }
 
     /// An ExternalSecret that carries the offer label.
     pub fn offer(&self, secret: &str, key: &str, external_secret: &str) {
-        lock(&self.state).offered.insert(OfferedSecret {
-            secret: secret.to_owned(),
-            key: Some(key.to_owned()),
-            external_secret: external_secret.to_owned(),
+        self.state.with(|s| {
+            s.offered.insert(OfferedSecret {
+                secret: secret.to_owned(),
+                key: Some(key.to_owned()),
+                external_secret: external_secret.to_owned(),
+            })
         });
     }
 
     /// An ExternalSecret that carries the offer label and fetches with `dataFrom`: the Secret is offered with
     /// no key listed.
     pub fn offer_any_key(&self, secret: &str, external_secret: &str) {
-        lock(&self.state).offered.insert(OfferedSecret {
-            secret: secret.to_owned(),
-            key: None,
-            external_secret: external_secret.to_owned(),
+        self.state.with(|s| {
+            s.offered.insert(OfferedSecret {
+                secret: secret.to_owned(),
+                key: None,
+                external_secret: external_secret.to_owned(),
+            })
         });
     }
 
     /// An ExternalSecret without the offer label: it exists and is not offered.
     pub fn decline(&self, secret: &str, key: &str, external_secret: &str) {
-        lock(&self.state).declined.insert(OfferedSecret {
-            secret: secret.to_owned(),
-            key: Some(key.to_owned()),
-            external_secret: external_secret.to_owned(),
+        self.state.with(|s| {
+            s.declined.insert(OfferedSecret {
+                secret: secret.to_owned(),
+                key: Some(key.to_owned()),
+                external_secret: external_secret.to_owned(),
+            })
         });
     }
 
     /// An event about an object of the agent `agent`, as a backend would hold it.
     pub fn seed_event(&self, agent: &str, event: &EventSeed) {
-        lock(&self.state)
-            .events
-            .entry(agent.to_owned())
-            .or_default()
-            .push((
+        self.state.with(|s| {
+            s.events.entry(agent.to_owned()).or_default().push((
                 AgentEvent::new(
                     EventType::parse(&event.event_type),
                     &event.reason,
@@ -352,34 +362,38 @@ impl MemoryObjects {
                     &event.last_seen,
                 ),
                 event.object_uid.clone(),
-            ));
+            ))
+        });
     }
 
     /// A Secret that holds `value` under `key`. Nothing in the store reads it.
     pub fn plant_secret_value(&self, secret: &str, key: &str, value: &str) {
-        lock(&self.state)
-            .values
-            .insert((secret.to_owned(), key.to_owned()), value.to_owned());
+        self.state.with(|s| {
+            s.values
+                .insert((secret.to_owned(), key.to_owned()), value.to_owned())
+        });
     }
 }
 
 impl AgentObjects for MemoryObjects {
     async fn list_agents(&self) -> Result<Vec<Agent>, ObjectsError> {
-        let s = lock(&self.state);
-        s.up()?;
-        let names: Vec<String> = s
-            .objects
-            .keys()
-            .filter(|(k, _)| *k == Kind::AgentService)
-            .map(|(_, n)| n.clone())
-            .collect();
-        Ok(names.iter().filter_map(|n| s.agent(n)).collect())
+        self.state.with(|s| {
+            s.up()?;
+            let names: Vec<String> = s
+                .objects
+                .keys()
+                .filter(|(k, _)| *k == Kind::AgentService)
+                .map(|(_, n)| n.clone())
+                .collect();
+            Ok(names.iter().filter_map(|n| s.agent(n)).collect())
+        })
     }
 
     async fn get_agent(&self, name: &str) -> Result<Option<Agent>, ObjectsError> {
-        let s = lock(&self.state);
-        s.up()?;
-        Ok(s.agent(name))
+        self.state.with(|s| {
+            s.up()?;
+            Ok(s.agent(name))
+        })
     }
 
     async fn put_agent(
@@ -387,139 +401,143 @@ impl AgentObjects for MemoryObjects {
         draft: &AgentDraft,
         when: &Precondition,
     ) -> Result<Agent, ObjectsError> {
-        let mut s = lock(&self.state);
-        s.up()?;
-        let name = draft.name.as_str();
+        self.state.with(|s| {
+            s.up()?;
+            let name = draft.name.as_str();
 
-        let mut invalid = Vec::new();
-        if !draft.service.is_object() {
-            invalid.push(not_an_object(Kind::AgentService));
-        }
-        if !draft.config.is_object() {
-            invalid.push(not_an_object(Kind::AgentConfig));
-        }
-        if draft.service.is_object() && config_name(&draft.service) != Some(name) {
-            invalid.push(FieldError::new(
-                Kind::AgentService,
-                "spec.configRef.name",
-                format!("must be {name:?}: the config of an agent has the agent's name"),
-            ));
-        }
-        if !invalid.is_empty() {
-            return Err(ObjectsError::Invalid(invalid));
-        }
+            let mut invalid = Vec::new();
+            if !draft.service.is_object() {
+                invalid.push(not_an_object(Kind::AgentService));
+            }
+            if !draft.config.is_object() {
+                invalid.push(not_an_object(Kind::AgentConfig));
+            }
+            if draft.service.is_object() && config_name(&draft.service) != Some(name) {
+                invalid.push(FieldError::new(
+                    Kind::AgentService,
+                    "spec.configRef.name",
+                    format!("must be {name:?}: the config of an agent has the agent's name"),
+                ));
+            }
+            if !invalid.is_empty() {
+                return Err(ObjectsError::Invalid(invalid));
+            }
 
-        // Every refusal is decided here, before the first write: a refused write changes neither object.
-        let service_in_place = s.get(Kind::AgentService, name).cloned();
-        let config_in_place = s.get(Kind::AgentConfig, name).cloned();
-        match when {
-            Precondition::DoesNotExist => {
-                // A service that is being deleted is refused below, as `Deleting`.
-                if service_in_place.as_ref().is_some_and(|s| !s.deleting) {
-                    return Err(ObjectsError::AlreadyExists {
+            // Every refusal is decided here, before the first write: a refused write changes neither object.
+            let service_in_place = s.get(Kind::AgentService, name).cloned();
+            let config_in_place = s.get(Kind::AgentConfig, name).cloned();
+            match when {
+                Precondition::DoesNotExist => {
+                    // A service that is being deleted is refused below, as `Deleting`.
+                    if service_in_place.as_ref().is_some_and(|s| !s.deleting) {
+                        return Err(ObjectsError::AlreadyExists {
+                            kind: Kind::AgentService,
+                            name: name.to_owned(),
+                        });
+                    }
+                }
+                Precondition::Matches(_) if service_in_place.is_none() => {
+                    return Err(ObjectsError::NotFound {
                         kind: Kind::AgentService,
                         name: name.to_owned(),
                     });
                 }
+                Precondition::Matches(_) => {}
             }
-            Precondition::Matches(_) if service_in_place.is_none() => {
-                return Err(ObjectsError::NotFound {
-                    kind: Kind::AgentService,
-                    name: name.to_owned(),
-                });
+            for object in service_in_place.iter().chain(&config_in_place) {
+                if !object.owner().writable() {
+                    return Err(ObjectsError::NotOwned {
+                        kind: object.kind,
+                        name: object.name.clone(),
+                    });
+                }
             }
-            Precondition::Matches(_) => {}
-        }
-        for object in service_in_place.iter().chain(&config_in_place) {
-            if !object.owner().writable() {
-                return Err(ObjectsError::NotOwned {
-                    kind: object.kind,
-                    name: object.name.clone(),
-                });
+            for object in service_in_place.iter().chain(&config_in_place) {
+                if object.deleting {
+                    return Err(ObjectsError::Deleting {
+                        kind: object.kind,
+                        name: object.name.clone(),
+                    });
+                }
             }
-        }
-        for object in service_in_place.iter().chain(&config_in_place) {
-            if object.deleting {
-                return Err(ObjectsError::Deleting {
-                    kind: object.kind,
-                    name: object.name.clone(),
-                });
-            }
-        }
-        let by = s.other_services_naming(name, name);
-        if !by.is_empty() {
-            return Err(ObjectsError::Referenced {
-                kind: Kind::AgentConfig,
-                name: name.to_owned(),
-                by,
-            });
-        }
-        if let Precondition::Matches(etag) = when
-            && s.agent(name).map(|a| a.etag()).as_ref() != Some(etag)
-        {
-            return Err(ObjectsError::PreconditionFailed);
-        }
-
-        s.write(&self.namespace, Kind::AgentConfig, name, &draft.config);
-        s.write(&self.namespace, Kind::AgentService, name, &draft.service);
-        s.agent(name)
-            .ok_or_else(|| ObjectsError::Internal("an agent just written is not there".into()))
-    }
-
-    async fn delete_agent(&self, name: &str, when: &ETag) -> Result<(), ObjectsError> {
-        let mut s = lock(&self.state);
-        s.up()?;
-        let Some(agent) = s.agent(name) else {
-            return delete_orphan(&mut s, name, when);
-        };
-        for object in std::iter::once(&agent.service).chain(&agent.config) {
-            if !object.owner().writable() {
-                return Err(ObjectsError::NotOwned {
-                    kind: object.kind,
-                    name: object.name.clone(),
-                });
-            }
-        }
-        if let Some(config) = &agent.config {
-            let by = s.other_services_naming(&config.name, name);
+            let by = s.other_services_naming(name, name);
             if !by.is_empty() {
                 return Err(ObjectsError::Referenced {
                     kind: Kind::AgentConfig,
-                    name: config.name.clone(),
+                    name: name.to_owned(),
                     by,
                 });
             }
-        }
-        if *when != agent.etag() {
-            return Err(ObjectsError::PreconditionFailed);
-        }
-        if s.finalized.contains(name) {
-            // The operator's finalizer is on the service: it stays, deleting, and so does the config, which the
-            // operator reads while it releases the compute and the store.
-            s.begin_deleting(name);
-            return Ok(());
-        }
-        s.objects.remove(&(Kind::AgentService, name.to_owned()));
-        if let Some(config) = &agent.config {
-            s.objects.remove(&(Kind::AgentConfig, config.name.clone()));
-        }
-        Ok(())
+            if let Precondition::Matches(etag) = when
+                && s.agent(name).map(|a| a.etag()).as_ref() != Some(etag)
+            {
+                return Err(ObjectsError::PreconditionFailed);
+            }
+
+            s.write(&self.namespace, Kind::AgentConfig, name, &draft.config);
+            s.write(&self.namespace, Kind::AgentService, name, &draft.service);
+            s.agent(name)
+                .ok_or_else(|| ObjectsError::Internal("an agent just written is not there".into()))
+        })
+    }
+
+    async fn delete_agent(&self, name: &str, when: &ETag) -> Result<(), ObjectsError> {
+        self.state.with(|s| {
+            s.up()?;
+            let Some(agent) = s.agent(name) else {
+                return delete_orphan(s, name, when);
+            };
+            for object in std::iter::once(&agent.service).chain(&agent.config) {
+                if !object.owner().writable() {
+                    return Err(ObjectsError::NotOwned {
+                        kind: object.kind,
+                        name: object.name.clone(),
+                    });
+                }
+            }
+            if let Some(config) = &agent.config {
+                let by = s.other_services_naming(&config.name, name);
+                if !by.is_empty() {
+                    return Err(ObjectsError::Referenced {
+                        kind: Kind::AgentConfig,
+                        name: config.name.clone(),
+                        by,
+                    });
+                }
+            }
+            if *when != agent.etag() {
+                return Err(ObjectsError::PreconditionFailed);
+            }
+            if s.finalized.contains(name) {
+                // The operator's finalizer is on the service: it stays, deleting, and so does the config, which the
+                // operator reads while it releases the compute and the store.
+                s.begin_deleting(name);
+                return Ok(());
+            }
+            s.objects.remove(&(Kind::AgentService, name.to_owned()));
+            if let Some(config) = &agent.config {
+                s.objects.remove(&(Kind::AgentConfig, config.name.clone()));
+            }
+            Ok(())
+        })
     }
 
     async fn list_orphans(&self) -> Result<Vec<Stored>, ObjectsError> {
-        let s = lock(&self.state);
-        s.up()?;
-        Ok(s.orphans())
+        self.state.with(|s| {
+            s.up()?;
+            Ok(s.orphans())
+        })
     }
 
     async fn list_shared(&self, kind: SharedKind) -> Result<Vec<Stored>, ObjectsError> {
-        let s = lock(&self.state);
-        s.up()?;
-        Ok(s.objects
-            .iter()
-            .filter(|((k, _), _)| *k == kind.kind())
-            .map(|(_, o)| o.clone())
-            .collect())
+        self.state.with(|s| {
+            s.up()?;
+            Ok(s.objects
+                .iter()
+                .filter(|((k, _), _)| *k == kind.kind())
+                .map(|(_, o)| o.clone())
+                .collect())
+        })
     }
 
     async fn get_shared(
@@ -527,9 +545,10 @@ impl AgentObjects for MemoryObjects {
         kind: SharedKind,
         name: &str,
     ) -> Result<Option<Stored>, ObjectsError> {
-        let s = lock(&self.state);
-        s.up()?;
-        Ok(s.get(kind.kind(), name).cloned())
+        self.state.with(|s| {
+            s.up()?;
+            Ok(s.get(kind.kind(), name).cloned())
+        })
     }
 
     async fn put_shared(
@@ -538,42 +557,43 @@ impl AgentObjects for MemoryObjects {
         draft: &SharedDraft,
         when: &Precondition,
     ) -> Result<Stored, ObjectsError> {
-        let mut s = lock(&self.state);
-        s.up()?;
-        let kind = kind.kind();
-        if !draft.spec.is_object() {
-            return Err(ObjectsError::Invalid(vec![not_an_object(kind)]));
-        }
-        let in_place = s.get(kind, &draft.name).cloned();
-        match (when, &in_place) {
-            (Precondition::DoesNotExist, Some(_)) => {
-                return Err(ObjectsError::AlreadyExists {
-                    kind,
-                    name: draft.name.clone(),
-                });
+        self.state.with(|s| {
+            s.up()?;
+            let kind = kind.kind();
+            if !draft.spec.is_object() {
+                return Err(ObjectsError::Invalid(vec![not_an_object(kind)]));
             }
-            (Precondition::Matches(_), None) => {
-                return Err(ObjectsError::NotFound {
-                    kind,
-                    name: draft.name.clone(),
-                });
+            let in_place = s.get(kind, &draft.name).cloned();
+            match (when, &in_place) {
+                (Precondition::DoesNotExist, Some(_)) => {
+                    return Err(ObjectsError::AlreadyExists {
+                        kind,
+                        name: draft.name.clone(),
+                    });
+                }
+                (Precondition::Matches(_), None) => {
+                    return Err(ObjectsError::NotFound {
+                        kind,
+                        name: draft.name.clone(),
+                    });
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        if let Some(object) = &in_place {
-            if !object.owner().writable() {
-                return Err(ObjectsError::NotOwned {
-                    kind,
-                    name: draft.name.clone(),
-                });
+            if let Some(object) = &in_place {
+                if !object.owner().writable() {
+                    return Err(ObjectsError::NotOwned {
+                        kind,
+                        name: draft.name.clone(),
+                    });
+                }
+                if let Precondition::Matches(etag) = when
+                    && *etag != object.etag()
+                {
+                    return Err(ObjectsError::PreconditionFailed);
+                }
             }
-            if let Precondition::Matches(etag) = when
-                && *etag != object.etag()
-            {
-                return Err(ObjectsError::PreconditionFailed);
-            }
-        }
-        Ok(s.write(&self.namespace, kind, &draft.name, &draft.spec))
+            Ok(s.write(&self.namespace, kind, &draft.name, &draft.spec))
+        })
     }
 
     async fn delete_shared(
@@ -582,68 +602,71 @@ impl AgentObjects for MemoryObjects {
         name: &str,
         when: &ETag,
     ) -> Result<(), ObjectsError> {
-        let mut s = lock(&self.state);
-        s.up()?;
-        let object = s
-            .get(kind.kind(), name)
-            .cloned()
-            .ok_or_else(|| ObjectsError::NotFound {
-                kind: kind.kind(),
-                name: name.to_owned(),
-            })?;
-        if !object.owner().writable() {
-            return Err(ObjectsError::NotOwned {
-                kind: kind.kind(),
-                name: name.to_owned(),
-            });
-        }
-        if *when != object.etag() {
-            return Err(ObjectsError::PreconditionFailed);
-        }
-        let by = s.referenced_by(kind, name);
-        if !by.is_empty() {
-            return Err(ObjectsError::Referenced {
-                kind: kind.kind(),
-                name: name.to_owned(),
-                by,
-            });
-        }
-        s.objects.remove(&(kind.kind(), name.to_owned()));
-        Ok(())
+        self.state.with(|s| {
+            s.up()?;
+            let object =
+                s.get(kind.kind(), name)
+                    .cloned()
+                    .ok_or_else(|| ObjectsError::NotFound {
+                        kind: kind.kind(),
+                        name: name.to_owned(),
+                    })?;
+            if !object.owner().writable() {
+                return Err(ObjectsError::NotOwned {
+                    kind: kind.kind(),
+                    name: name.to_owned(),
+                });
+            }
+            if *when != object.etag() {
+                return Err(ObjectsError::PreconditionFailed);
+            }
+            let by = s.referenced_by(kind, name);
+            if !by.is_empty() {
+                return Err(ObjectsError::Referenced {
+                    kind: kind.kind(),
+                    name: name.to_owned(),
+                    by,
+                });
+            }
+            s.objects.remove(&(kind.kind(), name.to_owned()));
+            Ok(())
+        })
     }
 
     async fn offered_secrets(&self) -> Result<Vec<OfferedSecret>, ObjectsError> {
-        let s = lock(&self.state);
-        s.up()?;
-        Ok(s.offered.iter().cloned().collect())
+        self.state.with(|s| {
+            s.up()?;
+            Ok(s.offered.iter().cloned().collect())
+        })
     }
 
     async fn agent_events(&self, name: &str) -> Result<AgentEvents, ObjectsError> {
-        let s = lock(&self.state);
-        s.up()?;
-        let Some(agent) = s.agent(name) else {
-            return Err(ObjectsError::NotFound {
-                kind: Kind::AgentService,
-                name: name.to_owned(),
-            });
-        };
-        let mut events = Vec::new();
-        for (event, uid) in s.events.get(name).cloned().unwrap_or_default() {
-            let current = match event.object.kind.as_str() {
-                "AgentService" => Some(agent.service.uid.as_str()),
-                "AgentConfig" => agent.config.as_ref().map(|c| c.uid.as_str()),
-                _ => None,
+        self.state.with(|s| {
+            s.up()?;
+            let Some(agent) = s.agent(name) else {
+                return Err(ObjectsError::NotFound {
+                    kind: Kind::AgentService,
+                    name: name.to_owned(),
+                });
             };
-            match (uid, current) {
-                // The event is about an object made again under the name: it is not this agent's.
-                (Some(seen), Some(now)) if seen != now => {}
-                (Some(_), Some(_)) => events.push(event.attributed(Attribution::Uid)),
-                _ => events.push(event),
+            let mut events = Vec::new();
+            for (event, uid) in s.events.get(name).cloned().unwrap_or_default() {
+                let current = match event.object.kind.as_str() {
+                    "AgentService" => Some(agent.service.uid.as_str()),
+                    "AgentConfig" => agent.config.as_ref().map(|c| c.uid.as_str()),
+                    _ => None,
+                };
+                match (uid, current) {
+                    // The event is about an object made again under the name: it is not this agent's.
+                    (Some(seen), Some(now)) if seen != now => {}
+                    (Some(_), Some(_)) => events.push(event.attributed(Attribution::Uid)),
+                    _ => events.push(event),
+                }
             }
-        }
-        Ok(AgentEvents {
-            events: crate::newest_first(events),
-            incomplete: false,
+            Ok(AgentEvents {
+                events: crate::newest_first(events),
+                incomplete: false,
+            })
         })
     }
 }

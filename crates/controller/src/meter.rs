@@ -27,7 +27,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use aap_ports::LeaderElection;
@@ -42,6 +42,7 @@ use kube::Client;
 use kube::api::{Api, ApiResource, DynamicObject, ListParams};
 use tokio::sync::watch;
 
+use crate::cell::Cell;
 use crate::metering::{
     self, AGENT_MANAGED_BY, Kind, MANAGED_BY_LABEL, PodFacts, RUN_COMPONENT, RUN_MANAGED_BY,
     Unattributed,
@@ -403,7 +404,7 @@ pub struct Meter {
     accounts: AccountFn,
     config: MeterConfig,
     metrics: Arc<Metrics>,
-    inner: Mutex<Inner>,
+    inner: Cell<Inner>,
     /// Asked between pods: false stops the pass (this replica lost the lease).
     keep_going: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// Where the sink says what became of what it took; none: taking an event is delivering it.
@@ -706,7 +707,7 @@ impl Meter {
             accounts,
             config,
             metrics,
-            inner: Mutex::new(Inner {
+            inner: Cell::new(Inner {
                 budget: config_cap,
                 ..Inner::default()
             }),
@@ -718,7 +719,7 @@ impl Meter {
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut Inner) -> T) -> T {
-        f(&mut self.inner.lock().unwrap_or_else(PoisonError::into_inner))
+        self.inner.with(f)
     }
 
     fn state(&self, uid: &str) -> PodState {
@@ -1801,6 +1802,7 @@ pub(crate) async fn run(l: MeterLoop, period: Duration, mut stop: watch::Receive
 mod tests {
     use super::*;
     use serde_json::json;
+    use tokio::sync::Mutex;
 
     fn pod(status: serde_json::Value) -> Pod {
         serde_json::from_value(json!({
@@ -2168,10 +2170,7 @@ mod tests {
     struct Recording(Arc<Mutex<Vec<PodRef>>>, Option<&'static str>);
     impl AccountSource for Recording {
         async fn account(&self, pod: &PodRef) -> Result<Option<String>, AccountUnavailable> {
-            self.0
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(pod.clone());
+            self.0.lock().await.push(pod.clone());
             Ok(self.1.map(str::to_owned))
         }
     }
@@ -2181,7 +2180,7 @@ mod tests {
         let asked = Arc::new(Mutex::new(Vec::new()));
         let (meter, sink, _) = agent_meter(erase_accounts(Recording(asked.clone(), Some("acct"))));
         meter.pass(&[agent_pod_facts("ns-b", 600)], 1_000).await;
-        let asked = asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let asked = asked.lock().await.clone();
         let expected = PodRef::Agent {
             namespace: "ns-b".into(),
             service: "coder".into(),
@@ -2211,7 +2210,7 @@ mod tests {
         };
         let mut sent = 0;
         meter.replay_one(&t, 2_000, 100, &mut sent).await;
-        let asked = asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let asked = asked.lock().await.clone();
         assert_eq!(
             asked,
             vec![PodRef::Agent {
@@ -2249,7 +2248,7 @@ mod tests {
         struct Switch(Arc<Mutex<&'static str>>);
         impl AccountSource for Switch {
             async fn account(&self, _: &PodRef) -> Result<Option<String>, AccountUnavailable> {
-                let answer = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
+                let answer = *self.0.lock().await;
                 Ok(Some(answer.to_owned()))
             }
         }
@@ -2260,7 +2259,7 @@ mod tests {
         meter.pass(&[first.clone()], 1_000).await;
         // The service is re-created with another account and a new pod of the same name is seen first in the next
         // pass: the old pod's minutes must still be the old account's.
-        *answer.lock().unwrap_or_else(PoisonError::into_inner) = "acct-b";
+        *answer.lock().await = "acct-b";
         let mut second = agent_pod_facts("ns-b", 600);
         second.uid = "uid-b".into();
         meter.pass(&[second], 1_000).await;
@@ -2285,17 +2284,13 @@ mod tests {
         struct Switch(Arc<Mutex<Option<&'static str>>>);
         impl AccountSource for Switch {
             async fn account(&self, _: &PodRef) -> Result<Option<String>, AccountUnavailable> {
-                Ok(self
-                    .0
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .map(str::to_owned))
+                Ok(self.0.lock().await.map(str::to_owned))
             }
         }
         let answer = Arc::new(Mutex::new(Some("acct-agent")));
         let (meter, _, _) = agent_meter(erase_accounts(Switch(answer.clone())));
         meter.pass(&[agent_pod_facts("ns-b", 600)], 1_000).await;
-        *answer.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *answer.lock().await = None;
         meter.pass(&[agent_pod_facts("ns-b", 600)], 1_200).await;
         let t = meter
             .tombstone_of(&closed_agent_pod(), 2_000)

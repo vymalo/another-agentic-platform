@@ -4,7 +4,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+
+use tokio::sync::Mutex;
 
 use aap_ports::testkit::{self, CardsUnderTest, UpstreamUnderTest, WakerUnderTest};
 use aap_ports::{
@@ -52,16 +54,16 @@ fn waker(fault: WakeFault) -> FaultyWaker {
 }
 
 impl FaultyWaker {
-    fn set(&self, agent: &RuntimeId, s: Script) {
-        self.scripts.lock().unwrap().insert(agent.clone(), s);
-        *self.last.lock().unwrap() = Some(s);
+    async fn set(&self, agent: &RuntimeId, s: Script) {
+        self.scripts.lock().await.insert(agent.clone(), s);
+        *self.last.lock().await = Some(s);
     }
 }
 
 impl Waker for FaultyWaker {
     async fn wake(&self, agent: &RuntimeId) -> Result<WakeOutcome, WakeError> {
         let n = {
-            let mut c = self.calls.lock().unwrap();
+            let mut c = self.calls.lock().await;
             let n = c.entry(agent.clone()).or_default();
             *n += 1;
             *n
@@ -70,9 +72,9 @@ impl Waker for FaultyWaker {
             return Err(WakeError::Unavailable("second".into()));
         }
         let script = if self.fault == WakeFault::OneAnswerForEveryAgent {
-            *self.last.lock().unwrap()
+            *self.last.lock().await
         } else {
-            self.scripts.lock().unwrap().get(agent).copied()
+            self.scripts.lock().await.get(agent).copied()
         }
         .unwrap_or(Script::Ready);
         match script {
@@ -99,16 +101,16 @@ impl Waker for FaultyWaker {
 
 impl WakerUnderTest for FaultyWaker {
     async fn script_ready(&self, agent: &RuntimeId) {
-        self.set(agent, Script::Ready);
+        self.set(agent, Script::Ready).await;
     }
     async fn script_timed_out(&self, agent: &RuntimeId) {
-        self.set(agent, Script::TimedOut);
+        self.set(agent, Script::TimedOut).await;
     }
     async fn script_failure(&self, agent: &RuntimeId) {
-        self.set(agent, Script::Fail);
+        self.set(agent, Script::Fail).await;
     }
     async fn script_refuse(&self, agent: &RuntimeId, why: RefusedReason) {
-        self.set(agent, Script::Refuse(why));
+        self.set(agent, Script::Refuse(why)).await;
     }
 }
 
@@ -224,13 +226,13 @@ impl Upstream for FaultyUpstream {
             _ => {}
         }
         {
-            let mut seen = self.seen.lock().unwrap();
+            let mut seen = self.seen.lock().await;
             seen.push((agent.clone(), request.clone()));
             if self.fault == UpFault::DuplicatesTheForward {
                 seen.push((agent.clone(), request));
             }
         }
-        if *self.broken.lock().unwrap() {
+        if *self.broken.lock().await {
             return if self.fault == UpFault::OkWhenUnreachable {
                 Ok(UpstreamResponse::buffered(200, vec![], b"ok".to_vec()))
             } else {
@@ -240,7 +242,7 @@ impl Upstream for FaultyUpstream {
         let (status, headers, mut chunks) = self
             .answer
             .lock()
-            .unwrap()
+            .await
             .clone()
             .unwrap_or_else(|| (200, vec![], vec![b"ok".to_vec()]));
         if self.fault == UpFault::ErrsOnA4xx && status >= 400 {
@@ -255,7 +257,7 @@ impl Upstream for FaultyUpstream {
             _ => {}
         }
         let mut items: Vec<Result<Vec<u8>, UpstreamError>> = chunks.into_iter().map(Ok).collect();
-        if *self.then_fail.lock().unwrap() && self.fault != UpFault::FailureBecomesACleanEnd {
+        if *self.then_fail.lock().await && self.fault != UpFault::FailureBecomesACleanEnd {
             items.push(Err(UpstreamError::Unavailable("stream failed".into())));
         }
         Ok(UpstreamResponse {
@@ -268,7 +270,7 @@ impl Upstream for FaultyUpstream {
 
 impl UpstreamUnderTest for FaultyUpstream {
     async fn answer(&self, status: u16, headers: Vec<(String, String)>, chunks: Vec<Vec<u8>>) {
-        *self.answer.lock().unwrap() = Some((status, headers, chunks));
+        *self.answer.lock().await = Some((status, headers, chunks));
     }
     async fn answer_then_fail(
         &self,
@@ -276,14 +278,14 @@ impl UpstreamUnderTest for FaultyUpstream {
         headers: Vec<(String, String)>,
         chunks: Vec<Vec<u8>>,
     ) {
-        *self.answer.lock().unwrap() = Some((status, headers, chunks));
-        *self.then_fail.lock().unwrap() = true;
+        *self.answer.lock().await = Some((status, headers, chunks));
+        *self.then_fail.lock().await = true;
     }
     async fn break_upstream(&self) {
-        *self.broken.lock().unwrap() = true;
+        *self.broken.lock().await = true;
     }
     async fn received(&self) -> Vec<(RuntimeId, UpstreamRequest)> {
-        self.seen.lock().unwrap().clone()
+        self.seen.lock().await.clone()
     }
 }
 
@@ -395,16 +397,16 @@ fn cards(fault: CardFault) -> FaultyCards {
 
 impl CardSource for FaultyCards {
     async fn card(&self, agent: &RuntimeId) -> Result<Option<Card>, CardError> {
-        if *self.broken.lock().unwrap() && self.fault != CardFault::NeverErrors {
+        if *self.broken.lock().await && self.fault != CardFault::NeverErrors {
             return Err(CardError::Unavailable("down".into()));
         }
-        if *self.ever_broken.lock().unwrap() && self.fault == CardFault::NeverRecovers {
+        if *self.ever_broken.lock().await && self.fault == CardFault::NeverRecovers {
             return Err(CardError::Unavailable("still down".into()));
         }
         let found = if self.fault == CardFault::OneCardForEveryAgent {
-            self.last.lock().unwrap().clone()
+            self.last.lock().await.clone()
         } else {
-            self.cards.lock().unwrap().get(agent).cloned()
+            self.cards.lock().await.get(agent).cloned()
         };
         match found {
             None if self.fault == CardFault::ErrsForAMissingCard => {
@@ -425,15 +427,15 @@ impl CardSource for FaultyCards {
 
 impl CardsUnderTest for FaultyCards {
     async fn put(&self, agent: &RuntimeId, card: Card) {
-        *self.last.lock().unwrap() = Some(card.clone());
-        self.cards.lock().unwrap().insert(agent.clone(), card);
+        *self.last.lock().await = Some(card.clone());
+        self.cards.lock().await.insert(agent.clone(), card);
     }
     async fn break_source(&self) {
-        *self.broken.lock().unwrap() = true;
-        *self.ever_broken.lock().unwrap() = true;
+        *self.broken.lock().await = true;
+        *self.ever_broken.lock().await = true;
     }
     async fn mend(&self) {
-        *self.broken.lock().unwrap() = false;
+        *self.broken.lock().await = false;
     }
 }
 

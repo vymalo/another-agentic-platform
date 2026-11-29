@@ -21,7 +21,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
 use bytes::Bytes;
 use futures::StreamExt;
@@ -103,7 +103,7 @@ struct Stall {
 
 #[derive(Clone)]
 pub struct Fake {
-    state: Arc<Mutex<State>>,
+    state: Arc<Cell<State>>,
     changes: broadcast::Sender<Change>,
 }
 
@@ -113,8 +113,28 @@ impl Default for Fake {
     }
 }
 
-fn lock(s: &Mutex<State>) -> MutexGuard<'_, State> {
-    s.lock().unwrap_or_else(PoisonError::into_inner)
+/// The state of the fake: a `watch` channel used as a cell. The fake is driven from synchronous setters and readers as well
+/// as from its async handler, so no async lock can hold it; `send_modify` changes the value in place from any thread, with no
+/// receiver and no wait, and no lock of std's is involved.
+pub struct Cell<T>(tokio::sync::watch::Sender<T>);
+
+impl<T> Cell<T> {
+    pub fn new(value: T) -> Self {
+        Self(tokio::sync::watch::Sender::new(value))
+    }
+
+    /// Runs `f` on the state and gives back what it returns. Never held across an await.
+    pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut out = None;
+        self.0.send_modify(|state| out = Some(f(state)));
+        out.expect("send_modify runs its closure")
+    }
+}
+
+impl<T: Default> Default for Cell<T> {
+    fn default() -> Self {
+        Self::new(T::default())
+    }
 }
 
 fn path(plural: &str, ns: &str, name: &str) -> String {
@@ -133,7 +153,7 @@ fn kind_of(plural: &str) -> &'static str {
 impl Fake {
     pub fn new() -> Self {
         Self {
-            state: Arc::new(Mutex::new(State {
+            state: Arc::new(Cell::new(State {
                 objects: BTreeMap::new(),
                 calls: Vec::new(),
                 events: Vec::new(),
@@ -186,49 +206,49 @@ impl Fake {
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        let mut s = lock(&self.state);
-        s.version += 1;
-        let key = path(plural, &ns, &name);
-        let (uid, generation, kind) = match s.objects.get(&key) {
-            Some(old) => (
-                old["metadata"]["uid"].clone(),
-                old["metadata"]["generation"].as_i64().unwrap_or(1) + 1,
-                "MODIFIED",
-            ),
-            None => (json!(format!("uid-{name}")), 1, "ADDED"),
-        };
-        object["metadata"]["uid"] = uid;
-        object["metadata"]["generation"] = json!(generation);
-        object["metadata"]["resourceVersion"] = json!(s.version.to_string());
-        // A person's apply does not carry the controller's status, the finalizers, or the deletion.
-        if let Some(old) = s.objects.get(&key) {
-            for field in ["finalizers", "deletionTimestamp"] {
-                if let Some(v) = old["metadata"].get(field) {
-                    object["metadata"][field] = v.clone();
+        self.state.with(|s| {
+            s.version += 1;
+            let key = path(plural, &ns, &name);
+            let (uid, generation, kind) = match s.objects.get(&key) {
+                Some(old) => (
+                    old["metadata"]["uid"].clone(),
+                    old["metadata"]["generation"].as_i64().unwrap_or(1) + 1,
+                    "MODIFIED",
+                ),
+                None => (json!(format!("uid-{name}")), 1, "ADDED"),
+            };
+            object["metadata"]["uid"] = uid;
+            object["metadata"]["generation"] = json!(generation);
+            object["metadata"]["resourceVersion"] = json!(s.version.to_string());
+            // A person's apply does not carry the controller's status, the finalizers, or the deletion.
+            if let Some(old) = s.objects.get(&key) {
+                for field in ["finalizers", "deletionTimestamp"] {
+                    if let Some(v) = old["metadata"].get(field) {
+                        object["metadata"][field] = v.clone();
+                    }
+                }
+                if let Some(v) = old.get("status") {
+                    object["status"] = v.clone();
                 }
             }
-            if let Some(v) = old.get("status") {
-                object["status"] = v.clone();
-            }
-        }
-        s.objects.insert(key, object.clone());
-        drop(s);
-        self.announce(kind, plural, &object);
+            s.objects.insert(key, object.clone());
+            self.announce(kind, plural, &object);
+        })
     }
 
     /// The operator's write of a `status`: the object has a new `resourceVersion` and the same `generation`.
     pub fn put_status(&self, plural: &str, ns: &str, name: &str, status: Value) {
-        let mut s = lock(&self.state);
-        s.version += 1;
-        let version = s.version.to_string();
-        let Some(object) = s.objects.get_mut(&path(plural, ns, name)) else {
-            return;
-        };
-        object["status"] = status;
-        object["metadata"]["resourceVersion"] = json!(version);
-        let out = object.clone();
-        drop(s);
-        self.announce("MODIFIED", plural, &out);
+        self.state.with(|s| {
+            s.version += 1;
+            let version = s.version.to_string();
+            let Some(object) = s.objects.get_mut(&path(plural, ns, name)) else {
+                return;
+            };
+            object["status"] = status;
+            object["metadata"]["resourceVersion"] = json!(version);
+            let out = object.clone();
+            self.announce("MODIFIED", plural, &out);
+        })
     }
 
     /// Create or replace a core `Pod` (the meter lists them, by label selector, in a namespace or in all).
@@ -236,12 +256,12 @@ impl Fake {
         let ns = pod["metadata"]["namespace"].as_str().unwrap_or("default");
         let name = pod["metadata"]["name"].as_str().unwrap_or_default();
         let key = format!("{ns}/{name}");
-        lock(&self.state).pods.insert(key, pod);
+        self.state.with(|s| s.pods.insert(key, pod));
     }
 
     /// Remove a core `Pod`, as its deletion completing does.
     pub fn remove_pod(&self, ns: &str, name: &str) {
-        lock(&self.state).pods.remove(&format!("{ns}/{name}"));
+        self.state.with(|s| s.pods.remove(&format!("{ns}/{name}")));
     }
 
     /// Put an object the meter's owner chain reads (ANR-1327): an `apps/v1` `ReplicaSet`, `Deployment` or
@@ -262,24 +282,20 @@ impl Fake {
             .as_str()
             .unwrap_or("default");
         let name = object["metadata"]["name"].as_str().unwrap_or_default();
-        lock(&self.state)
-            .owners
-            .insert(format!("{group}/{plural}/{ns}/{name}"), object);
+        let key = format!("{group}/{plural}/{ns}/{name}");
+        self.state.with(|s| s.owners.insert(key, object));
     }
 
     /// Remove an owner object, as its garbage collection completing does (ANR-1327).
     pub fn remove_owner(&self, group: &str, plural: &str, ns: &str, name: &str) {
-        lock(&self.state)
-            .owners
-            .remove(&format!("{group}/{plural}/{ns}/{name}"));
+        self.state
+            .with(|s| s.owners.remove(&format!("{group}/{plural}/{ns}/{name}")));
     }
 
     /// A core `ConfigMap` as the fake holds it.
     pub fn configmap(&self, ns: &str, name: &str) -> Option<Value> {
-        lock(&self.state)
-            .configmaps
-            .get(&format!("{ns}/{name}"))
-            .cloned()
+        self.state
+            .with(|s| s.configmaps.get(&format!("{ns}/{name}")).cloned())
     }
 
     /// Put a core `ConfigMap` in the fake, as it is found after a crash (a new `resourceVersion`).
@@ -292,10 +308,11 @@ impl Fake {
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        let mut s = lock(&self.state);
-        s.version += 1;
-        object["metadata"]["resourceVersion"] = json!(s.version.to_string());
-        s.configmaps.insert(format!("{ns}/{name}"), object);
+        self.state.with(|s| {
+            s.version += 1;
+            object["metadata"]["resourceVersion"] = json!(s.version.to_string());
+            s.configmaps.insert(format!("{ns}/{name}"), object);
+        })
     }
 
     /// Put a core `ResourceQuota` in the fake, as the operator's quota loop lists it (ANR-1551).
@@ -308,48 +325,47 @@ impl Fake {
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        let mut s = lock(&self.state);
-        s.version += 1;
-        object["metadata"]["resourceVersion"] = json!(s.version.to_string());
-        s.quotas.insert(format!("{ns}/{name}"), object);
+        self.state.with(|s| {
+            s.version += 1;
+            object["metadata"]["resourceVersion"] = json!(s.version.to_string());
+            s.quotas.insert(format!("{ns}/{name}"), object);
+        })
     }
 
     pub fn get(&self, plural: &str, ns: &str, name: &str) -> Option<Value> {
-        lock(&self.state)
-            .objects
-            .get(&path(plural, ns, name))
-            .cloned()
+        self.state
+            .with(|s| s.objects.get(&path(plural, ns, name)).cloned())
     }
 
     /// `kubectl delete`: with finalizers the object stays, with a `deletionTimestamp`.
     pub fn delete(&self, plural: &str, ns: &str, name: &str) {
-        let mut s = lock(&self.state);
-        let key = path(plural, ns, name);
-        let (object, gone) = match s.objects.get_mut(&key) {
-            Some(o)
-                if o["metadata"]["finalizers"]
-                    .as_array()
-                    .is_some_and(|f| !f.is_empty()) =>
-            {
-                o["metadata"]["deletionTimestamp"] = json!("2026-10-05T10:00:00Z");
-                (o.clone(), false)
+        self.state.with(|s| {
+            let key = path(plural, ns, name);
+            let (object, gone) = match s.objects.get_mut(&key) {
+                Some(o)
+                    if o["metadata"]["finalizers"]
+                        .as_array()
+                        .is_some_and(|f| !f.is_empty()) =>
+                {
+                    o["metadata"]["deletionTimestamp"] = json!("2026-10-05T10:00:00Z");
+                    (o.clone(), false)
+                }
+                Some(o) => (o.clone(), true),
+                None => return,
+            };
+            if gone {
+                s.objects.remove(&key);
             }
-            Some(o) => (o.clone(), true),
-            None => return,
-        };
-        if gone {
-            s.objects.remove(&key);
-        }
-        drop(s);
-        self.announce(if gone { "DELETED" } else { "MODIFIED" }, plural, &object);
+            self.announce(if gone { "DELETED" } else { "MODIFIED" }, plural, &object);
+        })
     }
 
     pub fn calls(&self) -> Vec<Call> {
-        lock(&self.state).calls.clone()
+        self.state.with(|s| s.calls.clone())
     }
 
     pub fn clear_calls(&self) {
-        lock(&self.state).calls.clear();
+        self.state.with(|s| s.calls.clear());
     }
 
     pub fn writes(&self) -> Vec<Call> {
@@ -361,22 +377,24 @@ impl Fake {
 
     /// The Events the controller published.
     pub fn events(&self) -> Vec<Value> {
-        lock(&self.state).events.clone()
+        self.state.with(|s| s.events.clone())
     }
 
     /// Answer every request with this HTTP status, or go back to answering.
     pub fn fail_with(&self, code: Option<u16>) {
-        lock(&self.state).fail_with = code;
+        self.state.with(|s| s.fail_with = code);
     }
 
     /// Answer the requests whose path contains `path_contains` (and whose method is `method`, or any method when it
     /// is `None`) with this status, and everything else as usual: a `Role` that does not allow one namespace answers
     /// `403` for it and for nothing else.
     pub fn fail_path(&self, method: Option<&str>, path_contains: &str, code: u16) {
-        lock(&self.state).failures.push(Failing {
-            method: method.map(str::to_owned),
-            path_contains: path_contains.to_owned(),
-            code,
+        self.state.with(|s| {
+            s.failures.push(Failing {
+                method: method.map(str::to_owned),
+                path_contains: path_contains.to_owned(),
+                code,
+            })
         });
     }
 
@@ -384,51 +402,59 @@ impl Fake {
     /// 404 an API server answers for a resource it does not serve. Replaces the earlier set; an empty
     /// one is the CRDs being installed.
     pub fn absent(&self, plurals: &[&str]) {
-        lock(&self.state).absent = plurals.iter().map(|p| (*p).to_owned()).collect();
+        self.state
+            .with(|s| s.absent = plurals.iter().map(|p| (*p).to_owned()).collect());
     }
 
     /// The next `times` requests with this method whose path contains `path_contains` are received (and
     /// recorded in [`calls`](Self::calls)) and **never answered**: the client waits for ever, as it does for
     /// a request queued behind a watch on a connection that is still streaming it.
     pub fn stall_next(&self, method: &str, path_contains: &str, times: usize) {
-        lock(&self.state).stalls.push(Stall {
-            method: method.to_owned(),
-            path_contains: path_contains.to_owned(),
-            remaining: times,
+        self.state.with(|s| {
+            s.stalls.push(Stall {
+                method: method.to_owned(),
+                path_contains: path_contains.to_owned(),
+                remaining: times,
+            })
         });
     }
 
     /// How many watches of this kind are open, in every namespace (a watch of the whole cluster counts).
     pub fn watchers(&self, plural: &str) -> usize {
-        lock(&self.state)
-            .watchers
-            .iter()
-            .filter(|((p, _), _)| p == plural)
-            .map(|(_, n)| *n)
-            .sum()
+        self.state.with(|s| {
+            s.watchers
+                .iter()
+                .filter(|((p, _), _)| p == plural)
+                .map(|(_, n)| *n)
+                .sum()
+        })
     }
 
     /// How many watches of this kind are open in `namespace` (K6b: one set per namespace, and never one of the
     /// whole cluster).
     pub fn watchers_in(&self, plural: &str, namespace: &str) -> usize {
-        lock(&self.state)
-            .watchers
-            .get(&(plural.to_owned(), Some(namespace.to_owned())))
-            .copied()
-            .unwrap_or(0)
+        self.state.with(|s| {
+            s.watchers
+                .get(&(plural.to_owned(), Some(namespace.to_owned())))
+                .copied()
+                .unwrap_or(0)
+        })
     }
 
     /// Whether `call` is one to leave unanswered (and, then, record it and use one of the stall's turns).
     fn stalls(&self, call: &Call) -> bool {
-        let mut s = lock(&self.state);
-        let Some(stall) = s.stalls.iter_mut().find(|st| {
-            st.remaining > 0 && st.method == call.method && call.path.contains(&st.path_contains)
-        }) else {
-            return false;
-        };
-        stall.remaining -= 1;
-        s.calls.push(call.clone());
-        true
+        self.state.with(|s| {
+            let Some(stall) = s.stalls.iter_mut().find(|st| {
+                st.remaining > 0
+                    && st.method == call.method
+                    && call.path.contains(&st.path_contains)
+            }) else {
+                return false;
+            };
+            stall.remaining -= 1;
+            s.calls.push(call.clone());
+            true
+        })
     }
 
     async fn handle(&self, req: Request<Body>) -> Resp {
@@ -449,7 +475,7 @@ impl Fake {
         if self.stalls(&call) {
             return std::future::pending().await;
         }
-        let mut s = lock(&self.state);
+        self.state.with(|s| {
         s.calls.push(call.clone());
         if let Some(code) = s
             .failures
@@ -474,7 +500,7 @@ impl Fake {
         }
 
         if let Some(rest) = call.path.strip_prefix("/api/v1/")
-            && let Some(resp) = configmaps(&mut s, &call, rest)
+            && let Some(resp) = configmaps(s, &call, rest)
         {
             return resp;
         }
@@ -617,7 +643,6 @@ impl Fake {
                     *s.watchers
                         .entry((plural.to_owned(), ns.map(str::to_owned)))
                         .or_insert(0) += 1;
-                    drop(s);
                     return self.watch(plural, ns);
                 }
                 let prefix = match ns {
@@ -683,12 +708,12 @@ impl Fake {
                 if finished {
                     s.objects.remove(&key);
                 }
-                drop(s);
                 self.announce(if finished { "DELETED" } else { "MODIFIED" }, plural, &out);
                 respond(200, &out)
             }
             _ => failure(405, "not served by the fake"),
         }
+        })
     }
 
     /// An open watch: a line for each change of the kind, until the client hangs up.

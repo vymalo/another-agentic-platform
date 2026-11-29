@@ -8,7 +8,9 @@
 mod common;
 
 use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+
+use tokio::sync::watch;
 
 use aap_auth_oidc::testkit::{Alg, Signing, TEST_AUDIENCE};
 use aap_auth_oidc::{OidcAuthenticator, OidcConfig};
@@ -39,11 +41,11 @@ async fn serve_keys(keys: Vec<Value>) -> String {
 }
 
 #[derive(Clone, Default)]
-struct Capture(Arc<Mutex<Vec<u8>>>);
+struct Capture(Arc<watch::Sender<Vec<u8>>>);
 
 impl Write for Capture {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
+        self.0.send_modify(|c| c.extend_from_slice(buf));
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -109,13 +111,13 @@ async fn nothing_the_authenticator_logs_holds_a_token_or_a_claim() {
     mixed.insert(0, json!({"kty": "RSA", "kid": SKIPPED_KID}));
     let only_unusable = vec![json!({"kty": "oct", "kid": SKIPPED_KID, "k": "c2VjcmV0c2VjcmV0"})];
     let (mixed, only_unusable) = (serve_keys(mixed).await, serve_keys(only_unusable).await);
-    let before = capture.0.lock().unwrap().len();
+    let before = capture.0.borrow().len();
     for url in [mixed, only_unusable] {
         let auth =
             OidcAuthenticator::with_tuning(rig.idp.config().with_jwks_url(url), tuning()).unwrap();
         let _ = auth.ready().await;
     }
-    let counted = String::from_utf8(capture.0.lock().unwrap()[before..].to_vec()).unwrap();
+    let counted = String::from_utf8(capture.0.borrow()[before..].to_vec()).unwrap();
     assert!(
         counted.contains("skipped=2") && counted.contains("usable=3"),
         "the skipped keys beside good ones are counted: {counted}"
@@ -138,10 +140,10 @@ async fn nothing_the_authenticator_logs_holds_a_token_or_a_claim() {
     assert!(auth.ready().await.is_err());
 
     // An issuer over plain http is warned about once, when the authenticator is built, and an https one is not.
-    let before = capture.0.lock().unwrap().len();
+    let before = capture.0.borrow().len();
     let https = OidcConfig::new("https://idp.example/realms/x", ["api"], "roles");
     OidcAuthenticator::new(https).unwrap();
-    let https_log = String::from_utf8(capture.0.lock().unwrap()[before..].to_vec()).unwrap();
+    let https_log = String::from_utf8(capture.0.borrow()[before..].to_vec()).unwrap();
     assert!(!https_log.contains("plain http"), "{https_log}");
     let plain = OidcConfig::new(
         "http://keycloak.keycloak.svc:8080/realms/x",
@@ -149,7 +151,7 @@ async fn nothing_the_authenticator_logs_holds_a_token_or_a_claim() {
         "roles",
     );
     OidcAuthenticator::new(plain).unwrap();
-    let plain_log = String::from_utf8(capture.0.lock().unwrap()[before..].to_vec()).unwrap();
+    let plain_log = String::from_utf8(capture.0.borrow()[before..].to_vec()).unwrap();
     assert_eq!(
         plain_log.matches("plain http").count(),
         1,
@@ -161,7 +163,7 @@ async fn nothing_the_authenticator_logs_holds_a_token_or_a_claim() {
         "the warning names the issuer: {plain_log}"
     );
 
-    let log = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
+    let log = String::from_utf8(capture.0.borrow().clone()).unwrap();
     assert!(
         !log.contains(QUERY_SECRET),
         "the log shows a secret of a URL: {log}"

@@ -1055,7 +1055,8 @@ fn services_of(
 #[cfg(test)]
 mod tests {
     use std::fmt::Debug;
-    use std::sync::Mutex;
+
+    use tokio::sync::watch;
 
     use tracing::field::{Field, Visit};
     use tracing::span::{Attributes, Id, Record};
@@ -1065,7 +1066,7 @@ mod tests {
 
     /// Every warning the code under test logs, as `field=value` text.
     #[derive(Clone, Default)]
-    struct Warnings(Arc<Mutex<Vec<String>>>);
+    struct Warnings(Arc<watch::Sender<Vec<String>>>);
 
     struct Fields(String);
     impl Visit for Fields {
@@ -1087,7 +1088,9 @@ mod tests {
             if *event.metadata().level() == tracing::Level::WARN {
                 let mut fields = Fields(String::new());
                 event.record(&mut fields);
-                self.0.lock().unwrap().push(fields.0);
+                self.0.send_modify(|c| {
+                    c.push(fields.0);
+                });
             }
         }
         fn enter(&self, _: &Id) {}
@@ -1107,7 +1110,7 @@ mod tests {
             futures::future::ready(()),
         )
         .await;
-        let seen = warnings.0.lock().unwrap().clone();
+        let seen = warnings.0.borrow().clone();
         assert_eq!(seen.len(), 1, "{seen:?}");
         assert!(seen[0].contains("controller=\"modelendpoint\""), "{seen:?}");
         assert!(seen[0].contains("namespace=\"team\""), "{seen:?}");
@@ -1135,7 +1138,7 @@ mod tests {
             futures::future::pending::<()>(),
         )
         .await;
-        assert!(warnings.0.lock().unwrap().is_empty());
+        assert!(warnings.0.borrow().is_empty());
     }
 
     /// K6b: a shard takes the runtime signals of the namespaces it watches, and one that watches every namespace

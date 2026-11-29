@@ -23,8 +23,8 @@
 
 mod support;
 
-use std::sync::OnceLock;
 use std::time::Duration;
+use tokio::sync::OnceCell;
 
 use aap_objects_kubernetes::{FIELD_MANAGER, KubernetesObjects, NEVER};
 use aap_ports::testkit::{ObjectsUnderTest, sample_agent, sample_shared, unique};
@@ -71,11 +71,11 @@ async fn client_of(var: &str) -> Option<Client> {
 
 /// The CRDs and the namespace, once per process. It runs on a thread and a runtime of its own: every test has a
 /// runtime of its own, and a connection made in one cannot be used from another.
-fn install_once() {
-    static DONE: OnceLock<()> = OnceLock::new();
-    DONE.get_or_init(|| {
+async fn install_once() {
+    static DONE: OnceCell<()> = OnceCell::const_new();
+    DONE.get_or_init(|| async {
         let path = std::env::var(KUBECONFIG_VAR).unwrap_or_default();
-        std::thread::spawn(move || {
+        let installer = std::thread::spawn(move || {
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -93,10 +93,13 @@ fn install_once() {
                     };
                     install(&client).await;
                 });
-        })
-        .join()
-        .expect("installing the CRDs");
-    });
+        });
+        // Waited for on the blocking pool, so that this runtime keeps running while the other one installs.
+        tokio::task::spawn_blocking(move || installer.join().expect("installing the CRDs"))
+            .await
+            .expect("waiting for the installer");
+    })
+    .await;
 }
 
 async fn install(client: &Client) {
@@ -161,7 +164,7 @@ async fn identities() -> Option<(Client, Client)> {
         .apiserver_version()
         .await
         .unwrap_or_else(|e| panic!("the cluster of {KUBECONFIG_VAR} does not answer: {e}"));
-    install_once();
+    install_once().await;
     let dashboard = match client_of(API_KUBECONFIG_VAR).await {
         Some(client) => client,
         None => {

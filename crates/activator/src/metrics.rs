@@ -2,8 +2,7 @@
 //! library. **Every label value is one of [`Outcome`]'s words**, chosen here and never taken from a request, so the series are
 //! bounded and no agent name, path or header can reach them.
 
-use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The name of the series.
 pub const REQUESTS: &str = "aap_activator_requests_total";
@@ -42,6 +41,22 @@ pub enum Outcome {
 }
 
 impl Outcome {
+    /// Every outcome, in declaration order (which is the `Ord` order).
+    const ALL: [Self; 12] = [
+        Self::Card,
+        Self::CardMissing,
+        Self::CardUnavailable,
+        Self::Forwarded,
+        Self::UpstreamFailed,
+        Self::UpstreamTimeout,
+        Self::BodyTimeout,
+        Self::Shed,
+        Self::WakeTimeout,
+        Self::WakeFailed,
+        Self::TooLarge,
+        Self::BadRequest,
+    ];
+
     /// The label word.
     pub const fn label(self) -> &'static str {
         match self {
@@ -78,6 +93,15 @@ pub enum StreamEnd {
 }
 
 impl StreamEnd {
+    /// Every end, in declaration order (which is the `Ord` order).
+    const ALL: [Self; 5] = [
+        Self::Complete,
+        Self::Idle,
+        Self::Failed,
+        Self::MaxDuration,
+        Self::Abandoned,
+    ];
+
     const fn label(self) -> &'static str {
         match self {
             Self::Complete => "complete",
@@ -98,101 +122,84 @@ pub enum WakeKind {
     Shared,
 }
 
-/// The counters. Share it in an `Arc`.
+impl WakeKind {
+    /// Every kind, in declaration order (which is the `Ord` order).
+    const ALL: [Self; 2] = [Self::Started, Self::Shared];
+}
+
+/// The counters. Share it in an `Arc`. Each series is a fixed array of atomics indexed by the closed enum, so a count is
+/// taken from synchronous code (a `Drop`, a stream's end) with no lock of any kind.
 #[derive(Debug, Default)]
 pub struct ActivatorMetrics {
-    requests: Mutex<BTreeMap<Outcome, u64>>,
-    wakes: Mutex<BTreeMap<WakeKind, u64>>,
-    ends: Mutex<BTreeMap<StreamEnd, u64>>,
+    requests: [AtomicU64; 12],
+    wakes: [AtomicU64; 2],
+    ends: [AtomicU64; 5],
+}
+
+fn bump(slot: &AtomicU64) {
+    slot.fetch_add(1, Ordering::Relaxed);
+}
+
+fn index<T: Copy + PartialEq>(all: &[T], one: T) -> usize {
+    all.iter().position(|x| *x == one).unwrap_or(0)
 }
 
 impl ActivatorMetrics {
     pub(crate) fn request(&self, outcome: Outcome) {
-        *self
-            .requests
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(outcome)
-            .or_default() += 1;
+        bump(&self.requests[index(&Outcome::ALL, outcome)]);
     }
 
     pub(crate) fn stream_end(&self, end: StreamEnd) {
-        *self
-            .ends
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(end)
-            .or_default() += 1;
+        bump(&self.ends[index(&StreamEnd::ALL, end)]);
     }
 
     /// The count of streams that ended `end`.
     pub fn stream_ends(&self, end: StreamEnd) -> u64 {
-        self.ends
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&end)
-            .copied()
-            .unwrap_or(0)
+        self.ends[index(&StreamEnd::ALL, end)].load(Ordering::Relaxed)
     }
 
     pub(crate) fn wake(&self, kind: WakeKind) {
-        *self
-            .wakes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(kind)
-            .or_default() += 1;
+        bump(&self.wakes[index(&WakeKind::ALL, kind)]);
     }
 
     /// The count of one outcome.
     pub fn requests(&self, outcome: Outcome) -> u64 {
-        self.requests
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&outcome)
-            .copied()
-            .unwrap_or(0)
+        self.requests[index(&Outcome::ALL, outcome)].load(Ordering::Relaxed)
     }
 
-    /// The exposition text.
+    /// The exposition text. A series that never counted is not written.
     pub fn render(&self) -> String {
         let mut out = String::new();
         out.push_str(&format!(
             "# HELP {REQUESTS} Requests of the activator, by outcome.\n# TYPE {REQUESTS} counter\n"
         ));
-        for (o, n) in self
-            .requests
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-        {
-            out.push_str(&format!("{REQUESTS}{{outcome=\"{}\"}} {n}\n", o.label()));
+        for (o, n) in Outcome::ALL.iter().zip(&self.requests) {
+            let n = n.load(Ordering::Relaxed);
+            if n > 0 {
+                out.push_str(&format!("{REQUESTS}{{outcome=\"{}\"}} {n}\n", o.label()));
+            }
         }
         out.push_str(&format!(
             "# HELP {STREAM_ENDS} Streamed answers, by how they ended.\n# TYPE {STREAM_ENDS} counter\n"
         ));
-        for (e, n) in self
-            .ends
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-        {
-            out.push_str(&format!("{STREAM_ENDS}{{end=\"{}\"}} {n}\n", e.label()));
+        for (e, n) in StreamEnd::ALL.iter().zip(&self.ends) {
+            let n = n.load(Ordering::Relaxed);
+            if n > 0 {
+                out.push_str(&format!("{STREAM_ENDS}{{end=\"{}\"}} {n}\n", e.label()));
+            }
         }
         out.push_str(&format!(
             "# HELP {WAKES} Waiting requests, by whether they made the wake call or shared one.\n# TYPE {WAKES} counter\n"
         ));
-        for (k, n) in self
-            .wakes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-        {
-            let word = match k {
-                WakeKind::Started => "started",
-                WakeKind::Shared => "shared",
-            };
-            out.push_str(&format!("{WAKES}{{kind=\"{word}\"}} {n}\n"));
+        for (k, n) in WakeKind::ALL.iter().zip(&self.wakes) {
+            let n = n.load(Ordering::Relaxed);
+            if n > 0 {
+                let word = match k {
+                    WakeKind::Started => "started",
+                    WakeKind::Shared => "shared",
+                };
+                out.push_str(&format!("{WAKES}{{kind=\"{word}\"}} {n}\n"));
+            }
         }
         out
     }

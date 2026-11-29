@@ -624,17 +624,20 @@ async fn an_issuer_with_a_trailing_slash_is_discovered_without_a_double_slash() 
 #[tokio::test]
 async fn only_one_terminating_slash_of_the_issuer_is_removed_to_find_the_discovery_document() {
     // OpenID Connect Discovery 1.0, 4: "a terminating /" is removed, one, and the path is appended.
-    let paths = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let paths = Arc::new(tokio::sync::Mutex::new(Vec::<String>::new()));
     let seen = Arc::clone(&paths);
     let base = odd_issuer(move |_| {
         Router::new().fallback(move |uri: axum::http::Uri| {
-            seen.lock().unwrap().push(uri.path().to_owned());
-            async { StatusCode::NOT_FOUND }
+            let seen = Arc::clone(&seen);
+            async move {
+                seen.lock().await.push(uri.path().to_owned());
+                StatusCode::NOT_FOUND
+            }
         })
     })
     .await;
     for slashes in ["", "/", "//", "///"] {
-        paths.lock().unwrap().clear();
+        paths.lock().await.clear();
         let auth = authenticator(odd_config(&format!("{base}{slashes}")));
         let error = auth.ready().await.unwrap_err();
         assert!(matches!(error, AuthError::Unavailable(_)), "{error:?}");
@@ -643,7 +646,7 @@ async fn only_one_terminating_slash_of_the_issuer_is_removed_to_find_the_discove
             slashes.strip_prefix('/').unwrap_or("")
         );
         assert_eq!(
-            *paths.lock().unwrap(),
+            *paths.lock().await,
             [expected],
             "{} terminating slashes",
             slashes.len()

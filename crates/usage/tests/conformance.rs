@@ -1,7 +1,14 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! The fake passes the kit, and the kit fails a sink that breaks each rule.
 
-use std::sync::Mutex;
+use tokio::sync::watch;
+
+/// Runs `f` on what a `watch` channel holds, in place (`Observed::taken` is synchronous, so no async lock can hold it).
+fn with<T, R>(cell: &watch::Sender<T>, f: impl FnOnce(&mut T) -> R) -> R {
+    let mut out = None;
+    cell.send_modify(|value| out = Some(f(value)));
+    out.expect("send_modify runs its closure")
+}
 
 use aap_usage::AccountUnavailable;
 use aap_usage::testkit::accounts::{
@@ -27,14 +34,14 @@ enum Fault {
 }
 
 struct Broken {
-    taken: Mutex<Vec<PodMinuteEvent>>,
+    taken: watch::Sender<Vec<PodMinuteEvent>>,
     fault: Fault,
 }
 
 impl Broken {
     fn new(fault: Fault) -> Self {
         Self {
-            taken: Mutex::new(Vec::new()),
+            taken: watch::Sender::new(Vec::new()),
             fault,
         }
     }
@@ -42,8 +49,7 @@ impl Broken {
 
 impl UsageSink for Broken {
     async fn send(&self, e: PodMinuteEvent) -> Result<(), UsageError> {
-        let mut taken = self.taken.lock().unwrap();
-        match self.fault {
+        with(&self.taken, |taken| match self.fault {
             Fault::AcceptsInvalid => {
                 taken.push(e);
                 Ok(())
@@ -70,16 +76,16 @@ impl UsageSink for Broken {
                 e.validate()?;
                 // Newest minute first (a stable sort: events of one minute keep their order).
                 taken.push(e);
-                taken.sort_by(|a, b| b.minute.cmp(&a.minute));
+                taken.sort_by_key(|a| std::cmp::Reverse(a.minute));
                 Ok(())
             }
-        }
+        })
     }
 }
 
 impl Observed for Broken {
     fn taken(&self) -> Vec<PodMinuteEvent> {
-        self.taken.lock().unwrap().clone()
+        self.taken.borrow().clone()
     }
 }
 
@@ -277,7 +283,9 @@ async fn the_tombstone_fake_passes_every_rule() {
 
 /// A store broken on purpose: each variant breaks one rule of the tombstone kit.
 mod broken_tombstones {
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
+
+    use tokio::sync::Mutex;
 
     use aap_usage::testkit::tombstones;
     use aap_usage::{Loaded, Tombstone, TombstoneError, TombstoneStore};
@@ -297,7 +305,7 @@ mod broken_tombstones {
 
     impl TombstoneStore for Broken {
         async fn load(&self, scope: &str) -> Result<Loaded, TombstoneError> {
-            let held = self.held.lock().unwrap().clone();
+            let held = self.held.lock().await.clone();
             let tombstones = match self.fault {
                 Fault::IgnoresTheNamespace => held,
                 _ => held
@@ -311,7 +319,7 @@ mod broken_tombstones {
             })
         }
         async fn save(&self, namespace: &str, set: &[Tombstone]) -> Result<(), TombstoneError> {
-            let mut held = self.held.lock().unwrap();
+            let mut held = self.held.lock().await;
             if !matches!(self.fault, Fault::MergesInsteadOfReplacing) {
                 held.retain(|t| t.namespace != namespace);
             }

@@ -4,7 +4,7 @@
 //! overrides what the test scripts: the status it reports, a refusal, and the signals of `watch`, which
 //! only the test sends. Everything else is the in-memory behaviour.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use aap_ports::memory::MemoryRuntime;
 use aap_ports::{
@@ -13,13 +13,13 @@ use aap_ports::{
 };
 use futures::StreamExt;
 use futures::stream::BoxStream;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 #[derive(Clone)]
 pub struct Scripted {
     pub inner: MemoryRuntime,
-    script: Arc<Mutex<Option<RuntimeStatus>>>,
-    refuse: Arc<Mutex<Option<String>>>,
+    script: Arc<watch::Sender<Option<RuntimeStatus>>>,
+    refuse: Arc<watch::Sender<Option<String>>>,
     signals: broadcast::Sender<RuntimeId>,
 }
 
@@ -39,12 +39,12 @@ impl Scripted {
 
     /// Report this status instead of the real one, until `None`.
     pub fn script(&self, status: Option<RuntimeStatus>) {
-        *self.script.lock().unwrap_or_else(PoisonError::into_inner) = status;
+        self.script.send_replace(status);
     }
 
     /// Refuse every `ensure` as an invalid spec.
     pub fn refuse(&self, why: &str) {
-        *self.refuse.lock().unwrap_or_else(PoisonError::into_inner) = Some(why.to_owned());
+        self.refuse.send_replace(Some(why.to_owned()));
     }
 
     /// Tell `watch()` that this runtime changed.
@@ -54,10 +54,7 @@ impl Scripted {
     }
 
     fn scripted(&self) -> Option<RuntimeStatus> {
-        self.script
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.script.borrow().clone()
     }
 }
 
@@ -75,12 +72,7 @@ impl RuntimeProvider for Scripted {
         id: &RuntimeId,
         spec: &RuntimeSpec,
     ) -> Result<RuntimeStatus, RuntimeError> {
-        if let Some(why) = self
-            .refuse
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-        {
+        if let Some(why) = self.refuse.borrow().clone() {
             return Err(RuntimeError::InvalidSpec(why));
         }
         let real = self.inner.ensure(id, spec).await?;

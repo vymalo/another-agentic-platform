@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Mutex;
+use tokio::sync::Mutex;
 
 use aap_ports::memory::{MemoryAuthenticator, MemoryObjects};
 use aap_ports::testkit::{
@@ -776,27 +776,27 @@ fn pretend(name: &str, draft: &AgentDraft) -> Agent {
 }
 
 impl Faulty {
-    fn remember(&self, agent: &Agent) {
-        self.given.lock().unwrap().push(agent.clone());
+    async fn remember(&self, agent: &Agent) {
+        self.given.lock().await.push(agent.clone());
         self.tokens
             .lock()
-            .unwrap()
+            .await
             .insert(agent.etag().as_str().to_owned());
     }
 
-    fn remember_shared(&self, object: &Stored) {
+    async fn remember_shared(&self, object: &Stored) {
         self.tokens
             .lock()
-            .unwrap()
+            .await
             .insert(object.etag().as_str().to_owned());
     }
 
     /// Whether the fault lets `token` pass for `current`, the agent as it is now.
-    fn passes_agent(&self, call: Call, token: &ETag, current: &Agent) -> bool {
+    async fn passes_agent(&self, call: Call, token: &ETag, current: &Agent) -> bool {
         match self.fault {
             Fault::Forgets(Refusal::StaleToken, c) => c == call,
             Fault::ComparesOnly(part, c) if c == call => {
-                let given = self.given.lock().unwrap();
+                let given = self.given.lock().await;
                 let Some(old) = given.iter().find(|a| a.etag() == *token) else {
                     return false;
                 };
@@ -809,24 +809,24 @@ impl Faulty {
                 }
             }
             Fault::AcceptsAnotherObjectsToken(c) if c == call => {
-                self.tokens.lock().unwrap().contains(token.as_str())
+                self.tokens.lock().await.contains(token.as_str())
             }
             _ => false,
         }
     }
 
-    fn passes_shared(&self, call: Call, token: &ETag) -> bool {
+    async fn passes_shared(&self, call: Call, token: &ETag) -> bool {
         match self.fault {
             Fault::Forgets(Refusal::StaleToken, c) => c == call,
             Fault::AcceptsAnotherObjectsToken(c) if c == call => {
-                self.tokens.lock().unwrap().contains(token.as_str())
+                self.tokens.lock().await.contains(token.as_str())
             }
             _ => false,
         }
     }
 
     /// Whether the fault drops this refusal of `call`.
-    fn forgets(&self, call: Call, error: &ObjectsError) -> bool {
+    async fn forgets(&self, call: Call, error: &ObjectsError) -> bool {
         let (Fault::Forgets(refusal, c), true) = (self.fault, true) else {
             return false;
         };
@@ -851,7 +851,9 @@ impl AgentObjects for Faulty {
         if matches!(self.fault, Fault::HidesDeleting) {
             agents.iter_mut().for_each(|a| a.service.deleting = false);
         }
-        agents.iter().for_each(|a| self.remember(a));
+        for a in agents.iter() {
+            self.remember(a).await;
+        }
         Ok(agents)
     }
 
@@ -865,7 +867,9 @@ impl AgentObjects for Faulty {
             }
             (_, agent) => agent,
         };
-        agent.iter().for_each(|a| self.remember(a));
+        for a in agent.iter() {
+            self.remember(a).await;
+        }
         Ok(agent)
     }
 
@@ -880,7 +884,7 @@ impl AgentObjects for Faulty {
         };
         if matches!(self.fault, Fault::OrphanConfigBlocksCreate)
             && call == Call::CreateAgent
-            && self.orphans.lock().unwrap().contains(&draft.name)
+            && self.orphans.lock().await.contains(&draft.name)
         {
             return Err(ObjectsError::AlreadyExists {
                 kind: Kind::AgentConfig,
@@ -891,7 +895,7 @@ impl AgentObjects for Faulty {
         if let Precondition::Matches(token) = &when
             && let Some(current) = self.inner.get_agent(&draft.name).await?
         {
-            if self.passes_agent(call, token, &current) {
+            if self.passes_agent(call, token, &current).await {
                 when = Precondition::Matches(current.etag());
             } else if let (
                 Fault::WritesTheConfigThenRefuses | Fault::WritesTheServiceThenRefuses,
@@ -920,9 +924,9 @@ impl AgentObjects for Faulty {
         }
         let result = self.inner.put_agent(draft, &when).await;
         match result {
-            Err(e) if self.forgets(call, &e) => Ok(pretend(&draft.name, draft)),
+            Err(e) if self.forgets(call, &e).await => Ok(pretend(&draft.name, draft)),
             Ok(mut agent) => {
-                self.remember(&agent);
+                self.remember(&agent).await;
                 if matches!(self.fault, Fault::ForgetsTheLabel) {
                     agent.service.labels.clear();
                 }
@@ -936,7 +940,7 @@ impl AgentObjects for Faulty {
         let mut when = when.clone();
         match self.inner.get_agent(name).await? {
             Some(current) => {
-                if self.passes_agent(Call::DeleteAgent, &when, &current) {
+                if self.passes_agent(Call::DeleteAgent, &when, &current).await {
                     when = current.etag();
                 }
             }
@@ -963,7 +967,7 @@ impl AgentObjects for Faulty {
             self.inner.remove(Kind::AgentConfig, name);
         }
         match result {
-            Err(e) if self.forgets(Call::DeleteAgent, &e) => Ok(()),
+            Err(e) if self.forgets(Call::DeleteAgent, &e).await => Ok(()),
             result => result,
         }
     }
@@ -974,7 +978,7 @@ impl AgentObjects for Faulty {
             _ => self.inner.list_orphans().await?,
         };
         if matches!(self.fault, Fault::ListsGitOpsConfigsAsOrphans) {
-            for name in self.foreign_configs.lock().unwrap().iter() {
+            for name in self.foreign_configs.lock().await.iter() {
                 orphans.push(Stored {
                     name: name.clone(),
                     ..stored(Kind::AgentConfig, "pretended", &[])
@@ -986,7 +990,9 @@ impl AgentObjects for Faulty {
 
     async fn list_shared(&self, kind: SharedKind) -> Result<Vec<Stored>, ObjectsError> {
         let objects = self.inner.list_shared(kind).await?;
-        objects.iter().for_each(|o| self.remember_shared(o));
+        for o in objects.iter() {
+            self.remember_shared(o).await;
+        }
         Ok(objects)
     }
 
@@ -996,7 +1002,9 @@ impl AgentObjects for Faulty {
         name: &str,
     ) -> Result<Option<Stored>, ObjectsError> {
         let object = self.inner.get_shared(kind, name).await?;
-        object.iter().for_each(|o| self.remember_shared(o));
+        for o in object.iter() {
+            self.remember_shared(o).await;
+        }
         Ok(object)
     }
 
@@ -1008,19 +1016,19 @@ impl AgentObjects for Faulty {
     ) -> Result<Stored, ObjectsError> {
         let mut when = when.clone();
         if let Precondition::Matches(token) = &when
-            && self.passes_shared(Call::ReplaceShared, token)
+            && self.passes_shared(Call::ReplaceShared, token).await
             && let Some(current) = self.inner.get_shared(kind, &draft.name).await?
         {
             when = Precondition::Matches(current.etag());
         }
         match self.inner.put_shared(kind, draft, &when).await {
-            Err(e) if self.forgets(Call::ReplaceShared, &e) => {
+            Err(e) if self.forgets(Call::ReplaceShared, &e).await => {
                 let mut object = self.inner.get_shared(kind, &draft.name).await?.unwrap();
                 object.spec = draft.spec.clone();
                 Ok(object)
             }
             Ok(object) => {
-                self.remember_shared(&object);
+                self.remember_shared(&object).await;
                 Ok(object)
             }
             result => result,
@@ -1034,13 +1042,13 @@ impl AgentObjects for Faulty {
         when: &ETag,
     ) -> Result<(), ObjectsError> {
         let mut when = when.clone();
-        if self.passes_shared(Call::DeleteShared, &when)
+        if self.passes_shared(Call::DeleteShared, &when).await
             && let Some(current) = self.inner.get_shared(kind, name).await?
         {
             when = current.etag();
         }
         match self.inner.delete_shared(kind, name, &when).await {
-            Err(e) if self.forgets(Call::DeleteShared, &e) => Ok(()),
+            Err(e) if self.forgets(Call::DeleteShared, &e).await => Ok(()),
             result => result,
         }
     }
@@ -1056,7 +1064,7 @@ impl AgentObjects for Faulty {
     }
 
     async fn agent_events(&self, name: &str) -> Result<AgentEvents, ObjectsError> {
-        let raw = self.raw_events.lock().unwrap().clone();
+        let raw = self.raw_events.lock().await.clone();
         let events = |keep: &dyn Fn(&testkit::EventSeed) -> bool| -> Vec<AgentEvent> {
             raw.iter()
                 .filter(|e| keep(e))
@@ -1122,13 +1130,13 @@ impl AgentObjects for Faulty {
 
 impl ObjectsUnderTest for Faulty {
     async fn seed_event(&self, agent: &str, event: &testkit::EventSeed) {
-        self.raw_events.lock().unwrap().push(event.clone());
+        self.raw_events.lock().await.push(event.clone());
         ObjectsUnderTest::seed_event(&self.inner, agent, event).await;
     }
 
     async fn seed_foreign(&self, kind: Kind, name: &str, spec: Value, how: Foreign) {
         if kind == Kind::AgentConfig {
-            self.foreign_configs.lock().unwrap().insert(name.to_owned());
+            self.foreign_configs.lock().await.insert(name.to_owned());
         }
         ObjectsUnderTest::seed_foreign(&self.inner, kind, name, spec, how).await;
     }
@@ -1142,7 +1150,7 @@ impl ObjectsUnderTest for Faulty {
         ObjectsUnderTest::run_finalizer(&self.inner, name).await;
     }
     async fn seed_orphan_config(&self, name: &str, spec: Value) {
-        self.orphans.lock().unwrap().insert(name.to_owned());
+        self.orphans.lock().await.insert(name.to_owned());
         ObjectsUnderTest::seed_orphan_config(&self.inner, name, spec).await;
     }
     async fn set_status(&self, kind: Kind, name: &str, status: Value) {

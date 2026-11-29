@@ -20,10 +20,11 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use tokio::sync::{mpsc, watch};
 
 use aap_auth_oidc::testkit::{
     Alg, Signing, TEST_AUDIENCE, TEST_ROLES_CLAIM, TestAuthenticator, TestIdp, now, set_path,
@@ -46,9 +47,9 @@ struct Rig {
     objects: MemoryObjects,
     dir: PathBuf,
     /// `(method, path, the last 8 characters of the token)` of every request the router was asked, in order.
-    calls: Arc<Mutex<Vec<(String, String, String)>>>,
+    calls: Arc<watch::Sender<Vec<(String, String, String)>>>,
     /// What a layer in front of the router does with each `PUT` or `DELETE` in turn: `true` answers `401` without reaching the router.
-    refuse_writes: Arc<Mutex<std::collections::VecDeque<bool>>>,
+    refuse_writes: Arc<watch::Sender<std::collections::VecDeque<bool>>>,
 }
 
 impl Rig {
@@ -64,8 +65,8 @@ impl Rig {
         objects.offer("agent-models", "GATEWAY_API_KEY", "agent-models-es");
         let state =
             ApiState::new(objects.clone(), auth.authenticator().clone(), defaults()).unwrap();
-        let calls: Arc<Mutex<Vec<(String, String, String)>>> = Arc::default();
-        let refuse_writes: Arc<Mutex<std::collections::VecDeque<bool>>> = Arc::default();
+        let calls: Arc<watch::Sender<Vec<(String, String, String)>>> = Arc::default();
+        let refuse_writes: Arc<watch::Sender<std::collections::VecDeque<bool>>> = Arc::default();
         let (log, refuse) = (calls.clone(), refuse_writes.clone());
         let app = router(state).layer(axum::middleware::from_fn(
             move |request: axum::extract::Request, next: axum::middleware::Next| {
@@ -78,10 +79,13 @@ impl Rig {
                         .map(|v| v.chars().rev().take(8).collect::<String>())
                         .unwrap_or_default();
                     let method = request.method().to_string();
-                    log.lock().unwrap().push((method.clone(), request.uri().path().to_owned(), token));
-                    if (method == "PUT" || method == "DELETE")
-                        && refuse.lock().unwrap().pop_front().unwrap_or(false)
-                    {
+                    log.send_modify(|log| log.push((method.clone(), request.uri().path().to_owned(), token)));
+                    let refused = (method == "PUT" || method == "DELETE") && {
+                        let mut taken = false;
+                        refuse.send_modify(|refuse| taken = refuse.pop_front().unwrap_or(false));
+                        taken
+                    };
+                    if refused {
                         return axum::http::Response::builder()
                             .status(401)
                             .header("content-type", "application/problem+json")
@@ -121,7 +125,7 @@ impl Rig {
     }
 
     fn api_calls(&self) -> Vec<(String, String, String)> {
-        self.calls.lock().unwrap().clone()
+        self.calls.borrow().clone()
     }
 
     /// `login --no-browser` against this rig's server and issuer, with `extra` flags.
@@ -204,8 +208,11 @@ impl Rig {
 /// `aapctl` while it runs: its standard error as lines as they are written, its standard output at the end.
 struct Live {
     child: Child,
-    lines: Receiver<String>,
-    seen: Arc<Mutex<Vec<String>>>,
+    /// The lines of standard error, as the reader thread sends them. Waited for on `waiter`, a runtime of its own: the
+    /// tests are plain threads, and `block_on` is how a plain thread waits for a `tokio` channel with a deadline.
+    lines: mpsc::UnboundedReceiver<String>,
+    waiter: tokio::runtime::Runtime,
+    seen: Arc<watch::Sender<Vec<String>>>,
     out: Option<std::thread::JoinHandle<String>>,
     err: Option<std::thread::JoinHandle<()>>,
 }
@@ -251,30 +258,43 @@ impl Live {
             stdout.read_to_string(&mut s).unwrap();
             s
         });
-        let (tx, lines) = channel();
-        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (tx, lines) = mpsc::unbounded_channel();
+        let seen: Arc<watch::Sender<Vec<String>>> = Arc::default();
         let log = seen.clone();
         let err = std::thread::spawn(move || {
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                log.lock().unwrap().push(line.clone());
+                log.send_modify(|log| log.push(line.clone()));
                 let _ = tx.send(line);
             }
         });
+        let waiter = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
         Self {
             child,
             lines,
+            waiter,
             seen,
             out: Some(out),
             err: Some(err),
         }
     }
 
+    /// The next line of standard error, or `None` when none comes within `within` (or the child's stderr closed).
+    fn next_line(&mut self, within: Duration) -> Option<String> {
+        let lines = &mut self.lines;
+        self.waiter
+            .block_on(async { tokio::time::timeout(within, lines.recv()).await })
+            .ok()
+            .flatten()
+    }
+
     /// The authorization URL: the first line of standard error that is an address.
     fn url(&mut self) -> Url {
         loop {
             let line = self
-                .lines
-                .recv_timeout(Duration::from_secs(30))
+                .next_line(Duration::from_secs(30))
                 .expect("aapctl printed no authorization URL");
             if line.starts_with("http://") || line.starts_with("https://") {
                 return Url::parse(&line).unwrap();
@@ -286,9 +306,8 @@ impl Live {
     fn line_with(&mut self, needle: &str) -> String {
         loop {
             let line = self
-                .lines
-                .recv_timeout(Duration::from_secs(30))
-                .unwrap_or_else(|_| panic!("aapctl printed no line with {needle:?}"));
+                .next_line(Duration::from_secs(30))
+                .unwrap_or_else(|| panic!("aapctl printed no line with {needle:?}"));
             if line.contains(needle) {
                 return line;
             }
@@ -313,7 +332,7 @@ impl Live {
         Out {
             code: status.code().unwrap(),
             stdout,
-            stderr: self.seen.lock().unwrap().join("\n") + "\n",
+            stderr: self.seen.borrow().join("\n") + "\n",
         }
     }
 }
@@ -1461,7 +1480,8 @@ fn a_401_is_retried_once_and_never_after_a_write() {
     let later = i64::try_from(now()).unwrap() + 3600;
     rig.save_session(&rig.good_token(), later, Some("r-seed"));
     let file = api::file(&rig.dir, "chat.yaml", &api::agent_docs("chat", "Chat"));
-    rig.refuse_writes.lock().unwrap().extend([true]);
+    rig.refuse_writes
+        .send_modify(|refuse| refuse.extend([true]));
     let out = rig.ctl(&["apply", "-f", file.to_str().unwrap()], None);
     assert_eq!(out.code, 0, "{}", out.stderr);
     assert!(out.stdout.contains("agent/chat created"), "{}", out.stdout);
@@ -1503,9 +1523,7 @@ fn a_second_401_in_the_same_command_is_not_answered_with_a_second_refresh() {
     docs.extend(api::agent_docs("chat", "Chat"));
     let file = api::file(&rig.dir, "both.yaml", &docs);
     rig.refuse_writes
-        .lock()
-        .unwrap()
-        .extend([true, false, true]);
+        .send_modify(|refuse| refuse.extend([true, false, true]));
     let out = rig.ctl(&["apply", "-f", file.to_str().unwrap()], None);
     assert_eq!(out.code, 4, "{}", out.stderr);
     assert!(

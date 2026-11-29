@@ -1,8 +1,10 @@
 //! The testkit (feature `testkit`): an exporter in memory, the conformance suite every `SpanExporter` must pass, and
 //! `assert_clean`, which fails a test when a span holds what no span may hold.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+
+use tokio::sync::watch;
 
 use tokio::time::Instant;
 
@@ -12,23 +14,17 @@ use crate::span::{FinishedSpan, MAX_ATTRS, SpanKind, SpanName};
 
 /// Spans kept in memory, in the order they ended.
 #[derive(Clone, Debug, Default)]
-pub struct Memory(Arc<Mutex<Vec<FinishedSpan>>>);
+pub struct Memory(Arc<watch::Sender<Vec<FinishedSpan>>>);
 
 impl Memory {
     pub(crate) fn push(&self, span: FinishedSpan) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(span);
+        self.0.send_modify(|spans| spans.push(span));
     }
 
     /// The spans so far.
     #[must_use]
     pub fn spans(&self) -> Vec<FinishedSpan> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.0.borrow().clone()
     }
 
     /// The span named `name`, the first.
@@ -53,7 +49,7 @@ pub enum Mode {
 #[derive(Clone, Debug)]
 pub struct MemoryExporter {
     kept: Memory,
-    calls: Arc<Mutex<Vec<Instant>>>,
+    calls: Arc<watch::Sender<Vec<Instant>>>,
     mode: Arc<AtomicU8>,
     episodes: Arc<AtomicUsize>,
 }
@@ -105,10 +101,7 @@ impl MemoryExporter {
     /// When each export was asked for.
     #[must_use]
     pub fn call_times(&self) -> Vec<Instant> {
-        self.calls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.calls.borrow().clone()
     }
 }
 
@@ -118,10 +111,7 @@ impl SpanExporter for MemoryExporter {
         _resource: &Resource,
         batch: Vec<FinishedSpan>,
     ) -> Result<(), ExportError> {
-        self.calls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(Instant::now());
+        self.calls.send_modify(|calls| calls.push(Instant::now()));
         match self.mode.load(Ordering::SeqCst) {
             0 => {
                 for s in batch {

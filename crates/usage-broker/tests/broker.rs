@@ -3,8 +3,10 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
+
+use tokio::sync::Mutex;
 
 use aap_usage::{AccountSource, AccountUnavailable, PodRef};
 use aap_usage_broker::{BrokerAccounts, MAX_BODY, Token};
@@ -26,7 +28,7 @@ type Shared = Arc<Mutex<Stub>>;
 
 async fn answer(State(s): State<Shared>, uri: Uri, headers: HeaderMap) -> (StatusCode, String) {
     let (status, body, delay) = {
-        let mut s = s.lock().unwrap();
+        let mut s = s.lock().await;
         s.seen.push((
             uri.path().to_owned(),
             headers
@@ -61,8 +63,8 @@ fn run(id: &str) -> PodRef {
     }
 }
 
-fn set(stub: &Shared, status: u16, body: &str) {
-    let mut s = stub.lock().unwrap();
+async fn set(stub: &Shared, status: u16, body: &str) {
+    let mut s = stub.lock().await;
     s.status = status;
     s.body = body.to_owned();
 }
@@ -74,7 +76,7 @@ async fn it_asks_one_encoded_segment_with_the_bearer() {
         source.account(&run("job/1:a.b")).await,
         Ok(Some("acct-1".to_owned()))
     );
-    let s = stub.lock().unwrap();
+    let s = stub.lock().await;
     assert_eq!(
         s.seen,
         vec![(
@@ -88,19 +90,19 @@ async fn it_asks_one_encoded_segment_with_the_bearer() {
 #[tokio::test]
 async fn a_token_source_is_asked_at_each_request() {
     let (source, stub) = start(Duration::from_secs(5)).await;
-    let now = Arc::new(Mutex::new("first-token".to_owned()));
+    let now = Arc::new(tokio::sync::watch::Sender::new("first-token".to_owned()));
     let asked = Arc::clone(&now);
-    let source = source.with_token_source(move || Token::new(&asked.lock().unwrap()).ok());
+    let source = source.with_token_source(move || Token::new(&asked.borrow()).ok());
     assert_eq!(
         source.account(&run("r1")).await,
         Ok(Some("acct-1".to_owned()))
     );
-    *now.lock().unwrap() = "second-token".to_owned();
+    now.send_replace("second-token".to_owned());
     assert_eq!(
         source.account(&run("r2")).await,
         Ok(Some("acct-1".to_owned()))
     );
-    let s = stub.lock().unwrap();
+    let s = stub.lock().await;
     let bearers: Vec<Option<String>> = s.seen.iter().map(|(_, b)| b.clone()).collect();
     assert_eq!(
         bearers,
@@ -117,7 +119,7 @@ async fn a_run_id_that_cannot_be_a_segment_is_not_asked() {
     for id in ["..", ".", "", "a@b", "a b"] {
         assert_eq!(source.account(&run(id)).await, Ok(None), "{id:?}");
     }
-    assert!(stub.lock().unwrap().seen.is_empty());
+    assert!(stub.lock().await.seen.is_empty());
 }
 
 #[tokio::test]
@@ -128,14 +130,14 @@ async fn an_agent_pod_is_not_this_sources() {
         service: "coder".into(),
     };
     assert_eq!(source.account(&agent).await, Ok(None));
-    assert!(stub.lock().unwrap().seen.is_empty());
+    assert!(stub.lock().await.seen.is_empty());
 }
 
 #[tokio::test]
 async fn only_the_two_codes_that_say_no_account_are_no_account() {
     let (source, stub) = start(Duration::from_secs(5)).await;
     for (status, code) in [(404, "run_not_bound"), (422, "account_not_opaque")] {
-        set(&stub, status, &format!(r#"{{"code":"{code}"}}"#));
+        set(&stub, status, &format!(r#"{{"code":"{code}"}}"#)).await;
         assert_eq!(source.account(&run("r")).await, Ok(None), "{status}");
     }
 }
@@ -155,7 +157,7 @@ async fn any_other_404_422_or_400_is_held_so_a_wrong_identity_is_seen() {
         (400, r#"{"code":"account_not_opaque"}"#),
     ];
     for (status, body) in cases {
-        set(&stub, status, body);
+        set(&stub, status, body).await;
         assert_eq!(
             source.account(&run("r")).await,
             Err(AccountUnavailable),
@@ -168,7 +170,7 @@ async fn any_other_404_422_or_400_is_held_so_a_wrong_identity_is_seen() {
 async fn an_answer_time_or_a_person_can_fix_is_unavailable() {
     let (source, stub) = start(Duration::from_secs(5)).await;
     for status in [301, 302, 401, 403, 408, 429, 500, 502, 503] {
-        set(&stub, status, r#"{"accountId":"acct-1"}"#);
+        set(&stub, status, r#"{"accountId":"acct-1"}"#).await;
         assert_eq!(
             source.account(&run("r")).await,
             Err(AccountUnavailable),
@@ -192,7 +194,7 @@ async fn a_body_that_is_not_the_contract_is_unavailable_never_an_account() {
         r#"{"accountId":"has space"}"#,
         long.as_str(),
     ] {
-        set(&stub, 200, body);
+        set(&stub, 200, body).await;
         assert_eq!(
             source.account(&run("r")).await,
             Err(AccountUnavailable),
@@ -205,7 +207,7 @@ async fn a_body_that_is_not_the_contract_is_unavailable_never_an_account() {
 #[tokio::test]
 async fn a_slow_or_absent_broker_is_unavailable() {
     let (source, stub) = start(Duration::from_millis(200)).await;
-    stub.lock().unwrap().delay = Duration::from_secs(2);
+    stub.lock().await.delay = Duration::from_secs(2);
     assert_eq!(source.account(&run("r")).await, Err(AccountUnavailable));
 
     let gone = BrokerAccounts::new(
@@ -228,7 +230,7 @@ async fn the_account_source_conformance_suite_passes() {
         .await
         .unwrap();
     // A run the broker does not know, and an agent pod, which the broker never asks about.
-    set(&stub, 404, r#"{"code":"run_not_bound"}"#);
+    set(&stub, 404, r#"{"code":"run_not_bound"}"#).await;
     check_no_account(
         &source,
         &[
@@ -242,7 +244,7 @@ async fn the_account_source_conformance_suite_passes() {
     .await
     .unwrap();
     // The broker is down: an error, never `None` (the meter holds the minute).
-    set(&stub, 500, "");
+    set(&stub, 500, "").await;
     check_unavailable(&source, &[Case::unavailable(run("r1"))])
         .await
         .unwrap();

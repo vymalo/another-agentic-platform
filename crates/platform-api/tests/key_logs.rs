@@ -7,17 +7,19 @@
 mod common;
 
 use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+
+use tokio::sync::watch;
 
 use common::*;
 use tracing_subscriber::fmt::MakeWriter;
 
 #[derive(Clone, Default)]
-struct Capture(Arc<Mutex<Vec<u8>>>);
+struct Capture(Arc<watch::Sender<Vec<u8>>>);
 
 impl Write for Capture {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
+        self.0.send_modify(|c| c.extend_from_slice(buf));
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -35,7 +37,7 @@ impl<'a> MakeWriter<'a> for Capture {
 impl Capture {
     /// The lines that say the keys are (un)available: the request lines say `request` and are not counted.
     fn lines_about_keys(&self) -> Vec<String> {
-        String::from_utf8(self.0.lock().unwrap().clone())
+        String::from_utf8(self.0.borrow().clone())
             .unwrap()
             .lines()
             .filter(|l| l.contains("issuer's keys"))

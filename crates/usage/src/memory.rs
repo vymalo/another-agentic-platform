@@ -1,19 +1,29 @@
 use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError};
+use tokio::sync::watch;
 
 use crate::{
     AccountSource, AccountUnavailable, Fate, Outcome, PodMinuteEvent, PodRef, UsageError, UsageSink,
 };
 
+/// Runs `f` on what a `watch` channel holds, in place, and gives back what it returns. These fakes keep their state in
+/// `watch` channels used as cells because [`UsageSink::outcomes`] and the setters of a test are synchronous: `send_modify`
+/// changes the value from any thread with no receiver and no wait, and no lock of std's is involved.
+#[allow(clippy::expect_used)] // `send_modify` calls its closure exactly once, so `out` is set
+fn with<T, R>(cell: &watch::Sender<T>, f: impl FnOnce(&mut T) -> R) -> R {
+    let mut out = None;
+    cell.send_modify(|value| out = Some(f(value)));
+    out.expect("send_modify runs its closure")
+}
+
 /// The in-memory sink: records what it took, in order. It passes [`crate::testkit`].
 #[derive(Default)]
 pub struct MemoryUsageSink {
-    taken: Mutex<Vec<PodMinuteEvent>>,
-    down: Mutex<bool>,
+    taken: watch::Sender<Vec<PodMinuteEvent>>,
+    down: watch::Sender<bool>,
     /// Outcomes not yet drained by [`UsageSink::outcomes`], and the ids whose outcome is held back.
-    settled: Mutex<Vec<Outcome>>,
-    held: Mutex<Option<Fate>>,
-    unsettled: Mutex<Vec<String>>,
+    settled: watch::Sender<Vec<Outcome>>,
+    held: watch::Sender<Option<Fate>>,
+    unsettled: watch::Sender<Vec<String>>,
 }
 
 impl MemoryUsageSink {
@@ -24,83 +34,59 @@ impl MemoryUsageSink {
 
     /// Everything taken, in the order it was sent (a repeated event appears each time).
     pub fn taken(&self) -> Vec<PodMinuteEvent> {
-        self.taken
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.taken.borrow().clone()
     }
 
     /// Hold every outcome back, as a collector that has not answered yet (or is down): events are taken and
     /// no [`Outcome`] is reported until [`settle`](Self::settle). `fate` is what [`settle`](Self::settle) will say.
     pub fn hold_outcomes(&self, fate: Fate) {
-        *self.held.lock().unwrap_or_else(PoisonError::into_inner) = Some(fate);
+        self.held.send_replace(Some(fate));
     }
 
     /// Report the held events: the first `count` of them (all when `None`) get the held [`Fate`], in the order they
     /// were taken. Returns how many were settled.
     pub fn settle(&self, count: Option<usize>) -> usize {
-        let fate = self
-            .held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .unwrap_or(Fate::Delivered);
-        let mut waiting = self
-            .unsettled
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let n = count.unwrap_or(waiting.len()).min(waiting.len());
-        let mut out = self.settled.lock().unwrap_or_else(PoisonError::into_inner);
-        out.extend(
-            waiting
+        let fate = (*self.held.borrow()).unwrap_or(Fate::Delivered);
+        with(&self.unsettled, |waiting| {
+            let n = count.unwrap_or(waiting.len()).min(waiting.len());
+            let moved: Vec<Outcome> = waiting
                 .drain(..n)
-                .map(|event_id| Outcome { event_id, fate }),
-        );
-        n
+                .map(|event_id| Outcome { event_id, fate })
+                .collect();
+            self.settled.send_modify(|out| out.extend(moved));
+            n
+        })
     }
 
     /// Make the sink refuse every event as [`UsageError::Unavailable`] (or take them again).
     pub fn set_down(&self, down: bool) {
-        *self.down.lock().unwrap_or_else(PoisonError::into_inner) = down;
+        self.down.send_replace(down);
     }
 }
 
 impl UsageSink for MemoryUsageSink {
     async fn send(&self, event: PodMinuteEvent) -> Result<(), UsageError> {
-        if *self.down.lock().unwrap_or_else(PoisonError::into_inner) {
+        if *self.down.borrow() {
             return Err(UsageError::Unavailable);
         }
         event.validate()?;
         let id = event.event_id.clone();
-        self.taken
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(event);
-        let held = self
-            .held
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some();
-        if held {
-            self.unsettled
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(id);
+        self.taken.send_modify(|taken| taken.push(event));
+        if self.held.borrow().is_some() {
+            self.unsettled.send_modify(|waiting| waiting.push(id));
         } else {
-            self.settled
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(Outcome {
+            self.settled.send_modify(|settled| {
+                settled.push(Outcome {
                     event_id: id,
                     fate: Fate::Delivered,
                 });
+            });
         }
         Ok(())
     }
 
     fn outcomes(&self) -> Option<Vec<Outcome>> {
-        Some(std::mem::take(
-            &mut *self.settled.lock().unwrap_or_else(PoisonError::into_inner),
-        ))
+        Some(self.settled.send_replace(Vec::new()))
     }
 }
 
@@ -115,7 +101,7 @@ struct Accounts {
 /// A fake [`AccountSource`]: the accounts a test sets, and a switch that makes it unavailable.
 #[derive(Default)]
 pub struct MemoryAccounts {
-    inner: Mutex<Accounts>,
+    inner: watch::Sender<Accounts>,
 }
 
 impl MemoryAccounts {
@@ -154,7 +140,7 @@ impl MemoryAccounts {
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut Accounts) -> T) -> T {
-        f(&mut self.inner.lock().unwrap_or_else(PoisonError::into_inner))
+        with(&self.inner, f)
     }
 }
 
@@ -184,9 +170,9 @@ impl AccountSource for MemoryAccounts {
 /// writer. Switches make it unavailable, forbidden, or too small.
 #[derive(Default)]
 pub struct MemoryTombstones {
-    inner: std::sync::Arc<Mutex<Tombstones>>,
+    inner: std::sync::Arc<watch::Sender<Tombstones>>,
     /// The version of each namespace this handle read or wrote last.
-    read: Mutex<BTreeMap<String, u64>>,
+    read: watch::Sender<BTreeMap<String, u64>>,
 }
 
 #[derive(Default)]
@@ -216,7 +202,7 @@ impl MemoryTombstones {
     pub fn another(&self) -> Self {
         Self {
             inner: self.inner.clone(),
-            read: Mutex::new(BTreeMap::new()),
+            read: watch::Sender::new(BTreeMap::new()),
         }
     }
 
@@ -287,7 +273,7 @@ impl MemoryTombstones {
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut Tombstones) -> T) -> T {
-        f(&mut self.inner.lock().unwrap_or_else(PoisonError::into_inner))
+        with(&self.inner, f)
     }
 }
 
@@ -323,10 +309,11 @@ impl crate::TombstoneStore for MemoryTombstones {
             }
             Ok((out, seen))
         })?;
-        let mut read = self.read.lock().unwrap_or_else(PoisonError::into_inner);
-        for (ns, v) in seen {
-            read.insert(ns, v);
-        }
+        self.read.send_modify(|read| {
+            for (ns, v) in seen {
+                read.insert(ns, v);
+            }
+        });
         Ok(crate::Loaded {
             tombstones: out,
             ..crate::Loaded::default()
@@ -338,13 +325,7 @@ impl crate::TombstoneStore for MemoryTombstones {
         namespace: &str,
         set: &[crate::Tombstone],
     ) -> Result<(), crate::TombstoneError> {
-        let known = self
-            .read
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(namespace)
-            .copied()
-            .unwrap_or(0);
+        let known = self.read.borrow().get(namespace).copied().unwrap_or(0);
         let version = self.with(|t| {
             t.saves += 1;
             if t.down || t.down_in.contains(namespace) {
@@ -374,9 +355,7 @@ impl crate::TombstoneStore for MemoryTombstones {
             Ok(current + 1)
         })?;
         self.read
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(namespace.to_owned(), version);
+            .send_modify(|read| _ = read.insert(namespace.to_owned(), version));
         Ok(())
     }
 }

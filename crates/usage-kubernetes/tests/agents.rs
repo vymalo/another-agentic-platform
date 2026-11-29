@@ -4,7 +4,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+
+use tokio::sync::Mutex;
 
 use aap_usage::{AccountSource, AccountUnavailable, PodRef};
 use aap_usage_kubernetes::AgentAccounts;
@@ -37,7 +39,7 @@ fn source(answer: (u16, Value)) -> (AgentAccounts, Shared) {
             let state = shared.clone();
             async move {
                 let (code, body) = {
-                    let mut s = state.lock().unwrap();
+                    let mut s = state.lock().await;
                     s.seen.push((
                         req.method().as_str().to_owned(),
                         req.uri().path().to_owned(),
@@ -112,7 +114,7 @@ async fn an_account_on_the_service_is_the_answer() {
         Ok(Some("acct-1".to_owned()))
     );
     assert_eq!(
-        state.lock().unwrap().seen,
+        state.lock().await.seen,
         vec![("GET".to_owned(), PATH.to_owned())]
     );
 }
@@ -175,5 +177,5 @@ async fn a_run_pod_is_not_asked() {
         run: "r1".into(),
     };
     assert_eq!(accounts.account(&run).await, Ok(None));
-    assert!(state.lock().unwrap().seen.is_empty());
+    assert!(state.lock().await.seen.is_empty());
 }

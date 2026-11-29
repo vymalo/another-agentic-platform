@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use aap_api::AgentService;
@@ -21,6 +21,7 @@ use aap_ports::{
 use kube::{Api, Client, ResourceExt};
 use tokio::sync::{mpsc, watch};
 
+use crate::cell::Cell;
 use crate::sleep::{Decision, IdleState, SleepPolicy, decide};
 use crate::wake::Mark;
 
@@ -82,9 +83,9 @@ pub(crate) enum Claim {
 /// that is `status.sleep` of the object, written by the reconcile and read back after a restart (P3a-1).
 #[derive(Debug, Default)]
 pub struct Sleepers {
-    inner: Mutex<Inner>,
+    inner: Cell<Inner>,
     /// Where the loop says "reconcile this one now" (set by the operator when it runs).
-    nudge: Mutex<Option<mpsc::UnboundedSender<RuntimeId>>>,
+    nudge: Cell<Option<mpsc::UnboundedSender<RuntimeId>>>,
 }
 
 #[derive(Debug, Default)]
@@ -103,13 +104,13 @@ fn key(id: &RuntimeId) -> String {
 
 impl Sleepers {
     fn with<T>(&self, f: impl FnOnce(&mut Inner) -> T) -> T {
-        f(&mut self.inner.lock().unwrap_or_else(PoisonError::into_inner))
+        self.inner.with(f)
     }
 
     /// The channel on which the loop asks for a pass of the reconciler. One reader: the operator's.
     pub(crate) fn nudges(&self) -> mpsc::UnboundedReceiver<RuntimeId> {
         let (tx, rx) = mpsc::unbounded_channel();
-        *self.nudge.lock().unwrap_or_else(PoisonError::into_inner) = Some(tx);
+        self.nudge.with(|nudge| *nudge = Some(tx));
         rx
     }
 
@@ -234,10 +235,12 @@ impl Sleepers {
             i.idle.remove(&key(id));
             i.marks.insert(key(id), (mark, false));
         });
-        if let Some(tx) = &*self.nudge.lock().unwrap_or_else(PoisonError::into_inner) {
-            // A reader that has stopped is the operator stopping.
-            let _ = tx.send(id.clone());
-        }
+        self.nudge.with(|nudge| {
+            if let Some(tx) = nudge {
+                // A reader that has stopped is the operator stopping.
+                let _ = tx.send(id.clone());
+            }
+        });
     }
 
     /// The agent is awake again (or never slept): drop the proposal, so the next pass does not put it back.
@@ -812,7 +815,7 @@ mod tests {
     #[tokio::test]
     async fn a_declared_probe_is_what_the_loop_asks() {
         #[derive(Clone, Default)]
-        struct Recording(Arc<std::sync::Mutex<Vec<ActivityProbe>>>);
+        struct Recording(Arc<tokio::sync::Mutex<Vec<ActivityProbe>>>);
         impl ActivitySource for Recording {
             async fn poll(&self, _id: &RuntimeId) -> Result<Activity, ActivityError> {
                 Ok(Activity::IDLE)
@@ -822,7 +825,7 @@ mod tests {
                 _id: &RuntimeId,
                 probe: ActivityProbe,
             ) -> Result<Activity, ActivityError> {
-                self.0.lock().unwrap().push(probe);
+                self.0.lock().await.push(probe);
                 Ok(Activity::IDLE)
             }
         }
@@ -839,7 +842,7 @@ mod tests {
             false,
         );
         let _ = step(&activity, &Sleepers::default(), &declared, 1_000, MAX_AGE).await;
-        let probes = source.0.lock().unwrap().clone();
+        let probes = source.0.lock().await.clone();
         assert!(!probes.is_empty(), "the declared probe was asked");
         assert_eq!(probes[0].port, 8081);
         assert_eq!(probes[0].path, "/internal/activity");
@@ -851,7 +854,7 @@ mod tests {
         let plain = service(sleepy(), false);
         let _ = step(&activity, &Sleepers::default(), &plain, 1_000, MAX_AGE).await;
         assert!(
-            source.0.lock().unwrap().is_empty(),
+            source.0.lock().await.is_empty(),
             "no probe declared, no poll_at"
         );
     }

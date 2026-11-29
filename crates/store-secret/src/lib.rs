@@ -17,7 +17,7 @@
 #![warn(missing_docs)]
 
 use std::collections::BTreeSet;
-use std::sync::{Mutex, PoisonError};
+use tokio::sync::Mutex;
 
 use aap_ports::{
     ReleaseOutcome, StoreCapabilities, StoreError, StoreId, StoreKind, StoreProvisioner, StoreSpec,
@@ -36,11 +36,6 @@ impl SecretStore {
     pub fn new() -> Self {
         Self::default()
     }
-
-    fn known(&self) -> std::sync::MutexGuard<'_, BTreeSet<StoreId>> {
-        // A poisoned set is still a set of ids.
-        self.known.lock().unwrap_or_else(PoisonError::into_inner)
-    }
 }
 
 impl StoreProvisioner for SecretStore {
@@ -52,7 +47,7 @@ impl StoreProvisioner for SecretStore {
         spec.check()?;
         match &spec.kind {
             StoreKind::Secret(reference) => {
-                self.known().insert(id.clone());
+                self.known.lock().await.insert(id.clone());
                 Ok(StoreStatus {
                     state: StoreState::SecretReferenced,
                     connection: reference.clone(),
@@ -67,7 +62,7 @@ impl StoreProvisioner for SecretStore {
     async fn release(&self, id: &StoreId) -> Result<ReleaseOutcome, StoreError> {
         // A Secret someone else owns holds no data of ours: nothing is retained and nothing deleted,
         // whatever the deletion policy says.
-        let existed = self.known().remove(id);
+        let existed = self.known.lock().await.remove(id);
         Ok(ReleaseOutcome {
             existed,
             retained: false,

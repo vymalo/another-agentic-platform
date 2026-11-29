@@ -3,8 +3,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
+
+use tokio::sync::Mutex;
 
 use aap_activity_http::{HttpActivity, MAX_BODY, Token};
 use aap_ports::testkit::ActivityUnderTest;
@@ -28,7 +30,7 @@ async fn serve(
     Path((scope, name)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> (StatusCode, String) {
-    let mut s = s.lock().unwrap();
+    let mut s = s.lock().await;
     s.bearers.push(
         headers
             .get("authorization")
@@ -69,8 +71,8 @@ async fn start(token: Option<&str>, timeout: Duration) -> Harness {
 }
 
 impl Harness {
-    fn answer(&self, id: &RuntimeId, code: u16, body: &str) {
-        self.stub.lock().unwrap().answers.insert(
+    async fn answer(&self, id: &RuntimeId, code: u16, body: &str) {
+        self.stub.lock().await.answers.insert(
             format!("{}/{}", id.scope(), id.name()),
             (code, body.to_owned()),
         );
@@ -95,13 +97,13 @@ impl ActivityUnderTest for Harness {
             body.push_str(&format!(",\"nextDueAt\":\"{}\"", rfc3339(at)));
         }
         body.push('}');
-        self.answer(id, 200, &body);
+        self.answer(id, 200, &body).await;
     }
 
     async fn break_source(&self, id: &RuntimeId) {
         self.stub
             .lock()
-            .unwrap()
+            .await
             .answers
             .remove(&format!("{}/{}", id.scope(), id.name()));
     }
@@ -139,34 +141,34 @@ mod conformance {
 #[tokio::test]
 async fn the_bearer_is_sent_and_no_token_means_no_header() {
     let h = start(Some("secret-value"), Duration::from_secs(5)).await;
-    h.answer(&id(), 200, r#"{"busy":1}"#);
+    h.answer(&id(), 200, r#"{"busy":1}"#).await;
     h.source.poll(&id()).await.unwrap();
     let h2 = start(None, Duration::from_secs(5)).await;
-    h2.answer(&id(), 200, r#"{"busy":0}"#);
+    h2.answer(&id(), 200, r#"{"busy":0}"#).await;
     h2.source.poll(&id()).await.unwrap();
     assert_eq!(
-        h.stub.lock().unwrap().bearers,
+        h.stub.lock().await.bearers,
         vec![Some("Bearer secret-value".to_owned())]
     );
-    assert_eq!(h2.stub.lock().unwrap().bearers, vec![None]);
+    assert_eq!(h2.stub.lock().await.bearers, vec![None]);
 }
 
 /// ANR-1192: the bearer is asked at each poll, so a rotated token is sent without a restart.
 #[tokio::test]
 async fn a_token_source_is_asked_at_each_poll() {
     let h = start(Some("first"), Duration::from_secs(5)).await;
-    let now = Arc::new(Mutex::new("first".to_owned()));
+    let now = Arc::new(tokio::sync::watch::Sender::new("first".to_owned()));
     let asked = Arc::clone(&now);
     let source = h
         .source
         .clone()
-        .with_token_source(move || Some(Token::new(&asked.lock().unwrap()).unwrap()));
-    h.answer(&id(), 200, r#"{"busy":1}"#);
+        .with_token_source(move || Some(Token::new(&asked.borrow()).unwrap()));
+    h.answer(&id(), 200, r#"{"busy":1}"#).await;
     source.poll(&id()).await.unwrap();
-    *now.lock().unwrap() = "second".to_owned();
+    now.send_replace("second".to_owned());
     source.poll(&id()).await.unwrap();
     assert_eq!(
-        h.stub.lock().unwrap().bearers,
+        h.stub.lock().await.bearers,
         vec![
             Some("Bearer first".to_owned()),
             Some("Bearer second".to_owned())
@@ -190,7 +192,7 @@ fn assert_says_no_url_and_no_token(err: &ActivityError, token: &str) {
 async fn a_401_and_a_403_are_refused_with_their_status() {
     let h = start(Some("secret-value"), Duration::from_secs(5)).await;
     for code in [401, 403] {
-        h.answer(&id(), code, r#"{"busy":0}"#);
+        h.answer(&id(), code, r#"{"busy":0}"#).await;
         let err = h.source.poll(&id()).await.unwrap_err();
         assert!(
             matches!(err, ActivityError::Refused { status } if status == code),
@@ -209,7 +211,7 @@ async fn another_status_is_unavailable_by_cause_and_never_idle() {
         (404, UnavailableCause::Other),
         (302, UnavailableCause::Other),
     ] {
-        h.answer(&id(), code, r#"{"busy":0}"#);
+        h.answer(&id(), code, r#"{"busy":0}"#).await;
         let err = h.source.poll(&id()).await.unwrap_err();
         assert!(
             matches!(err, ActivityError::Unavailable { cause, .. } if cause == wanted),
@@ -234,7 +236,7 @@ async fn a_malformed_answer_is_invalid() {
         r#"{"busy":0,"nextDueAt":12}"#,
         r#"{"busy":0,"nextDueAt":"soon"}"#,
     ] {
-        h.answer(&id(), 200, body);
+        h.answer(&id(), 200, body).await;
         assert!(
             matches!(h.source.poll(&id()).await, Err(ActivityError::Invalid(_))),
             "{body}"
@@ -245,7 +247,7 @@ async fn a_malformed_answer_is_invalid() {
 #[tokio::test]
 async fn a_null_or_absent_schedule_is_none_and_a_fraction_and_an_offset_are_read() {
     let h = start(None, Duration::from_secs(5)).await;
-    h.answer(&id(), 200, r#"{"busy":3,"nextDueAt":null}"#);
+    h.answer(&id(), 200, r#"{"busy":3,"nextDueAt":null}"#).await;
     assert_eq!(
         h.source.poll(&id()).await.unwrap(),
         Activity {
@@ -257,7 +259,8 @@ async fn a_null_or_absent_schedule_is_none_and_a_fraction_and_an_offset_are_read
         &id(),
         200,
         r#"{"busy":0,"nextDueAt":"2026-11-26T02:00:00.5+01:00","extra":true}"#,
-    );
+    )
+    .await;
     assert_eq!(
         h.source.poll(&id()).await.unwrap(),
         Activity {
@@ -274,7 +277,8 @@ async fn an_answer_that_is_too_long_is_refused() {
         &id(),
         200,
         &format!(r#"{{"busy":0,"pad":"{}"}}"#, "x".repeat(MAX_BODY)),
-    );
+    )
+    .await;
     assert!(matches!(
         h.source.poll(&id()).await,
         Err(ActivityError::Invalid(_))

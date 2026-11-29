@@ -15,8 +15,6 @@
 //! * The document is checked in as `docs/api/platform-api-v1.openapi.json` and held equal to this function's output by a test;
 //!   `api openapi` prints it.
 
-use std::sync::OnceLock;
-
 use aap_api::permission;
 use serde_json::{Map, Value, json};
 
@@ -1401,6 +1399,10 @@ pub fn pretty() -> String {
 
 /// The bytes `GET /v1/openapi.json` answers: the same document, compact.
 pub(crate) fn served() -> &'static [u8] {
-    static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
-    BYTES.get_or_init(|| serde_json::to_vec(&canonical(&document())).unwrap_or_default())
+    // Built on first use: `set` keeps the first value, and a request that raced it drops its own copy.
+    static BYTES: tokio::sync::OnceCell<Vec<u8>> = tokio::sync::OnceCell::const_new();
+    if BYTES.get().is_none() {
+        let _ = BYTES.set(serde_json::to_vec(&canonical(&document())).unwrap_or_default());
+    }
+    BYTES.get().map_or(&[], Vec::as_slice)
 }

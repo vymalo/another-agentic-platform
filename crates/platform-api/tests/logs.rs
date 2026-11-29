@@ -8,18 +8,20 @@
 mod common;
 
 use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+
+use tokio::sync::watch;
 
 use common::*;
 use serde_json::json;
 use tracing_subscriber::fmt::MakeWriter;
 
 #[derive(Clone, Default)]
-struct Capture(Arc<Mutex<Vec<u8>>>);
+struct Capture(Arc<watch::Sender<Vec<u8>>>);
 
 impl Write for Capture {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
+        self.0.send_modify(|c| c.extend_from_slice(buf));
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -198,7 +200,7 @@ async fn nothing_the_api_logs_holds_a_token_a_body_a_path_or_a_secret_key() {
         503
     );
 
-    let log = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
+    let log = String::from_utf8(capture.0.borrow().clone()).unwrap();
 
     // The log is not empty, and says what it should.
     assert!(log.contains("route=/v1/agents/{name}"), "{log}");

@@ -1,9 +1,9 @@
 //! `MemoryActivity`: an [`ActivitySource`] that answers what a test scripted.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use super::lock;
+use super::Cell;
 use crate::testkit::ActivityUnderTest;
 use crate::{Activity, ActivityError, ActivitySource, RuntimeId, UnavailableCause};
 
@@ -18,7 +18,7 @@ struct State {
 /// Cheap to clone: every clone is a handle on the same script.
 #[derive(Clone, Default)]
 pub struct MemoryActivity {
-    state: Arc<Mutex<State>>,
+    state: Arc<Cell<State>>,
 }
 
 impl MemoryActivity {
@@ -29,33 +29,35 @@ impl MemoryActivity {
 
     /// `id` reports `activity` from now on, and is reachable.
     pub fn set(&self, id: &RuntimeId, activity: Activity) {
-        let mut s = lock(&self.state);
-        s.broken.remove(id);
-        s.answers.insert(id.clone(), activity);
+        self.state.with(|s| {
+            s.broken.remove(id);
+            s.answers.insert(id.clone(), activity);
+        })
     }
 
     /// `id` cannot be reached until the next [`set`](Self::set).
     pub fn break_source(&self, id: &RuntimeId) {
-        lock(&self.state).broken.insert(id.clone(), ());
+        self.state.with(|s| s.broken.insert(id.clone(), ()));
     }
 
     /// The services asked, in order, one entry per call.
     pub fn asked(&self) -> Vec<RuntimeId> {
-        lock(&self.state).asked.clone()
+        self.state.with(|s| s.asked.clone())
     }
 }
 
 impl ActivitySource for MemoryActivity {
     async fn poll(&self, id: &RuntimeId) -> Result<Activity, ActivityError> {
-        let mut s = lock(&self.state);
-        s.asked.push(id.clone());
-        if s.broken.contains_key(id) {
-            return Err(ActivityError::Unavailable {
-                cause: UnavailableCause::Connect,
-                source: "scripted: unreachable".into(),
-            });
-        }
-        Ok(s.answers.get(id).copied().unwrap_or(Activity::IDLE))
+        self.state.with(|s| {
+            s.asked.push(id.clone());
+            if s.broken.contains_key(id) {
+                return Err(ActivityError::Unavailable {
+                    cause: UnavailableCause::Connect,
+                    source: "scripted: unreachable".into(),
+                });
+            }
+            Ok(s.answers.get(id).copied().unwrap_or(Activity::IDLE))
+        })
     }
 }
 

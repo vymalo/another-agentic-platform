@@ -26,7 +26,7 @@
 //!   once every record of it is older than 24 h.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, PoisonError};
+use tokio::sync::Mutex;
 
 use aap_usage::{Loaded, PodKind, Tombstone, TombstoneError, TombstoneStore};
 use k8s_openapi::api::core::v1::ConfigMap;
@@ -148,8 +148,8 @@ impl KubeTombstones {
         Api::namespaced(self.client.clone(), &self.home)
     }
 
-    fn remember(&self, namespace: &str, known: Option<Known>) {
-        let mut map = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+    async fn remember(&self, namespace: &str, known: Option<Known>) {
+        let mut map = self.known.lock().await;
         match known {
             Some(k) => {
                 map.insert(namespace.to_owned(), k);
@@ -160,12 +160,8 @@ impl KubeTombstones {
         }
     }
 
-    fn known(&self, namespace: &str) -> Option<Known> {
-        self.known
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(namespace)
-            .cloned()
+    async fn known(&self, namespace: &str) -> Option<Known> {
+        self.known.lock().await.get(namespace).cloned()
     }
 
     /// Whether the operator made this `ConfigMap`, and the namespace it is about: its labels, a name that says the
@@ -250,27 +246,21 @@ impl TombstoneStore for KubeTombstones {
                     None => {
                         // Not ours: the set of this namespace is empty to us, and it is never written over.
                         out.refused += 1;
-                        self.refused
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .insert(scope.to_owned());
-                        self.remember(scope, None);
+                        self.refused.lock().await.insert(scope.to_owned());
+                        self.remember(scope, None).await;
                         return Ok(out);
                     }
                 },
                 None => {
-                    self.refused
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .remove(scope);
-                    self.remember(scope, None);
+                    self.refused.lock().await.remove(scope);
+                    self.remember(scope, None).await;
                     return Ok(out);
                 }
             }
         };
         for (ns, cm) in found {
             let (mut set, unreadable, known) = Self::read(&cm, &ns);
-            self.remember(&ns, Some(known));
+            self.remember(&ns, Some(known)).await;
             out.tombstones.append(&mut set);
             out.unreadable += unreadable;
         }
@@ -289,19 +279,14 @@ impl TombstoneStore for KubeTombstones {
         if bytes > MAX_BYTES {
             return Err(TombstoneError::TooLarge);
         }
-        if self
-            .refused
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(namespace)
-        {
+        if self.refused.lock().await.contains(namespace) {
             // Somebody else's `ConfigMap` is in the way: no write of ours goes over it.
             return Err(TombstoneError::Forbidden);
         }
         let api = self.api();
         let name = name_for(namespace);
         let keys: BTreeSet<String> = data.keys().cloned().collect();
-        let known = self.known(namespace);
+        let known = self.known(namespace).await;
         let foreign = known
             .as_ref()
             .map(|k| k.foreign.clone())
@@ -342,7 +327,7 @@ impl TombstoneStore for KubeTombstones {
                     ..DeleteParams::default()
                 };
                 api.delete(&name, &dp).await.map_err(|e| map_err(&e))?;
-                self.remember(namespace, None);
+                self.remember(namespace, None).await;
                 return Ok(());
             }
             Some(known) => {
@@ -373,7 +358,8 @@ impl TombstoneStore for KubeTombstones {
                 understood: keys,
                 foreign,
             }),
-        );
+        )
+        .await;
         Ok(())
     }
 }

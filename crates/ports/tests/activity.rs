@@ -3,7 +3,9 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+
+use tokio::sync::Mutex;
 
 use aap_ports::testkit::{self, ActivityUnderTest};
 use aap_ports::{Activity, ActivityError, ActivitySource, RuntimeId, UnavailableCause};
@@ -34,7 +36,7 @@ fn faulty(fault: Fault) -> Faulty {
 
 impl ActivitySource for Faulty {
     async fn poll(&self, id: &RuntimeId) -> Result<Activity, ActivityError> {
-        if self.broken.lock().unwrap().contains(id) {
+        if self.broken.lock().await.contains(id) {
             return if self.fault == Fault::UnreachableIsIdle {
                 Ok(Activity::IDLE)
             } else {
@@ -45,12 +47,12 @@ impl ActivitySource for Faulty {
             };
         }
         if self.fault == Fault::OneAnswerForEveryone {
-            return Ok((*self.last.lock().unwrap()).unwrap_or(Activity::IDLE));
+            return Ok((*self.last.lock().await).unwrap_or(Activity::IDLE));
         }
         let mut got = self
             .answers
             .lock()
-            .unwrap()
+            .await
             .iter()
             .rev()
             .find(|(i, _)| i == id)
@@ -64,13 +66,13 @@ impl ActivitySource for Faulty {
 
 impl ActivityUnderTest for Faulty {
     async fn set(&self, id: &RuntimeId, activity: Activity) {
-        self.broken.lock().unwrap().retain(|i| i != id);
-        *self.last.lock().unwrap() = Some(activity);
-        self.answers.lock().unwrap().push((id.clone(), activity));
+        self.broken.lock().await.retain(|i| i != id);
+        *self.last.lock().await = Some(activity);
+        self.answers.lock().await.push((id.clone(), activity));
     }
 
     async fn break_source(&self, id: &RuntimeId) {
-        self.broken.lock().unwrap().push(id.clone());
+        self.broken.lock().await.push(id.clone());
     }
 }
 

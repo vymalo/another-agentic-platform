@@ -5,11 +5,10 @@
 //! [`ROUTES`](crate::ROUTES) or `unmatched`, the method one of six words or `other`, the status a number, the reason one of
 //! nine words. So the series are bounded, and no token, body, path, name or user id can reach them.
 
-use std::collections::BTreeMap;
-use std::sync::{Mutex, PoisonError};
-
 use aap_ports::{AuthError, ClientAuthError, InvalidCertificate, InvalidToken};
 use axum::http::Method;
+use std::collections::BTreeMap;
+use tokio::sync::watch;
 
 use crate::routes;
 
@@ -35,7 +34,9 @@ fn help(series: &str) -> &'static str {
 /// The counters of the API. Share it in an `Arc`.
 #[derive(Debug, Default)]
 pub struct ApiMetrics {
-    series: Mutex<BTreeMap<(&'static str, String), u64>>,
+    /// A `watch` channel used as a cell: a count is taken from synchronous code and `get` and `render` are synchronous, so
+    /// no async lock can hold it, and `send_modify` changes it in place from any thread with no receiver and no wait.
+    series: watch::Sender<BTreeMap<(&'static str, String), u64>>,
 }
 
 fn labels(pairs: &[(&str, &str)]) -> String {
@@ -115,8 +116,9 @@ impl ApiMetrics {
     }
 
     fn add(&self, series: &'static str, label_pairs: &[(&str, &str)]) {
-        let mut map = self.series.lock().unwrap_or_else(PoisonError::into_inner);
-        *map.entry((series, labels(label_pairs))).or_insert(0) += 1;
+        let key = (series, labels(label_pairs));
+        self.series
+            .send_modify(|map| *map.entry(key).or_insert(0) += 1);
     }
 
     /// Count one request. `template` is the matched path as the router saw it: it is looked up in the table, and anything the
@@ -149,8 +151,9 @@ impl ApiMetrics {
     /// The value of a series, 0 when it was never touched.
     #[must_use]
     pub fn get(&self, series: &'static str, label_pairs: &[(&str, &str)]) -> u64 {
-        let map = self.series.lock().unwrap_or_else(PoisonError::into_inner);
-        map.get(&(series, labels(label_pairs)))
+        self.series
+            .borrow()
+            .get(&(series, labels(label_pairs)))
             .copied()
             .unwrap_or(0)
     }
@@ -159,7 +162,7 @@ impl ApiMetrics {
     #[must_use]
     pub fn render(&self) -> String {
         use std::fmt::Write as _;
-        let map = self.series.lock().unwrap_or_else(PoisonError::into_inner);
+        let map = self.series.borrow();
         let mut out = String::new();
         let mut last = "";
         for ((series, label_text), value) in map.iter() {

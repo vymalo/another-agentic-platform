@@ -645,14 +645,15 @@ fn too_long(lifetime: i64, max: i64) -> bool {
 /// One warning per process, whoever presents a long-lived leaf first: the point is to tell the operator their issuer's lifetime is
 /// longer than the deployment meant, and a warning per handshake would be a flood.
 fn warn_once(lifetime: i64, max: i64) {
-    static WARNED: std::sync::Once = std::sync::Once::new();
-    WARNED.call_once(|| {
+    // `set` succeeds once per process, for whichever caller gets there first.
+    static WARNED: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+    if WARNED.set(()).is_ok() {
         tracing::warn!(
             leaf_lifetime_secs = lifetime,
             max_leaf_lifetime_secs = max,
             "a workload certificate lives longer than workloadListener.maxLeafLifetimeSecs: a revoked one is trusted until it expires when no CRL is configured (ANR-1374)"
         );
-    });
+    }
 }
 
 /// The closed word for a chain-verification failure.

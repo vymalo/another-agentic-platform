@@ -1,11 +1,11 @@
 //! Scriptable fakes of the activator's seams: [`MemoryWaker`], [`MemoryUpstream`] and [`MemoryCards`].
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::lock;
+use super::Cell;
 use crate::testkit::{CardsUnderTest, WakerUnderTest};
 use crate::{
     Card, CardError, CardSource, RefusedReason, Route, RuntimeId, Upstream, UpstreamError,
@@ -54,7 +54,7 @@ struct WakerState {
 /// takes a number from the [`Sequence`], so a test can show a forward came after it.
 #[derive(Clone, Default)]
 pub struct MemoryWaker {
-    state: Arc<Mutex<WakerState>>,
+    state: Arc<Cell<WakerState>>,
     sequence: Sequence,
 }
 
@@ -74,38 +74,36 @@ impl MemoryWaker {
 
     /// What `agent` does from now on.
     pub fn script(&self, agent: &RuntimeId, script: WakeScript) {
-        lock(&self.state).scripts.insert(agent.clone(), script);
+        self.state.with(|s| s.scripts.insert(agent.clone(), script));
     }
 
     /// How many times `wake` was called, for any agent.
     pub fn calls(&self) -> usize {
-        lock(&self.state).calls.len()
+        self.state.with(|s| s.calls.len())
     }
 
     /// How many times `wake` was called for `agent`.
     pub fn calls_for(&self, agent: &RuntimeId) -> usize {
-        lock(&self.state)
-            .calls
-            .iter()
-            .filter(|a| *a == agent)
-            .count()
+        self.state
+            .with(|s| s.calls.iter().filter(|a| *a == agent).count())
     }
 
     /// The sequence number of each completed `Ready` or `TimedOut` answer, in order.
     pub fn completed(&self) -> Vec<u64> {
-        lock(&self.state).completed.clone()
+        self.state.with(|s| s.completed.clone())
     }
 }
 
 impl Waker for MemoryWaker {
     async fn wake(&self, agent: &RuntimeId) -> Result<WakeOutcome, WakeError> {
         let script = {
-            let mut s = lock(&self.state);
-            s.calls.push(agent.clone());
-            s.scripts
-                .get(agent)
-                .copied()
-                .unwrap_or(WakeScript::ReadyAfter(Duration::ZERO))
+            self.state.with(|s| {
+                s.calls.push(agent.clone());
+                s.scripts
+                    .get(agent)
+                    .copied()
+                    .unwrap_or(WakeScript::ReadyAfter(Duration::ZERO))
+            })
         };
         let outcome = match script {
             WakeScript::ReadyAfter(d) => {
@@ -124,7 +122,7 @@ impl Waker for MemoryWaker {
             }
         };
         let n = self.sequence.next();
-        lock(&self.state).completed.push(n);
+        self.state.with(|s| s.completed.push(n));
         Ok(outcome)
     }
 }
@@ -218,7 +216,7 @@ struct UpstreamState {
 /// ([`produced`](Self::produced)), so a test can show a chunk reached the caller before the next one existed.
 #[derive(Clone, Default)]
 pub struct MemoryUpstream {
-    state: Arc<Mutex<UpstreamState>>,
+    state: Arc<Cell<UpstreamState>>,
     sequence: Sequence,
 }
 
@@ -238,32 +236,32 @@ impl MemoryUpstream {
 
     /// Answer `response` from now on.
     pub fn answer(&self, response: Scripted) {
-        lock(&self.state).answer = Some(response);
+        self.state.with(|s| s.answer = Some(response));
     }
 
     /// Fail every call with `Unavailable`.
     pub fn break_upstream(&self) {
-        lock(&self.state).broken = true;
+        self.state.with(|s| s.broken = true);
     }
 
     /// Record every call, then never answer it (not even a head).
     pub fn hang(&self) {
-        lock(&self.state).hung = true;
+        self.state.with(|s| s.hung = true);
     }
 
     /// The requests seen, in order.
     pub fn seen(&self) -> Vec<Forwarded> {
-        lock(&self.state).seen.clone()
+        self.state.with(|s| s.seen.clone())
     }
 
     /// How many requests were forwarded.
     pub fn calls(&self) -> usize {
-        lock(&self.state).seen.len()
+        self.state.with(|s| s.seen.len())
     }
 
     /// The sequence number of each chunk, in the order they were produced.
     pub fn produced(&self) -> Vec<u64> {
-        lock(&self.state).produced.clone()
+        self.state.with(|s| s.produced.clone())
     }
 }
 
@@ -276,27 +274,28 @@ impl Upstream for MemoryUpstream {
     ) -> Result<UpstreamResponse, UpstreamError> {
         let seq = self.sequence.next();
         let (hung, answer) = {
-            let mut s = lock(&self.state);
-            s.seen.push(Forwarded {
-                agent: agent.clone(),
-                route: route.clone(),
-                request,
-                seq,
-            });
-            let answer = if s.broken {
-                Err(UpstreamError::Unavailable(
-                    "scripted: agent unreachable".into(),
-                ))
-            } else {
-                Ok(s.answer.clone().unwrap_or_else(|| {
-                    Scripted::whole(
-                        200,
-                        vec![("content-type".into(), "text/plain".into())],
-                        b"ok",
-                    )
-                }))
-            };
-            (s.hung, answer)
+            self.state.with(|s| {
+                s.seen.push(Forwarded {
+                    agent: agent.clone(),
+                    route: route.clone(),
+                    request,
+                    seq,
+                });
+                let answer = if s.broken {
+                    Err(UpstreamError::Unavailable(
+                        "scripted: agent unreachable".into(),
+                    ))
+                } else {
+                    Ok(s.answer.clone().unwrap_or_else(|| {
+                        Scripted::whole(
+                            200,
+                            vec![("content-type".into(), "text/plain".into())],
+                            b"ok",
+                        )
+                    }))
+                };
+                (s.hung, answer)
+            })
         };
         if hung {
             return std::future::pending().await;
@@ -310,7 +309,7 @@ impl Upstream for MemoryUpstream {
                 loop {
                     match steps.next()? {
                         Step::Chunk(c) => {
-                            lock(&state).produced.push(sequence.next());
+                            state.with(|s| s.produced.push(sequence.next()));
                             return Some((Ok(c), (steps, state, sequence)));
                         }
                         Step::Wait(d) => tokio::time::sleep(d).await,
@@ -341,7 +340,7 @@ struct CardsState {
 /// A scripted [`CardSource`]: an agent with no card is `None`.
 #[derive(Clone, Default)]
 pub struct MemoryCards {
-    state: Arc<Mutex<CardsState>>,
+    state: Arc<Cell<CardsState>>,
 }
 
 impl MemoryCards {
@@ -352,33 +351,34 @@ impl MemoryCards {
 
     /// `agent` serves `card` from now on.
     pub fn put(&self, agent: &RuntimeId, card: Card) {
-        lock(&self.state).cards.insert(agent.clone(), card);
+        self.state.with(|s| s.cards.insert(agent.clone(), card));
     }
 
     /// Fail every call with `Unavailable` until [`mend`](Self::mend).
     pub fn break_source(&self) {
-        lock(&self.state).broken = true;
+        self.state.with(|s| s.broken = true);
     }
 
     /// Undo [`break_source`](Self::break_source).
     pub fn mend(&self) {
-        lock(&self.state).broken = false;
+        self.state.with(|s| s.broken = false);
     }
 
     /// How many times a card was asked for.
     pub fn asked(&self) -> usize {
-        lock(&self.state).asked
+        self.state.with(|s| s.asked)
     }
 }
 
 impl CardSource for MemoryCards {
     async fn card(&self, agent: &RuntimeId) -> Result<Option<Card>, CardError> {
-        let mut s = lock(&self.state);
-        s.asked += 1;
-        if s.broken {
-            return Err(CardError::Unavailable("scripted: unreadable".into()));
-        }
-        Ok(s.cards.get(agent).cloned())
+        self.state.with(|s| {
+            s.asked += 1;
+            if s.broken {
+                return Err(CardError::Unavailable("scripted: unreadable".into()));
+            }
+            Ok(s.cards.get(agent).cloned())
+        })
     }
 }
 

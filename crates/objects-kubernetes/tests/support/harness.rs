@@ -8,7 +8,7 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider};
@@ -72,12 +72,8 @@ pub struct Harness {
     namespace: String,
     /// The same objects, on a transport that fails.
     off: Option<KubernetesObjects>,
-    offers: Arc<Mutex<BTreeMap<String, Es>>>,
-    secrets: Arc<Mutex<BTreeMap<String, BTreeMap<String, String>>>>,
-}
-
-fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
+    offers: Arc<super::Cell<BTreeMap<String, Es>>>,
+    secrets: Arc<super::Cell<BTreeMap<String, BTreeMap<String, String>>>>,
 }
 
 impl Harness {
@@ -154,7 +150,7 @@ impl Harness {
 
     async fn make_external_secret(&self, es: &str) {
         let body = {
-            let offers = held(&self.offers);
+            self.offers.with(|offers| {
             let state = &offers[es];
             let mut metadata = json!({ "name": es });
             if state.labelled {
@@ -176,6 +172,7 @@ impl Harness {
                 spec["dataFrom"] = json!([{ "extract": { "key": "aap/test" } }]);
             }
             json!({ "apiVersion": "external-secrets.io/v1", "kind": "ExternalSecret", "metadata": metadata, "spec": spec })
+            })
         };
         self.apply_as(HARNESS, true, &external_secrets(), es, body)
             .await;
@@ -184,17 +181,18 @@ impl Harness {
     /// The ExternalSecret that holds what `secret` is asked to have: the one named `es`, unless that one makes
     /// another Secret (the cases name an ExternalSecret and a Secret independently).
     fn external_secret_for(&self, es: &str, secret: &str) -> String {
-        let mut offers = held(&self.offers);
-        let mut name = es.to_owned();
-        while offers.get(&name).is_some_and(|e| e.secret != secret) {
-            name = format!("{name}-{secret}");
-        }
-        offers.entry(name.clone()).or_insert_with(|| Es {
-            secret: secret.to_owned(),
-            labelled: true,
-            ..Es::default()
-        });
-        name
+        self.offers.with(|offers| {
+            let mut name = es.to_owned();
+            while offers.get(&name).is_some_and(|e| e.secret != secret) {
+                name = format!("{name}-{secret}");
+            }
+            offers.entry(name.clone()).or_insert_with(|| Es {
+                secret: secret.to_owned(),
+                labelled: true,
+                ..Es::default()
+            });
+            name
+        })
     }
 }
 
@@ -349,37 +347,41 @@ impl ObjectsUnderTest for Harness {
 
     async fn offer(&self, secret: &str, key: &str, external_secret: &str) {
         let es = self.external_secret_for(external_secret, secret);
-        held(&self.offers)
-            .get_mut(&es)
-            .expect("just made")
-            .keys
-            .insert(key.to_owned());
+        self.offers.with(|s| {
+            s.get_mut(&es)
+                .expect("just made")
+                .keys
+                .insert(key.to_owned())
+        });
         self.make_external_secret(&es).await;
     }
 
     async fn offer_any_key(&self, secret: &str, external_secret: &str) {
         let es = self.external_secret_for(external_secret, secret);
-        held(&self.offers).get_mut(&es).expect("just made").any = true;
+        self.offers
+            .with(|s| s.get_mut(&es).expect("just made").any = true);
         self.make_external_secret(&es).await;
     }
 
     async fn decline(&self, secret: &str, key: &str, external_secret: &str) {
         let es = self.external_secret_for(external_secret, secret);
         {
-            let mut offers = held(&self.offers);
-            let state = offers.get_mut(&es).expect("just made");
-            state.labelled = false;
-            state.keys.insert(key.to_owned());
+            self.offers.with(|offers| {
+                let state = offers.get_mut(&es).expect("just made");
+                state.labelled = false;
+                state.keys.insert(key.to_owned());
+            })
         }
         self.make_external_secret(&es).await;
     }
 
     async fn plant_secret_value(&self, secret: &str, key: &str, value: &str) {
         let string_data = {
-            let mut secrets = held(&self.secrets);
-            let keys = secrets.entry(secret.to_owned()).or_default();
-            keys.insert(key.to_owned(), value.to_owned());
-            keys.clone()
+            self.secrets.with(|secrets| {
+                let keys = secrets.entry(secret.to_owned()).or_default();
+                keys.insert(key.to_owned(), value.to_owned());
+                keys.clone()
+            })
         };
         let body = json!({
             "apiVersion": "v1", "kind": "Secret", "metadata": { "name": secret },

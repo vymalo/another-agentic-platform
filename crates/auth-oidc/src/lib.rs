@@ -56,7 +56,7 @@ mod keys;
 #[cfg(feature = "testkit")]
 pub mod testkit;
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use aap_ports::{AuthError, Authenticator, InvalidToken, Principal};
@@ -103,8 +103,8 @@ impl KeysUnavailable {
     }
 }
 
-/// The copy of the keys, and what is known about fetching them. Behind a lock that is held to read or to
-/// change this and for nothing else: never across a request to the issuer.
+/// The copy of the keys, and what is known about fetching them. Held to read or to change this and for nothing else:
+/// never across a request to the issuer.
 #[derive(Default)]
 struct State {
     /// The keys of the last successful fetch, and when it started.
@@ -138,13 +138,22 @@ impl State {
     }
 }
 
+/// What `current` does after looking at the state.
+enum Step {
+    Use(Arc<KeySet>),
+    Refuse(KeysUnavailable),
+    Wait(watch::Receiver<()>),
+}
+
 struct Inner {
     issuer: String,
     audiences: Vec<String>,
     roles_claim: String,
     tuning: Tuning,
     fetcher: Fetcher,
-    state: Mutex<State>,
+    /// A `watch` channel used as a cell, through [`Inner::with_state`]: the state is changed from `Flight`'s `Drop`, which
+    /// cannot await a lock, so it is not behind an async one.
+    state: watch::Sender<State>,
 }
 
 /// A running fetch, from inside the task that does it. However the task ends (it finished, it panicked, the
@@ -233,7 +242,7 @@ impl OidcAuthenticator {
                 roles_claim: config.roles_claim,
                 tuning,
                 fetcher: Fetcher::new(http, source),
-                state: Mutex::new(State::default()),
+                state: watch::Sender::new(State::default()),
             }),
         })
     }
@@ -254,9 +263,13 @@ impl OidcAuthenticator {
 }
 
 impl Inner {
-    fn state(&self) -> MutexGuard<'_, State> {
-        // Nothing here panics with the lock held; a poisoned lock still holds a state that was valid.
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Runs `f` on the state in place and gives back what it returns. Holds the state for `f` and for nothing else:
+    /// never across a request to the issuer, and never across an await.
+    #[allow(clippy::expect_used)] // `send_modify` calls its closure exactly once, so `out` is set
+    fn with_state<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
+        let mut out = None;
+        self.state.send_modify(|state| out = Some(f(state)));
+        out.expect("send_modify runs its closure")
     }
 
     /// Asks the issuer for its keys. Holds no lock: the state is touched after, by [`record`](Self::record).
@@ -278,8 +291,7 @@ impl Inner {
 
     /// Records what came of the fetch that started at `started`, and ends it.
     fn record(&self, started: Instant, outcome: Result<Parsed, FetchFailure>) {
-        let (recovered, failed) = {
-            let mut state = self.state();
+        let (recovered, failed) = self.with_state(|state| {
             state.in_flight = None;
             match outcome {
                 Ok(parsed) => {
@@ -293,7 +305,7 @@ impl Inner {
                     (false, Some((cause, first)))
                 }
             }
-        };
+        });
         if recovered {
             tracing::info!("the token issuer's keys can be fetched again");
         }
@@ -310,13 +322,13 @@ impl Inner {
 
     /// Starts a fetch of the keys on a task of its own, and gives what to wait on for it to be over. **A fetch
     /// belongs to nobody who waits for it**: a request that is dropped while it waits leaves it running, and the
-    /// keys it brings are recorded all the same. Called with the lock held, and not to be called while a fetch is
+    /// keys it brings are recorded all the same. Called inside `with_state`, and not to be called while a fetch is
     /// running (`state.running()`).
     fn start_fetch(self: &Arc<Self>, state: &mut State) -> watch::Receiver<()> {
         let started = Instant::now();
         let (done, wait) = watch::channel(());
         let inner = Arc::clone(self);
-        // The task cannot record before this returns: `record` takes the lock the caller holds.
+        // The task cannot record before this returns: `record` takes the state the caller holds.
         tokio::spawn(async move {
             let mut flight = Flight {
                 inner,
@@ -357,32 +369,35 @@ impl Inner {
     /// - With no copy, or one past its grace, the request waits for the fetch that is running (it starts one
     ///   unless the last failed just now) and fails closed if there is still nothing to verify with.
     async fn current(self: &Arc<Self>) -> Result<Arc<KeySet>, KeysUnavailable> {
-        let wait = {
-            let mut state = self.state();
+        let step = self.with_state(|state| {
             if let Some((keys, at)) = &state.keys {
                 let age = at.elapsed();
                 if age < self.tuning.refresh_interval {
-                    return Ok(Arc::clone(keys));
+                    return Step::Use(Arc::clone(keys));
                 }
                 if age <= self.tuning.refresh_interval + self.tuning.stale_grace {
                     let keys = Arc::clone(keys);
                     if state.running().is_none() && !state.backing_off(self.tuning.retry_interval) {
-                        self.start_fetch(&mut state);
+                        self.start_fetch(state);
                     }
-                    return Ok(keys);
+                    return Step::Use(keys);
                 }
             }
             match state.running() {
-                Some(wait) => wait,
+                Some(wait) => Step::Wait(wait),
                 None if state.backing_off(self.tuning.retry_interval) => {
-                    return Err(Self::unavailable(&state));
+                    Step::Refuse(Self::unavailable(state))
                 }
-                None => self.start_fetch(&mut state),
+                None => Step::Wait(self.start_fetch(state)),
             }
+        });
+        let wait = match step {
+            Step::Use(keys) => return Ok(keys),
+            Step::Refuse(cause) => return Err(cause),
+            Step::Wait(wait) => wait,
         };
         finished(wait).await;
-        let state = self.state();
-        self.usable(&state).ok_or_else(|| Self::unavailable(&state))
+        self.with_state(|state| self.usable(state).ok_or_else(|| Self::unavailable(state)))
     }
 
     /// The keys after a token named a `kid` that `seen` lacks: the fetch that is running, or one of its own
@@ -398,14 +413,13 @@ impl Inner {
         self: &Arc<Self>,
         seen: &Arc<KeySet>,
     ) -> Result<Arc<KeySet>, KeysUnavailable> {
-        let wait = {
-            let mut state = self.state();
+        let step = self.with_state(|state| {
             if let Some((keys, _)) = &state.keys
                 && !Arc::ptr_eq(keys, seen)
             {
-                return Ok(Arc::clone(keys));
+                return Err(Arc::clone(keys));
             }
-            match state.running() {
+            Ok(match state.running() {
                 Some(wait) => Some(wait),
                 None => {
                     let recent = state
@@ -414,19 +428,24 @@ impl Inner {
                     if recent || state.backing_off(self.tuning.retry_interval) {
                         None
                     } else {
-                        Some(self.start_fetch(&mut state))
+                        Some(self.start_fetch(state))
                     }
                 }
-            }
+            })
+        });
+        let wait = match step {
+            Err(newer) => return Ok(newer),
+            Ok(wait) => wait,
         };
         if let Some(wait) = wait {
             finished(wait).await;
         }
-        let state = self.state();
-        if let Some((_, cause)) = state.last_failure {
-            return Err(KeysUnavailable::Unrefreshed(cause));
-        }
-        Ok(self.usable(&state).unwrap_or_else(|| Arc::clone(seen)))
+        self.with_state(|state| {
+            if let Some((_, cause)) = state.last_failure {
+                return Err(KeysUnavailable::Unrefreshed(cause));
+            }
+            Ok(self.usable(state).unwrap_or_else(|| Arc::clone(seen)))
+        })
     }
 
     /// What the library checks: the signature, then `exp` (required, and not past) and `nbf`, both with the

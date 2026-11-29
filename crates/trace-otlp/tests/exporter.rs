@@ -293,15 +293,19 @@ async fn an_empty_batch_is_not_posted() {
 
 mod capture {
     use std::io::Write;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
+
+    use tokio::sync::watch;
     use tracing_subscriber::fmt::MakeWriter;
 
     #[derive(Clone, Default)]
-    pub struct Capture(pub Arc<Mutex<Vec<u8>>>);
+    pub struct Capture(pub Arc<watch::Sender<Vec<u8>>>);
 
     impl Write for Capture {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(buf);
+            self.0.send_modify(|c| {
+                c.extend_from_slice(buf);
+            });
             Ok(buf.len())
         }
         fn flush(&mut self) -> std::io::Result<()> {
@@ -331,7 +335,7 @@ fn the_warning_holds_the_host_and_never_the_url() {
     ))
     .unwrap();
     tracing::subscriber::with_default(subscriber, || exporter.export_failing());
-    let text = String::from_utf8(capture.0.lock().unwrap().clone()).unwrap();
+    let text = String::from_utf8(capture.0.borrow().clone()).unwrap();
     assert!(text.contains("collector-host.test"), "{text}");
     assert!(!text.contains("private-path"), "{text}");
     assert!(!text.contains("4318"), "{text}");

@@ -903,11 +903,11 @@ mod tests {
     }
 
     /// A broker on a local port that knows one account, and the paths it was asked for.
-    async fn stub_broker() -> (url::Url, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    async fn stub_broker() -> (url::Url, std::sync::Arc<tokio::sync::Mutex<Vec<String>>>) {
         use axum::extract::State;
-        type Asked = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+        type Asked = std::sync::Arc<tokio::sync::Mutex<Vec<String>>>;
         async fn answer(State(asked): State<Asked>, uri: axum::http::Uri) -> &'static str {
-            asked.lock().expect("a lock").push(uri.path().to_owned());
+            asked.lock().await.push(uri.path().to_owned());
             r#"{"accountId":"acct-1"}"#
         }
         let asked = Asked::default();
@@ -1008,10 +1008,7 @@ mod tests {
             run: "r1".into(),
         };
         assert_eq!(accounts.account(&run).await, Ok(Some("acct-1".to_owned())));
-        assert_eq!(
-            *asked.lock().expect("a lock"),
-            ["/internal/runs/r1/account"]
-        );
+        assert_eq!(*asked.lock().await, ["/internal/runs/r1/account"]);
     }
 
     /// ANR-1193: a line still queued when the operator stops reaches the collector.

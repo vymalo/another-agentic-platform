@@ -2,11 +2,11 @@
 
 use std::borrow::Cow;
 use std::future::Future;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use crate::attr::{Attr, Controller, Method, RouteTemplate, Step};
 use crate::pipeline::{Shared, Sink};
@@ -192,7 +192,9 @@ struct Cell {
     name: SpanName,
     kind: SpanKind,
     start: u64,
-    data: Mutex<Option<Data>>,
+    /// A `watch` channel used as a cell: `Span::set` and `Drop` are synchronous, so the data cannot sit behind an async
+    /// lock, and `send_modify` and `send_replace` change it in place from any thread with no receiver and no wait.
+    data: watch::Sender<Option<Data>>,
 }
 
 fn now_nanos() -> u64 {
@@ -203,10 +205,11 @@ fn now_nanos() -> u64 {
 
 impl Cell {
     fn with(&self, f: impl FnOnce(&mut Data)) {
-        let mut guard = self.data.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(data) = guard.as_mut() {
-            f(data);
-        }
+        self.data.send_modify(|slot| {
+            if let Some(data) = slot.as_mut() {
+                f(data);
+            }
+        });
     }
 
     fn set(&self, attr: Attr) {
@@ -220,11 +223,7 @@ impl Cell {
     }
 
     fn finish(&self) {
-        let data = self
-            .data
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        let data = self.data.send_replace(None);
         let Some(data) = data else { return };
         let end = now_nanos().max(self.start);
         self.tracer.accept(FinishedSpan {
@@ -289,7 +288,7 @@ impl Span {
                 name,
                 kind,
                 start: now_nanos(),
-                data: Mutex::new(Some(Data {
+                data: watch::Sender::new(Some(Data {
                     attrs: Vec::new(),
                     error: false,
                 })),
@@ -362,7 +361,7 @@ fn current_child(name: SpanName) -> Span {
                 name,
                 kind: SpanKind::Internal,
                 start: now_nanos(),
-                data: Mutex::new(Some(Data {
+                data: watch::Sender::new(Some(Data {
                     attrs: Vec::new(),
                     error: false,
                 })),
@@ -488,7 +487,7 @@ impl Tracer {
             sampler,
             stats: Arc::new(Stats::default()),
             stopping: std::sync::atomic::AtomicBool::new(false),
-            control: Mutex::new(None),
+            control: tokio::sync::Mutex::new(None),
         };
         (Self(Some(Arc::new(shared)), true), memory)
     }
@@ -521,7 +520,7 @@ impl Tracer {
             name,
             kind,
             start: now_nanos(),
-            data: Mutex::new(Some(Data {
+            data: watch::Sender::new(Some(Data {
                 attrs: Vec::new(),
                 error: false,
             })),
