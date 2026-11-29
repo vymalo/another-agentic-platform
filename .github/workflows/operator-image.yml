@@ -173,9 +173,16 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    # ANR-1684: one cheap job decides which of the heavy jobs below run; the logic lives once, in .github/workflows/changes.yml.
+    # It fails open (a workflow or shared build config change turns every area on), and on a push to main it turns everything on so
+    # a merged commit still builds its images and runs its end-to-ends.
+    uses: ./.github/workflows/changes.yml
+
   chart:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.chart == 'true' }}
     name: helm lint, render checks and kubeconform
     runs-on: ubuntu-latest
     env:
@@ -284,7 +291,8 @@ jobs:
 
   dockerfile:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.image == 'true' }}
     name: lint Dockerfile
     runs-on: ubuntu-latest
     steps:
@@ -295,7 +303,8 @@ jobs:
 
   dockerfile-api:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.image == 'true' }}
     name: lint the API's Dockerfile
     runs-on: ubuntu-latest
     steps:
@@ -306,6 +315,10 @@ jobs:
 
   scripts:
     # ANR-1206: kept on the release pull request: it holds the release version check (tools/check-release-version.sh), which is what that pull request needs.
+    needs: changes
+    # ANR-1684: it shellchecks the chart's scripts and the end-to-end scripts as well as the release tooling, so it runs for any of the
+    # three areas (a release-please pull request moves the chart and the manifests, which turns chart and release on).
+    if: ${{ needs.changes.outputs.chart == 'true' || needs.changes.outputs.e2e == 'true' || needs.changes.outputs.release == 'true' }}
     name: shell scripts and the bump
     runs-on: ubuntu-latest
     steps:
@@ -354,6 +367,7 @@ jobs:
         run: cargo metadata --locked --format-version 1 > /dev/null
 
   bump-dry-run:
+    needs: changes
     name: show the tag bump
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && (github.event_name == 'pull_request') }}
@@ -379,7 +393,8 @@ jobs:
 
   image:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.image == 'true' }}
     name: build and smoke-test the image
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -461,7 +476,8 @@ jobs:
 
   api-image:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.image == 'true' }}
     name: build and smoke-test the API image
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -575,9 +591,9 @@ jobs:
 
   operator-coder-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: operator-coder-e2e
-    needs: image
+    needs: [changes, image]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -618,9 +634,9 @@ jobs:
 
   api-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: api-e2e
-    needs: [image, api-image]
+    needs: [changes, image, api-image]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -686,9 +702,9 @@ jobs:
 
   chain-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: chain-e2e
-    needs: [image, api-image]
+    needs: [changes, image, api-image]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -750,9 +766,9 @@ jobs:
 
   run-pods-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: run-pods-e2e
-    needs: image
+    needs: [changes, image]
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -795,9 +811,9 @@ jobs:
 
   meter-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: meter-e2e
-    needs: image
+    needs: [changes, image]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -835,9 +851,9 @@ jobs:
 
   sleep-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: sleep-e2e
-    needs: image
+    needs: [changes, image]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -882,9 +898,9 @@ jobs:
 
   k10-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: k10-e2e
-    needs: image
+    needs: [changes, image]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -930,9 +946,9 @@ jobs:
 
   namespaces-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: namespaces-e2e
-    needs: image
+    needs: [changes, image]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -970,9 +986,9 @@ jobs:
 
   leader-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: leader-e2e
-    needs: image
+    needs: [changes, image]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -1153,3 +1169,19 @@ jobs:
           done
           echo "could not push the bump" >&2
           exit 1
+
+  gate:
+    # ANR-1684: a job skipped by `changes` reports success, so a red step hidden behind a skip would go unnoticed. This job always
+    # runs, fails the workflow when a job that did run failed or was cancelled, and is the one check to require in a branch rule.
+    if: always()
+    needs: [changes, chart, dockerfile, dockerfile-api, scripts, bump-dry-run, image, api-image, operator-coder-e2e, api-e2e, chain-e2e, run-pods-e2e, meter-e2e, sleep-e2e, k10-e2e, namespaces-e2e, leader-e2e, push, bump]
+    runs-on: ubuntu-latest
+    steps:
+      - name: no job that ran failed
+        run: |
+          for result in ${{ join(needs.*.result, ' ') }}; do
+            case "$result" in
+              failure|cancelled) echo "a needed job ended '$result'"; exit 1 ;;
+            esac
+          done
+          echo "every job that ran succeeded; the skipped ones were skipped by 'changes'"
