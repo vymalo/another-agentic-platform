@@ -482,3 +482,84 @@ fn run_without_a_runtime_provider_says_what_to_rebuild_with() {
     assert_eq!(code, Some(1), "{stderr}");
     assert!(stderr.contains("no runtime provider"), "{stderr}");
 }
+
+// ---- ANR-1564: `HOST` and `PORT` fill the registry's listener, and the file's `listen.registry` wins when it says one.
+
+/// A file of its own, and `run --check` on it with the given environment (and no inherited `HOST`/`PORT`).
+fn check_with_env(name: &str, config: &str, env: &[(&str, &str)]) -> (Option<i32>, String, String) {
+    let dir = std::env::temp_dir().join(format!("anr1564-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.yaml");
+    std::fs::write(&path, config).unwrap();
+    let mut command = operator();
+    command
+        .arg("run")
+        .arg("--check")
+        .arg("--config")
+        .arg(&path)
+        .env_remove("HOST")
+        .env_remove("PORT");
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    let out = command.output().expect("runs the operator");
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn host_and_port_fill_the_registry_listener_when_the_file_leaves_it_out() {
+    let (code, stdout, stderr) =
+        check_with_env("fills", MINIMAL, &[("HOST", "0.0.0.0"), ("PORT", "9000")]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("the registry on 0.0.0.0:9000"),
+        "--check does not report the resolved address: {stdout}"
+    );
+}
+
+#[test]
+fn without_them_the_registry_default_stands() {
+    let (code, stdout, stderr) = check_with_env("default", MINIMAL, &[]);
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("the registry on 0.0.0.0:8080"),
+        "--check does not report the default: {stdout}"
+    );
+}
+
+#[test]
+fn a_file_that_names_the_registry_listener_wins_over_the_environment() {
+    let (code, stdout, stderr) = check_with_env(
+        "file-wins",
+        "version: 1\nlisten:\n  registry: 127.0.0.1:7000\n",
+        &[("HOST", "0.0.0.0"), ("PORT", "9000")],
+    );
+    assert_eq!(code, Some(0), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("the registry on 127.0.0.1:7000"),
+        "the file's `listen.registry` did not win: {stdout}"
+    );
+}
+
+#[test]
+fn a_port_that_is_not_a_port_is_refused_with_the_file() {
+    let (code, stdout, stderr) = check_with_env(
+        "refused",
+        MINIMAL,
+        &[("HOST", "0.0.0.0"), ("PORT", "not-a-port")],
+    );
+    assert_eq!(
+        code,
+        Some(78),
+        "a refused file is EX_CONFIG: {stdout}{stderr}"
+    );
+    assert!(
+        stderr.contains("HOST and PORT are set but do not make a listen address"),
+        "the refusal does not name the pair: {stderr}"
+    );
+}

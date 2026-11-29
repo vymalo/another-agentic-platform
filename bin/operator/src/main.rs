@@ -82,7 +82,12 @@ fn real_main(cli: Cli) -> Result<ExitCode> {
                 }
             };
             if args.check {
-                println!("{}: ok", args.config.display());
+                // The resolved registry address, so a deployment can read back what `HOST`/`PORT` did (ANR-1564).
+                println!(
+                    "{}: ok (the registry on {})",
+                    args.config.display(),
+                    settings.listen.registry
+                );
                 return Ok(ExitCode::SUCCESS);
             }
             tracing_subscriber::fmt()

@@ -153,3 +153,7 @@ On 2026-11-27, on a throwaway kind cluster (Kubernetes v1.35.8), the commands of
 - **Leader election.** `leader-e2e` does not prove that two writers never overlap, and it does not prove the budget under a real drain.
 - **The registry token from External Secrets** (`externalSecrets.enabled`). The chart renders it, but no job is written down that installs External Secrets and reads the registry through it.
 - **CloudNativePG.** The job installs one version, 1.31.0-rc1, a preview release that supports Kubernetes 1.35 to 1.37. A production install of it is not covered.
+
+## A randomised listen address
+
+The operator's own listeners come from its file (`listen.health`, `listen.metrics`, `listen.registry`) and the chart renders that file, so a deployment usually sets none of them. **A platform that randomises a port sets `HOST` and `PORT`** (ANR-1564, AD-064 amended): they fill `listen.registry` when the file leaves it out, a `listen.registry` the file writes wins over them, and with both unset the default (`0.0.0.0:8080`) stands. **Both or neither**, and a pair that is not an address is refused with the file (exit 78). Health (8081) and metrics (9090) do **not** follow `PORT`: the kubelet probes the first and a Prometheus scrapes the second at the addresses their keys name. `operator run --check` prints the resolved registry address.

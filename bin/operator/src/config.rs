@@ -85,8 +85,8 @@ pub struct ListenSection {
     /// Where `/metrics` is served.
     #[serde(default = "default_metrics")]
     pub metrics: SocketAddr,
-    /// Where the agent registry is served (only with a token).
-    #[serde(default = "default_registry")]
+    /// Where the agent registry is served (only with a token). `HOST`/`PORT` fill it when the file leaves it out.
+    #[serde(default = "registry")]
     pub registry: SocketAddr,
 }
 
@@ -95,7 +95,9 @@ impl Default for ListenSection {
         Self {
             health: default_health(),
             metrics: default_metrics(),
-            registry: default_registry(),
+            // The env-aware one: an absent `listen` block must take `HOST`/`PORT` too, not only an absent
+            // `listen.registry` key (ANR-1564).
+            registry: registry(),
         }
     }
 }
@@ -110,6 +112,37 @@ fn default_metrics() -> SocketAddr {
 
 fn default_registry() -> SocketAddr {
     SocketAddr::from(([0, 0, 0, 0], 8080))
+}
+
+/// The registry's listener: the file's `listen.registry` when it says one, else `HOST` and `PORT` (ANR-1564, AD-064
+/// amended), else the default. `serde` calls this only when the key is **absent**, which is the precedence the card
+/// asks for: a file that names it — even the default address — wins.
+fn registry() -> SocketAddr {
+    host_and_port()
+        .ok()
+        .flatten()
+        .unwrap_or_else(default_registry)
+}
+
+/// `HOST` and `PORT`, the pair a platform that randomises a listen address sets: **both or neither**, and a pair that
+/// does not make an address is refused at load rather than silently ignored. An IPv6 host is bracketed (`::` becomes
+/// `[::]:8080`). The API's `config.rs` carries the same helper: the two binaries share no crate.
+pub fn host_and_port() -> Result<Option<SocketAddr>, String> {
+    let (Ok(host), Ok(port)) = (std::env::var("HOST"), std::env::var("PORT")) else {
+        return Ok(None);
+    };
+    let (host, port) = (host.trim(), port.trim());
+    if host.is_empty() || port.is_empty() {
+        return Ok(None);
+    }
+    let host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    format!("{host}:{port}").parse().map(Some).map_err(|_| {
+        format!("HOST and PORT are set but do not make a listen address: {host} and {port}")
+    })
 }
 
 /// `watch`: the namespaces.
@@ -682,6 +715,8 @@ impl Config {
                 self.version
             );
         }
+        // A `HOST`/`PORT` pair that does not parse is refused here, so `--check` and the start say so (ANR-1564).
+        host_and_port().map_err(|why| anyhow::anyhow!("{why}"))?;
         check_listeners(&self.listen, self.registry.token.is_some())?;
         let metering = self.metering_settings()?;
 
