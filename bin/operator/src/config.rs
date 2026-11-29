@@ -1336,17 +1336,22 @@ fn is_pinned_image(image: &str) -> bool {
     image
         .split_once("@sha256:")
         .is_some_and(|(reference, hex)| {
-            let tag = reference.rsplit_once(':').map(|(_, tag)| tag);
-            tag.is_some_and(|tag| {
-                !tag.is_empty()
-                    && tag
-                        .chars()
-                        .next()
-                        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
-                    && tag
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
-            }) && hex.len() == 64
+            // Every part of the chart's `^[^[:space:]]+:[A-Za-z0-9_][A-Za-z0-9._-]*@sha256:[0-9a-f]{64}$`, and no part
+            // unchecked: the **reference** too, because a white space in it is an image the chart refuses and the operator
+            // must not accept (found in review — the first spelling looked only at the tag and the digest, and the shared
+            // helper carried the gap to both call sites).
+            let (repository, tag) = reference.rsplit_once(':').unwrap_or(("", ""));
+            !repository.is_empty()
+                && !repository.chars().any(char::is_whitespace)
+                && !tag.is_empty()
+                && tag
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+                && tag
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+                && hex.len() == 64
                 && hex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
         })
 }
@@ -2102,8 +2107,14 @@ mod tests {
             "ghcr.io/x/run-signer:1.0.0",
             "ghcr.io/x/run-signer@sha256:0000000000000000000000000000000000000000000000000000000000000000",
             "ghcr.io/x/run-signer:1.0.0@sha256:abc",
-            // A digest the lowercase rule refuses: upper case is not hex in this spelling (the chart's regex says `[0-9a-f]`).
-            "ghcr.io/x/run-signer:1.0.0@sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            // A digest the lowercase rule refuses: one upper-case character among lower-case hex, which the chart's
+            // `[0-9a-f]` refuses. Written this way and not as a run of capitals, which a secret scanner reads as a
+            // Telegram bot token (a false positive it reported on this very line).
+            "ghcr.io/x/run-signer:1.0.0@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA",
+            // A reference the chart refuses and the first spelling of this check accepted (found in review): white space in
+            // it, and no repository before the tag (the chart's `[^[:space:]]+:` needs one).
+            "ghcr.io/x di:1.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            ":1.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000",
         ] {
             let text = format!(
                 r#"{{"version": 1, "signing": {{"issuerUrl": "https://b", "audience": "https://broker.aap.svc", "sidecarImage": "{image}"}}}}"#
