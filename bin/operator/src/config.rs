@@ -756,11 +756,26 @@ impl Config {
         let Some(section) = &self.signing else {
             return Ok(None);
         };
-        // An empty block says nothing, as an absent one does.
-        if section.issuer_url.is_none()
-            && section.audience.is_none()
-            && section.sidecar_image.is_none()
-        {
+        // An empty block says nothing, as an absent one does (and all three blank is a template's, nothing filled in). A block
+        // that names only its resources is not empty: it is a deployment that set a sidecar's limits and no sidecar.
+        let nothing_named = section
+            .issuer_url
+            .as_deref()
+            .is_none_or(|v| v.trim().is_empty())
+            && section
+                .audience
+                .as_deref()
+                .is_none_or(|v| v.trim().is_empty())
+            && section
+                .sidecar_image
+                .as_deref()
+                .is_none_or(|v| v.trim().is_empty());
+        if nothing_named {
+            if section.sidecar_resources.is_some() {
+                bail!(
+                    "signing.sidecarResources: resources are set and issuerUrl, audience and sidecarImage are not, so no sidecar exists to give them to"
+                );
+            }
             return Ok(None);
         }
         let (Some(url), Some(audience), Some(image)) = (
@@ -773,11 +788,6 @@ impl Config {
             );
         };
         let (url, audience, image) = (url.trim(), audience.trim(), image.trim());
-        // All three blank is a block a template wrote and nothing filled in: off, as an absent one (the same answer
-        // `defaults.agentImage` gives an empty value). Some of them blank is a deployment that believes it signs.
-        if url.is_empty() && audience.is_empty() && image.is_empty() {
-            return Ok(None);
-        }
         if url.is_empty() || audience.is_empty() || image.is_empty() {
             bail!(
                 "signing: issuerUrl, audience and sidecarImage are each non-empty when the block is set"
@@ -797,9 +807,27 @@ impl Config {
                 "signing.audience: 1 to 256 bytes with no white space (a token audience, such as a broker's URL)"
             );
         }
-        if image.contains(char::is_whitespace) {
+        // The chart refuses anything but `repository:tag@sha256:<64 lowercase hex>`, and the operator's own `--check` must not
+        // be laxer: the signer holds the run's key, so a moving reference would swap the signer under a run.
+        let pinned = image
+            .split_once("@sha256:")
+            .is_some_and(|(reference, hex)| {
+                let tag = reference.rsplit_once(':').map(|(_, tag)| tag);
+                tag.is_some_and(|tag| {
+                    !tag.is_empty()
+                        && tag
+                            .chars()
+                            .next()
+                            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+                        && tag
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+                }) && hex.len() == 64
+                    && hex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+            });
+        if !pinned {
             bail!(
-                "signing.sidecarImage: {image:?} has white space in it: an image reference such as repository:tag@sha256:… is expected"
+                "signing.sidecarImage: {image:?} is not repository:tag@sha256:<64 lowercase hex>: the run-signer holds the run's key, and a moving reference would swap the signer under a run (the chart refuses the same)"
             );
         }
         Ok(Some(Signing {
@@ -1985,6 +2013,31 @@ mod tests {
             .is_none()
         );
 
+        // A block that names only its resources configures no sidecar: refused, not silently dropped (found in review).
+        let error = refused(
+            r#"{"version": 1, "signing": {"sidecarResources": {"limits": {"memory": "64Mi"}}}}"#,
+        );
+        assert!(error.contains("signing.sidecarResources"), "{error}");
+        // The same with all three keys blank: a template's block, and still a sidecar's resources with no sidecar.
+        let error = refused(
+            r#"{"version": 1, "signing": {"issuerUrl": "", "audience": "", "sidecarImage": "", "sidecarResources": {"limits": {"memory": "64Mi"}}}}"#,
+        );
+        assert!(error.contains("signing.sidecarResources"), "{error}");
+        // The image is pinned as the chart requires: a tag and a 64-hex digest, or it is refused here too.
+        for image in [
+            "ghcr.io/x/run-signer",
+            "ghcr.io/x/run-signer:1.0.0",
+            "ghcr.io/x/run-signer@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "ghcr.io/x/run-signer:1.0.0@sha256:abc",
+            // A digest the lowercase rule refuses: upper case is not hex in this spelling (the chart's regex says `[0-9a-f]`).
+            "ghcr.io/x/run-signer:1.0.0@sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        ] {
+            let text = format!(
+                r#"{{"version": 1, "signing": {{"issuerUrl": "https://b", "audience": "https://broker.aap.svc", "sidecarImage": "{image}"}}}}"#
+            );
+            let error = refused(&text);
+            assert!(error.contains("signing.sidecarImage"), "{image}: {error}");
+        }
         // Some of them blank and some set is a deployment that believes it signs: refused, naming what it is.
         let error = refused(
             r#"{"version": 1, "signing": {"issuerUrl": "  ", "audience": "a", "sidecarImage": "i"}}"#,
@@ -1996,7 +2049,7 @@ mod tests {
             r#"{"version": 1, "signing": {
                 "issuerUrl": " https://broker.aap.svc ",
                 "audience": "https://broker.aap.svc",
-                "sidecarImage": "ghcr.io/x/run-signer:1.0.0@sha256:aa",
+                "sidecarImage": "ghcr.io/x/run-signer:1.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000",
                 "sidecarResources": {"requests": {"cpu": "10m"}, "limits": {"memory": "64Mi"}}
             }}"#,
         )
@@ -2006,7 +2059,7 @@ mod tests {
         assert_eq!(signing.audience, "https://broker.aap.svc");
         assert_eq!(
             signing.sidecar_image,
-            "ghcr.io/x/run-signer:1.0.0@sha256:aa"
+            "ghcr.io/x/run-signer:1.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000"
         );
         assert_eq!(
             signing
@@ -2018,7 +2071,7 @@ mod tests {
 
         let complete = |change: &str| {
             format!(
-                r#"{{"version": 1, "signing": {{"issuerUrl": "https://broker.aap.svc", "audience": "https://broker.aap.svc", "sidecarImage": "ghcr.io/x/run-signer:1.0.0@sha256:aa" {change}}}}}"#
+                r#"{{"version": 1, "signing": {{"issuerUrl": "https://broker.aap.svc", "audience": "https://broker.aap.svc", "sidecarImage": "ghcr.io/x/run-signer:1.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000" {change}}}}}"#
             )
         };
         // Each of the three is required with the others.
@@ -2051,7 +2104,7 @@ mod tests {
             "https://b c",
         ] {
             let text = format!(
-                r#"{{"version": 1, "signing": {{"issuerUrl": "{url}", "audience": "https://broker.aap.svc", "sidecarImage": "ghcr.io/x/run-signer:1@sha256:aa"}}}}"#
+                r#"{{"version": 1, "signing": {{"issuerUrl": "{url}", "audience": "https://broker.aap.svc", "sidecarImage": "ghcr.io/x/run-signer:1@sha256:0000000000000000000000000000000000000000000000000000000000000000"}}}}"#
             );
             let error = refused(&text);
             assert!(error.contains("signing.issuerUrl"), "{url}: {error}");
@@ -2059,7 +2112,7 @@ mod tests {
         // The audience is 1 to 256 bytes with no white space.
         for audience in ["a b", &"x".repeat(257)] {
             let text = format!(
-                r#"{{"version": 1, "signing": {{"issuerUrl": "https://b", "audience": "{audience}", "sidecarImage": "i"}}}}"#
+                r#"{{"version": 1, "signing": {{"issuerUrl": "https://b", "audience": "{audience}", "sidecarImage": "ghcr.io/x/run-signer:1@sha256:0000000000000000000000000000000000000000000000000000000000000000"}}}}"#
             );
             let error = refused(&text);
             assert!(error.contains("signing.audience"), "{audience}: {error}");

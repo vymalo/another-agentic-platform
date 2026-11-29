@@ -2140,6 +2140,9 @@ check "signing off (the default): not a key of the operator's file in the defaul
 check "signing: a block with some of its three keys is refused, naming them" \
   refused 'signing: issuer.url, issuer.audience and sidecar.image are set together or not at all' \
   --set signing.issuer.url=https://broker.agents.svc
+check "signing: resources with no sidecar named are refused" \
+  refused 'signing.sidecar.resources is set and issuer.url, issuer.audience and sidecar.image are not' \
+  --set-json 'signing.sidecar.resources={"limits":{"memory":"64Mi"}}'
 check "signing: a sidecar image without a tag and a digest is refused" \
   refused 'signing.sidecar.image must be repository:tag@sha256' \
   -f "$here/signing.values.yaml" --set signing.sidecar.image=ghcr.io/x/run-signer:0.0.0

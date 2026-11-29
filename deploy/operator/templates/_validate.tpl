@@ -123,6 +123,9 @@ agents': the run-signer holds the run's key, and a moving reference would swap t
 {{- if $sgIssuer.url }}{{ $sgSet = append $sgSet "signing.issuer.url" }}{{ end }}
 {{- if $sgIssuer.audience }}{{ $sgSet = append $sgSet "signing.issuer.audience" }}{{ end }}
 {{- if $sgSide.image }}{{ $sgSet = append $sgSet "signing.sidecar.image" }}{{ end }}
+{{- if and (not $sgSet) $sgSide.resources }}
+{{- fail "signing.sidecar.resources is set and issuer.url, issuer.audience and sidecar.image are not: no sidecar exists to give the resources to" }}
+{{- end }}
 {{- if and $sgSet (lt (len $sgSet) 3) }}
 {{- fail (printf "signing: issuer.url, issuer.audience and sidecar.image are set together or not at all, got %v" $sgSet) }}
 {{- end }}
