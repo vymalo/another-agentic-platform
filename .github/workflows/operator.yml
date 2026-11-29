@@ -119,9 +119,9 @@ jobs:
         run: sh tools/check-dependencies.sh
 
   deny:
-    # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
     # ANR-1601: licences, advisories, banned crates and unknown sources, as deny.toml says (the owner's Rust house rules, 2026-11-29).
     # The graph is every feature of every dependency, so an ignore in deny.toml says why a hit is not in a shipped binary.
+    # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
