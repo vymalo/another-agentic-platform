@@ -1210,6 +1210,22 @@ Under `storage.mode: PodVolume` (AD-045) the coder cannot mount the run pod's vo
 
 *(2026-11-27, ANR-1155; the implementer's, for the owner to decide.)* A `vX.Y.Z` tag publishes the two images and the two charts (AD-070) and nothing of `aapctl` (`bin/cli`, [§60b](10-control-plane-and-crds.md#60b-cli)), which today ships in no image and is built from source. **Proposal:** the same tag also builds `aapctl` for **linux and darwin, on amd64 and arm64** (four binaries, each built on a runner of its own OS, release profile, `--locked`), attaches them to the GitHub release with a `SHA256SUMS` file, and signs that file keyless and attests the binaries' provenance, as the images are; Windows waits until someone asks (the browser sign-in's opener there was never run, §60b). **Recommended: yes**, because a deployment that pins `X.Y.Z` of the API should be able to pin the command line of the same version, and the version check before any write (K9b-1) then compares like with like. **Built by ANR-1161 ([AD-071](#ad-071--a-release-also-publishes-aapctl-four-signed-binaries-and-the-formula-in-the-tap)):** the five jobs of `release.yml` and `tools/release/`.
 
+### P-042 — The agent guide holds pointers only; the layout and the long rules move to reference pages
+
+**Proposed 2026-11-29.** `CLAUDE.md` stays within the 400-word budget of `aa-context-budget` and points to pages. Its layout table, skills table, long rules and commands move whole to `.agents/docs/reference/`, and `docs/reference/layout.md` gives people the map. This carries AD-074 (docs for people and docs for agents live apart) to the agent guide, which AD-074 left whole.
+
+| Option | Result |
+|---|---|
+| Keep the guide whole (5,126 words) | Every agent turn loads the layout table. Rejected. |
+| Trim by deleting | Loses facts. Rejected. |
+| **Move whole, link from the guide** | The guide is 278 words. Each layout row is kept as written, on four area pages. **Proposed.** |
+
+| Consequence | Detail |
+|---|---|
+| A path or a crate changes | Edit its row on the area page under `.agents/docs/reference/layout/`, not in the guide. |
+| The checks | `docs.yml` also runs `context-budget --strict` and `prose-check --strict --diff` through `tools/docs-check/guardrails.sh`. |
+| Deferred | The other 116 pages, about 400,000 words, are not re-mapped: the cost is out of proportion to this change. The largest are the two `10-control-plane-and-crds.md` pages, this file, the architecture index, `deploy/operator/README.md` and its e2e README, and the crate READMEs. |
+
 ---
 
 ## 93. Open Architecture Questions
