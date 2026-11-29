@@ -8,10 +8,8 @@ metadata:
 spec:
   group: agents.vymalo.com
   names:
-    categories: []
     kind: AgentConfig
     plural: agentconfigs
-    shortNames: []
     singular: agentconfig
   scope: Namespaced
   versions:
@@ -820,10 +818,8 @@ metadata:
 spec:
   group: agents.vymalo.com
   names:
-    categories: []
     kind: AgentService
     plural: agentservices
-    shortNames: []
     singular: agentservice
   scope: Namespaced
   versions:
@@ -1634,10 +1630,8 @@ metadata:
 spec:
   group: agents.vymalo.com
   names:
-    categories: []
     kind: ModelEndpoint
     plural: modelendpoints
-    shortNames: []
     singular: modelendpoint
   scope: Namespaced
   versions:
@@ -1856,10 +1850,8 @@ metadata:
 spec:
   group: agents.vymalo.com
   names:
-    categories: []
     kind: ToolProvider
     plural: toolproviders
-    shortNames: []
     singular: toolprovider
   scope: Namespaced
   versions:
