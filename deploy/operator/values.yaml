@@ -618,7 +618,10 @@ api:
       a2aBearer:
         name: agent-a2a-bearer
         key: AGENT_REGISTRY_AGENT_TOKEN
-      # `access.allowFrom` of a new agent: the peers that may reach it (the orchestrator's namespace). Empty: nobody can call a new agent.
+      # `access.allowFrom` of a new agent: the peers that may reach it (the orchestrator's namespace). **Empty: every pod
+      # of the cluster can call a new agent** — no NetworkPolicy is rendered, or its A2A rule names no peer (ANR-1658: the
+      # words here used to say "nobody can call", which was false and read as safe). Name the orchestrator's namespace to
+      # restrict it.
       allowFrom: []
       # The registries an agent may pin its own image from. REQUIRED, at least one, nothing to default: a person who may write agents can
       # name a folder agent's image, and that pod is handed the model endpoint's API key and the A2A bearer. An entry is a registry host and
