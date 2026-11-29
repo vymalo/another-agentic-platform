@@ -5,7 +5,7 @@
 # the rule lives in exactly one place and can't drift.
 #
 # Full spec + rationale (why the type drives the version
-# bumps, why the PR title is what lands on main): CLAUDE.md (section "Commits").
+# bumps, why the PR title is what lands on main): .agents/docs/reference/workflow.md (section "Commits").
 #
 # Usage:
 #   tools/commit-lint.sh --file <path>        # validate first line of a message file (hook)
@@ -16,7 +16,7 @@
 
 set -eu
 
-# ── Allowed types. Keep in sync with CLAUDE.md (section "Commits") ──
+# ── Allowed types. Keep in sync with .agents/docs/reference/workflow.md (section "Commits") ──
 # feat/fix drive releases; the rest are changelog-only or hidden (see the doc).
 TYPES='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
 
@@ -73,6 +73,6 @@ cat >&2 <<EOF
 
   why it matters: 'type' decides the version bump (feat→minor,
   fix→patch, ! / BREAKING CHANGE→major) and the CHANGELOG section.
-  full spec: CLAUDE.md (section "Commits")
+  full spec: .agents/docs/reference/workflow.md (section "Commits")
 EOF
 exit 1

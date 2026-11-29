@@ -1,6 +1,6 @@
 name: Commit Lint
 
-# Enforce Conventional Commits (CLAUDE.md (section "Commits")) so every subject that
+# Enforce Conventional Commits (.agents/docs/reference/workflow.md (section "Commits")) so every subject that
 # can land on `main` is parseable by release tooling.
 #
 # The repo allows squash, merge, AND rebase merges, and squash uses
@@ -62,7 +62,7 @@ jobs:
             echo "Commit Lint failed. Fix the offending subject(s):"
             echo "  • PR title: edit the PR title on GitHub."
             echo "  • commits : git commit --amend (last) or git rebase -i (older), then force-push."
-            echo "  • spec    : CLAUDE.md (section "Commits")"
+            echo "  • spec    : .agents/docs/reference/workflow.md (section "Commits")"
             exit 1
           fi
           echo "All subjects are valid Conventional Commits."

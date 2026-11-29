@@ -58,7 +58,7 @@ It reads the file from the checkout, mounted read-only, so a refresh shows what 
 mount and one `URLS` entry on `swagger-ui` in [`compose.yaml`](compose.yaml); the Docs workflow fails when one is not mounted. The image is pinned
 by tag and digest (`x-swagger-ui-image`): move it by reading the new tag and digest from Docker Hub.
 
-`CLAUDE.md` ("Commands") lists the rest, and `deploy/operator/tests/e2e/README.md` the kind end-to-end scripts. CI is the
+[The commands page](.agents/docs/reference/commands.md) lists the rest, and `deploy/operator/tests/e2e/README.md` the kind end-to-end scripts. CI is the
 reference: [`operator.yml`](.github/workflows/operator.yml) and [`operator-image.yml`](.github/workflows/operator-image.yml).
 
 To spare the shared runner queue, the release-please pull request (head branch `release-please--*`) skips every job of `operator.yml`, `operator-image.yml` and `gvisor-k3d.yml` except the `scripts` job, which holds `tools/check-release-version.sh` and a `cargo metadata --locked` check of the lock file (the skip applies only to a pull request the release App, `vaam-apps[bot]`, opened from a branch of this repository **and to a run that App itself triggered**: never a fork's, never a person's branch that only borrows the name, and never a person's push to the App's own branch, which runs every job): it only moves versions and main's push run already tested the code. `governance.yml` cancels its older run for the same pull request.
