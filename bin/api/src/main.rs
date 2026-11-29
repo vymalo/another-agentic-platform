@@ -38,13 +38,11 @@ fn real_main(args: run::Args) -> Result<()> {
     // and it reads none of the files they name. A running API never stops for a tracing setting: it warns once and runs with
     // tracing off (`run::run`), because tracing is not a security control.
     if args.check {
-        // The resolved address, so a deployment can read back what `HOST`/`PORT` did (ANR-1564).
+        // The first line stays exactly `<file>: ok` — scripts and the image's smoke test match it — and the second says the
+        // address `HOST`/`PORT` resolved to (ANR-1564), so a deployment can read back what the pair did.
         let settings = config::load(&args.config)?;
-        println!(
-            "{}: ok (the main listener on {})",
-            args.config.display(),
-            settings.listen
-        );
+        println!("{}: ok", args.config.display());
+        println!("the main listener on {}", settings.listen);
         return Ok(());
     }
     // The file first: its `log.filter` is the subscriber's, so a running API has no `RUST_LOG` to read (ANR-970).

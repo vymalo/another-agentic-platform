@@ -517,7 +517,8 @@ fn host_and_port_fill_the_registry_listener_when_the_file_leaves_it_out() {
         check_with_env("fills", MINIMAL, &[("HOST", "0.0.0.0"), ("PORT", "9000")]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(
-        stdout.contains("the registry on 0.0.0.0:9000"),
+        stdout.contains("the registry on 0.0.0.0:9000")
+            && stdout.lines().next().is_some_and(|l| l.ends_with(": ok")),
         "--check does not report the resolved address: {stdout}"
     );
 }
@@ -527,7 +528,8 @@ fn without_them_the_registry_default_stands() {
     let (code, stdout, stderr) = check_with_env("default", MINIMAL, &[]);
     assert_eq!(code, Some(0), "{stdout}{stderr}");
     assert!(
-        stdout.contains("the registry on 0.0.0.0:8080"),
+        stdout.contains("the registry on 0.0.0.0:8080")
+            && stdout.lines().next().is_some_and(|l| l.ends_with(": ok")),
         "--check does not report the default: {stdout}"
     );
 }
