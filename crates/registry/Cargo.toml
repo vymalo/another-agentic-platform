@@ -24,7 +24,7 @@ aap-ports = { workspace = true, features = ["testkit"] }
 proptest.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "net", "time"] }
-tower = { version = "0.5", default-features = false, features = ["util"] }
+tower = { workspace = true, features = ["util"] }
 
 [lints]
 workspace = true

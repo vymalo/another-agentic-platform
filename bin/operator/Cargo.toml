@@ -59,10 +59,10 @@ aap-ports = { workspace = true, features = ["testkit"] }
 aap-trace = { workspace = true, features = ["testkit"] }
 aap-usage = { workspace = true, features = ["testkit"] }
 aap-usage-otlp = { workspace = true, features = ["testkit"] }
-http = "1"
+http.workspace = true
 k8s-openapi.workspace = true
 tokio = { workspace = true, features = ["io-util"] }
-tower = { version = "0.5", default-features = false, features = ["util"] }
+tower = { workspace = true, features = ["util"] }
 
 [lints]
 workspace = true
