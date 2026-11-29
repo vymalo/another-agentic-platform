@@ -121,6 +121,7 @@ Not for direct use: `core-actionbook`, `core-agent-browser`, `core-dynamic-skill
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked           # includes the CRD drift check; the cluster tests skip
+cargo deny --locked check                # deny.toml: advisories, licences, bans, sources (CI job `deny` of operator.yml); versions of third-party crates live only in the root [workspace.dependencies]
 AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-runtime-kubernetes --test cluster   # a throwaway cluster, e.g. kind
 docker build -t aap-stub:ci bin/operator/tests/stub && kind load docker-image aap-stub:ci --name aap   # the stand-in image
 AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-operator --test cluster   # the operator binary against that cluster
