@@ -1,0 +1,152 @@
+# ANR-1684: the one cheap job every heavy workflow starts with. It diffs the pull request (or the pushed range) **once** and says
+# which areas changed; each heavy job then runs only for its own area, so a docs-only or dashboard-only pull request never pays for
+# the Rust matrix or the kind end-to-ends.
+#
+# It **fails open**: a base it cannot resolve (the first push of a branch, a manual dispatch, a shallow clone), a change to any
+# workflow, or a change to shared build config (`Cargo.toml`, `Cargo.lock`, `deny.toml`, the toolchain) turns **every** area on. A
+# PR that touches the build must always exercise the build; the cost of being wrong that way is a slower run, and the cost of being
+# wrong the other way is a green PR that tested nothing.
+#
+# It is a `workflow_call` workflow so the logic lives once: a consumer adds
+#   jobs:
+#     changes:
+#       uses: ./.github/workflows/changes.yml
+# and gates its jobs with `needs: changes` and `if: needs.changes.outputs.<area> == 'true'`.
+name: changes
+
+on:
+  workflow_call:
+    outputs:
+      rust:
+        description: "crates, bin, the manifests, the CRDs/examples, or shared Rust config changed"
+        value: ${{ jobs.changes.outputs.rust }}
+      chart:
+        description: "the chart, the CRDs chart, the CRDs or the examples changed"
+        value: ${{ jobs.changes.outputs.chart }}
+      docs:
+        description: "a page, a README or an agent doc changed"
+        value: ${{ jobs.changes.outputs.docs }}
+      dashboards:
+        description: "a dashboard, its generator, or a metrics.rs it queries changed"
+        value: ${{ jobs.changes.outputs.dashboards }}
+      image:
+        description: "the Dockerfiles or the Rust workspace changed (an image would differ)"
+        value: ${{ jobs.changes.outputs.image }}
+      e2e:
+        description: "anything the kind end-to-ends install or exercise changed"
+        value: ${{ jobs.changes.outputs.e2e }}
+      release:
+        description: "a release marker, the manifest, or the release tooling changed"
+        value: ${{ jobs.changes.outputs.release }}
+      everything:
+        description: "the fail-open switch: the base could not be read, or a workflow or shared build config changed"
+        value: ${{ jobs.changes.outputs.everything }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: which areas changed
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.diff.outputs.rust }}
+      chart: ${{ steps.diff.outputs.chart }}
+      docs: ${{ steps.diff.outputs.docs }}
+      dashboards: ${{ steps.diff.outputs.dashboards }}
+      image: ${{ steps.diff.outputs.image }}
+      e2e: ${{ steps.diff.outputs.e2e }}
+      release: ${{ steps.diff.outputs.release }}
+      everything: ${{ steps.diff.outputs.everything }}
+    steps:
+      # The whole history: the diff below is one `git diff base head`, and a shallow clone would make it lie (or fail).
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        name: diff the range once, and say which areas it touches
+        env:
+          EVENT: ${{ github.event_name }}
+          # A pull request diffs its base against its head; a push to main diffs the pushed range. Anything else (a dispatch, a
+          # tag) has no range to read and falls back to every area.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+
+          # `all` starts on for the cases where the diff cannot be trusted. The zero sha is git's "no parent": the first push of a
+          # branch, or a force-push that rewrote it.
+          all=0
+          case "${BASE:-}" in
+            ""|null|0000000000000000000000000000000000000000) all=1 ;;
+          esac
+          files=""
+          if [ "$all" -eq 0 ]; then
+            if ! files=$(git diff --name-only "$BASE" "$HEAD" 2>/dev/null); then
+              all=1
+            fi
+          fi
+          if [ "$all" -eq 0 ] && [ -z "$files" ]; then
+            # An empty diff is not a reason to skip: it can mean the base is the head (a re-run of the same commit).
+            all=1
+          fi
+
+          # A change to a workflow or to the shared build config is exercised by everything.
+          if [ "$all" -eq 0 ] && printf '%s\n' "$files" | grep -Eq '^(\.github/workflows/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|rust-toolchain)'; then
+            all=1
+          fi
+
+          # A push to main keeps today's behaviour exactly: the images and the end-to-ends of a merged commit are what the release
+          # copies and what the next pull request's base inherits, so every area runs there. The saving this file exists for is on
+          # pull requests, where a docs-only or dashboard-only change need not build a single crate.
+          if [ "$EVENT" = "push" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
+            all=1
+          fi
+
+          match() {
+            [ "$all" -eq 1 ] && return 0
+            printf '%s\n' "$files" | grep -Eq "$1"
+          }
+
+          rust=0; chart=0; docs=0; dashboards=0; image=0; e2e=0; release=0
+
+          # The Rust workspace and everything a `cargo` job reads: the crates, the binaries, the CRDs the tests compare, the
+          # examples they resolve, and the dependency policy.
+          if match '^(crates/|bin/|Cargo\.(toml|lock)$|rust-toolchain|deny\.toml$|examples/|deploy/crds/|deploy/operator-crds/)'; then rust=1; fi
+          # What a Helm render reads.
+          if match '^(deploy/operator/|deploy/operator-crds/|deploy/crds/|examples/|tools/dashboards/)'; then chart=1; fi
+          # A page for people, a README, or an agent page.
+          if match '^(docs/|README\.md$|CONTRIBUTING\.md$|SECURITY\.md$|CLAUDE\.md$|AGENTS\.md$|\.agents/docs/|(crates|bin|deploy)/[^/]+/README\.md$)'; then docs=1; fi
+          # The dashboards as code, and the two `metrics.rs` whose series they query.
+          if match '^(tools/dashboards/|deploy/operator/dashboards/|crates/(controller|platform-api)/src/metrics\.rs$)'; then dashboards=1; fi
+          # An image is the Dockerfile plus the workspace it builds.
+          if match '^(docker/|crates/|bin/|Cargo\.(toml|lock)$)'; then image=1; fi
+          # The kind suites install the chart and run the binaries: their inputs are both, plus their own scripts.
+          if match '^(crates/|bin/|Cargo\.(toml|lock)$|docker/|deploy/operator/|deploy/operator-crds/|deploy/crds/|examples/|deploy/operator/tests/e2e/)'; then e2e=1; fi
+          # The release markers and the tooling that reads them.
+          if match '^(release-please-config\.json$|\.release-please-manifest\.json$|tools/check-release-version\.sh$|tools/release/)'; then release=1; fi
+
+          {
+            echo "rust=$rust"
+            echo "chart=$chart"
+            echo "docs=$docs"
+            echo "dashboards=$dashboards"
+            echo "image=$image"
+            echo "e2e=$e2e"
+            echo "release=$release"
+            echo "everything=$all"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Which areas changed"
+            echo
+            echo "event: \`$EVENT\`, base: \`${BASE:-none}\`, head: \`${HEAD:-none}\`"
+            echo
+            echo '```'
+            echo "rust=$rust chart=$chart docs=$docs dashboards=$dashboards image=$image e2e=$e2e release=$release everything=$all"
+            echo '```'
+            if [ "$all" -eq 1 ]; then
+              echo
+              echo "Every area is on: the base could not be read, the diff is empty, or a workflow or shared build config changed."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

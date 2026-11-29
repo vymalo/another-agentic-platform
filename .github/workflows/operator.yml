@@ -70,9 +70,16 @@ env:
   RUST_TOOLCHAIN: "1.94.1"
 
 jobs:
+  changes:
+    # ANR-1684: one cheap job decides which of the heavy jobs below run; the logic lives once, in .github/workflows/changes.yml.
+    # It fails open (a workflow or shared build config change turns every area on), and on a push to main it turns everything on so
+    # a merged commit still builds its images and runs its end-to-ends.
+    uses: ./.github/workflows/changes.yml
+
   fmt:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -82,7 +89,8 @@ jobs:
 
   clippy:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -93,7 +101,8 @@ jobs:
 
   test:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -104,7 +113,8 @@ jobs:
 
   dependencies:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.rust == 'true' }}
     # K5: TLS stays rustls with ring and no second TLS stack or HTTP client enters the lock file (tools/check-dependencies.sh, gates 1 to 4).
     # There is no gate on the packages a pull request adds: that is review's, and the script's opt-in gate 5 is for local use.
     runs-on: ubuntu-latest
@@ -122,7 +132,8 @@ jobs:
     # ANR-1601: licences, advisories, banned crates and unknown sources, as deny.toml says (the owner's Rust house rules, 2026-11-29).
     # The graph is every feature of every dependency, so an ignore in deny.toml says why a hit is not in a shipped binary.
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -133,7 +144,8 @@ jobs:
 
   crds-drift:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.rust == 'true' }}
     # deploy/crds/agents.vymalo.com.yaml must be exactly what `crdgen` prints.
     runs-on: ubuntu-latest
     steps:
@@ -158,7 +170,8 @@ jobs:
 
   kind:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     # The CEL rules and the schema against a real API server. The CRDs and examples are files, so
     # this job needs no Rust.
     runs-on: ubuntu-latest
@@ -296,7 +309,8 @@ jobs:
 
   runtime-kubernetes:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     # RuntimeProvider on native Kubernetes against a real API server (S4): the conformance suite of
     # aap-ports and the cases only a cluster shows. Nothing may skip: with the two REQUIRE variables an
     # unset cluster is a failure, not a green run that proved nothing.
@@ -334,7 +348,8 @@ jobs:
 
   store-cnpg:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     # StoreProvisioner for an operator-owned CloudNativePG Cluster against a real API server (S6): the conformance
     # suite of aap-ports and the cases only CloudNativePG shows. Nothing may skip.
     runs-on: ubuntu-latest
@@ -389,7 +404,8 @@ jobs:
 
   objects-kubernetes:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     # AgentObjects on the Kubernetes API server against a real one (D5): server-side apply, the preconditions, the
     # ownership rules, the offered keys. The crate runs as a ServiceAccount that has the Role of
     # crates/objects-kubernetes/tests/rbac.yaml and nothing else, so a verb the crate uses and the Role lacks is a
@@ -460,7 +476,8 @@ jobs:
 
   operator-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     # The operator binary against a real cluster, with real pods (S5). Nothing may skip: with
     # AAP_TEST_REQUIRE_CLUSTER an unset cluster is a failure, not a green run that proved nothing.
     runs-on: ubuntu-latest
@@ -537,3 +554,19 @@ jobs:
           kubectl get deployments,statefulsets,services,pvc,pods -A -o wide | grep aap-e2e || true
           kubectl get events -A --sort-by=.lastTimestamp | tail -80 || true
           for f in /tmp/aap-e2e-*.log; do echo "== $f"; tail -60 "$f"; done || true
+
+  gate:
+    # ANR-1684: a job skipped by `changes` reports success, so a red step hidden behind a skip would go unnoticed. This job always
+    # runs, fails the workflow when a job that did run failed or was cancelled, and is the one check to require in a branch rule.
+    if: always()
+    needs: [changes, fmt, clippy, test, dependencies, deny, crds-drift, kind, runtime-kubernetes, store-cnpg, objects-kubernetes, operator-e2e]
+    runs-on: ubuntu-latest
+    steps:
+      - name: no job that ran failed
+        run: |
+          for result in ${{ join(needs.*.result, ' ') }}; do
+            case "$result" in
+              failure|cancelled) echo "a needed job ended '$result'"; exit 1 ;;
+            esac
+          done
+          echo "every job that ran succeeded; the skipped ones were skipped by 'changes'"
