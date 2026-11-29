@@ -10,6 +10,17 @@ addressable AI agent services on disposable compute**. Formerly the
 
 **Status:** design, plus the v0 operator (§59a, slices S1 to S9), the admin dashboard (§60a, slices D1 to D15d) and the kagent-grade minimum's slices (§59c, K0 to K11b and K14a) — the slice-by-slice status log, with its evidence, is [`.agents/docs/status.md`](.agents/docs/status.md). The first operator is specified in §59a; each slice that lands code updates that log, the layout table below and the root `README.md`.
 
+## How we work
+
+This repository follows AA-SSDLC. Load the `aa-ssdlc` skill before any change. It holds the
+gates, the risk tiers and the documentation rules. Install or update the skills with
+`npx skills add vaam-apps/aa-ssdlc`, pinned in `skills-lock.json`.
+
+Rules of this repository that override the skills:
+
+- Decisions are `AD-NNN` entries in `docs/architecture/11-decisions.md`, written with `edit-architecture`, not MADR files (overrides `aa-madr`).
+- The architecture is `docs/architecture/` with fixed `§N` numbers, never renumbered (overrides `aa-arc42`'s file names and sections).
+
 ## Layout
 
 | Path | What |
@@ -69,7 +80,7 @@ vendored from `addyosmani/agent-skills`, `actionbook/rust-skills`,
 the skills CLI, never by hand-editing their files.
 
 **Precedence when they disagree:** this file's rules → the repo's own skill
-(`edit-architecture`) → vendored skills (adam-rs's included). For example, `documentation-and-adrs`
+(`edit-architecture`) → `aa-*` skills → vendored skills (adam-rs's included). For example, `documentation-and-adrs`
 suggests standalone ADR files; decisions here are `AD-NNN` entries in
 `docs/architecture/11-decisions.md`, and sections keep their `§N` numbers.
 
@@ -77,6 +88,7 @@ Start with `using-agent-skills` if unsure which applies.
 
 | When you are… | Use |
 |---|---|
+| Starting any change; the gates, risk tiers and change records | **`aa-ssdlc`** (it routes to the other `aa-*` skills) |
 | Editing the architecture, recording an AD, closing an open question | **`edit-architecture`** (repo skill) |
 | Explaining the reasoning behind a decision | `documentation-and-adrs` (style only — format per `edit-architecture`) |
 | Turning a vague idea into a design | `idea-refine`, `interview-me` (ask the owner one question at a time) |
