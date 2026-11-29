@@ -40,6 +40,10 @@ With run pods on, a third value is required: `api.config.defaults.coder.workVolu
 
 `allowedImageRegistries` matters because a person who may write agents can name a folder agent's image, and that pod is handed the model endpoint's API key and the A2A bearer. An entry is a registry host. It does not limit repositories: `ghcr.io` admits every image on `ghcr.io`. Name only registries whose images you trust.
 
+## The listen address, and `HOST`/`PORT`
+
+The API's file names its three ports (`listen`, `healthListen`, `metricsListen`) and the chart renders that file from `api.config`, so a deployment usually sets none of them. **A platform that randomises a port sets `HOST` and `PORT`** (ANR-1564, AD-064 amended): they fill `listen` when the file leaves it out, a `listen` the file writes wins over them, and with both unset the default stands. **Both or neither** — one of the two alone falls back — and a pair that is not an address is refused with the file. `api --check` prints the resolved address, so a deployment can read back what the pair did. The health and metrics ports and the workload listener do **not** follow `PORT`: a kubelet probes the first and a Prometheus scrapes the second at the addresses their own keys name.
+
 ## The values
 
 Add these to the file you used for the operator, or keep them in a second file and pass both with `-f`. **Do not paste a second top-level `api:` block** into one file: YAML keeps the last, and the first is dropped without a warning. This page has two `api:` snippets, the store switch above and the values below: if you use both, they merge under **one** `api:`, or pasting both loses the store override. (A second top-level `networkPolicy:`, the install page's, at least fails loudly, on the registry `allowFrom` check.) All names are placeholders.
