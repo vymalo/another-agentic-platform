@@ -1,5 +1,60 @@
 # Changelog
 
+## [0.4.0](https://github.com/vymalo/another-agentic-platform/compare/v0.3.0...v0.4.0) (2026-11-29)
+
+
+### Features
+
+* **operator:** the deployment's signing settings, refused when half-set (ANR-1656, AD-063 G2) ([#258](https://github.com/vymalo/another-agentic-platform/issues/258)) ([86bec78](https://github.com/vymalo/another-agentic-platform/commit/86bec78e8009e389dad380b3425d684d08e859b8))
+* **ports:** the audience token a run's signer presents to the broker (ANR-1656, AD-063 G1) ([#257](https://github.com/vymalo/another-agentic-platform/issues/257)) ([6caf486](https://github.com/vymalo/another-agentic-platform/commit/6caf48676e689d18c855342721866e987a22b7ce))
+
+
+### Bug Fixes
+
+* **operator:** check the whole image reference in the signing pin, not only its tag (ANR-1656 P1) ([#265](https://github.com/vymalo/another-agentic-platform/issues/265)) ([2d4ffc3](https://github.com/vymalo/another-agentic-platform/commit/2d4ffc342c24a350a84991a2cc583980034148a8))
+* **operator:** defaults.agentImage is held to the chart's pin, one shape (ANR-1700) ([#263](https://github.com/vymalo/another-agentic-platform/issues/263)) ([e0b79ce](https://github.com/vymalo/another-agentic-platform/commit/e0b79cec612910d240214a4f205f4ac152c99147))
+* **operator:** refuse a signing block that names only its resources, and pin its image (ANR-1656 review) ([#259](https://github.com/vymalo/another-agentic-platform/issues/259)) ([94adbbe](https://github.com/vymalo/another-agentic-platform/commit/94adbbedc2184ed65325beb7bae7d4bbbf8a8dc3))
+
+
+### Performance
+
+* **controller:** the meter's two pod lists run at once (ANR-1672 P4) ([#262](https://github.com/vymalo/another-agentic-platform/issues/262)) ([102df15](https://github.com/vymalo/another-agentic-platform/commit/102df157ab333ecb71c6da19c69f3c80135fe564))
+
+
+### Refactoring
+
+* no std::sync primitive anywhere, only tokio::sync (AD-081) ([#260](https://github.com/vymalo/another-agentic-platform/issues/260)) ([3d16f5b](https://github.com/vymalo/another-agentic-platform/commit/3d16f5bde05ba3ca83123fd82719ceca2e4598e0))
+
+
+### Documentation
+
+* adopt AA-SSDLC in the agent guide ([#267](https://github.com/vymalo/another-agentic-platform/issues/267)) ([6d16c21](https://github.com/vymalo/another-agentic-platform/commit/6d16c2146b279e644aad230991add83b42843db6))
+* **architecture:** accept P-042 as AD-082 ([#269](https://github.com/vymalo/another-agentic-platform/issues/269)) ([9d15ffa](https://github.com/vymalo/another-agentic-platform/commit/9d15ffa96220216ca2eed947d99f109574901644))
+* **contributing:** say which checks the changes job turns on (ANR-1684) ([4fc70cd](https://github.com/vymalo/another-agentic-platform/commit/4fc70cdc6446e667970c657d77147c223fb9669e))
+* **operator:** an empty access.allowFrom admits every pod, and the words now say so (ANR-1658) ([#256](https://github.com/vymalo/another-agentic-platform/issues/256)) ([0a4a9a8](https://github.com/vymalo/another-agentic-platform/commit/0a4a9a80bdfd56acc4de59eba7c0336150893737))
+* restructure the docs by AA-SSDLC ([#268](https://github.com/vymalo/another-agentic-platform/issues/268)) ([0cf7715](https://github.com/vymalo/another-agentic-platform/commit/0cf7715e0cc928edf550f97d4ce50a5807b63105))
+
+
+### Build System
+
+* **deps:** move the lock within semver, and hold kube until its licence is decided (ANR-1625) ([4ad95aa](https://github.com/vymalo/another-agentic-platform/commit/4ad95aafaaf384394146b226ba934af89ab30651))
+
+
+### Continuous Integration
+
+* one changes job decides which heavy jobs run (ANR-1684) ([9812efe](https://github.com/vymalo/another-agentic-platform/commit/9812efe2b12b1e973bcfe69621b6f3c0389fc8cd))
+
+
+### Chores
+
+* **deny:** ignore RUSTSEC-2026-0620 for curve25519-dalek 4.1.3 ([#266](https://github.com/vymalo/another-agentic-platform/issues/266)) ([bf4e0d6](https://github.com/vymalo/another-agentic-platform/commit/bf4e0d669488415b9b306033eb6e26b7c8c6f54b))
+* **deploy:** bump operator and api to sha-0a4a9a8 ([984f77a](https://github.com/vymalo/another-agentic-platform/commit/984f77ac3217d43a8eb903cb745e42231574bfa4))
+* **deploy:** bump operator and api to sha-2d4ffc3 ([f213b51](https://github.com/vymalo/another-agentic-platform/commit/f213b512c728e31b645b6c980c6e3f3bee71f97b))
+* **deploy:** bump operator and api to sha-2e72c42 ([98d9982](https://github.com/vymalo/another-agentic-platform/commit/98d9982eb0f5c2e198796039a95c53724cafdc74))
+* **deploy:** bump operator and api to sha-4ad95aa ([b057b64](https://github.com/vymalo/another-agentic-platform/commit/b057b6409fb737b27a5f9ff0188e4a9e410a3fa5))
+* **deploy:** bump operator and api to sha-6caf486 ([d01a8c8](https://github.com/vymalo/another-agentic-platform/commit/d01a8c8378cad024d595b94c0713a84d59376092))
+* **deploy:** bump operator and api to sha-86bec78 ([a3b0ccd](https://github.com/vymalo/another-agentic-platform/commit/a3b0ccd1dd846e2c19dc75eae9ce3079e5ca6f7e))
+
 ## [0.3.0](https://github.com/vymalo/another-agentic-platform/compare/v0.2.0...v0.3.0) (2026-11-29)
 
 
