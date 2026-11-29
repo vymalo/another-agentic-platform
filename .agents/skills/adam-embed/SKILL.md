@@ -66,14 +66,21 @@ the adam crates pinned in `orchestrator/Cargo.toml`.
      128,000 fallback) apply through `AgentDef::bind`/`model`, not the loop. A `DynModel` you build yourself
      (`OpenAiCompatible`) needs `.with_profiles(profiles)` for a `reasoning_effort` to reach the provider: without
      it the level is dropped silently (ADR 0063 decision 6; `.models(..)` on the engine does not reach the client).
-     Details and the tool rules:
+     **Subagents are started with the session tools** (ADR 0089 slice C4): `bind` gives every agent with subagents
+     `subagent_start` and the four others, and no tool named after a subagent (`adam_assembly::SubagentTool` is gone:
+     a breaking change); the one-shot call is `subagent_start` with `mode: one_shot` and `wait: true`. A hand-assembled
+     agent gives itself `adam_llm_agent::SessionTools::new(roster).tools()` and `.session_agents(names)`, or its own
+     `#[tool]` over `ToolCtx::start_one_shot_session` returning `ToolError::AwaitRun`. Details and the tool rules:
      `crates/adam/README.md` ("`#[tool]`", "Agent directories"), `docs/reference/agent-files.md`.
    * **A host may put compiled hooks around every tool call and around a person's message** (ADR 0050,
      slices H1 and H1b): `LlmAgentBuilder::hooks(HookSet)` or `.plugin(one)` (`adam-plugin`, re-exported
      by `adam-llm-agent`) runs `before_tool` and `after_tool` **inside** the call's journaled step
      `tool:<call id>`, so a hook may rewrite the arguments or the text the model reads, deny the call,
-     ask (not built: the call is not run) or stop the run, and a replay that finds the step recorded
-     asks no hook. `message_received` runs in the step that takes a person's message in
+     ask or stop the run, and a replay that finds the step recorded asks no hook. An `Ask` (H8) parks
+     the run on a plain question (`Conversation::approval` holds the call); a clear yes runs the call
+     once in `tool:<call id>:approved` with the arguments the hooks left, any other answer refuses it
+     with the person's words, and a child run or a schedule's firing reads the ask as a denial
+     (`NOT_APPROVABLE`). `message_received` runs in the step that takes a person's message in
      (`message:start`, `message:<inbound id>`; taken only when a set is installed): a hook may allow
      the message, rewrite its text, or refuse it — a refused start fails the run `Rejected` with the
      reason, and one refused while the task works is left out and the task goes on. `model_request`
@@ -83,8 +90,12 @@ the adam crates pinned in `orchestrator/Cargo.toml`.
      summary — the history is shortened instead. A message's files
      reach the hook by reference (name, media type, size, SHA-256), never their bytes. The verdict is
      recorded with the call (`HookedOutput`) or the message (`MessageDecision`). A hook gets no `Ctx`
-     and adds no step of its own. `EngineBuilder` takes no `HookSet` yet, and an agent file's
-     `plugins:` is a later slice, so a served folder agent installs none.
+     and adds no step of its own. An embedded host gives its hooks to `adam-engine` with
+     `EngineBuilder::hooks`/`.plugin` (below), which runs them in every agent before an agent file's
+     `plugins:`. A host that builds folder agents through the assembly instead gives the same set
+     with `AgentDef::bind(..)?.hooks(set)` (`adam::BoundDef::hooks`), which installs it on the root
+     and every subagent; `adam_service::HooksSettings::hook_set_for(agent, scrub)` turns a
+     deployment's `ADAM_HOOKS_FILE` into one (ADR 0050, slice P2).
      https://github.com/vymalo/another-adam-rs/blob/main/docs/decisions/0050-hooks-around-the-agent-loop-compiled-first-and-programs-second.md
    * **Limiting commands in your own tools** (ADR 0065): `adam_code_tools::Governor` pairs an
      `adam_budget::Admission` (`adam-admission-local`'s `LocalAdmission` over a `Budget`) with a
@@ -109,7 +120,7 @@ the adam crates pinned in `orchestrator/Cargo.toml`.
 4. **Configuration** is the host's: `adam-host` never reads the environment. With
    `adam-service` the variables are `ROLE`, `DATABASE_URL`, `A2A_BEARER_TOKENS` (fail closed:
    none, no A2A server), `PUBLIC_URL`, `LISTEN_ADDR`, `WORKERS`, `WORKER_ID`, `MODEL_BASE_URL`,
-   `MODEL_API_KEY`, `MODEL`, and the optional `MODEL_CONTEXT_WINDOW` (the window a `usage/v1` report says for the alias
+   `MODEL_API_KEY`, `MODEL`, and the optional `DEFAULT_MODEL_CONTEXT_WINDOW` (the window a `usage/v1` report says for the alias
    `MODEL`) (`crates/adam-service/README.md`, "Environment"). Parse yours with
    `parse_or`, `parse_flag` into the same list of problems.
 5. **Exit codes**: map a failed `serve` with `adam_service::exit_code` (78 configuration, 69
@@ -122,8 +133,8 @@ the adam crates pinned in `orchestrator/Cargo.toml`.
 For an application (a desktop or a phone app) that runs adam itself, with no server, no protocol and nothing on
 the network of its own (ADR 0047, `docs/decisions/0047-adam-rs-can-be-embedded-in-an-application.md`:
 https://github.com/vymalo/another-adam-rs/blob/main/docs/decisions/0047-adam-rs-can-be-embedded-in-an-application.md), depend on
-`crates/adam-engine` instead of the crates above. The human guide is `docs/guides/embed-in-an-app.md`:
-https://github.com/vymalo/another-adam-rs/blob/main/docs/guides/embed-in-an-app.md.
+`crates/adam-engine` instead of the crates above. The human guide is `docs/how-to/embed-in-an-app.md`:
+https://github.com/vymalo/another-adam-rs/blob/main/docs/how-to/embed-in-an-app.md.
 
 * **The host gives everything**: `Engine::builder(store, agent, model, alias)` takes a `DynStore`
   (`adam_store_sqlite::SqliteStore::open(path)`, a file a killed process's next start resumes, one engine per file;
@@ -142,11 +153,37 @@ https://github.com/vymalo/another-adam-rs/blob/main/docs/guides/embed-in-an-app.
   a later message names another), and a folder's `model_fallback:` is the alias a run continues on, once, when
   the endpoint refuses its model as locked (ADR 0064, amended 2026-11-23). The engine reads no environment variable.
   [ADR 0065]: https://github.com/vymalo/another-adam-rs/blob/main/docs/decisions/0065-resource-governance-admission-pools-and-os-limits.md
-* **Then** `start().await?`, `send`, `steer`, `answer`, `cancel`, `list`, `get`, `events`, `commands` (the folder's
+* **Then** `start().await?`, `send`, `steer`, `answer`, `approve`, `cancel`, `list`, `get`, `events`, `commands` (the folder's
   `/name` commands, which a message expands), `files` and `file` (what a tool handed over, by SHA-256), `firings` (the runs
   `schedules/` fired, which `get`, `events` and `cancel` reach too), `helpers`, `start_session`, `sessions` and
   `close_session` (child sessions of the local subagents, `child-sessions/v1`) and `shutdown`; decide from `EngineError`'s class
   (`adam_error::Classify`), and match `RunState` and `EngineEvent` with a `_` arm (both `#[non_exhaustive]`). `events(run)` is bounded: a slow reader gets `Behind`, then a `Snapshot` read from the store.
+* **Approvals** (ADR 0047 slice 5): install a `Plugin` whose `before_tool` returns `Decision::Ask(question)` with
+  `EngineBuilder::plugin` (or a `HookSet` with `.hooks(..)`); it runs in every agent the engine runs. The run then
+  waits in `RunState::AwaitingApproval` (not `Waiting`), `RunInfo::approval` is the `ApprovalRequest` (`call_id`, `tool`,
+  `question`, `arguments` as the call's step shows them, through `EngineBuilder::step_io`'s redactor), and the stream
+  says `EngineEvent::ApprovalAsked`, then `ApprovalAnswered { call_id, approved }`. Answer with
+  `engine.approve(run, &call_id, Decision::Approve)` or `Decision::Refuse(Some(reason))`: the yes runs the call once,
+  in the journaled step `tool:<call id>:approved`, and neither a restart nor a replay asks again. Another call's id,
+  or a run that awaits none, is `EngineError::NotAwaitingApproval` (`Rejected`). Typed text through `answer` or `send`
+  approves only on a clear yes (`yes`, `ok`): show buttons. Approvals are not announced to A2A clients yet.
+* **A local agent over the person's directory** (ADR 0047 slice 7 part 2): `EngineBuilder::local_agent(dir)` opens
+  `dir` once at `start` (a missing path, a file, or a symlink is `EngineError::Invalid`) and gives the agent the file and
+  command tools of [`adam-code-tools`] over a `PersonDir` (`read_file`, `read_files`, `write_file`, `edit_file`,
+  `apply_patch`, `run_command`, `run`), with a host-side hook that asks before every write or command (reads are never
+  asked; the five mutating tools return `Decision::Ask` always — a missing or empty argument still asks, fail-closed, so
+  the run never bypasses the approval). The directory is **never owned, cleaned or restored**: a write stays, a
+  command's changes stay, and the run's listing tells the model what changed. `PersonDir::guard` is exclusive: a
+  second guard for the same place is refused with the message the tool appends to its error result, leaving the
+  first guard's entry untouched so its report settles as it would have. The hook's question names the path (or the
+  patch's paths — `+++ <component>/<path>` or `+++ <path>`, the first component dropped as `git apply -p1` does —
+  up to 8 then "and N more"), or the shell line (and, when set, the `cwd`). The host answers with the same
+  `Engine::approve` as for any other hook; the call's tool and arguments are shown through
+  `EngineBuilder::step_io`'s redactor. A host that wants its own composition registers the pieces by hand:
+  `adam_engine::local_agent::tool_set()` is the `ToolSet`, `adam_engine::local_agent::plugin()` is the asking
+  hook. The seven tools use the same `adam-code-tools` bodies and schemas the coder uses, with the coder's `repo`
+  (slot/repo) argument dropped — `PersonDir` is one place. The example `crates/adam-engine/examples/chat` takes the
+  directory as `--dir <path>`.
 * **Keep the embedded set**: anything else you depend on takes `adam-a2a` without `server`, `adam-a2a-runtime` without
   `push`, `adam-assembly` (and `adam`) without `remote`, and `adam-ui` without `thread-tools`, or Cargo turns them back
   on. adam-rs checks the engine's own tree with `tools/embedded-deps/check.sh`
@@ -156,7 +193,7 @@ https://github.com/vymalo/another-adam-rs/blob/main/docs/guides/embed-in-an-app.
 * **The worked example** is `crates/adam-engine/examples/chat` (`main.rs` builds the engine, `app.rs` is the loop a
   test drives): https://github.com/vymalo/another-adam-rs/tree/main/crates/adam-engine/examples/chat. The API and its
   refusals: https://github.com/vymalo/another-adam-rs/blob/main/crates/adam-engine/README.md.
-* **Not yet**: approvals, the file and command tools, MCP
+* **Not yet**: MCP
   servers and remote subagents (`start` refuses an agent that names them).
 
 ## Verify
@@ -189,7 +226,7 @@ https://github.com/vymalo/another-adam-rs/blob/main/docs/guides/embed-in-an-app.
 
 ## See also
 
-* `docs/guides/embed-adam.md`, `docs/architecture.md`, `crates/adam-host/README.md`, `crates/adam-service/README.md`,
+* `docs/how-to/embed-adam.md`, `docs/architecture.md`, `crates/adam-host/README.md`, `crates/adam-service/README.md`,
   `crates/adam/README.md`, `bin/adam-agent/README.md`.
 * `adam-agent-folder`, `adam-store-adapter`, `adam-upgrade`.
 * https://github.com/vymalo/another-adam-rs/blob/main/crates/adam-service/README.md
