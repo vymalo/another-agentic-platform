@@ -591,7 +591,6 @@ jobs:
 
   operator-coder-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    needs: changes
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: operator-coder-e2e
     needs: [changes, image]
@@ -635,7 +634,6 @@ jobs:
 
   api-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    needs: changes
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: api-e2e
     needs: [changes, image, api-image]
@@ -704,7 +702,6 @@ jobs:
 
   chain-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    needs: changes
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: chain-e2e
     needs: [changes, image, api-image]
@@ -769,7 +766,6 @@ jobs:
 
   run-pods-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    needs: changes
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: run-pods-e2e
     needs: [changes, image]
@@ -815,7 +811,6 @@ jobs:
 
   meter-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    needs: changes
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: meter-e2e
     needs: [changes, image]
@@ -856,7 +851,6 @@ jobs:
 
   sleep-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    needs: changes
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: sleep-e2e
     needs: [changes, image]
@@ -904,7 +898,6 @@ jobs:
 
   k10-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    needs: changes
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: k10-e2e
     needs: [changes, image]
@@ -953,7 +946,6 @@ jobs:
 
   namespaces-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    needs: changes
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: namespaces-e2e
     needs: [changes, image]
@@ -994,7 +986,6 @@ jobs:
 
   leader-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
-    needs: changes
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
     name: leader-e2e
     needs: [changes, image]

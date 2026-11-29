@@ -111,8 +111,9 @@ jobs:
           rust=0; chart=0; docs=0; dashboards=0; image=0; e2e=0; release=0
 
           # The Rust workspace and everything a `cargo` job reads: the crates, the binaries, the CRDs the tests compare, the
-          # examples they resolve, and the dependency policy.
-          if match '^(crates/|bin/|Cargo\.(toml|lock)$|rust-toolchain|deny\.toml$|examples/|deploy/crds/|deploy/operator-crds/)'; then rust=1; fi
+          # examples they resolve, the dependency policy, the gate script itself, and the registry contract a test parses
+          # (`crates/registry/tests` reads the first JSON block of `docs/extensions/agent-registry-v1.md`).
+          if match '^(crates/|bin/|Cargo\.(toml|lock)$|rust-toolchain|deny\.toml$|examples/|deploy/crds/|deploy/operator-crds/|tools/check-dependencies\.sh$|docs/extensions/)'; then rust=1; fi
           # What a Helm render reads.
           if match '^(deploy/operator/|deploy/operator-crds/|deploy/crds/|examples/|tools/dashboards/)'; then chart=1; fi
           # A page for people, a README, or an agent page.
@@ -123,18 +124,24 @@ jobs:
           if match '^(docker/|crates/|bin/|Cargo\.(toml|lock)$)'; then image=1; fi
           # The kind suites install the chart and run the binaries: their inputs are both, plus their own scripts.
           if match '^(crates/|bin/|Cargo\.(toml|lock)$|docker/|deploy/operator/|deploy/operator-crds/|deploy/crds/|examples/|deploy/operator/tests/e2e/)'; then e2e=1; fi
+          # The end-to-ends run the images, and a job whose `needs` is skipped is skipped whatever its own `if` says: an e2e area
+          # therefore builds the images it needs, even when nothing in the image itself changed.
+          if [ "$e2e" -eq 1 ]; then image=1; fi
           # The release markers and the tooling that reads them.
           if match '^(release-please-config\.json$|\.release-please-manifest\.json$|tools/check-release-version\.sh$|tools/release/)'; then release=1; fi
 
+          # `needs.changes.outputs.<area>` is compared with `'true'` in every consumer, so the outputs are `true`/`false`, never
+          # `1`/`0`: a `1` would make every gated job skip, and the `gate` would call that success (the review of #261, P1).
+          truthy() { [ "$1" -eq 1 ] && echo true || echo false; }
           {
-            echo "rust=$rust"
-            echo "chart=$chart"
-            echo "docs=$docs"
-            echo "dashboards=$dashboards"
-            echo "image=$image"
-            echo "e2e=$e2e"
-            echo "release=$release"
-            echo "everything=$all"
+            echo "rust=$(truthy "$rust")"
+            echo "chart=$(truthy "$chart")"
+            echo "docs=$(truthy "$docs")"
+            echo "dashboards=$(truthy "$dashboards")"
+            echo "image=$(truthy "$image")"
+            echo "e2e=$(truthy "$e2e")"
+            echo "release=$(truthy "$release")"
+            echo "everything=$(truthy "$all")"
           } >> "$GITHUB_OUTPUT"
 
           {
