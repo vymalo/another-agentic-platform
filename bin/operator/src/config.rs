@@ -85,8 +85,7 @@ pub struct ListenSection {
     /// Where `/metrics` is served.
     #[serde(default = "default_metrics")]
     pub metrics: SocketAddr,
-    /// Where the agent registry is served (only with a token). **Absent: `HOST` and `PORT` when both are set** (ANR-1564,
-    /// AD-064's amendment), else the default; a value here always wins over them.
+    /// Where the agent registry is served (only with a token).
     #[serde(default = "default_registry")]
     pub registry: SocketAddr,
 }
