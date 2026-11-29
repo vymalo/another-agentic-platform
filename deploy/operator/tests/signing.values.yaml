@@ -1,0 +1,19 @@
+# The tenth golden render (ANR-1656, AD-063 slice G2): the deployment's signing settings, every value set. **Nothing renders
+# them into a pod yet** — slice G4 renders the `run-signer` sidecar and the audience token — so this golden proves what the
+# operator's file says, and that `operator run --check` accepts it, and nothing about a workload.
+#
+# The image is a placeholder with an all-zero digest on purpose: adam-rs builds the signer **into the coder image** and no
+# standalone `run-signer` image is published yet (AD-063's last sentence, the owner's question in the system's ADR 0101).
+# Move it to the real pin — re-read from ghcr.io — when that image exists.
+signing:
+  issuer:
+    url: https://broker.agents.svc:8443
+    audience: https://broker.agents.svc:8443
+  sidecar:
+    image: ghcr.io/vymalo/another-adam-rs/run-signer:0.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 64Mi

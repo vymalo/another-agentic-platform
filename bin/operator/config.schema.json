@@ -52,6 +52,17 @@
       ],
       "default": null
     },
+    "signing": {
+      "description": "Signing a run's model calls (AD-063, ANR-1656): the deployment's half. Absent, or with no `issuerUrl`: this\ndeployment signs nothing and nothing of it is rendered.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SigningSection"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "telemetry": {
       "description": "Traces (K5): the `telemetry.otlp` section, as the `OTEL_*` variables would say it.",
       "$ref": "#/$defs/TelemetrySection"
@@ -993,6 +1004,49 @@
           ]
         }
       ]
+    },
+    "SigningSection": {
+      "description": "`signing`: where a run's signer asks for its certificate, the audience of its projected token, and the image that signs\n(AD-063, ANR-1656). Nothing renders it yet: slice G4 does, and the deployment states it here first so that a chart can\nrender it and `--check` can refuse a half-set block.",
+      "type": "object",
+      "properties": {
+        "audience": {
+          "description": "The audience of the projected service-account token the signer presents, so that the broker's `TokenReview` can\ntell which agent asks. 1 to 256 bytes, no white space at its ends.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "issuerUrl": {
+          "description": "The credential broker's base URL: the signer posts to `{url}/internal/runs/{run}/certificate`. An absolute `http`\nor `https` URL, with no query, no fragment and no credentials. Set with `audience` and `sidecarImage` or not at all.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "sidecarImage": {
+          "description": "The `run-signer` image (adam-rs `bin/run-signer`), pinned by tag and digest like `defaults.agentImage`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "sidecarResources": {
+          "description": "The sidecar's CPU and memory. Absent: the chart's defaults.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContainerResources"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
     },
     "TelemetrySection": {
       "description": "`telemetry`: the traces.",
