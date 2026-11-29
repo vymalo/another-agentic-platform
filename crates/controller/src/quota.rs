@@ -13,7 +13,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use aap_ports::LeaderElection;
+use aap_ports::{LeaderElection, Leadership};
+use futures::StreamExt;
 use k8s_openapi::api::core::v1::ResourceQuota;
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use kube::Client;
@@ -85,8 +86,18 @@ pub async fn read_run_pods_quota(
     Ok(usage)
 }
 
+/// Drop both lines of [`name::RUN_PODS_QUOTA`]: a replica that does not lead publishes nothing.
+fn clear(metrics: &Metrics) {
+    metrics.clear(name::RUN_PODS_QUOTA, &[("state", USED)]);
+    metrics.clear(name::RUN_PODS_QUOTA, &[("state", HARD)]);
+}
+
 /// Publish the run pods' quota every `period` while this replica leads, and clear it when it does not, until `stop`
 /// is true.
+///
+/// The leadership is **followed** as well as polled: a replica that loses the election clears at once instead of
+/// keeping its last pair until the end of the period, which would race the new holder's value in the panel's `max`
+/// (the review of #245). An election that keeps no stream of its own (one replica) is polled, as before.
 pub async fn watch_run_pods_quota(
     client: Client,
     scopes: Vec<String>,
@@ -95,6 +106,8 @@ pub async fn watch_run_pods_quota(
     period: Duration,
     mut stop: watch::Receiver<bool>,
 ) {
+    let mut changes = leader.following();
+    let mut followed = true;
     loop {
         if leader.is_leader() {
             match read_run_pods_quota(&client, &scopes).await {
@@ -107,16 +120,20 @@ pub async fn watch_run_pods_quota(
                 Err(error) => tracing::warn!("reading the run pods' quota failed: {error}"),
             }
         } else {
-            metrics.clear(name::RUN_PODS_QUOTA, &[("state", USED)]);
-            metrics.clear(name::RUN_PODS_QUOTA, &[("state", HARD)]);
+            clear(&metrics);
         }
         tokio::select! {
             () = tokio::time::sleep(period) => {}
             _ = stop.wait_for(|s| *s) => {
-                metrics.clear(name::RUN_PODS_QUOTA, &[("state", USED)]);
-                metrics.clear(name::RUN_PODS_QUOTA, &[("state", HARD)]);
+                clear(&metrics);
                 return;
             }
+            change = changes.next(), if followed => match change {
+                Some(Leadership::Follower) => clear(&metrics),
+                Some(Leadership::Leader) => {}
+                // The stream is over: poll `is_leader` from here on, as a single replica does.
+                None => followed = false,
+            },
         }
     }
 }
