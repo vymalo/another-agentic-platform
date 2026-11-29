@@ -10,7 +10,8 @@
 version: 1
 
 # Where the three listeners are. Each needs a port of its own (checked), and the registry's only counts when a token turns
-# it on.
+# it on. The one pair of variables a deployment may set is `HOST` and `PORT`: both set, they fill `registry` when this key is
+# absent (ANR-1564, AD-064's amendment), and a value here always wins. `health` and `metrics` keep their own settings.
 listen:
   health: 0.0.0.0:8081
   metrics: 0.0.0.0:9090

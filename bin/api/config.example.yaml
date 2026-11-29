@@ -12,7 +12,9 @@ version: 1
 
 # Where the API listens, where /healthz and /readyz are served, and where /metrics is (Prometheus text, no authentication, never on
 # the API's port). Three ports, all different (--check refuses a clash). /metrics is on the loopback by default, reachable from
-# nothing else: say 0.0.0.0:<port> to let a scraper in. There is no flag and no variable for them (ANR-970).
+# nothing else: say 0.0.0.0:<port> to let a scraper in. There is no flag for them (ANR-970), and the one pair of variables a
+# deployment may set is `HOST` and `PORT`: both set, they fill `listen` when this key is absent (ANR-1564, AD-064's amendment), and
+# a value here always wins. `--check` prints the address it resolved.
 listen: 0.0.0.0:8080
 healthListen: 0.0.0.0:8081
 metricsListen: 127.0.0.1:9090

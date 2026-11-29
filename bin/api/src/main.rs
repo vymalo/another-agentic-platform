@@ -38,8 +38,12 @@ fn real_main(args: run::Args) -> Result<()> {
     // and it reads none of the files they name. A running API never stops for a tracing setting: it warns once and runs with
     // tracing off (`run::run`), because tracing is not a security control.
     if args.check {
-        config::load(&args.config)?;
+        let settings = config::load(&args.config)?;
         println!("{}: ok", args.config.display());
+        // The address the main listener binds, `HOST`/`PORT` included when the file leaves it out (ANR-1564): what a platform
+        // that randomizes the port needs to see from a `--check` before it starts the pod. A second line, so that a script
+        // that greps for `: ok$` still finds what it looked for.
+        println!("listening on {}", settings.listen);
         return Ok(());
     }
     // The file first: its `log.filter` is the subscriber's, so a running API has no `RUST_LOG` to read (ANR-970).

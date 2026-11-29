@@ -71,6 +71,10 @@ helm upgrade --install aap-operator deploy/operator --namespace aap-system -f va
 
 The chart has many more values. This page names only the ones this task needs. The rest are in the chart's [Values](../../../deploy/operator/README.md#values) section and in [`values.yaml`](../../../deploy/operator/values.yaml), which has a comment on each.
 
+### The listen address: `HOST` and `PORT`
+
+The chart renders the operator's configuration file, and the file names the three listeners (`listen.health`, `listen.metrics`, `listen.registry`). A platform that randomizes the port it routes to can set **`HOST` and `PORT`** on the pod instead: when both are set and the file does not name `listen.registry`, the pair fills the registry listener, which is the operator's main HTTP endpoint. The file wins when it names the key; a lone `HOST` or `PORT` is ignored; and the host must be an IP literal (`0.0.0.0` in practice) — a name is refused rather than resolved, so the operator's start never depends on DNS. The health and metrics ports keep their own settings and gain no override: the kubelet probes the first and the ServiceMonitor scrapes the second. `operator run --check` prints the address it resolved, which is how you see what a random port became before the pod starts. AD-064's amendment records the rule.
+
 The chart pins the operator's image by a `sha-<7 hex>` tag that CI bumps on every green build of `main`. Never set `latest`: the chart refuses it.
 
 ### `watchNamespaces`

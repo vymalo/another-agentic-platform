@@ -38,6 +38,10 @@ With `secretRef` you create the Secret `<agent>-db-app`, with the key `uri`, you
 
 With run pods on, a third value is required: `api.config.defaults.coder.workVolume`. See [Turn on run pods](run-pods.md#the-values).
 
+## The listen address: `HOST` and `PORT`
+
+The file the chart renders names the API's listeners (`listen`, `healthListen`, `metricsListen`, and the workload listener's own port). A platform that randomizes the port it routes to can set **`HOST` and `PORT`** on the pod instead: when both are set and the file does not name `listen`, the pair fills the main listener. The file wins when it names the key; a lone `HOST` or `PORT` is ignored; and the host must be an IP literal (`0.0.0.0` in practice) — a name is refused rather than resolved, so the API's start never depends on DNS. `healthListen`, `metricsListen` and the workload listener keep their own settings and gain no override. `api --check` prints the address it resolved. AD-064's amendment records the rule.
+
 `allowedImageRegistries` matters because a person who may write agents can name a folder agent's image, and that pod is handed the model endpoint's API key and the A2A bearer. An entry is a registry host. It does not limit repositories: `ghcr.io` admits every image on `ghcr.io`. Name only registries whose images you trust.
 
 ## The values

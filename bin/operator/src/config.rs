@@ -85,7 +85,8 @@ pub struct ListenSection {
     /// Where `/metrics` is served.
     #[serde(default = "default_metrics")]
     pub metrics: SocketAddr,
-    /// Where the agent registry is served (only with a token).
+    /// Where the agent registry is served (only with a token). **Absent: `HOST` and `PORT` when both are set** (ANR-1564,
+    /// AD-064's amendment), else the default; a value here always wins over them.
     #[serde(default = "default_registry")]
     pub registry: SocketAddr,
 }
@@ -110,6 +111,28 @@ fn default_metrics() -> SocketAddr {
 
 fn default_registry() -> SocketAddr {
     SocketAddr::from(([0, 0, 0, 0], 8080))
+}
+
+/// The address a platform's `HOST` and `PORT` name, or none (ANR-1564, AD-064's amendment).
+///
+/// **Both or neither**: half a pair is a deployment mistake, not half an address, so a lone `HOST` or `PORT` leaves the file's
+/// default in place. The host must be an IP literal — the pair a platform sets is `0.0.0.0:<port>` — because resolving a name
+/// here would make the operator's start depend on DNS.
+fn env_address(host: Option<&str>, port: Option<&str>) -> Result<Option<SocketAddr>> {
+    let (Some(host), Some(port)) = (host, port) else {
+        return Ok(None);
+    };
+    let (host, port) = (host.trim(), port.trim());
+    if host.is_empty() || port.is_empty() {
+        return Ok(None);
+    }
+    let text = format!("{host}:{port}");
+    match text.parse() {
+        Ok(address) => Ok(Some(address)),
+        Err(_) => bail!(
+            "HOST and PORT are set and do not name an address: {text:?} is not host:port with an IP host (a DNS name is not resolved here; set listen.registry in the file instead)"
+        ),
+    }
 }
 
 /// `watch`: the namespaces.
@@ -659,13 +682,47 @@ pub struct Leader {
 }
 
 impl Config {
-    /// Read a file's text.
+    /// Read a file's text. **The environment is not read here**: `HOST`/`PORT` fill the registry listener only in
+    /// [`load`], so a test parses a file without the machine's own variables in the way (ANR-1564).
     ///
     /// # Errors
     ///
     /// The text is not YAML, or is not this file: a key it does not have, a value of the wrong type, a missing block.
     pub fn parse(text: &str) -> Result<Self> {
-        serde_yaml::from_str(text).context("the configuration is not valid")
+        Self::parse_with(text, None, None)
+    }
+
+    /// [`parse`](Self::parse), with the pair a platform sets instead of the process's own `HOST` and `PORT` (ANR-1564).
+    fn parse_with(text: &str, host: Option<&str>, port: Option<&str>) -> Result<Self> {
+        let mut document: serde_yaml::Value =
+            serde_yaml::from_str(text).context("the configuration is not valid")?;
+        // AD-064's amendment (ANR-1564): the operator's main HTTP listener — the registry, the only endpoint a platform routes
+        // to — may come from the environment, and a file that names `listen.registry` always wins. Done on the document, so
+        // that `deny_unknown_fields` and the JSON Schema of `operator schema` stay what they are.
+        if let Some(address) = env_address(host, port)? {
+            let mapping = document
+                .as_mapping_mut()
+                .context("the configuration is not a mapping")?;
+            let listen = mapping
+                .entry(serde_yaml::Value::String("listen".to_owned()))
+                .or_insert_with(|| serde_yaml::Value::Mapping(serde_yaml::Mapping::new()));
+            if listen.is_null() {
+                *listen = serde_yaml::Value::Mapping(serde_yaml::Mapping::new());
+            }
+            if let Some(listen) = listen.as_mapping_mut() {
+                let absent = matches!(
+                    listen.get(serde_yaml::Value::String("registry".to_owned())),
+                    None | Some(serde_yaml::Value::Null)
+                );
+                if absent {
+                    listen.insert(
+                        serde_yaml::Value::String("registry".to_owned()),
+                        serde_yaml::Value::String(address.to_string()),
+                    );
+                }
+            }
+        }
+        serde_yaml::from_value(document).context("the configuration is not valid")
     }
 
     /// Whether the operator can work with this file, and the settings if it can.
@@ -1160,7 +1217,9 @@ pub fn load(path: &Path) -> Result<Settings, LoadError> {
             LoadError::Unreadable(error)
         }
     })?;
-    Config::parse(&text)
+    let host = std::env::var("HOST").ok();
+    let port = std::env::var("PORT").ok();
+    Config::parse_with(&text, host.as_deref(), port.as_deref())
         .and_then(Config::validate)
         .with_context(|| format!("the configuration file {}", path.display()))
         .map_err(LoadError::Refused)
@@ -1261,6 +1320,41 @@ mod tests {
     }
 
     /// The least a deployment must say: a version, and nothing else.
+    /// ANR-1564 (AD-064's amendment): `HOST`/`PORT` fill the registry listener only when the file leaves it out, and a pair
+    /// that is not an address is refused by name rather than silently defaulted.
+    #[test]
+    fn host_and_port_fill_the_registry_listener_only_when_the_file_leaves_it_out() {
+        // The file names no `listen` at all: the pair is the registry, and the other two keep their own ports.
+        let settings = Config::parse_with(&minimal(), Some("0.0.0.0"), Some("9000"))
+            .and_then(Config::validate)
+            .unwrap();
+        assert_eq!(settings.listen.registry, "0.0.0.0:9000".parse().unwrap());
+        assert_eq!(settings.listen.health, "0.0.0.0:8081".parse().unwrap());
+        assert_eq!(settings.listen.metrics, "0.0.0.0:9090".parse().unwrap());
+
+        // The file names the registry: it wins, and the pair changes nothing.
+        let settings = Config::parse_with(EXAMPLE, Some("0.0.0.0"), Some("9000"))
+            .and_then(Config::validate)
+            .unwrap();
+        assert_eq!(settings.listen.registry, "0.0.0.0:8080".parse().unwrap());
+
+        // Half a pair leaves the default.
+        for (host, port) in [(Some("0.0.0.0"), None), (None, Some("9000"))] {
+            let settings = Config::parse_with(&minimal(), host, port)
+                .and_then(Config::validate)
+                .unwrap();
+            assert_eq!(settings.listen.registry, "0.0.0.0:8080".parse().unwrap());
+        }
+
+        // A name is not resolved: the message names the pair.
+        let error = format!(
+            "{:#}",
+            Config::parse_with(&minimal(), Some("operator.example.com"), Some("9000")).unwrap_err()
+        );
+        assert!(error.contains("HOST and PORT"), "{error}");
+        assert!(error.contains("operator.example.com:9000"), "{error}");
+    }
+
     fn minimal() -> String {
         "version: 1\n".to_owned()
     }

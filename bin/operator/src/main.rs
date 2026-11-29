@@ -83,6 +83,9 @@ fn real_main(cli: Cli) -> Result<ExitCode> {
             };
             if args.check {
                 println!("{}: ok", args.config.display());
+                // The address the registry binds, `HOST`/`PORT` included when the file leaves it out (ANR-1564). A second line,
+                // so that a script that greps for `: ok$` still finds what it looked for.
+                println!("the registry listens on {}", settings.listen.registry);
                 return Ok(ExitCode::SUCCESS);
             }
             tracing_subscriber::fmt()

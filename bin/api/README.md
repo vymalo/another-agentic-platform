@@ -32,7 +32,7 @@ file that does not come back, with its path (`defaults.allowFrom[0].podSelectr`)
 
 | Key | | |
 |---|---|---|
-| `listen` | `0.0.0.0:8080` | Where the API listens |
+| `listen` | `0.0.0.0:8080` | Where the API listens. **`HOST` and `PORT`, both set, fill it when the file leaves the key out** (ANR-1564, AD-064's amendment): the pair a platform that randomizes the address sets. The file wins when it names the key, half a pair is ignored, the host must be an IP literal, and a pair that is not an address is refused by name. `--check` prints the address it resolved |
 | `healthListen` | `0.0.0.0:8081` | Where the health endpoints are |
 | `metricsListen` | `127.0.0.1:9090` | Where `/metrics` is served (K4): the Prometheus text of [`ApiMetrics`](../../crates/platform-api/README.md#metrics), **no authentication, on a port of its own and never the API's**. **The default is the loopback: reachable from inside the pod only.** Say `0.0.0.0:<port>` to let a scraper in: then any pod that can reach this one can read it, unless a NetworkPolicy that the cluster enforces narrows it to the scraper. The chart writes it only while it exposes the port (`api.metrics`). A scraper learns route templates, status counts and failure reasons, and no name, subject or token. **`listen`, `healthListen` and `metricsListen` must be three different ports**: the file is refused otherwise, naming both keys (`--check` says it, and not "Address already in use" at start) |
 | `oidc` | required | [`aap_auth_oidc::OidcConfig`](../../crates/auth-oidc/README.md): `issuer` (an `http(s)` URL, no credentials), `audiences` (at least one, none blank), `rolesClaim` (no default), `jwksUrl` (optional). Validated at load |

@@ -5,6 +5,7 @@
 //! misspelt key stops the API at start and does not leave a setting on its default: `deny_unknown_fields` where the types
 //! are this file's own, and, for the types of the CRDs below `defaults`, whatever the types do not write back.
 
+use std::env;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -51,7 +52,8 @@ fn metrics() -> SocketAddr {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ApiConfig {
-    /// Where the API listens.
+    /// Where the API listens. **Absent: `HOST` and `PORT` when both are set** (ANR-1564, AD-064's amendment), else the default;
+    /// a value here always wins over them.
     #[serde(default = "listen")]
     pub listen: SocketAddr,
     /// Where `/healthz` and `/readyz` are served.
@@ -236,18 +238,45 @@ pub struct CrlSettings {
 }
 
 impl ApiConfig {
-    /// Read a file's text.
+    /// Read a file's text. **The environment is not read here**: `HOST`/`PORT` fill the main listener only in
+    /// [`load`], so a test parses a file without the machine's own variables in the way (ANR-1564).
     ///
     /// # Errors
     ///
     /// The text is not YAML, or is not this file (a key it does not have, a value of the wrong type, a missing block).
     pub fn parse(text: &str) -> Result<Self> {
-        let config: Self = serde_yaml::from_str(text).context("the configuration is not valid")?;
+        Self::parse_with(text, None, None)
+    }
+
+    /// [`parse`](Self::parse), with the pair a platform sets instead of the process's own `HOST` and `PORT` (ANR-1564).
+    fn parse_with(text: &str, host: Option<&str>, port: Option<&str>) -> Result<Self> {
+        let mut document: serde_yaml::Value =
+            serde_yaml::from_str(text).context("the configuration is not valid")?;
+        // AD-064's amendment (ANR-1564): the main listener may come from the environment, and a file that names `listen`
+        // always wins. Done on the document, before the types see it, so that `deny_unknown_fields`, the JSON Schema and the
+        // `listen` field's own default stay what they are.
+        if let Some(address) = env_address(host, port)? {
+            let mapping = document
+                .as_mapping_mut()
+                .context("the configuration is not a mapping")?;
+            let absent = matches!(
+                mapping.get(serde_yaml::Value::String("listen".to_owned())),
+                None | Some(serde_yaml::Value::Null)
+            );
+            if absent {
+                mapping.insert(
+                    serde_yaml::Value::String("listen".to_owned()),
+                    serde_yaml::Value::String(address.to_string()),
+                );
+            }
+        }
+        let config: Self =
+            serde_yaml::from_value(document.clone()).context("the configuration is not valid")?;
         // The types below `defaults` are the CRDs' own (`aap-api`, `k8s-openapi`): their serde is the CRDs' schema and
         // does not deny unknown fields, so a typo there would be dropped without a word. What the file says that the
         // types do not write back is found on the raw document.
         let raw: serde_json::Value =
-            serde_yaml::from_str(text).context("the configuration is not valid")?;
+            serde_json::to_value(&document).context("the configuration is not valid")?;
         let typed = serde_json::to_value(&config.defaults)
             .context("the defaults could not be written back")?;
         let mut unknown = Vec::new();
@@ -324,6 +353,28 @@ impl ApiConfig {
             cors,
             defaults: self.defaults,
         })
+    }
+}
+
+/// The address a platform's `HOST` and `PORT` name, or none (ANR-1564, AD-064's amendment).
+///
+/// **Both or neither**: half a pair is a deployment mistake, not half an address, so a lone `HOST` or `PORT` leaves the file's
+/// default in place. The host must be an IP literal — the pair a platform sets is `0.0.0.0:<port>` — because resolving a name
+/// here would make the API's start depend on DNS.
+fn env_address(host: Option<&str>, port: Option<&str>) -> Result<Option<SocketAddr>> {
+    let (Some(host), Some(port)) = (host, port) else {
+        return Ok(None);
+    };
+    let (host, port) = (host.trim(), port.trim());
+    if host.is_empty() || port.is_empty() {
+        return Ok(None);
+    }
+    let text = format!("{host}:{port}");
+    match text.parse() {
+        Ok(address) => Ok(Some(address)),
+        Err(_) => bail!(
+            "HOST and PORT are set and do not name an address: {text:?} is not host:port with an IP host (a DNS name is not resolved here; set listen in the file instead)"
+        ),
     }
 }
 
@@ -531,7 +582,9 @@ fn check_image_registries(list: Option<&[String]>) -> Result<()> {
 pub fn load(path: &Path) -> Result<Settings> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading the configuration file {}", path.display()))?;
-    ApiConfig::parse(&text)
+    let host = env::var("HOST").ok();
+    let port = env::var("PORT").ok();
+    ApiConfig::parse_with(&text, host.as_deref(), port.as_deref())
         .and_then(ApiConfig::validate)
         .with_context(|| format!("the configuration file {}", path.display()))
 }
@@ -555,6 +608,48 @@ mod tests {
                 .and_then(ApiConfig::validate)
                 .unwrap_err()
         )
+    }
+
+    /// ANR-1564 (AD-064's amendment): `HOST`/`PORT` fill the main listener only when the file leaves it out, and a pair that
+    /// is not an address is refused by name rather than silently defaulted.
+    #[test]
+    fn host_and_port_fill_the_main_listener_only_when_the_file_leaves_it_out() {
+        let base: serde_yaml::Value = serde_yaml::from_str(EXAMPLE).unwrap();
+
+        // The file names no `listen`: the pair is the main listener.
+        let mut v = base.clone();
+        v.as_mapping_mut().unwrap().remove("listen");
+        let text = serde_yaml::to_string(&v).unwrap();
+        let settings = ApiConfig::parse_with(&text, Some("0.0.0.0"), Some("9000"))
+            .and_then(ApiConfig::validate)
+            .unwrap();
+        assert_eq!(settings.listen, "0.0.0.0:9000".parse().unwrap());
+
+        // The file names one: it wins, and the pair changes nothing.
+        let settings = ApiConfig::parse_with(EXAMPLE, Some("0.0.0.0"), Some("9000"))
+            .and_then(ApiConfig::validate)
+            .unwrap();
+        assert_eq!(settings.listen, "0.0.0.0:8080".parse().unwrap());
+
+        // Half a pair, or an empty half, leaves the default: it is a deployment mistake, not half an address.
+        for (host, port) in [
+            (Some("0.0.0.0"), None),
+            (None, Some("9000")),
+            (Some("0.0.0.0"), Some("  ")),
+        ] {
+            let settings = ApiConfig::parse_with(&text, host, port)
+                .and_then(ApiConfig::validate)
+                .unwrap();
+            assert_eq!(settings.listen, "0.0.0.0:8080".parse().unwrap());
+        }
+
+        // A name is not resolved: the message names the pair, not the file's key.
+        let error = format!(
+            "{:#}",
+            ApiConfig::parse_with(&text, Some("api.example.com"), Some("9000")).unwrap_err()
+        );
+        assert!(error.contains("HOST and PORT"), "{error}");
+        assert!(error.contains("api.example.com:9000"), "{error}");
     }
 
     #[test]
