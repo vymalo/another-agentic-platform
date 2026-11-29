@@ -30,4 +30,10 @@ How a page for people reads instead: the answer first, short sentences, tables a
 - **Pairs link both ways** (rule 1). A link from a people page to its agent page is `[the agent page](<relative path>)` — the site build passes links outside `docs/` — and the agent page's first line links back.
 - **Properties of the checks:** a `::: in-depth` block is always closed; a `mermaid` fence has no title and parses; every relative link resolves to a real file or directory of the repository (symlinks are followed at their target).
 
-When a slice lands code: update `.agents/docs/status.md` (the slice log, with its proof), the layout pages under `.agents/docs/reference/layout/` if a path is new or its role changed, and the root `README.md` — never the milestone line by memory; `10-control-plane-and-crds.md` is the mixed page (§59a, §60a) until its own split.
+When a slice lands code, update these:
+
+- `.agents/docs/status.md`: the slice log, with its proof.
+- The layout pages under `.agents/docs/reference/layout/`, if a path is new or its role changed.
+- The root `README.md`: never the milestone line by memory.
+
+`10-control-plane-and-crds.md` is the mixed page (§59a, §60a) until its own split.
