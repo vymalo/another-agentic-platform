@@ -448,6 +448,18 @@ async fn run_with(settings: crate::config::Settings, tracer: aap_trace::Tracer) 
     // The pod-minute meter (ANR-1103): off unless `metering.enabled`; on, its bearer is read now and a bad one stops the start,
     // before the cluster is reached. The agent source needs the cluster client, so it is composed below, after it.
     let meter = crate::metering::parts(settings.metering.as_ref())?;
+    // AD-063 (ANR-1656), slice G2: the deployment states where a run's signer asks for its certificate and nothing renders it
+    // yet (G4 renders the sidecar and the audience token). Said once at start, so a deployment that configured signing is not
+    // left believing its runs are signed. The broker's URL and the audience are not printed.
+    if let Some(signing) = &settings.signing {
+        tracing::info!(
+            sidecar_image = %signing.sidecar_image,
+            sidecar_resources = signing.sidecar_resources.is_some(),
+            broker_configured = !signing.issuer_url.is_empty(),
+            audience_configured = !signing.audience.is_empty(),
+            "signing is configured and nothing renders it yet: the run-signer sidecar and the audience token are slice G4"
+        );
+    }
     let options = settings.options(token.is_some(), registry_full.clone());
     if options.watch_namespaces.is_none() {
         tracing::warn!(

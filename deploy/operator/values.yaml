@@ -424,6 +424,24 @@ metering:
             k8s-app: kube-dns
     ports: [53]
 
+# AD-063 (ANR-1656): signing a run's model calls with a certificate of that run. **Nothing renders it yet** (slice G4
+# renders the sidecar); the block exists so a deployment states the broker and the image once, and so that `operator run
+# --check` and this chart's own checks refuse a half-set one. `issuer.url` empty: this deployment signs nothing, and not a
+# trace of it is in any render.
+signing:
+  # The credential broker's base URL: the signer posts to `{url}/internal/runs/{run}/certificate`. An absolute http or
+  # https URL with no query, no fragment and no credentials.
+  issuer:
+    url: ""
+    # The audience of the projected service-account token the signer presents, so the broker's TokenReview can tell which
+    # agent asks. 1 to 256 bytes, no white space.
+    audience: ""
+  # The `run-signer` image (adam-rs `bin/run-signer`), pinned by tag and digest like `defaultAgentImage`.
+  sidecar:
+    image: ""
+    # CPU and memory of the sidecar container. Empty: the chart's defaults.
+    resources: {}
+
 toolProbe:
   # Who the operator may reach. Empty: no probe, and not a trace of it in any render. The peers of an in-cluster MCP server (a
   # namespaceSelector or a podSelector) or its addresses (an ipBlock). An empty `namespaceSelector` selects every namespace and is

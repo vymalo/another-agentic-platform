@@ -113,6 +113,28 @@ already refuse one by name (metering, activity, toolProbe, runPods, api.otel, ap
 {{- fail (printf "cacheAllowedClaims: %q is not the name of a PersistentVolumeClaim" (toString .)) -}}
 {{- end -}}
 {{- end -}}
+{{- /* AD-063 (ANR-1656): the signing block is stated whole or not at all, and the signer's image is pinned like the
+agents': the run-signer holds the run's key, and a moving reference would swap the signer under it. */}}
+{{- $sg := .Values.signing | default dict }}
+{{- if not (kindIs "map" $sg) }}{{ fail "signing must be a map with issuer and sidecar" }}{{ end }}
+{{- $sgIssuer := $sg.issuer | default dict }}
+{{- $sgSide := $sg.sidecar | default dict }}
+{{- $sgSet := list }}
+{{- if $sgIssuer.url }}{{ $sgSet = append $sgSet "signing.issuer.url" }}{{ end }}
+{{- if $sgIssuer.audience }}{{ $sgSet = append $sgSet "signing.issuer.audience" }}{{ end }}
+{{- if $sgSide.image }}{{ $sgSet = append $sgSet "signing.sidecar.image" }}{{ end }}
+{{- if and $sgSet (lt (len $sgSet) 3) }}
+{{- fail (printf "signing: issuer.url, issuer.audience and sidecar.image are set together or not at all, got %v" $sgSet) }}
+{{- end }}
+{{- if $sgSide.image }}
+{{- $sgi := toString $sgSide.image }}
+{{- if not (regexMatch "^[^[:space:]]+:[A-Za-z0-9_][A-Za-z0-9._-]*@sha256:[0-9a-f]{64}$" $sgi) }}
+{{- fail (printf "signing.sidecar.image must be repository:tag@sha256:<64 hex> (a tag and a digest), got %q: the run-signer holds the run's key, and a moving reference would swap the signer under it" $sgi) }}
+{{- end }}
+{{- end }}
+{{- if and $sgSide.resources (not (kindIs "map" $sgSide.resources)) }}
+{{- fail "signing.sidecar.resources must be a map with requests and limits" }}
+{{- end }}
 {{- if .Values.defaultAgentImage -}}
 {{- $d := toString .Values.defaultAgentImage -}}
 {{- if not (regexMatch "^[^[:space:]]+:[A-Za-z0-9_][A-Za-z0-9._-]*@sha256:[0-9a-f]{64}$" $d) -}}

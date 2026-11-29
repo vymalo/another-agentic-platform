@@ -94,6 +94,18 @@ data:
       enabled: true
       timeoutSecs: {{ .Values.toolProbe.timeoutSecs | default 5 }}
     {{- end }}
+    {{- if .Values.signing.issuer.url }}
+    # AD-063 (ANR-1656): where a run's signer asks for its certificate, the audience of its projected token, and the image
+    # that signs. Nothing renders it yet (slice G4).
+    signing:
+      issuerUrl: {{ .Values.signing.issuer.url | quote }}
+      audience: {{ .Values.signing.issuer.audience | quote }}
+      sidecarImage: {{ .Values.signing.sidecar.image | quote }}
+      {{- with .Values.signing.sidecar.resources }}
+      sidecarResources:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
     {{- if include "aap.activity" . }}
     # AD-058 P2c: ask each agent what work it holds. The bearer is the mounted Secret's file, re-read when it changes (ANR-1192).
     activity:

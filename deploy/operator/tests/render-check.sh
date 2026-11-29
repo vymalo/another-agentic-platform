@@ -2119,6 +2119,34 @@ otel_off_everywhere() {
 }
 check "otel off (the default): not a trace of it in the default, netcup, secret, api and run pods renders (no variable, volume, mount, POD_NAMESPACE or rule on 4318)" otel_off_everywhere
 check "the otel render (tests/otel.values.yaml) equals tests/golden/otel.yaml" golden otel -f "$here/otel.values.yaml"
+check "the signing render (tests/signing.values.yaml) equals tests/golden/signing.yaml" golden signing -f "$here/signing.values.yaml"
+
+# ---- Signing a run's model calls (AD-063, ANR-1656): the settings only, and off by default --------------------------------------
+# Slice G2 states the deployment's half and renders nothing into a pod (G4 does). Off, `signing` is not a key of the operator's file in
+# any of the renders that existed before it, so no digest, no object and no golden of theirs moved.
+signing_off_everywhere() {
+  render || return 1
+  lacks 'signing' || return 1
+  render -f "$chart/examples/netcup.values.yaml" || return 1
+  lacks 'signing' || return 1
+  render -f "$here/secret.values.yaml" || return 1
+  lacks 'signing' || return 1
+  render -f "$here/api.values.yaml" || return 1
+  lacks 'signing' || return 1
+  render -f "$here/runpods.values.yaml" || return 1
+  lacks 'signing'
+}
+check "signing off (the default): not a key of the operator's file in the default, netcup, secret, api and run pods renders" signing_off_everywhere
+check "signing: a block with some of its three keys is refused, naming them" \
+  refused 'signing: issuer.url, issuer.audience and sidecar.image are set together or not at all' \
+  --set signing.issuer.url=https://broker.agents.svc
+check "signing: a sidecar image without a tag and a digest is refused" \
+  refused 'signing.sidecar.image must be repository:tag@sha256' \
+  -f "$here/signing.values.yaml" --set signing.sidecar.image=ghcr.io/x/run-signer:0.0.0
+check "signing: resources that are not a map are refused" \
+  refused 'signing.sidecar.resources must be a map' \
+  -f "$here/signing.values.yaml" --set-json 'signing.sidecar.resources="x"'
+
 
 op_pod() { doc Deployment aap-operator; }
 op_file() { doc ConfigMap aap-operator; }

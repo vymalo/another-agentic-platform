@@ -14,7 +14,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use aap_api::AccessTierCap;
-use aap_domain::RunPodSettings;
+use aap_domain::{ContainerResources, RunPodSettings};
 use aap_trace_otlp::{OtlpSection, SecretRef};
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
@@ -61,6 +61,10 @@ pub struct Config {
     /// Asking each agent what work it holds (AD-058 P2c).
     #[serde(default)]
     pub activity: ActivitySection,
+    /// Signing a run's model calls (AD-063, ANR-1656): the deployment's half. Absent, or with no `issuerUrl`: this
+    /// deployment signs nothing and nothing of it is rendered.
+    #[serde(default)]
+    pub signing: Option<SigningSection>,
     /// The `Lease` of a leader election (K7a).
     #[serde(default)]
     pub leader_election: LeaderElectionSection,
@@ -276,6 +280,28 @@ impl Default for ToolProbeSection {
 
 fn default_probe_timeout() -> u64 {
     5
+}
+
+/// `signing`: where a run's signer asks for its certificate, the audience of its projected token, and the image that signs
+/// (AD-063, ANR-1656). Nothing renders it yet: slice G4 does, and the deployment states it here first so that a chart can
+/// render it and `--check` can refuse a half-set block.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SigningSection {
+    /// The credential broker's base URL: the signer posts to `{url}/internal/runs/{run}/certificate`. An absolute `http`
+    /// or `https` URL, with no query, no fragment and no credentials. Set with `audience` and `sidecarImage` or not at all.
+    #[serde(default)]
+    pub issuer_url: Option<String>,
+    /// The audience of the projected service-account token the signer presents, so that the broker's `TokenReview` can
+    /// tell which agent asks. 1 to 256 bytes, no white space at its ends.
+    #[serde(default)]
+    pub audience: Option<String>,
+    /// The `run-signer` image (adam-rs `bin/run-signer`), pinned by tag and digest like `defaults.agentImage`.
+    #[serde(default)]
+    pub sidecar_image: Option<String>,
+    /// The sidecar's CPU and memory. Absent: the chart's defaults.
+    #[serde(default)]
+    pub sidecar_resources: Option<ContainerResources>,
 }
 
 /// `activity`: the HTTP activity source (AD-058 P2c), which asks each agent `GET /internal/activity` for the idle controller.
@@ -600,6 +626,8 @@ pub struct Settings {
     pub retention_after_delete_days: u64,
     /// The activity source.
     pub activity: Activity,
+    /// Signing a run's model calls (AD-063, ANR-1656). `None`: this deployment signs nothing.
+    pub signing: Option<Signing>,
     /// The election.
     pub leader: Leader,
     /// The pod-minute meter, when `metering.enabled` is set.
@@ -608,6 +636,19 @@ pub struct Settings {
     pub log_filter: String,
     /// The traces, as the section says them (no header read yet).
     pub telemetry: Option<OtlpSection>,
+}
+
+/// Signing, as the file stated it and `validate` checked it (AD-063, ANR-1656).
+#[derive(Clone, Debug)]
+pub struct Signing {
+    /// The broker's base URL (`RUN_CERT_ISSUER_URL`).
+    pub issuer_url: String,
+    /// The audience of the projected token the signer presents (`VolumeSource::AudienceToken`).
+    pub audience: String,
+    /// The `run-signer` image.
+    pub sidecar_image: String,
+    /// The sidecar's CPU and memory.
+    pub sidecar_resources: Option<ContainerResources>,
 }
 
 /// The three listeners.
@@ -708,6 +749,67 @@ impl Config {
     /// The first setting that is wrong, named: a version that is not 1, a name that is not a DNS label, an image with
     /// white space, timings the election cannot honour, run pods whose settings fail their checks, a filter `tracing`
     /// does not parse, a trace section the exporter could not use.
+    /// `signing`: the three required keys are set together or the block is absent, and each says what it must (AD-063,
+    /// ANR-1656). Nothing renders it yet (slice G4), so a deployment can state it and a chart can render it without any
+    /// pod changing.
+    fn signing_settings(&self) -> Result<Option<Signing>> {
+        let Some(section) = &self.signing else {
+            return Ok(None);
+        };
+        // An empty block says nothing, as an absent one does.
+        if section.issuer_url.is_none()
+            && section.audience.is_none()
+            && section.sidecar_image.is_none()
+        {
+            return Ok(None);
+        }
+        let (Some(url), Some(audience), Some(image)) = (
+            &section.issuer_url,
+            &section.audience,
+            &section.sidecar_image,
+        ) else {
+            bail!(
+                "signing: issuerUrl, audience and sidecarImage are set together or not at all (a block with some of them is a deployment that believes it signs and does not)"
+            );
+        };
+        let (url, audience, image) = (url.trim(), audience.trim(), image.trim());
+        // All three blank is a block a template wrote and nothing filled in: off, as an absent one (the same answer
+        // `defaults.agentImage` gives an empty value). Some of them blank is a deployment that believes it signs.
+        if url.is_empty() && audience.is_empty() && image.is_empty() {
+            return Ok(None);
+        }
+        if url.is_empty() || audience.is_empty() || image.is_empty() {
+            bail!(
+                "signing: issuerUrl, audience and sidecarImage are each non-empty when the block is set"
+            );
+        }
+        if !(url.starts_with("http://") || url.starts_with("https://"))
+            || url.contains(char::is_whitespace)
+            || url.contains('?')
+            || url.contains('#')
+        {
+            bail!(
+                "signing.issuerUrl: {url:?} is not an absolute http or https URL without a query, a fragment or white space"
+            );
+        }
+        if audience.len() > 256 || audience.contains(char::is_whitespace) {
+            bail!(
+                "signing.audience: 1 to 256 bytes with no white space (a token audience, such as a broker's URL)"
+            );
+        }
+        if image.contains(char::is_whitespace) {
+            bail!(
+                "signing.sidecarImage: {image:?} has white space in it: an image reference such as repository:tag@sha256:… is expected"
+            );
+        }
+        Ok(Some(Signing {
+            issuer_url: url.to_owned(),
+            audience: audience.to_owned(),
+            sidecar_image: image.to_owned(),
+            sidecar_resources: section.sidecar_resources.clone(),
+        }))
+    }
+
     pub fn validate(self) -> Result<Settings> {
         if self.version != VERSION {
             bail!(
@@ -719,6 +821,8 @@ impl Config {
         host_and_port().map_err(|why| anyhow::anyhow!("{why}"))?;
         check_listeners(&self.listen, self.registry.token.is_some())?;
         let metering = self.metering_settings()?;
+        // Read before any field is moved out of `self` (the leader election's block is taken by value below).
+        let signing = self.signing_settings()?;
 
         let mut namespaces: Vec<String> = Vec::new();
         for name in &self.watch.namespaces {
@@ -905,6 +1009,7 @@ impl Config {
             },
             metering,
             log_filter: self.log.filter,
+            signing,
             telemetry: self.telemetry.otlp,
         })
     }
@@ -1858,6 +1963,115 @@ mod tests {
             load(Path::new("/nonexistent/operator.yaml")).unwrap_err()
         );
         assert!(error.contains("/nonexistent/operator.yaml"), "{error}");
+    }
+
+    /// AD-063 (ANR-1656), slice G2: the deployment's signing block is stated whole or not at all, and each key says what it
+    /// must. Nothing renders it yet, so the only thing to judge is the file.
+    #[test]
+    fn the_signing_settings_are_judged_at_load() {
+        // Absent: this deployment signs nothing.
+        assert!(settings(r#"{"version": 1}"#).signing.is_none());
+        // An empty block is the same as absent, and so is one whose three keys are all empty.
+        assert!(
+            settings(r#"{"version": 1, "signing": {}}"#)
+                .signing
+                .is_none()
+        );
+        assert!(
+            settings(
+                r#"{"version": 1, "signing": {"issuerUrl": " ", "audience": "", "sidecarImage": ""}}"#
+            )
+            .signing
+            .is_none()
+        );
+
+        // Some of them blank and some set is a deployment that believes it signs: refused, naming what it is.
+        let error = refused(
+            r#"{"version": 1, "signing": {"issuerUrl": "  ", "audience": "a", "sidecarImage": "i"}}"#,
+        );
+        assert!(error.contains("each non-empty"), "{error}");
+
+        // A complete block, trimmed, with the sidecar's resources beside it.
+        let signing = settings(
+            r#"{"version": 1, "signing": {
+                "issuerUrl": " https://broker.aap.svc ",
+                "audience": "https://broker.aap.svc",
+                "sidecarImage": "ghcr.io/x/run-signer:1.0.0@sha256:aa",
+                "sidecarResources": {"requests": {"cpu": "10m"}, "limits": {"memory": "64Mi"}}
+            }}"#,
+        )
+        .signing
+        .expect("a complete block");
+        assert_eq!(signing.issuer_url, "https://broker.aap.svc");
+        assert_eq!(signing.audience, "https://broker.aap.svc");
+        assert_eq!(
+            signing.sidecar_image,
+            "ghcr.io/x/run-signer:1.0.0@sha256:aa"
+        );
+        assert_eq!(
+            signing
+                .sidecar_resources
+                .as_ref()
+                .map(|r| r.limits.get("memory").cloned()),
+            Some(Some("64Mi".to_owned()))
+        );
+
+        let complete = |change: &str| {
+            format!(
+                r#"{{"version": 1, "signing": {{"issuerUrl": "https://broker.aap.svc", "audience": "https://broker.aap.svc", "sidecarImage": "ghcr.io/x/run-signer:1.0.0@sha256:aa" {change}}}}}"#
+            )
+        };
+        // Each of the three is required with the others.
+        for key in ["issuerUrl", "audience", "sidecarImage"] {
+            let text = match key {
+                "issuerUrl" => {
+                    r#"{"version": 1, "signing": {"audience": "a", "sidecarImage": "i"}}"#
+                        .to_owned()
+                }
+                "audience" => {
+                    r#"{"version": 1, "signing": {"issuerUrl": "https://b", "sidecarImage": "i"}}"#
+                        .to_owned()
+                }
+                _ => r#"{"version": 1, "signing": {"issuerUrl": "https://b", "audience": "a"}}"#
+                    .to_owned(),
+            };
+            let error = refused(&text);
+            assert!(
+                error.contains("set together or not at all"),
+                "{key}: {error}"
+            );
+        }
+        // The issuer's URL is absolute http or https, with no query, fragment or white space. The audience stays valid, so
+        // that a refusal here can only be the URL's.
+        for url in [
+            "broker",
+            "ftp://broker",
+            "https://b?x=1",
+            "https://b#f",
+            "https://b c",
+        ] {
+            let text = format!(
+                r#"{{"version": 1, "signing": {{"issuerUrl": "{url}", "audience": "https://broker.aap.svc", "sidecarImage": "ghcr.io/x/run-signer:1@sha256:aa"}}}}"#
+            );
+            let error = refused(&text);
+            assert!(error.contains("signing.issuerUrl"), "{url}: {error}");
+        }
+        // The audience is 1 to 256 bytes with no white space.
+        for audience in ["a b", &"x".repeat(257)] {
+            let text = format!(
+                r#"{{"version": 1, "signing": {{"issuerUrl": "https://b", "audience": "{audience}", "sidecarImage": "i"}}}}"#
+            );
+            let error = refused(&text);
+            assert!(error.contains("signing.audience"), "{audience}: {error}");
+        }
+        // The image is an image reference, not a sentence.
+        let error = refused(
+            r#"{"version": 1, "signing": {"issuerUrl": "https://b", "audience": "a", "sidecarImage": "two words"}}"#,
+        );
+        assert!(error.contains("signing.sidecarImage"), "{error}");
+        // An unknown key is refused like every other block's.
+        let error = refused(&complete(r#", "enabled": true"#));
+        assert!(error.contains("enabled"), "{error}");
     }
 
     #[test]
