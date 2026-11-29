@@ -809,23 +809,7 @@ impl Config {
         }
         // The chart refuses anything but `repository:tag@sha256:<64 lowercase hex>`, and the operator's own `--check` must not
         // be laxer: the signer holds the run's key, so a moving reference would swap the signer under a run.
-        let pinned = image
-            .split_once("@sha256:")
-            .is_some_and(|(reference, hex)| {
-                let tag = reference.rsplit_once(':').map(|(_, tag)| tag);
-                tag.is_some_and(|tag| {
-                    !tag.is_empty()
-                        && tag
-                            .chars()
-                            .next()
-                            .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
-                        && tag
-                            .chars()
-                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
-                }) && hex.len() == 64
-                    && hex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
-            });
-        if !pinned {
+        if !is_pinned_image(image) {
             bail!(
                 "signing.sidecarImage: {image:?} is not repository:tag@sha256:<64 lowercase hex>: the run-signer holds the run's key, and a moving reference would swap the signer under a run (the chart refuses the same)"
             );
@@ -883,6 +867,16 @@ impl Config {
                 if image.contains(char::is_whitespace) {
                     bail!(
                         "defaults.agentImage: {image:?} has white space in it: an image reference such as repository:tag@sha256:… is expected"
+                    );
+                }
+                // ANR-1700: the chart refuses anything but `repository:tag@sha256:<64 lowercase hex>` here, and `--check`
+                // must not be laxer about what is genuinely dangerous. The compatibility answer is (c), the owner's card's
+                // third option: a **bare repository** (no tag, no digest), `:latest` and a malformed digest are refused; an
+                // explicit tag with no digest is accepted, because the kind tests run the stub image `aap-stub:ci`, which
+                // no registry digest describes. Written into the operator's README, and the owner may tighten it to (a).
+                if !is_pinned_image(image) && !image_is_tag_only(image) {
+                    bail!(
+                        "defaults.agentImage: {image:?} is not repository:tag@sha256:<64 lowercase hex> and is not an explicit tag either: a bare repository, `:latest` and a malformed digest are refused, because an agent that names no image runs this one and a moving reference would roll every such agent when it moves"
                     );
                 }
                 Some(image.to_owned())
@@ -1334,6 +1328,52 @@ pub fn load(path: &Path) -> Result<Settings, LoadError> {
         .map_err(LoadError::Refused)
 }
 
+/// Whether `image` is `repository:tag@sha256:<64 lowercase hex>` — the pin the chart requires for both
+/// `defaults.agentImage` and `signing.sidecarImage` (ANR-1700): a tag **and** a digest, so nothing rolls when a tag
+/// moves. One shape, one function: the operator's `--check` and the chart agree, and neither can drift from the other
+/// without this changing.
+fn is_pinned_image(image: &str) -> bool {
+    image
+        .split_once("@sha256:")
+        .is_some_and(|(reference, hex)| {
+            let tag = reference.rsplit_once(':').map(|(_, tag)| tag);
+            tag.is_some_and(|tag| {
+                !tag.is_empty()
+                    && tag
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+                    && tag
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+            }) && hex.len() == 64
+                && hex.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+        })
+}
+
+/// Whether `image` is an **explicit tag with no digest** — `repository:tag`, the tag neither empty nor `latest`
+/// (ANR-1700's compatibility answer (c)): accepted so the kind tests' stub image keeps working, refused for a bare
+/// repository and for a moving tag.
+fn image_is_tag_only(image: &str) -> bool {
+    if image.contains("@sha256:") {
+        return false;
+    }
+    image
+        .rsplit_once(':')
+        .map(|(_, tag)| tag)
+        .is_some_and(|tag| {
+            !tag.is_empty()
+                && tag != "latest"
+                && tag
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+                && tag
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -1706,6 +1746,39 @@ mod tests {
             minimal()
         ));
         assert!(error.contains("defaults.agentRuntimeClass"), "{error}");
+        // ANR-1700, answer (c): a bare repository, `:latest` and a malformed digest are refused; an explicit tag with
+        // no digest is accepted (the kind tests run `aap-stub:ci`), and so is the chart's full pin.
+        for image in [
+            "ghcr.io/x/coder",
+            "ghcr.io/x/coder:latest",
+            "ghcr.io/x/coder@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+            "ghcr.io/x/coder:1.0.0@sha256:abc",
+            "ghcr.io/x/coder:1.0.0@sha256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        ] {
+            let error = refused(&format!(
+                "{}defaults: {{ agentImage: '{image}' }}\n",
+                minimal()
+            ));
+            assert!(error.contains("defaults.agentImage"), "{image}: {error}");
+        }
+        for image in ["ghcr.io/x/coder:1.0.0", "aap-stub:ci"] {
+            let s = settings(&format!(
+                "{}defaults: {{ agentImage: '{image}' }}\n",
+                minimal()
+            ));
+            assert_eq!(s.defaults.agent_image.as_deref(), Some(image), "{image}");
+        }
+        // A pinned one is taken as written.
+        let s = settings(&format!(
+            "{}defaults: {{ agentImage: 'ghcr.io/x/coder:sha-9a1fd4e@sha256:0000000000000000000000000000000000000000000000000000000000000000' }}\n",
+            minimal()
+        ));
+        assert_eq!(
+            s.defaults.agent_image.as_deref(),
+            Some(
+                "ghcr.io/x/coder:sha-9a1fd4e@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+            )
+        );
         // Empty is none, which is what a chart value left blank says.
         let s = settings(&format!(
             "{}defaults: {{ agentImage: '', agentRuntimeClass: '  ' }}\n",
