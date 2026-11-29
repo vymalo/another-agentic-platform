@@ -12,8 +12,9 @@ use std::time::Duration;
 
 use aap_controller::{Metrics, metric};
 use aap_ports::AlwaysLeader;
+use aap_ports::LeaderElection;
 use aap_ports::memory::MemoryElection;
-use aap_ports::testkit::unique;
+use aap_ports::testkit::{LeaderElectionUnderTest, unique};
 use serde_json::{Value, json};
 use support::Fake;
 use tokio::sync::watch;
@@ -89,6 +90,46 @@ async fn the_quota_moves_once_per_observation() {
         None,
         "a stopped loop leaves no gauge"
     );
+}
+
+/// A replica that loses the election clears **at once**, not at the end of its period: the panel's `max` must not
+/// see a stale copy beside the new holder's value (the review of #245). The period is an hour, so the poll cannot be
+/// what clears the line.
+#[tokio::test(start_paused = true)]
+async fn a_demoted_leader_stops_publishing_at_once() {
+    let fake = Fake::new();
+    fake.put_quota(quota("team", "chat-run-pods", 1, 4));
+    let metrics = Arc::new(Metrics::new());
+    let a = MemoryElection::new(&unique("demote"), "a");
+    let b = LeaderElectionUnderTest::candidate(&a, "b");
+    let campaign_a = tokio::spawn(a.clone().run(Box::pin(std::future::pending::<()>())));
+    let campaign_b = tokio::spawn(b.clone().run(Box::pin(std::future::pending::<()>())));
+    eventually("a to lead", || a.is_leader()).await;
+
+    let (stop, stopped) = watch::channel(false);
+    let loop_done = tokio::spawn(aap_controller::watch_run_pods_quota(
+        fake.client(),
+        vec!["team".to_owned()],
+        Arc::new(a.clone()),
+        metrics.clone(),
+        Duration::from_secs(3600),
+        stopped,
+    ));
+    eventually("the gauge to be published", || {
+        value(&metrics, "used") == Some(1)
+    })
+    .await;
+
+    a.kill().await;
+    eventually("the demoted replica to clear its lines", || {
+        value(&metrics, "used").is_none() && value(&metrics, "hard").is_none()
+    })
+    .await;
+
+    let _ = stop.send(true);
+    let _ = tokio::time::timeout(Duration::from_secs(10), loop_done).await;
+    campaign_a.abort();
+    campaign_b.abort();
 }
 
 #[tokio::test]
