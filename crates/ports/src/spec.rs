@@ -825,8 +825,10 @@ pub struct Network {
     pub port: u16,
     /// The name of the workload the Service sends to (the front, with `split`).
     pub selects: String,
-    /// Who may reach the port. Empty: nobody is restricted and no policy is made. Ingress only: the
-    /// agent needs git hosts, the model gateway and registries, so there is no egress rule.
+    /// Who may reach the port. **Empty: every pod of the cluster reaches it** — no `NetworkPolicy` is made, or its
+    /// A2A rule names no peer (ANR-1658: the words here said "nobody is restricted", which reads the other way). Name
+    /// the peers to restrict it. Ingress only: the agent needs git hosts, the model gateway and registries, so there
+    /// is no egress rule.
     pub allow_from: Vec<Peer>,
     /// The path the agent serves its A2A card at, when it is not [`DEFAULT_AGENT_CARD_PATH`]: a
     /// bring-your-own A2A image names its own (AD-054). Off unless set, and then not in the serialised
