@@ -58,7 +58,7 @@ api:
       rolesClaim: platform_roles
     defaults:
       allowedImageRegistries: [registry.example]
-      allowFrom:                       # who may call a NEW agent; empty means nobody
+      allowFrom:                       # who may call a NEW agent; EMPTY means every pod of the cluster (no NetworkPolicy)
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: orchestrator
