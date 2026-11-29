@@ -68,11 +68,15 @@ anyhow = "1"
 aws-lc-rs = "1.15"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
+bytes = "1"
 # CBOR as the second media type of the Platform API (AD-061): pinned exactly; it adds ciborium-io, ciborium-ll and half, no HTTP or TLS stack.
 ciborium = "=0.2.2"
 clap = { version = "4", features = ["derive", "env"] }
 # Only `aapctl login`: 32 bytes of OS randomness for the PKCE verifier and the state (already in the lock file, 0.2.17).
 getrandom = "0.2"
+http = "1"
+http-body = "1"
+http-body-util = "0.1"
 futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 # One crypto library for JWS, `aws-lc-rs`, as the system's orchestrator has (jsonwebtoken has no `ring` backend);
 # TLS stays rustls with ring (kube), which is why reqwest is 0.12: 0.13's `rustls` feature is aws-lc-rs.
@@ -82,6 +86,7 @@ kube = { version = "4.0.0", default-features = false, features = ["derive"] }
 proptest = "1"
 # Only `aapctl`'s safe read of its 0600 file: `geteuid` and `O_NOFOLLOW` without `unsafe` (already in the lock file through tempfile).
 rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }
+regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 # The workload authenticator (ANR-1010, AD-065): rustls-webpki is already in the lock through rustls,
 # with ring as its provider, so this adds no TLS stack; x509-parser reads the URI SAN, which webpki does not expose.

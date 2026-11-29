@@ -41,6 +41,7 @@ on:
       - "docs/extensions/agent-registry-v1.md"
       - ".github/workflows/operator.yml"
       - "tools/check-dependencies.sh"
+      - "deny.toml"
   push:
     branches: [main]
     paths:
@@ -53,6 +54,7 @@ on:
       - "docs/extensions/agent-registry-v1.md"
       - ".github/workflows/operator.yml"
       - "tools/check-dependencies.sh"
+      - "deny.toml"
 
 permissions:
   contents: read
@@ -115,6 +117,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: the dependency gates
         run: sh tools/check-dependencies.sh
+
+  deny:
+    # ANR-1601: licences, advisories, banned crates and unknown sources, as deny.toml says (the owner's Rust house rules, 2026-11-29).
+    # The graph is every feature of every dependency, so an ignore in deny.toml says why a hit is not in a shipped binary.
+    # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
 
   crds-drift:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).

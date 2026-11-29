@@ -17,10 +17,10 @@ kube = { workspace = true, features = ["client", "rustls-tls", "ring"] }
 
 [dev-dependencies]
 # The fake API server of tests/agents.rs: a tower service in place of the HTTP client.
-http = "1"
+http.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
-tower = { version = "0.5", default-features = false, features = ["util"] }
+tower = { workspace = true, features = ["util"] }
 
 [lints]
 workspace = true

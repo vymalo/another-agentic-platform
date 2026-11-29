@@ -1,0 +1,51 @@
+# cargo-deny policy: `cargo deny check` (run in CI, operator.yml job `deny`; started from another-adam-rs's deny.toml).
+# Docs: https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+all-features = true
+
+[advisories]
+# Known-vulnerable or unmaintained dependencies fail the build. To accept one
+# deliberately, add its RUSTSEC id below with a reason and a review date.
+ignore = [
+    # `rsa` (Marvin Attack, no patched 0.9 release) and `crypto-bigint` 0.5.5 (through jsonwebtoken's `rust_crypto` backend: elliptic-curve,
+    # p256, p384) are reached only by a dev-dependency: `crates/auth-oidc` turns `jsonwebtoken`'s `rust_crypto` feature on in its
+    # `[dev-dependencies]`, to test a binary that links both backends. `cargo tree -e normal -i rsa` and `-i crypto-bigint@0.5.5` print
+    # nothing, so no shipped binary holds either (verified 2026-11-29). jsonwebtoken 11.1.0 pins `rsa ^0.9.6` and elliptic-curve 0.13 pins
+    # `crypto-bigint ^0.5`: nothing here can raise them. Review by 2027-02-28, or when jsonwebtoken moves, or at once if a normal edge appears.
+    { id = "RUSTSEC-2023-0071", reason = "rsa is dev-only (jsonwebtoken rust_crypto in aap-auth-oidc's dev-dependencies), in no shipped binary; no patched 0.9; verified 2026-11-29, review by 2027-02-28" },
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 is dev-only (jsonwebtoken rust_crypto, through elliptic-curve 0.13), in no shipped binary; verified 2026-11-29, review by 2027-02-28" },
+    # kube-client's `openssl-tls` connector trusts OpenSSL's default CA store beside the cluster CA. The workspace enables kube with
+    # `default-features = false` and rustls with ring only, and `cargo tree -i openssl` finds no package (verified 2026-11-29): the
+    # advisory fires because `[graph] all-features` resolves every feature of every dependency. If a kube client ever enables
+    # `openssl-tls`, this ignore goes in the same change. Review by 2027-02-28.
+    { id = "RUSTSEC-2026-0600", reason = "kube-client's openssl-tls is not enabled (default-features = false, rustls with ring) and openssl is not in the tree; all-features resolution trips it; verified 2026-11-29, review by 2027-02-28" },
+]
+
+[licenses]
+# Permissive licenses only. Add to this list deliberately, in a reviewed change.
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies within this workspace carry a version and are not wildcards.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
