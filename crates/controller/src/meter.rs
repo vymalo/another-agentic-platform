@@ -1727,11 +1727,15 @@ async fn list_scope(client: &Client, scope: &str) -> Result<Vec<PodFacts>, kube:
         format!("{MANAGED_BY_LABEL}={RUN_MANAGED_BY},app.kubernetes.io/component={RUN_COMPONENT}"),
         format!("{MANAGED_BY_LABEL}={AGENT_MANAGED_BY}"),
     ];
+    // Both selectors at once: two round-trips become one, and the meter reads the same set (ANR-1672 P4).
+    let params = [
+        ListParams::default().labels(&selectors[0]),
+        ListParams::default().labels(&selectors[1]),
+    ];
+    let (run_pods, agent_pods) = tokio::try_join!(api.list(&params[0]), api.list(&params[1]))?;
     let mut out = Vec::new();
-    for selector in selectors {
-        for pod in api.list(&ListParams::default().labels(&selector)).await? {
-            out.extend(facts_of(&pod));
-        }
+    for pod in run_pods.iter().chain(agent_pods.iter()) {
+        out.extend(facts_of(pod));
     }
     Ok(out)
 }
