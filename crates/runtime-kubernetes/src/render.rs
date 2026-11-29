@@ -509,8 +509,9 @@ impl Cx<'_> {
     /// the model gateway and registries.
     fn network_policy(&self) -> Option<net::NetworkPolicy> {
         let network = &self.spec.network;
-        // No peers and no activity listener: nobody is restricted. With the listener, a policy is needed to keep it to the
-        // operator, and then the A2A rule stays as open as it was without a policy (no `from`).
+        // No peers and no activity listener: **no policy is made, so every pod of the cluster reaches the A2A port**. With
+        // the listener, a policy is needed to keep it to the operator, and then the A2A rule stays as open as it was
+        // without a policy (no `from`).
         if network.allow_from.is_empty() && network.activity.is_none() {
             return None;
         }
