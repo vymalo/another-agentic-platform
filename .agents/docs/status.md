@@ -38,4 +38,4 @@ ANR-1373 (2026-11-28, AD-068 amended) builds **the workload CRL the certificate 
 The first operator (v0: adam-rs agents from `AgentService` + `AgentConfig`, native
 Kubernetes; AD-022 to AD-024) is specified in §59a
 (`docs/architecture/10-control-plane-and-crds.md`). Each slice that lands code updates this paragraph, the
-layout table and the root `README.md`.
+layout pages ([`.agents/docs/reference/layout.md`](reference/layout.md)) and the root `README.md`.

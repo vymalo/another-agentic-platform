@@ -3,122 +3,129 @@
   "skills": {
     "aa-arc42": {
       "source": "vaam-apps/aa-ssdlc",
-      "commit": "2169225f31439e9b2acc5d9984203bf8f968e3cc",
+      "commit": "2c6080bae0dca07e775c0d53e191eac8e5d294d4",
       "sourceType": "github",
       "skillPath": "skills/aa-arc42/SKILL.md",
-      "computedHash": "aa17558379f0661c678ed972d7cfa8efae505eb420b6d5d05e2547122ba99af5"
+      "computedHash": "b13850eb83b5deeccd08dc9907a3b01623733cef34c75933d88119301f960175"
     },
     "aa-c4": {
       "source": "vaam-apps/aa-ssdlc",
-      "commit": "2169225f31439e9b2acc5d9984203bf8f968e3cc",
+      "commit": "2c6080bae0dca07e775c0d53e191eac8e5d294d4",
       "sourceType": "github",
       "skillPath": "skills/aa-c4/SKILL.md",
       "computedHash": "d37ad63a7b1502f68b3faa360e8186ff7d05870b9ca4370b7c13a400294cd6af"
     },
     "aa-change-record": {
       "source": "vaam-apps/aa-ssdlc",
-      "commit": "2169225f31439e9b2acc5d9984203bf8f968e3cc",
+      "commit": "2c6080bae0dca07e775c0d53e191eac8e5d294d4",
       "sourceType": "github",
       "skillPath": "skills/aa-change-record/SKILL.md",
       "computedHash": "96bc7799a1b4b63120833c8eca1c3a74890954c3c90b18fa0b6ac5101462dc9e"
     },
     "aa-context-budget": {
       "source": "vaam-apps/aa-ssdlc",
-      "commit": "2169225f31439e9b2acc5d9984203bf8f968e3cc",
+      "commit": "2c6080bae0dca07e775c0d53e191eac8e5d294d4",
       "sourceType": "github",
       "skillPath": "skills/aa-context-budget/SKILL.md",
-      "computedHash": "713c1f8897872368475f23a00046f91b1f9f490e59a6a73efb5e3e2fcb211b81"
+      "computedHash": "ee40d68c1148a2dd1517b7e95fe7a3f02fcf543f02232a2a346f5af28aee4d2a"
     },
     "aa-diataxis": {
       "source": "vaam-apps/aa-ssdlc",
-      "commit": "2169225f31439e9b2acc5d9984203bf8f968e3cc",
+      "commit": "2c6080bae0dca07e775c0d53e191eac8e5d294d4",
       "sourceType": "github",
       "skillPath": "skills/aa-diataxis/SKILL.md",
-      "computedHash": "1acbf696cf1028063134d7cbd417364cb589575565267e5987846b69c2668430"
+      "computedHash": "bb173a9f5705a37cb3b04370b88504012ca5ea323e3b4d7c42c4589cae9c1c5c"
+    },
+    "aa-docs-revamp": {
+      "source": "vaam-apps/aa-ssdlc",
+      "commit": "2c6080bae0dca07e775c0d53e191eac8e5d294d4",
+      "sourceType": "github",
+      "skillPath": "skills/aa-docs-revamp/SKILL.md",
+      "computedHash": "7ae72980002664bf68b5b0650b5b264a3da10718012cbef5b79bebc310a15284"
     },
     "aa-guardrails": {
       "source": "vaam-apps/aa-ssdlc",
-      "commit": "2169225f31439e9b2acc5d9984203bf8f968e3cc",
+      "commit": "2c6080bae0dca07e775c0d53e191eac8e5d294d4",
       "sourceType": "github",
       "skillPath": "skills/aa-guardrails/SKILL.md",
       "computedHash": "2b99c77a570755d48384e660b48f0e0d2f0f4d64efdb1c1be68ddac9c1fcef53"
     },
     "aa-kpis": {
       "source": "vaam-apps/aa-ssdlc",
-      "commit": "2169225f31439e9b2acc5d9984203bf8f968e3cc",
+      "commit": "2c6080bae0dca07e775c0d53e191eac8e5d294d4",
       "sourceType": "github",
       "skillPath": "skills/aa-kpis/SKILL.md",
       "computedHash": "99ebf8ff90cf9e398f9b2fd21e5b731c46a2d88dacb3f244dc40d68710107df7"
     },
     "aa-madr": {
       "source": "vaam-apps/aa-ssdlc",
-      "commit": "2169225f31439e9b2acc5d9984203bf8f968e3cc",
+      "commit": "2c6080bae0dca07e775c0d53e191eac8e5d294d4",
       "sourceType": "github",
       "skillPath": "skills/aa-madr/SKILL.md",
-      "computedHash": "eb0e069a9ebcd800a550e0010c9c255335bbc59e8641a6b1aa3db2c218af9add"
+      "computedHash": "1a8d9d9a7f6afff57a3850f9f3f3441a3e86b343e07edf9a457eca464789c798"
     },
     "aa-plain-language": {
       "source": "vaam-apps/aa-ssdlc",
-      "commit": "2169225f31439e9b2acc5d9984203bf8f968e3cc",
+      "commit": "2c6080bae0dca07e775c0d53e191eac8e5d294d4",
       "sourceType": "github",
       "skillPath": "skills/aa-plain-language/SKILL.md",
-      "computedHash": "2a154535f664b07892e56ce95e649b62081bcea6b56035830dc3805f607aa2f1"
+      "computedHash": "37f286fe692da85b57684fa07e90b36aa0b36c56f53f6cb5bf066adf3f30580c"
     },
     "aa-ssdlc": {
       "source": "vaam-apps/aa-ssdlc",
-      "commit": "2169225f31439e9b2acc5d9984203bf8f968e3cc",
+      "commit": "2c6080bae0dca07e775c0d53e191eac8e5d294d4",
       "sourceType": "github",
       "skillPath": "skills/aa-ssdlc/SKILL.md",
-      "computedHash": "2d4acb1c975473270559bde4868feb19f164e6ebf000fd4f567d92aee21e10a6"
+      "computedHash": "36f522c3b46478b910736d5bd47f3216cc00e1e7aa67210a31fd5d60571d8fb2"
     },
     "aa-threat-note": {
       "source": "vaam-apps/aa-ssdlc",
-      "commit": "2169225f31439e9b2acc5d9984203bf8f968e3cc",
+      "commit": "2c6080bae0dca07e775c0d53e191eac8e5d294d4",
       "sourceType": "github",
       "skillPath": "skills/aa-threat-note/SKILL.md",
       "computedHash": "8ba99a3f26293f99a791ede947347e150a6632069e6496b7d651f28b5866de31"
     },
     "adam-a2a-extensions": {
       "source": "vymalo/another-adam-rs",
+      "commit": "d6581ae432eb2bcb82548834df7adb386583a11d",
       "sourceType": "github",
       "skillPath": ".agents/skills/adam-a2a-extensions/SKILL.md",
-      "computedHash": "a72af56d182bd6ab7052fd6a7788e54c5659a1e69b4b24c38603dad443e80a06",
-      "commit": "2f9b9753021fe6fb94337fab9dc156df5d051be1"
+      "computedHash": "a00c036c06e6f7ae0c057dd8b773ce28a89ea666597a9cd6df8eccaf64e0f718"
     },
     "adam-agent-folder": {
       "source": "vymalo/another-adam-rs",
+      "commit": "d6581ae432eb2bcb82548834df7adb386583a11d",
       "sourceType": "github",
       "skillPath": ".agents/skills/adam-agent-folder/SKILL.md",
-      "computedHash": "94e598b0cc0543d3b5dd552950af798aae017a3c639137d10b261bf1a4cb4e27",
-      "commit": "2f9b9753021fe6fb94337fab9dc156df5d051be1"
+      "computedHash": "abf9e12076b8f6ac8d4a8e27dbd9f9e5d38b7bc18bacbba834c207a539782afa"
     },
     "adam-coder-deploy": {
       "source": "vymalo/another-adam-rs",
+      "commit": "d6581ae432eb2bcb82548834df7adb386583a11d",
       "sourceType": "github",
       "skillPath": ".agents/skills/adam-coder-deploy/SKILL.md",
-      "computedHash": "c7e6f0002417663eeb1306caa10c207191f9c219038b4d41b2f85b057f6799e4",
-      "commit": "2f9b9753021fe6fb94337fab9dc156df5d051be1"
+      "computedHash": "eca16ee04114e95e9823fb09ca7b8eadd8b0d929b2ca6e973ccd40d81ab470f4"
     },
     "adam-embed": {
       "source": "vymalo/another-adam-rs",
+      "commit": "d6581ae432eb2bcb82548834df7adb386583a11d",
       "sourceType": "github",
       "skillPath": ".agents/skills/adam-embed/SKILL.md",
-      "computedHash": "3d212e08637b647f4a2bce19b50127f2fccec6817a684bafd131a0c2147e417e",
-      "commit": "2f9b9753021fe6fb94337fab9dc156df5d051be1"
+      "computedHash": "89407fe2e240d3b678617749d69e227d97eb8b5ca296dae5b59602758f7664d3"
     },
     "adam-store-adapter": {
       "source": "vymalo/another-adam-rs",
+      "commit": "d6581ae432eb2bcb82548834df7adb386583a11d",
       "sourceType": "github",
       "skillPath": ".agents/skills/adam-store-adapter/SKILL.md",
-      "computedHash": "dfa94df59a86f731ecefc3c9bd4c2c59c4b4aa0109c165c88a13ca09b0a65c64",
-      "commit": "2f9b9753021fe6fb94337fab9dc156df5d051be1"
+      "computedHash": "6a4e3cfb152a52e0e92dca8c75de10fd3e87d70383c19572393b45bbb60d6eb2"
     },
     "adam-upgrade": {
       "source": "vymalo/another-adam-rs",
+      "commit": "d6581ae432eb2bcb82548834df7adb386583a11d",
       "sourceType": "github",
       "skillPath": ".agents/skills/adam-upgrade/SKILL.md",
-      "computedHash": "4191632b7e1777f3c9ba2b0529e29dc5e24c167a1281fad3ab7d47fbae988727",
-      "commit": "2f9b9753021fe6fb94337fab9dc156df5d051be1"
+      "computedHash": "3e933122a749521ca21dde1926b8a75961090b3c1ebea5603eca631e4896b4d6"
     },
     "api-and-interface-design": {
       "source": "addyosmani/agent-skills",
