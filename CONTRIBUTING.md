@@ -95,6 +95,30 @@ To spare the shared runner queue, the release-please pull request (head branch `
    (`Operator`, `Operator and API images`).
 5. A maintainer merges the pull request when CI is green.
 
+### Which checks run: the `changes` job
+
+Both heavy workflows start with one cheap job, `changes` (`.github/workflows/changes.yml`), which diffs your pull
+request once and decides which of the others run. You do not configure it; it reads the files you changed:
+
+| Area | What it turns on | What puts it on |
+|---|---|---|
+| `rust` | `fmt`, `clippy`, `test`, `dependencies`, `deny`, `crds-drift` | `crates/`, `bin/`, `Cargo.toml`, `Cargo.lock`, the CRDs, `examples/`, `deny.toml`, the toolchain, `tools/check-dependencies.sh`, `docs/extensions/` |
+| `chart` | `helm lint`, the render checks, `kubeconform` | `deploy/operator/`, `deploy/operator-crds/`, `deploy/crds/`, `examples/`, `tools/dashboards/` |
+| `image` | both image builds | `docker/`, the Rust workspace |
+| `e2e` | the kind end-to-ends | anything the suites install or run: the workspace, the chart, the CRDs, `docker/`, `deploy/operator/tests/e2e/` |
+| `docs` | the docs checks | `docs/`, a README, `CONTRIBUTING.md`, `SECURITY.md`, `CLAUDE.md`, `.agents/docs/` |
+| `dashboards` | the dashboards check | `tools/dashboards/`, `deploy/operator/dashboards/`, the two `metrics.rs` |
+| `release` | the release tooling | `release-please-config.json`, `.release-please-manifest.json`, `tools/release/` |
+
+It **fails open**: a change to any workflow, to `Cargo.toml`/`Cargo.lock`/`deny.toml`/the toolchain, a base it cannot
+read, or an empty diff turns **every** area on. A push to `main` also turns everything on, so a merged commit still
+builds its images and runs its end-to-ends.
+
+A job that is skipped reports success, so each workflow ends with a `gate` job that fails the run when a job that *did*
+run failed or was cancelled. To make a pull request run everything, touch a file in `Cargo.toml`'s or the workflows'
+paths (or re-run the workflow from the Actions tab); to see what the job decided, open its summary, which lists the
+areas and the range it diffed.
+
 ## AI-assisted contributions
 
 They are welcome, and you declare them in the *AI Usage Declaration* of the pull request: what the AI did, and that you
