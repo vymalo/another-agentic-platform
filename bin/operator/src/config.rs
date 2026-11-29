@@ -113,6 +113,41 @@ fn default_registry() -> SocketAddr {
     SocketAddr::from(([0, 0, 0, 0], 8080))
 }
 
+/// The file's text with `listen.registry` filled from the pair, when the file leaves the key out (ANR-1564, AD-064's
+/// amendment).
+///
+/// A file that names `listen.registry` — or `null`, which is absence — is returned **untouched**, so nothing about it changes;
+/// the one that is filled is written back to YAML and parsed again, which keeps serde's key paths in its errors, where
+/// deserializing from a value would lose them.
+fn fill_registry(text: &str, address: SocketAddr) -> Result<String> {
+    let mut document: serde_yaml::Value =
+        serde_yaml::from_str(text).context("the configuration is not valid")?;
+    let mapping = document
+        .as_mapping_mut()
+        .context("the configuration is not a mapping")?;
+    let listen = mapping
+        .entry(serde_yaml::Value::String("listen".to_owned()))
+        .or_insert_with(|| serde_yaml::Value::Mapping(serde_yaml::Mapping::new()));
+    if listen.is_null() {
+        *listen = serde_yaml::Value::Mapping(serde_yaml::Mapping::new());
+    }
+    let Some(listen) = listen.as_mapping_mut() else {
+        return Ok(text.to_owned());
+    };
+    let absent = matches!(
+        listen.get(serde_yaml::Value::String("registry".to_owned())),
+        None | Some(serde_yaml::Value::Null)
+    );
+    if !absent {
+        return Ok(text.to_owned());
+    }
+    listen.insert(
+        serde_yaml::Value::String("registry".to_owned()),
+        serde_yaml::Value::String(address.to_string()),
+    );
+    serde_yaml::to_string(&document).context("the configuration could not be rewritten")
+}
+
 /// The address a platform's `HOST` and `PORT` name, or none (ANR-1564, AD-064's amendment).
 ///
 /// **Both or neither**: half a pair is a deployment mistake, not half an address, so a lone `HOST` or `PORT` leaves the file's
@@ -688,41 +723,22 @@ impl Config {
     /// # Errors
     ///
     /// The text is not YAML, or is not this file: a key it does not have, a value of the wrong type, a missing block.
+    #[cfg(test)]
     pub fn parse(text: &str) -> Result<Self> {
         Self::parse_with(text, None, None)
     }
 
     /// [`parse`](Self::parse), with the pair a platform sets instead of the process's own `HOST` and `PORT` (ANR-1564).
     fn parse_with(text: &str, host: Option<&str>, port: Option<&str>) -> Result<Self> {
-        let mut document: serde_yaml::Value =
-            serde_yaml::from_str(text).context("the configuration is not valid")?;
         // AD-064's amendment (ANR-1564): the operator's main HTTP listener — the registry, the only endpoint a platform routes
-        // to — may come from the environment, and a file that names `listen.registry` always wins. Done on the document, so
-        // that `deny_unknown_fields` and the JSON Schema of `operator schema` stay what they are.
-        if let Some(address) = env_address(host, port)? {
-            let mapping = document
-                .as_mapping_mut()
-                .context("the configuration is not a mapping")?;
-            let listen = mapping
-                .entry(serde_yaml::Value::String("listen".to_owned()))
-                .or_insert_with(|| serde_yaml::Value::Mapping(serde_yaml::Mapping::new()));
-            if listen.is_null() {
-                *listen = serde_yaml::Value::Mapping(serde_yaml::Mapping::new());
-            }
-            if let Some(listen) = listen.as_mapping_mut() {
-                let absent = matches!(
-                    listen.get(serde_yaml::Value::String("registry".to_owned())),
-                    None | Some(serde_yaml::Value::Null)
-                );
-                if absent {
-                    listen.insert(
-                        serde_yaml::Value::String("registry".to_owned()),
-                        serde_yaml::Value::String(address.to_string()),
-                    );
-                }
-            }
-        }
-        serde_yaml::from_value(document).context("the configuration is not valid")
+        // to — may come from the environment, and a file that names `listen.registry` always wins. The pair is written into the
+        // **text** and parsed again, so `deny_unknown_fields`, `config.schema.json` and serde's key paths in its errors are
+        // what they were; a file that names the key is not touched at all.
+        let text = match env_address(host, port)? {
+            Some(address) => fill_registry(text, address)?,
+            None => text.to_owned(),
+        };
+        serde_yaml::from_str(&text).context("the configuration is not valid")
     }
 
     /// Whether the operator can work with this file, and the settings if it can.

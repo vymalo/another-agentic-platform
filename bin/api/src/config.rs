@@ -244,39 +244,27 @@ impl ApiConfig {
     /// # Errors
     ///
     /// The text is not YAML, or is not this file (a key it does not have, a value of the wrong type, a missing block).
+    #[cfg(test)]
     pub fn parse(text: &str) -> Result<Self> {
         Self::parse_with(text, None, None)
     }
 
     /// [`parse`](Self::parse), with the pair a platform sets instead of the process's own `HOST` and `PORT` (ANR-1564).
     fn parse_with(text: &str, host: Option<&str>, port: Option<&str>) -> Result<Self> {
-        let mut document: serde_yaml::Value =
-            serde_yaml::from_str(text).context("the configuration is not valid")?;
         // AD-064's amendment (ANR-1564): the main listener may come from the environment, and a file that names `listen`
-        // always wins. Done on the document, before the types see it, so that `deny_unknown_fields`, the JSON Schema and the
-        // `listen` field's own default stay what they are.
-        if let Some(address) = env_address(host, port)? {
-            let mapping = document
-                .as_mapping_mut()
-                .context("the configuration is not a mapping")?;
-            let absent = matches!(
-                mapping.get(serde_yaml::Value::String("listen".to_owned())),
-                None | Some(serde_yaml::Value::Null)
-            );
-            if absent {
-                mapping.insert(
-                    serde_yaml::Value::String("listen".to_owned()),
-                    serde_yaml::Value::String(address.to_string()),
-                );
-            }
-        }
-        let config: Self =
-            serde_yaml::from_value(document.clone()).context("the configuration is not valid")?;
+        // always wins. The pair is written into the **text** and parsed again, so that `deny_unknown_fields`, the JSON Schema,
+        // the `listen` field's own default and serde's key paths in its errors (`defaults.coder: unknown field`) are what they
+        // were; a file that names `listen` is not touched at all.
+        let text = match env_address(host, port)? {
+            Some(address) => fill_listen(text, address)?,
+            None => text.to_owned(),
+        };
+        let config: Self = serde_yaml::from_str(&text).context("the configuration is not valid")?;
         // The types below `defaults` are the CRDs' own (`aap-api`, `k8s-openapi`): their serde is the CRDs' schema and
         // does not deny unknown fields, so a typo there would be dropped without a word. What the file says that the
         // types do not write back is found on the raw document.
         let raw: serde_json::Value =
-            serde_json::to_value(&document).context("the configuration is not valid")?;
+            serde_yaml::from_str(&text).context("the configuration is not valid")?;
         let typed = serde_json::to_value(&config.defaults)
             .context("the defaults could not be written back")?;
         let mut unknown = Vec::new();
@@ -354,6 +342,31 @@ impl ApiConfig {
             defaults: self.defaults,
         })
     }
+}
+
+/// The file's text with `listen` filled from the pair, when the file leaves the key out (ANR-1564, AD-064's amendment).
+///
+/// A file that names `listen` — or `null`, which is absence — is returned **untouched**, so nothing about it changes; the one
+/// that is filled is written back to YAML and parsed again, which keeps serde's key paths in its errors (`defaults.coder:
+/// unknown field`), where deserializing from a value would lose them.
+fn fill_listen(text: &str, address: SocketAddr) -> Result<String> {
+    let mut document: serde_yaml::Value =
+        serde_yaml::from_str(text).context("the configuration is not valid")?;
+    let mapping = document
+        .as_mapping_mut()
+        .context("the configuration is not a mapping")?;
+    let absent = matches!(
+        mapping.get(serde_yaml::Value::String("listen".to_owned())),
+        None | Some(serde_yaml::Value::Null)
+    );
+    if !absent {
+        return Ok(text.to_owned());
+    }
+    mapping.insert(
+        serde_yaml::Value::String("listen".to_owned()),
+        serde_yaml::Value::String(address.to_string()),
+    );
+    serde_yaml::to_string(&document).context("the configuration could not be rewritten")
 }
 
 /// The address a platform's `HOST` and `PORT` name, or none (ANR-1564, AD-064's amendment).
