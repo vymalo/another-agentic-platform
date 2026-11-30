@@ -97,10 +97,13 @@ pub mod env {
     /// The wire of the model gateway. The operator never sets it either: `model.wire` is a key of the file (AD-083).
     pub const MODEL_WIRE: &str = "MODEL_WIRE";
 
+    /// How adam authenticates to the model. The operator never sets it: `model.auth` is a key of the file (AD-084).
+    pub const MODEL_AUTH: &str = "MODEL_AUTH";
+
     /// The variables the operator does not set because it renders the setting into `adam.yaml` instead (AD-083), and
     /// that `extraEnv` may not name: the environment beats the file in adam, so such a variable would silently
     /// override what the config says. Not part of [`OPERATOR_SET`], which is what the operator sets.
-    pub const FILE_OWNED: &[&str] = &[ADAM_CONFIG, MODEL_WIRE];
+    pub const FILE_OWNED: &[&str] = &[ADAM_CONFIG, MODEL_WIRE, MODEL_AUTH];
 
     /// Every variable the operator can set on an agent container. `extraEnv` may name none of them,
     /// whether or not the operator sets it for this agent.

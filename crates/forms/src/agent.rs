@@ -107,6 +107,10 @@ pub struct ModelChoice {
     /// almost every model wants.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub echo_reasoning: Option<aap_api::EchoReasoning>,
+    /// How the agent authenticates (`model.auth`, AD-084): `key` or `injector`. Absent: `key`. With `injector`
+    /// the `ModelEndpoint` must carry no key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<aap_api::ModelAuth>,
     /// The wire protocol of the gateway (`model.wire`, AD-083): `responses` or `chat`. Absent: adam's
     /// default, and the operator writes no `adam.yaml` for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

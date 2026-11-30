@@ -276,15 +276,24 @@ impl<'a> Cx<'a> {
     }
 
     /// The text of `adam.yaml` (AD-083), or `None` when the config sets nothing the operator owns as a key of it.
-    /// Today that is `model.wire`. Every value is from a closed set, so nothing here needs quoting, and there is no
+    /// Today those are `model.auth` and `model.wire`. Every value is from a closed set, so nothing here needs quoting, and there is no
     /// secret: a secret key of the file would have to be a `${VAR}` reference to a variable the operator already sets.
     fn adam_yaml(&self) -> Option<String> {
-        let wire = self.config.spec.model.as_ref().and_then(|m| m.wire)?;
+        let model = self.config.spec.model.as_ref()?;
+        let mut keys = String::new();
+        if let Some(auth) = model.auth {
+            keys.push_str(&format!("  auth: {}\n", auth.as_str()));
+        }
+        if let Some(wire) = model.wire {
+            keys.push_str(&format!("  wire: {}\n", wire.as_str()));
+        }
+        if keys.is_empty() {
+            return None;
+        }
         Some(format!(
-            "# Written by the another-agentic-platform operator from the AgentConfig (AD-083). Edit the AgentConfig, not this file.\n\
+            "# Written by the another-agentic-platform operator from the AgentConfig (AD-083, AD-084). Edit the AgentConfig, not this file.\n\
              # It holds settings only: every secret stays a variable of the pod.\n\
-             model:\n  wire: {}\n",
-            wire.as_str()
+             model:\n{keys}"
         ))
     }
 
@@ -1121,21 +1130,21 @@ impl<'a> Cx<'a> {
         }
         e.push(EnvVar::secret(env::DATABASE_URL, database.clone()));
         if runs_workers {
-            // `validate` refused a model with no key: an endpointRef that was not read.
-            let Some(key) = spec
-                .model
-                .as_ref()
-                .and_then(|m| m.api_key_secret_ref.as_ref())
-            else {
-                return Err(refused(
-                    "AgentConfig spec.model.apiKeySecretRef",
-                    "no key: the ModelEndpoint it names was not read",
+            // `validate` refused a model with no key unless the agent is an injector's: an endpointRef that was not
+            // read. An injector's agent holds no key, so no `MODEL_API_KEY` at all (AD-084).
+            let model = spec.model.as_ref();
+            if model.and_then(|m| m.auth).unwrap_or_default() == aap_api::ModelAuth::Key {
+                let Some(key) = model.and_then(|m| m.api_key_secret_ref.as_ref()) else {
+                    return Err(refused(
+                        "AgentConfig spec.model.apiKeySecretRef",
+                        "no key: the ModelEndpoint it names was not read",
+                    ));
+                };
+                e.push(EnvVar::secret(
+                    env::MODEL_API_KEY,
+                    SecretRef::new(&key.name, &key.key),
                 ));
-            };
-            e.push(EnvVar::secret(
-                env::MODEL_API_KEY,
-                SecretRef::new(&key.name, &key.key),
-            ));
+            }
             if let Some(t) = self.coder.and_then(|c| c.github.token.as_ref()) {
                 e.push(EnvVar::secret(
                     env::GITHUB_TOKEN,

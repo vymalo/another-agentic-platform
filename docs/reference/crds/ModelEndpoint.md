@@ -12,7 +12,7 @@ The object is `agents.vymalo.com/v1alpha1`, namespaced, kind `ModelEndpoint`, pl
 
 | Field | Type | Required | Default | Bounds | Description |
 |---|---|---|---|---|---|
-| <code>spec.apiKeySecretRef</code> | object | yes | — | — | The Secret key that holds the API key (`MODEL_API_KEY`). |
+| <code>spec.apiKeySecretRef</code> | object | no | — | — | The Secret key that holds the API key (`MODEL_API_KEY`). Absent for an endpoint that only agents with `model.auth: injector` use (AD-084): an injector in front of it holds the credential. An agent with `auth: key` that names a keyless endpoint is `ConfigInval… |
 | <code>spec.apiKeySecretRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the Secret. |
 | <code>spec.apiKeySecretRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the Secret. |
 | <code>spec.baseUrl</code> | object | yes | — | rule: exactly one of baseUrl.value and baseUrl.secretRef | The endpoint (`MODEL_BASE_URL`): a value or a Secret key. |

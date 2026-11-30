@@ -1,0 +1,213 @@
+apiVersion: v1
+data:
+  instructions.md: |
+    ---
+    name: chat
+    description: A chat assistant.
+    card:
+      name: Chat
+    ---
+    Your name is Chat.
+    In one sentence: I talk things through with you.
+immutable: true
+kind: ConfigMap
+metadata:
+  annotations:
+    agents.vymalo.com/config-digest: sha256:9c94dde13faeab6fcf86ed2791b319c59273d394fac6ea2a6c40916d5f8ac311
+  labels:
+    app.kubernetes.io/instance: chat
+    app.kubernetes.io/managed-by: aap-operator
+    app.kubernetes.io/name: chat
+  name: chat-agent-9188c8e6
+  namespace: another-agentic-system
+  ownerReferences:
+  - apiVersion: agents.vymalo.com/v1alpha1
+    controller: true
+    kind: AgentService
+    name: chat
+    uid: 0b1f3c5e-1111-4222-8333-444455556666
+---
+apiVersion: v1
+data:
+  adam.yaml: |
+    # Written by the another-agentic-platform operator from the AgentConfig (AD-083, AD-084). Edit the AgentConfig, not this file.
+    # It holds settings only: every secret stays a variable of the pod.
+    model:
+      auth: injector
+      wire: chat
+immutable: true
+kind: ConfigMap
+metadata:
+  annotations:
+    agents.vymalo.com/config-digest: sha256:9c94dde13faeab6fcf86ed2791b319c59273d394fac6ea2a6c40916d5f8ac311
+  labels:
+    app.kubernetes.io/instance: chat
+    app.kubernetes.io/managed-by: aap-operator
+    app.kubernetes.io/name: chat
+  name: chat-config-0aabeb71
+  namespace: another-agentic-system
+  ownerReferences:
+  - apiVersion: agents.vymalo.com/v1alpha1
+    controller: true
+    kind: AgentService
+    name: chat
+    uid: 0b1f3c5e-1111-4222-8333-444455556666
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    agents.vymalo.com/config-digest: sha256:9c94dde13faeab6fcf86ed2791b319c59273d394fac6ea2a6c40916d5f8ac311
+  labels:
+    app.kubernetes.io/instance: chat
+    app.kubernetes.io/managed-by: aap-operator
+    app.kubernetes.io/name: chat
+  name: chat
+  namespace: another-agentic-system
+  ownerReferences:
+  - apiVersion: agents.vymalo.com/v1alpha1
+    controller: true
+    kind: AgentService
+    name: chat
+    uid: 0b1f3c5e-1111-4222-8333-444455556666
+spec:
+  ports:
+  - name: http
+    port: 8080
+    protocol: TCP
+    targetPort: http
+  selector:
+    app.kubernetes.io/instance: chat
+    app.kubernetes.io/name: chat
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    agents.vymalo.com/config-digest: sha256:9c94dde13faeab6fcf86ed2791b319c59273d394fac6ea2a6c40916d5f8ac311
+    agents.vymalo.com/deletion-policy: Retain
+  labels:
+    app.kubernetes.io/component: agent
+    app.kubernetes.io/instance: chat
+    app.kubernetes.io/managed-by: aap-operator
+    app.kubernetes.io/name: chat
+  name: chat
+  namespace: another-agentic-system
+  ownerReferences:
+  - apiVersion: agents.vymalo.com/v1alpha1
+    controller: true
+    kind: AgentService
+    name: chat
+    uid: 0b1f3c5e-1111-4222-8333-444455556666
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: chat
+      app.kubernetes.io/name: chat
+  template:
+    metadata:
+      annotations:
+        agents.vymalo.com/config-digest: sha256:9c94dde13faeab6fcf86ed2791b319c59273d394fac6ea2a6c40916d5f8ac311
+      labels:
+        app.kubernetes.io/component: agent
+        app.kubernetes.io/instance: chat
+        app.kubernetes.io/managed-by: aap-operator
+        app.kubernetes.io/name: chat
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - command:
+        - tini
+        - --
+        - adam-agent
+        env:
+        - name: LISTEN_ADDR
+          value: 0.0.0.0:8080
+        - name: PUBLIC_URL
+          value: http://chat.another-agentic-system.svc:8080/
+        - name: ADAM_AGENT_DIR
+          value: /etc/adam/agent
+        - name: MODEL_BASE_URL
+          value: https://gateway.example.invalid/v1
+        - name: MODEL
+          value: chat-model
+        - name: MCP_ALLOW_INSECURE
+          value: 'true'
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              key: uri
+              name: chat-db-app
+        - name: A2A_BEARER_TOKENS
+          valueFrom:
+            secretKeyRef:
+              key: A2A_BEARER_TOKENS
+              name: chat-secrets
+        image: ghcr.io/vymalo/another-adam-rs/coder:sha-0391809@sha256:814d8ee329a5e4d8634e8a82532c035999c4be27aac086508b742a635449ea40
+        livenessProbe:
+          failureThreshold: 4
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 15
+          timeoutSeconds: 3
+        name: agent
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 5
+          timeoutSeconds: 3
+        resources:
+          limits:
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            memory: 256Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        startupProbe:
+          failureThreshold: 40
+          httpGet:
+            path: /healthz
+            port: http
+          periodSeconds: 3
+        volumeMounts:
+        - mountPath: /etc/adam/agent
+          name: agent-folder
+          readOnly: true
+        - mountPath: /etc/adam/adam.yaml
+          name: adam-config
+          readOnly: true
+          subPath: adam.yaml
+      securityContext:
+        fsGroup: 10001
+        runAsGroup: 10001
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - configMap:
+          defaultMode: 292
+          items:
+          - key: instructions.md
+            path: instructions.md
+          name: chat-agent-9188c8e6
+        name: agent-folder
+      - configMap:
+          defaultMode: 292
+          items:
+          - key: adam.yaml
+            path: adam.yaml
+          name: chat-config-0aabeb71
+        name: adam-config

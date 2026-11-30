@@ -69,8 +69,10 @@ pub struct ModelEndpointForm {
     pub title: String,
     /// Where the endpoint is.
     pub base_url: BaseUrlForm,
-    /// The API key: **a reference** to an offered Secret key, which needs `platform:secrets.pick`.
-    pub api_key: SecretPick,
+    /// The API key: **a reference** to an offered Secret key, which needs `platform:secrets.pick`. Absent for
+    /// an endpoint that only injector agents use (AD-084).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<SecretPick>,
     /// The aliases the forms offer, at most 32. Informative: nothing checks that the endpoint serves them.
     #[serde(default)]
     pub models: Vec<String>,
@@ -83,7 +85,11 @@ pub struct ModelEndpointForm {
 impl ModelEndpointForm {
     /// The secret keys the form names, each with its form field.
     pub fn secret_picks(&self) -> Vec<(String, &SecretPick)> {
-        let mut picks = vec![("apiKey".to_owned(), &self.api_key)];
+        let mut picks: Vec<(String, &SecretPick)> = self
+            .api_key
+            .iter()
+            .map(|p| ("apiKey".to_owned(), p))
+            .collect();
         if let BaseUrlForm::Secret(p) = &self.base_url {
             picks.push(("baseUrl.secret".to_owned(), p));
         }
@@ -103,7 +109,7 @@ impl ModelEndpointForm {
                     secret_ref: Some(p.to_ref()),
                 },
             },
-            api_key_secret_ref: self.api_key.to_ref(),
+            api_key_secret_ref: self.api_key.as_ref().map(SecretPick::to_ref),
             models: self.models.clone(),
             reasoning: self
                 .reasoning
@@ -161,7 +167,7 @@ impl ModelEndpointForm {
                 // Both or neither: the CRD refuses it; a form cannot say it.
                 _ => BaseUrlForm::Value(String::new()),
             },
-            api_key: SecretPick::from_ref(&spec.api_key_secret_ref),
+            api_key: spec.api_key_secret_ref.as_ref().map(SecretPick::from_ref),
             models: spec.models.clone(),
             reasoning: spec
                 .reasoning

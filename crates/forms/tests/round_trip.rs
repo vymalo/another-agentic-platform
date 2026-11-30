@@ -134,6 +134,7 @@ fn the_models_own_settings_are_a_forms_and_survive_it() {
         ])),
         echo_reasoning: Some(aap_api::EchoReasoning::ReasoningContent),
         context_window: Some(131_072),
+        auth: None,
         wire: None,
         reasoning_effort: Some(aap_api::ReasoningEffort::Low),
     });
@@ -164,6 +165,7 @@ fn an_a2a_form_that_names_what_the_operator_refuses_is_still_a_form() {
         extra_body: None,
         echo_reasoning: None,
         context_window: None,
+        auth: None,
         wire: None,
         reasoning_effort: None,
     });

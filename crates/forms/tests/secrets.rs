@@ -167,6 +167,10 @@ fn a_secret_slot_takes_a_reference_and_nothing_else() {
             "{what} {slot:?}: a reference is accepted"
         );
         for bad in wrong {
+            // AD-084: the endpoint's key is optional, so `null` is no key, and no secret either.
+            if bad.is_null() && slot == &["apiKey"] {
+                continue;
+            }
             let mut changed = doc.clone();
             *at_mut(&mut changed, &path) = bad.clone();
             assert!(

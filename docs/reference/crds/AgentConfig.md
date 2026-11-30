@@ -85,10 +85,11 @@ The object is `agents.vymalo.com/v1alpha1`, namespaced, kind `AgentConfig`, plur
 | <code>spec.harness.adam.coder.workspacePlacement</code> | string | no | — | — | `WORKSPACE_PLACEMENT`: `""`, `shared`, `affinity` or `isolated`. Checked by the reconciler, which mirrors the adam-rs chart's rules. |
 | <code>spec.harness.adam.coder.workspaceSweepSecs</code> | integer | no | — | format <code>int64</code>; minimum <code>1</code> | `WORKSPACE_SWEEP_SECS`. |
 | <code>spec.harness.type</code> | string | yes | — | one of <code>"adam-rs"</code>, <code>"a2a"</code> | The harness type. |
-| <code>spec.model</code> | object | no | — | rule: model.endpointRef is exclusive with model.baseUrl and model.apiKeySecretRef; rule: model needs an endpointRef, or both a baseUrl and an apiKeySecretRef | The model the agent talks to. Required for `adam-rs`; an `a2a` image gets none from the platform (AD-054). |
+| <code>spec.model</code> | object | no | — | rule: model.endpointRef is exclusive with model.baseUrl and model.apiKeySecretRef; rule: model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector) | The model the agent talks to. Required for `adam-rs`; an `a2a` image gets none from the platform (AD-054). |
 | <code>spec.model.apiKeySecretRef</code> | object | no | — | — | The Secret key that holds the API key (`MODEL_API_KEY`). With `baseUrl`, unless `endpointRef` is set. |
 | <code>spec.model.apiKeySecretRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the Secret. |
 | <code>spec.model.apiKeySecretRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the Secret. |
+| <code>spec.model.auth</code> | string | no | — | one of <code>"key"</code>, <code>"injector"</code> | How the agent authenticates to the model gateway: the modes of adam's `model.auth` this platform builds (`device` is not one of them). |
 | <code>spec.model.baseUrl</code> | object | no | — | rule: exactly one of baseUrl.value and baseUrl.secretRef | The endpoint (`MODEL_BASE_URL`): a value or a Secret key. With `apiKeySecretRef`, unless `endpointRef` is set. |
 | <code>spec.model.baseUrl.secretRef</code> | object | no | — | — | The Secret key that holds the URL. |
 | <code>spec.model.baseUrl.secretRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the Secret. |

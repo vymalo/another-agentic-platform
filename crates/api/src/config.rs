@@ -413,7 +413,7 @@ pub struct GithubToken {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
 #[serde(rename_all = "camelCase")]
 #[x_kube(validation = Rule::new("!has(self.endpointRef) || (!has(self.baseUrl) && !has(self.apiKeySecretRef))").message("model.endpointRef is exclusive with model.baseUrl and model.apiKeySecretRef"))]
-#[x_kube(validation = Rule::new("has(self.endpointRef) || (has(self.baseUrl) && has(self.apiKeySecretRef))").message("model needs an endpointRef, or both a baseUrl and an apiKeySecretRef"))]
+#[x_kube(validation = Rule::new("has(self.endpointRef) || (has(self.baseUrl) && (has(self.apiKeySecretRef) != (has(self.auth) && self.auth == 'injector')))").message("model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector)"))]
 pub struct Model {
     /// The model alias (`MODEL`).
     #[schemars(length(min = 1))]
@@ -447,6 +447,14 @@ pub struct Model {
     /// (`MODEL_ECHO_REASONING`). Unset: never sent, which is what almost every model wants.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub echo_reasoning: Option<EchoReasoning>,
+
+    /// How the agent authenticates to the gateway (`model.auth` of adam's configuration file, AD-084): `key`
+    /// (the default: the key of `apiKeySecretRef` or of the endpoint, as `MODEL_API_KEY`) or `injector` (the agent
+    /// holds no key: every call carries `X-Run-Id` and no `Authorization`, and an injector in front of the model
+    /// adds the credential). With `injector` the agent has no key: no `apiKeySecretRef`, and a `ModelEndpoint`
+    /// with none. The operator writes the mode into the file, never a variable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<ModelAuth>,
 
     /// The wire protocol the agent speaks to the gateway (`model.wire` of adam's configuration file, AD-083):
     /// `responses` (adam's default, `/v1/responses`) or `chat` (`/v1/chat/completions`). Unset: the key is not
@@ -511,6 +519,29 @@ pub enum ModelWire {
     Responses,
     /// `/v1/chat/completions`.
     Chat,
+}
+
+/// How the agent authenticates to the model gateway: the modes of adam's `model.auth` this platform builds
+/// (`device` is not one of them).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ModelAuth {
+    /// The agent holds an API key (`MODEL_API_KEY`) and sends it as `Authorization`: adam's default.
+    #[default]
+    Key,
+    /// The agent holds no key. Each call names its run in `X-Run-Id` and an injector adds the credential.
+    Injector,
+}
+
+impl ModelAuth {
+    /// The value of the file's `model.auth`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Key => "key",
+            Self::Injector => "injector",
+        }
+    }
 }
 
 impl ModelWire {

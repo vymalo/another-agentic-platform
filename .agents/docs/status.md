@@ -43,3 +43,5 @@ layout pages ([`.agents/docs/reference/layout.md`](reference/layout.md)) and the
 **AD-083 (2026-11-29)** — the operator renders adam's `adam.yaml` (the owner's rule: files over variables). `AgentConfig.spec.model.wire`
 (`responses` or `chat`) is the first key; the file is a content-named ConfigMap mounted read-only as one file at adam-rs 0.9.0's default
 `/etc/adam/adam.yaml`. Evidence and sources: [the agent page](architecture/10-control-plane-and-crds.md). Not run against a live 0.9.0 pod.
+
+**AD-084 (2026-11-30)** — `AgentConfig.spec.model.auth` (`key` or `injector`) is written into the same `adam.yaml`; an injector agent has no `MODEL_API_KEY`, and `ModelEndpoint.apiKeySecretRef` is optional. Evidence: [the agent page](architecture/10-control-plane-and-crds.md). Not run against a live injector.

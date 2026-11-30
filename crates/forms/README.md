@@ -150,6 +150,8 @@ the default address, `deletionPolicy: Delete`, `extraEnv`, `terminationGracePeri
 
 `wire` (`responses` or `chat`, AD-083) is a field of `ModelChoice` too: a form reads and writes `model.wire`.
 
+`auth` (`key` or `injector`, AD-084) is a field of `ModelChoice`, and `ModelEndpointForm.api_key` is optional: a keyless endpoint serves injector agents.
+
 The laws, held by property tests over arbitrary forms and deployments: **`load_agent(to_resources(form, deployment))` is `(form, deployment)`**, and **an object is a form only
 if the form writes it back unchanged** (any one change of a field no form says makes it YAML only and names the field).
 

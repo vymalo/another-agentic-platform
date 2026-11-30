@@ -1534,3 +1534,68 @@ fn a_user_volume_may_not_cover_the_file() {
         "overlaps /etc/adam/adam.yaml",
     );
 }
+
+// ------------------------------------------------------------- AD-084: the injector's agent holds no key
+
+fn injector(c: &mut Value) {
+    set(c, "/spec/model/auth", json!("injector"));
+    remove(c, "/spec/model/apiKeySecretRef");
+}
+
+#[test]
+fn an_injector_agent_has_no_key_and_its_mode_is_a_key_of_adam_yaml() {
+    let r = must_resolve("chat", |_, c| injector(c));
+    for w in &r.runtime.workloads {
+        unset(w, env::MODEL_API_KEY);
+        unset(w, env::MODEL_AUTH);
+    }
+    let text = &config_set(&r).expect("an adam.yaml file set").files["adam.yaml"];
+    assert!(text.ends_with("model:\n  auth: injector\n"), "{text}");
+    // with a wire too, both keys, auth first
+    let r = must_resolve("chat", |_, c| {
+        injector(c);
+        set(c, "/spec/model/wire", json!("chat"));
+    });
+    let text = &config_set(&r).unwrap().files["adam.yaml"];
+    assert!(
+        text.ends_with("model:\n  auth: injector\n  wire: chat\n"),
+        "{text}"
+    );
+    // a key agent still has its key variable and, with no other setting, no file
+    let plain = must_resolve("chat", no_change);
+    assert!(env_of(workload(&plain.runtime, "chat"), env::MODEL_API_KEY).is_some());
+    assert!(config_set(&plain).is_none());
+    let key = must_resolve("chat", |_, c| set(c, "/spec/model/auth", json!("key")));
+    assert!(env_of(workload(&key.runtime, "chat"), env::MODEL_API_KEY).is_some());
+    assert_ne!(plain.digest, r.digest);
+}
+
+#[test]
+fn the_key_and_the_mode_must_agree() {
+    // an injector with a key beside it
+    let found = issues("chat", |_, c| set(c, "/spec/model/auth", json!("injector")));
+    assert_issue(
+        &found,
+        "spec.model.apiKeySecretRef",
+        "a key beside model.auth injector",
+    );
+    // a key agent with no key
+    let found = issues("chat", |_, c| remove(c, "/spec/model/apiKeySecretRef"));
+    assert_issue(
+        &found,
+        "spec.model.apiKeySecretRef",
+        "no key: model.auth is key",
+    );
+}
+
+#[test]
+fn extra_env_may_not_carry_the_mode_either() {
+    let found = issues("chat", |_, c| {
+        set(c, "/spec/extraEnv/MODEL_AUTH", json!("injector"))
+    });
+    assert_issue(
+        &found,
+        "spec.extraEnv.MODEL_AUTH",
+        "configuration file, /etc/adam/adam.yaml",
+    );
+}

@@ -171,8 +171,8 @@ const SPEC_RULES: &[(&str, &str)] = &[
     ),
     // ... and the inline form stays complete: the schema used to require both fields
     (
-        "has(self.endpointRef) || (has(self.baseUrl) && has(self.apiKeySecretRef))",
-        "model needs an endpointRef, or both a baseUrl and an apiKeySecretRef",
+        "has(self.endpointRef) || (has(self.baseUrl) && (has(self.apiKeySecretRef) != (has(self.auth) && self.auth == 'injector')))",
+        "model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector)",
     ),
     // §60a, AD-029: an MCP server is a providerRef, or the inline url and headers, never both
     (
@@ -387,7 +387,7 @@ fn model_endpoint_and_tool_provider_have_the_shape_of_the_inline_forms() {
         .filter_map(Value::as_str)
         .collect();
     required.sort_unstable();
-    assert_eq!(required, ["apiKeySecretRef", "baseUrl", "title"]);
+    assert_eq!(required, ["baseUrl", "title"]);
     let model = property(&config, &["spec", "model"]);
     for field in ["baseUrl", "apiKeySecretRef"] {
         assert_eq!(

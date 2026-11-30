@@ -520,6 +520,15 @@ spec:
                     - key
                     - name
                     type: object
+                  auth:
+                    description: |-
+                      How the agent authenticates to the model gateway: the modes of adam's `model.auth` this platform builds
+                      (`device` is not one of them).
+                    enum:
+                    - key
+                    - injector
+                    nullable: true
+                    type: string
                   baseUrl:
                     description: |-
                       The endpoint (`MODEL_BASE_URL`): a value or a Secret key. With `apiKeySecretRef`, unless
@@ -625,8 +634,8 @@ spec:
                 x-kubernetes-validations:
                 - message: model.endpointRef is exclusive with model.baseUrl and model.apiKeySecretRef
                   rule: '!has(self.endpointRef) || (!has(self.baseUrl) && !has(self.apiKeySecretRef))'
-                - message: model needs an endpointRef, or both a baseUrl and an apiKeySecretRef
-                  rule: has(self.endpointRef) || (has(self.baseUrl) && has(self.apiKeySecretRef))
+                - message: model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector)
+                  rule: has(self.endpointRef) || (has(self.baseUrl) && (has(self.apiKeySecretRef) != (has(self.auth) && self.auth == 'injector')))
               security:
                 default: {}
                 description: The pod's security context. Everything else of it is fixed by the operator.
@@ -1669,7 +1678,11 @@ spec:
               the inline `baseUrl` and `apiKeySecretRef` give (§60a). A secret is never a value here (AD-024).
             properties:
               apiKeySecretRef:
-                description: The Secret key that holds the API key (`MODEL_API_KEY`).
+                description: |-
+                  The Secret key that holds the API key (`MODEL_API_KEY`). Absent for an endpoint that only agents with
+                  `model.auth: injector` use (AD-084): an injector in front of it holds the credential. An agent with
+                  `auth: key` that names a keyless endpoint is `ConfigInvalid`.
+                nullable: true
                 properties:
                   key:
                     description: Key inside the Secret.
@@ -1760,7 +1773,6 @@ spec:
                 minLength: 1
                 type: string
             required:
-            - apiKeySecretRef
             - baseUrl
             - title
             type: object

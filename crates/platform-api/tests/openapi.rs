@@ -1342,6 +1342,7 @@ const MAY_BE_ABSENT: &[&str] = &[
     // The model's own settings (parity gap 16) are absent when the object has none.
     "ModelChoice/extraBody",
     "ModelChoice/echoReasoning",
+    "ModelChoice/auth",
     "ModelChoice/wire",
     "ModelChoice/contextWindow",
     "ModelChoice/reasoningEffort",
@@ -1373,6 +1374,7 @@ const MAY_BE_ABSENT: &[&str] = &[
     "CoderSettings/opencodeModel",
     "CoderSettings/maxAccessTier",
     "CoderSettings/runPodSizeClass",
+    "ModelEndpointForm/apiKey",
     "ModelEndpointForm/models",
     "ModelEndpointForm/reasoning",
     "HeaderForm/prefix",

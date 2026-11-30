@@ -145,6 +145,32 @@ fn the_chat_agent_on_the_chat_wire_has_an_adam_yaml_mounted_as_one_file() {
     assert!(mounts.iter().any(|m| m["mountPath"] == "/etc/adam/agent"));
 }
 
+/// The chat agent in injector mode (AD-084): no key, and `model.auth` in the operator's `adam.yaml`.
+fn chat_injector() -> (RuntimeId, RuntimeSpec) {
+    let r = resolved("chat", |_, c| {
+        set(c, "/spec/model/auth", json!("injector"));
+        set(c, "/spec/model/wire", json!("chat"));
+        c["spec"]["model"]
+            .as_object_mut()
+            .unwrap()
+            .remove("apiKeySecretRef");
+    });
+    (r.id, r.runtime)
+}
+
+#[test]
+fn the_chat_agent_in_injector_mode_holds_no_key_and_names_its_mode_in_adam_yaml() {
+    let r = rendered(&chat_injector());
+    assert_golden("chat-injector", &r);
+    let docs = r.documents();
+    let deployment = find(&docs, "Deployment", "chat");
+    let container = &deployment["spec"]["template"]["spec"]["containers"][0];
+    assert!(container["env"].as_array().unwrap().iter().all(|e| {
+        !["MODEL_API_KEY", "MODEL_AUTH", "MODEL_WIRE", "ADAM_CONFIG"]
+            .contains(&e["name"].as_str().unwrap())
+    }));
+}
+
 #[test]
 fn a_chat_agent_that_sets_no_wire_has_no_adam_yaml() {
     let docs = rendered(&chat()).documents();

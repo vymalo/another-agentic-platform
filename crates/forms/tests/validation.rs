@@ -192,6 +192,7 @@ proptest! {
                 extra_body: None,
                 echo_reasoning: None,
                 context_window: None,
+                auth: None,
                 wire: None,
                 reasoning_effort: None,
             }),
@@ -593,6 +594,7 @@ fn each_rule_of_the_a2a_screen_names_its_field() {
                     extra_body: None,
                     echo_reasoning: None,
                     context_window: None,
+                    auth: None,
                     wire: None,
                     reasoning_effort: None,
                 })
@@ -1021,7 +1023,7 @@ fn each_rule_of_the_models_screen_names_its_field() {
         (
             "an API key not offered",
             "apiKey",
-            Box::new(|f| f.api_key = SecretPick::new("s", "k")),
+            Box::new(|f| f.api_key = Some(SecretPick::new("s", "k"))),
         ),
         (
             "33 aliases",

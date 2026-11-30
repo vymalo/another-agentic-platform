@@ -786,6 +786,7 @@ fn probe(
             extra_body: None,
             echo_reasoning: None,
             context_window: None,
+            auth: None,
             wire: None,
             reasoning_effort: None,
         }),
@@ -852,7 +853,9 @@ pub fn validate_model(
         BaseUrlForm::Value(url) => check_url(&mut e, "baseUrl.value", url),
         BaseUrlForm::Secret(pick) => check_pick(&mut e, "baseUrl.secret", pick, offered),
     }
-    check_pick(&mut e, "apiKey", &form.api_key, offered);
+    if let Some(key) = &form.api_key {
+        check_pick(&mut e, "apiKey", key, offered);
+    }
     if form.models.len() > 32 {
         e.add("models", "at most 32 aliases");
     }
@@ -997,10 +1000,10 @@ fn probe_endpoint(namespace: &str) -> ModelEndpoint {
                 value: Some("https://probe.invalid/v1".to_owned()),
                 secret_ref: None,
             },
-            api_key_secret_ref: SecretKeyRef {
+            api_key_secret_ref: Some(SecretKeyRef {
                 name: "probe-models".to_owned(),
                 key: "KEY".to_owned(),
-            },
+            }),
             models: Vec::new(),
             reasoning: std::collections::BTreeMap::new(),
         },
@@ -1063,6 +1066,7 @@ impl Defaults {
                 extra_body: None,
                 echo_reasoning: None,
                 context_window: None,
+                auth: None,
                 wire: None,
                 reasoning_effort: None,
             }),
