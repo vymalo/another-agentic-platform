@@ -289,6 +289,7 @@ fn check_names_the_broken_invariant_of_the_accounts_credentials_and_the_scratch_
         volume: "kube-api-access".to_owned(),
         path: "/var/run/secrets/kubernetes.io/serviceaccount".to_owned(),
         read_only: true,
+        sub_path: None,
     };
     let broken: Vec<(&str, Break)> = vec![
         (
@@ -343,6 +344,7 @@ fn check_names_the_broken_invariant_of_an_audience_token() {
             volume: "run-cert-token".to_owned(),
             path: "/var/run/secrets/run-cert".to_owned(),
             read_only: true,
+            sub_path: None,
         });
         spec
     };

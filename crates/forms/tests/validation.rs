@@ -192,6 +192,7 @@ proptest! {
                 extra_body: None,
                 echo_reasoning: None,
                 context_window: None,
+                wire: None,
                 reasoning_effort: None,
             }),
             3 => form.audience = Some(vec!["a b".to_owned()]),
@@ -592,6 +593,7 @@ fn each_rule_of_the_a2a_screen_names_its_field() {
                     extra_body: None,
                     echo_reasoning: None,
                     context_window: None,
+                    wire: None,
                     reasoning_effort: None,
                 })
             }),

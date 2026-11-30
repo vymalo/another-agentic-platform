@@ -92,6 +92,16 @@ pub mod env {
     /// Comma-separated bearer tokens of the activity listener (a Secret), a list of its own.
     pub const ACTIVITY_BEARER_TOKENS: &str = "ACTIVITY_BEARER_TOKENS";
 
+    /// The variable that names adam's configuration file. The operator never sets it (the file is at adam's default path).
+    pub const ADAM_CONFIG: &str = "ADAM_CONFIG";
+    /// The wire of the model gateway. The operator never sets it either: `model.wire` is a key of the file (AD-083).
+    pub const MODEL_WIRE: &str = "MODEL_WIRE";
+
+    /// The variables the operator does not set because it renders the setting into `adam.yaml` instead (AD-083), and
+    /// that `extraEnv` may not name: the environment beats the file in adam, so such a variable would silently
+    /// override what the config says. Not part of [`OPERATOR_SET`], which is what the operator sets.
+    pub const FILE_OWNED: &[&str] = &[ADAM_CONFIG, MODEL_WIRE];
+
     /// Every variable the operator can set on an agent container. `extraEnv` may name none of them,
     /// whether or not the operator sets it for this agent.
     pub const OPERATOR_SET: &[&str] = &[
@@ -169,6 +179,18 @@ pub const EXTRA_MCP_FILE_NAME: &str = "mcp.json";
 /// The volume of the extra MCP file.
 pub const EXTRA_MCP_VOLUME: &str = "extra-mcp";
 
+/// Where adam reads its configuration file when nothing names another (adam-rs ADR 0099, *verified 2026-11-29*:
+/// `crates/adam-config/README.md` at tag `v0.9.0`: `--config`, else `ADAM_CONFIG`, else this path; never the working
+/// directory or the agent folder). The operator mounts its file here as one file (`subPath`), so the mounts below
+/// `/etc/adam` stay as they are and no variable names the file.
+pub const ADAM_CONFIG_FILE: &str = "/etc/adam/adam.yaml";
+
+/// The file's name in its ConfigMap.
+pub const ADAM_CONFIG_FILE_NAME: &str = "adam.yaml";
+
+/// The volume of the file.
+pub const ADAM_CONFIG_VOLUME: &str = "adam-config";
+
 /// Where the GitHub App key is mounted, as one file.
 pub const GITHUB_APP_DIR: &str = "/var/run/secrets/github-app";
 
@@ -189,10 +211,15 @@ pub const CACHE_VOLUME: &str = "cache";
 pub const CACHE_DIR: &str = "/cache";
 
 /// Volume names the operator uses itself.
-pub const RESERVED_VOLUMES: &[&str] = &[AGENT_FOLDER_VOLUME, EXTRA_MCP_VOLUME, GITHUB_APP_VOLUME];
+pub const RESERVED_VOLUMES: &[&str] = &[
+    AGENT_FOLDER_VOLUME,
+    EXTRA_MCP_VOLUME,
+    GITHUB_APP_VOLUME,
+    ADAM_CONFIG_VOLUME,
+];
 
 /// Mount paths the operator uses itself.
-pub const RESERVED_MOUNTS: &[&str] = &[AGENT_DIR, EXTRA_MCP_DIR, GITHUB_APP_DIR];
+pub const RESERVED_MOUNTS: &[&str] = &[AGENT_DIR, EXTRA_MCP_DIR, GITHUB_APP_DIR, ADAM_CONFIG_FILE];
 
 /// The permission bits of mounted ConfigMap files: readable by the runtime user whatever `fsGroup`.
 pub const FILES_MODE: u32 = 0o444;

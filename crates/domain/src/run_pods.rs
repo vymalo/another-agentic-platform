@@ -1436,11 +1436,13 @@ impl ForService<'_> {
                 volume: rp::ACCOUNT_VOLUME.to_owned(),
                 path: rp::ACCOUNT_DIR.to_owned(),
                 read_only: true,
+                sub_path: None,
             },
             Mount {
                 volume: rp::git_sandbox::SOCKET_VOLUME.to_owned(),
                 path: rp::git_sandbox::SOCKET_DIR.to_owned(),
                 read_only: false,
+                sub_path: None,
             },
         ]
     }
@@ -1482,16 +1484,19 @@ impl ForService<'_> {
                     volume: contract::WORK_VOLUME.to_owned(),
                     path: self.mount_path.to_owned(),
                     read_only: false,
+                    sub_path: None,
                 },
                 Mount {
                     volume: g::SOCKET_VOLUME.to_owned(),
                     path: g::SOCKET_DIR.to_owned(),
                     read_only: false,
+                    sub_path: None,
                 },
                 Mount {
                     volume: g::TMP_VOLUME.to_owned(),
                     path: g::TMP_DIR.to_owned(),
                     read_only: false,
+                    sub_path: None,
                 },
             ],
             probes: Probes {

@@ -1,0 +1,27 @@
+# Refused: model.wire is not one of responses and chat (a closed enum: `anthropic` is not built into adam).
+# expect: spec.model.wire: Unsupported value: "anthropic": supported values: "responses", "chat"
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentConfig
+metadata:
+  name: invalid-model-wire-anthropic
+  namespace: another-agentic-system
+spec:
+  harness:
+    type: adam-rs
+    adam:
+      binary: adam-agent
+      agent:
+        folder:
+          files:
+            instructions.md: |
+              Hello.
+  model:
+    model: m
+    endpointRef:
+      name: m
+    wire: anthropic
+  tools:
+    mcpServers: {}
+  environment:
+    image:
+      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-0391809

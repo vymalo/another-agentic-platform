@@ -114,6 +114,46 @@ fn the_chat_folder_agent() {
     assert_golden("chat", &rendered(&chat()));
 }
 
+/// The chat agent with `model.wire: chat` (AD-083): the operator's `adam.yaml` ConfigMap and its one-file mount.
+fn chat_wire() -> (RuntimeId, RuntimeSpec) {
+    let r = resolved("chat", |_, c| set(c, "/spec/model/wire", json!("chat")));
+    (r.id, r.runtime)
+}
+
+#[test]
+fn the_chat_agent_on_the_chat_wire_has_an_adam_yaml_mounted_as_one_file() {
+    let r = rendered(&chat_wire());
+    assert_golden("chat-wire", &r);
+    let docs = r.documents();
+    // no variable carries the wire, and the file is mounted beside the folder, not over it
+    let deployment = find(&docs, "Deployment", "chat");
+    let container = &deployment["spec"]["template"]["spec"]["containers"][0];
+    assert!(
+        container["env"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["name"] != "MODEL_WIRE" && e["name"] != "ADAM_CONFIG")
+    );
+    let mounts = container["volumeMounts"].as_array().unwrap();
+    let file = mounts
+        .iter()
+        .find(|m| m["mountPath"] == "/etc/adam/adam.yaml")
+        .expect("the file is mounted");
+    assert_eq!(file["subPath"], "adam.yaml");
+    assert_eq!(file["readOnly"], true);
+    assert!(mounts.iter().any(|m| m["mountPath"] == "/etc/adam/agent"));
+}
+
+#[test]
+fn a_chat_agent_that_sets_no_wire_has_no_adam_yaml() {
+    let docs = rendered(&chat()).documents();
+    assert!(
+        docs.iter()
+            .all(|d| !d.to_string().contains("adam.yaml") && !d.to_string().contains("adam-config"))
+    );
+}
+
 #[test]
 fn the_a2a_image() {
     assert_golden("a2a", &rendered(&a2a()));

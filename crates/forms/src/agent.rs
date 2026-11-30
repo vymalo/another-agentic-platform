@@ -107,6 +107,10 @@ pub struct ModelChoice {
     /// almost every model wants.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub echo_reasoning: Option<aap_api::EchoReasoning>,
+    /// The wire protocol of the gateway (`model.wire`, AD-083): `responses` or `chat`. Absent: adam's
+    /// default, and the operator writes no `adam.yaml` for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wire: Option<aap_api::ModelWire>,
     /// The model's context window in tokens (`model.contextWindow`, `MODEL_CONTEXT_WINDOW`), 1 to
     /// 2^53-1, so a usage report can say how full it is. Absent: reports carry no window.
     #[serde(default, skip_serializing_if = "Option::is_none")]

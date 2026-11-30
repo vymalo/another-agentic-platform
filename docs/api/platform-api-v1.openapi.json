@@ -1893,6 +1893,18 @@
               "string",
               "null"
             ]
+          },
+          "wire": {
+            "description": "The wire protocol of the gateway (model.wire, AD-083): responses (adam's default) or chat. The operator writes it into adam's configuration file, never a variable. null: adam's default.",
+            "enum": [
+              "responses",
+              "chat",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [

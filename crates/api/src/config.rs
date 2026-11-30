@@ -448,6 +448,13 @@ pub struct Model {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub echo_reasoning: Option<EchoReasoning>,
 
+    /// The wire protocol the agent speaks to the gateway (`model.wire` of adam's configuration file, AD-083):
+    /// `responses` (adam's default, `/v1/responses`) or `chat` (`/v1/chat/completions`). Unset: the key is not
+    /// written and adam keeps its default. **Never an environment variable**: the operator renders the file
+    /// `/etc/adam/adam.yaml` and mounts it. `anthropic` is not a value: adam does not build it in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wire: Option<ModelWire>,
+
     /// The context window of the model `model` names, in tokens (`MODEL_CONTEXT_WINDOW`): what each
     /// usage report of a call on that alias says as its window, so a screen shows how full the context
     /// is. Unset: reports carry no window.
@@ -491,6 +498,28 @@ impl EchoReasoning {
         match self {
             Self::ReasoningContent => "reasoning_content",
             Self::Reasoning => "reasoning",
+        }
+    }
+}
+
+/// The wire protocol of the model gateway: the closed set adam builds in (adam-rs `MODEL_WIRE`, the file key
+/// `model.wire`, default `responses`). The source read is in AD-083.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ModelWire {
+    /// `/v1/responses`: adam's default.
+    Responses,
+    /// `/v1/chat/completions`.
+    Chat,
+}
+
+impl ModelWire {
+    /// The value of the file's `model.wire`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Responses => "responses",
+            Self::Chat => "chat",
         }
     }
 }

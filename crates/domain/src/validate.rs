@@ -934,6 +934,11 @@ fn check_extra_env(v: &mut Issues, cfg: &AgentConfig) {
                 format!("{me} spec.extraEnv.{name}"),
                 "not a variable name ([A-Za-z_][A-Za-z0-9_]*)",
             );
+        } else if env::FILE_OWNED.contains(&name.as_str()) {
+            v.add(
+                format!("{me} spec.extraEnv.{name}"),
+                "the operator writes this setting into adam's configuration file, /etc/adam/adam.yaml (AD-083): use the field that becomes it (`model.wire` for MODEL_WIRE); a variable would beat the file",
+            );
         } else if env::OPERATOR_SET.contains(&name.as_str()) || header_names.contains(name.as_str())
         {
             v.add(

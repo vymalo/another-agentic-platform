@@ -148,6 +148,8 @@ the default address, `deletionPolicy: Delete`, `extraEnv`, `terminationGracePeri
 `workspaceSweepSecs`, `workspacePlacement`), and, since K1, `environment.cache` (it says so as its reason). The coder's `maxAccessTier` **is** a field (`agent.maxAccessTier`). The model's `extraBody`, `echoReasoning` and `contextWindow` **are** fields of `ModelChoice` since parity gap 16 (`model.extraBody`, `model.echoReasoning`, `model.contextWindow`): a form reads and writes them, and the API and `aapctl apply` carry them. The coder's run-pod size class (`coder.runPods.sizeClass`, D15a) **is** a field of the form (`agent.runPodSizeClass`). `examples/coder.yaml` and
 `examples/chat.yaml` are YAML only today (inline model and servers; `coder.yaml` also has the tunables), and `examples/coder-me.yaml` is a form: `tests/representability.rs`.
 
+`wire` (`responses` or `chat`, AD-083) is a field of `ModelChoice` too: a form reads and writes `model.wire`.
+
 The laws, held by property tests over arbitrary forms and deployments: **`load_agent(to_resources(form, deployment))` is `(form, deployment)`**, and **an object is a form only
 if the form writes it back unchanged** (any one change of a field no form says makes it YAML only and names the field).
 

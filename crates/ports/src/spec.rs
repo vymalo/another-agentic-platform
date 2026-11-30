@@ -617,6 +617,11 @@ pub struct Mount {
     pub path: String,
     /// Mounted read-only.
     pub read_only: bool,
+    /// Mount one file of the volume, by its path in it, and not the whole volume: the file is `path` itself
+    /// (AD-083: `/etc/adam/adam.yaml` beside the directories the operator mounts below `/etc/adam`). `None`
+    /// mounts the volume at `path`. Left out of the serialised spec when `None`, so no digest moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_path: Option<String>,
 }
 
 /// A probe.

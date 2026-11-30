@@ -162,6 +162,7 @@ pub fn coder_form(name: &str) -> AgentForm {
             extra_body: None,
             echo_reasoning: None,
             context_window: None,
+            wire: None,
             reasoning_effort: None,
         }),
         tool_servers: ["websearch".to_owned()].into(),
@@ -199,6 +200,7 @@ pub fn folder_form(name: &str) -> AgentForm {
             extra_body: None,
             echo_reasoning: None,
             context_window: None,
+            wire: None,
             reasoning_effort: None,
         }),
         tool_servers: BTreeSet::new(),
@@ -610,6 +612,13 @@ fn arb_echo_reasoning() -> impl Strategy<Value = Option<aap_api::EchoReasoning>>
     ])
 }
 
+fn arb_wire() -> impl Strategy<Value = Option<aap_api::ModelWire>> {
+    prop::option::of(prop_oneof![
+        Just(aap_api::ModelWire::Responses),
+        Just(aap_api::ModelWire::Chat),
+    ])
+}
+
 fn arb_context_window() -> impl Strategy<Value = Option<u64>> {
     prop::option::of(1u64..=1_000_000)
 }
@@ -645,6 +654,7 @@ pub fn arb_agent_form() -> impl Strategy<Value = AgentForm> {
             arb_extra_body(),
             arb_echo_reasoning(),
             arb_context_window(),
+            arb_wire(),
             prop::collection::btree_set(ident(), 0..3),
             any::<bool>(),
         ),
@@ -664,6 +674,7 @@ pub fn arb_agent_form() -> impl Strategy<Value = AgentForm> {
                     extra_body,
                     echo_reasoning,
                     context_window,
+                    wire,
                     tool_servers,
                     insecure,
                 ),
@@ -687,6 +698,7 @@ pub fn arb_agent_form() -> impl Strategy<Value = AgentForm> {
                         model,
                         extra_body,
                         echo_reasoning,
+                        wire,
                         context_window,
                         reasoning_effort: None,
                     }),
