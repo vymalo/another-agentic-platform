@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0](https://github.com/vymalo/another-agentic-platform/compare/v0.4.0...v0.5.0) (2026-11-30)
+
+
+### Features
+
+* **operator:** add model.auth so an agent can run in injector mode ([#272](https://github.com/vymalo/another-agentic-platform/issues/272)) ([7038d1c](https://github.com/vymalo/another-agentic-platform/commit/7038d1ccdb4d1bfdaa321336bfb5d8540f8e703e))
+* **operator:** render adam.yaml and mount it at /etc/adam/adam.yaml ([#270](https://github.com/vymalo/another-agentic-platform/issues/270)) ([53c3896](https://github.com/vymalo/another-agentic-platform/commit/53c3896b0afaf8999ae84c47e21f1777991890d7))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-53c3896 ([fde467c](https://github.com/vymalo/another-agentic-platform/commit/fde467cbaecf6359f9f8abf5e0a2280ea73ed96f))
+* **deploy:** bump operator and api to sha-753bf9f ([a44e0ea](https://github.com/vymalo/another-agentic-platform/commit/a44e0ea8c2a9117aa5bc86cb15929d6e46a9f165))
+
 ## [0.4.0](https://github.com/vymalo/another-agentic-platform/compare/v0.3.0...v0.4.0) (2026-11-29)
 
 
