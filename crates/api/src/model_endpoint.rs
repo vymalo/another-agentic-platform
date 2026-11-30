@@ -42,8 +42,11 @@ pub struct ModelEndpointSpec {
     /// The endpoint (`MODEL_BASE_URL`): a value or a Secret key.
     pub base_url: BaseUrl,
 
-    /// The Secret key that holds the API key (`MODEL_API_KEY`).
-    pub api_key_secret_ref: SecretKeyRef,
+    /// The Secret key that holds the API key (`MODEL_API_KEY`). Absent for an endpoint that only agents with
+    /// `model.auth: injector` use (AD-084): an injector in front of it holds the credential. An agent with
+    /// `auth: key` that names a keyless endpoint is `ConfigInvalid`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key_secret_ref: Option<SecretKeyRef>,
 
     /// The model aliases the forms offer, at most 32. Informative: nothing checks that the
     /// endpoint serves them.

@@ -13,7 +13,7 @@ immutable: true
 kind: ConfigMap
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:be0b59f83a431bd3e545e3cbce265018df9cf6621536cd261fa5d555e13e0d09
+    agents.vymalo.com/config-digest: sha256:36c279456c270c6ccae21da06e5e589cc513c82b92db071986763431297b6168
   labels:
     app.kubernetes.io/instance: chat
     app.kubernetes.io/managed-by: aap-operator
@@ -30,7 +30,7 @@ metadata:
 apiVersion: v1
 data:
   adam.yaml: |
-    # Written by the another-agentic-platform operator from the AgentConfig (AD-083). Edit the AgentConfig, not this file.
+    # Written by the another-agentic-platform operator from the AgentConfig (AD-083, AD-084). Edit the AgentConfig, not this file.
     # It holds settings only: every secret stays a variable of the pod.
     model:
       wire: chat
@@ -38,12 +38,12 @@ immutable: true
 kind: ConfigMap
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:be0b59f83a431bd3e545e3cbce265018df9cf6621536cd261fa5d555e13e0d09
+    agents.vymalo.com/config-digest: sha256:36c279456c270c6ccae21da06e5e589cc513c82b92db071986763431297b6168
   labels:
     app.kubernetes.io/instance: chat
     app.kubernetes.io/managed-by: aap-operator
     app.kubernetes.io/name: chat
-  name: chat-config-8891430f
+  name: chat-config-70e4bb68
   namespace: another-agentic-system
   ownerReferences:
   - apiVersion: agents.vymalo.com/v1alpha1
@@ -56,7 +56,7 @@ apiVersion: v1
 kind: Service
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:be0b59f83a431bd3e545e3cbce265018df9cf6621536cd261fa5d555e13e0d09
+    agents.vymalo.com/config-digest: sha256:36c279456c270c6ccae21da06e5e589cc513c82b92db071986763431297b6168
   labels:
     app.kubernetes.io/instance: chat
     app.kubernetes.io/managed-by: aap-operator
@@ -84,7 +84,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:be0b59f83a431bd3e545e3cbce265018df9cf6621536cd261fa5d555e13e0d09
+    agents.vymalo.com/config-digest: sha256:36c279456c270c6ccae21da06e5e589cc513c82b92db071986763431297b6168
     agents.vymalo.com/deletion-policy: Retain
   labels:
     app.kubernetes.io/component: agent
@@ -108,7 +108,7 @@ spec:
   template:
     metadata:
       annotations:
-        agents.vymalo.com/config-digest: sha256:be0b59f83a431bd3e545e3cbce265018df9cf6621536cd261fa5d555e13e0d09
+        agents.vymalo.com/config-digest: sha256:36c279456c270c6ccae21da06e5e589cc513c82b92db071986763431297b6168
       labels:
         app.kubernetes.io/component: agent
         app.kubernetes.io/instance: chat
@@ -213,5 +213,5 @@ spec:
           items:
           - key: adam.yaml
             path: adam.yaml
-          name: chat-config-8891430f
+          name: chat-config-70e4bb68
         name: adam-config

@@ -141,6 +141,8 @@ and read the failures.
 
 `model.wire` is `responses` or `chat` (`ModelWire`, AD-083). It is a closed enum, so the schema refuses `anthropic`. The operator writes it into adam's `adam.yaml` and never into a variable.
 
+`model.auth` is `key` (the default) or `injector` (`ModelAuth`, AD-084). An injector agent holds no key: the CRD refuses an `apiKeySecretRef` beside it, and `ModelEndpoint.apiKeySecretRef` is optional so a keyless endpoint can serve it.
+
 ## CEL rules (`x-kubernetes-validations`)
 
 Every rule §59a lists for the CRD is a CEL rule on the schema, so an API server refuses the

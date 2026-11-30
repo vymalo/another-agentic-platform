@@ -1,5 +1,5 @@
 # Refused: model has no endpointRef and no inline address; the inline form needs a baseUrl and an apiKeySecretRef.
-# expect: model needs an endpointRef, or both a baseUrl and an apiKeySecretRef
+# expect: model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector)
 apiVersion: agents.vymalo.com/v1alpha1
 kind: AgentConfig
 metadata:

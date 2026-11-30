@@ -338,11 +338,9 @@ pub fn validate_endpoint(endpoint: &aap_api::ModelEndpoint) -> Result<(), Vec<Co
         v.add(format!("{at}.title"), "the title is empty");
     }
     check_base_url(&mut v, &format!("{at}.baseUrl"), &spec.base_url);
-    secret_ref(
-        &mut v,
-        &format!("{at}.apiKeySecretRef"),
-        &spec.api_key_secret_ref,
-    );
+    if let Some(key) = &spec.api_key_secret_ref {
+        secret_ref(&mut v, &format!("{at}.apiKeySecretRef"), key);
+    }
     // ADR 0063: the levels each alias accepts, each once; the map's size is the schema's bound (32).
     for (alias, levels) in &spec.reasoning {
         if alias.trim().is_empty() {
@@ -884,13 +882,25 @@ fn check_model(v: &mut Issues, cfg: &AgentConfig, origins: &Origins) {
             format!("{me} spec.model"),
             "endpointRef is exclusive with baseUrl and apiKeySecretRef",
         ),
-        (None, Some(base), Some(key)) => {
+        (None, Some(base), key) => {
             check_base_url(v, &base_at, base);
-            secret_ref(v, &key_at, key);
+            // AD-084: `key` (the default) needs a key; `injector` holds none, and a key beside it is refused.
+            match (model.auth.unwrap_or_default(), key) {
+                (aap_api::ModelAuth::Key, Some(key)) => secret_ref(v, &key_at, key),
+                (aap_api::ModelAuth::Key, None) => v.add(
+                    &key_at,
+                    "no key: model.auth is key, which needs one (an apiKeySecretRef, or a ModelEndpoint that has one), or set model.auth to injector",
+                ),
+                (aap_api::ModelAuth::Injector, Some(_)) => v.add(
+                    &key_at,
+                    "a key beside model.auth injector: the agent holds none, so remove the key (and use a ModelEndpoint that has none)",
+                ),
+                (aap_api::ModelAuth::Injector, None) => {}
+            }
         }
-        (None, _, _) => v.add(
+        (None, None, _) => v.add(
             format!("{me} spec.model"),
-            "needs an endpointRef, or both a baseUrl and an apiKeySecretRef",
+            "needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector)",
         ),
     }
 

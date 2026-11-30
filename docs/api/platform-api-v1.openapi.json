@@ -1838,6 +1838,18 @@
       "ModelChoice": {
         "additionalProperties": false,
         "properties": {
+          "auth": {
+            "description": "How the agent authenticates (model.auth, AD-084): key (the default) or injector (no key; X-Run-Id and no Authorization; the endpoint must carry no key). The operator writes it into adam's configuration file, never a variable. null: key.",
+            "enum": [
+              "key",
+              "injector",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "contextWindow": {
             "description": "The model's context window in tokens (model.contextWindow, MODEL_CONTEXT_WINDOW), 1 to 2^53-1. null: reports carry no window.",
             "format": "int64",
@@ -1995,7 +2007,15 @@
         "additionalProperties": false,
         "properties": {
           "apiKey": {
-            "$ref": "#/components/schemas/SecretPick"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SecretPick"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent for an endpoint that only agents with model.auth injector use (AD-084)."
           },
           "baseUrl": {
             "oneOf": [
@@ -2066,7 +2086,6 @@
           }
         },
         "required": [
-          "apiKey",
           "baseUrl",
           "name",
           "title"

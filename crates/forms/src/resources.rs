@@ -205,6 +205,7 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                 .as_ref()
                 .map(|b| b.iter().map(|(k, v)| (k.clone(), v.clone())).collect()),
             echo_reasoning: m.echo_reasoning,
+            auth: m.auth,
             wire: m.wire,
             context_window: m.context_window,
             reasoning_effort: m.reasoning_effort,
@@ -420,6 +421,7 @@ fn extract(
                 .as_ref()
                 .map(|b| b.iter().map(|(k, v)| (k.clone(), v.clone())).collect()),
             echo_reasoning: m.echo_reasoning,
+            auth: m.auth,
             wire: m.wire,
             context_window: m.context_window,
             reasoning_effort: m.reasoning_effort,

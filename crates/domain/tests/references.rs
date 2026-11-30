@@ -1347,3 +1347,40 @@ fn the_dashboard_example_resolves_with_its_objects_and_the_operators_default() {
     // The audience is on the service and reaches no pod.
     assert!(repo_root().join("examples/coder-me.yaml").exists());
 }
+
+// ------------------------------------------------------------------ AD-084: an endpoint with no key
+
+#[test]
+fn a_keyless_endpoint_serves_an_injector_agent_and_only_one() {
+    let (_, config) = example("chat");
+    let keyless = || {
+        endpoint(
+            "gateway",
+            json!({ "title": "Gateway", "baseUrl": config["spec"]["model"]["baseUrl"] }),
+        )
+    };
+    let externals = Externals::default().with_model_endpoint(keyless());
+    let r = must_resolve_with("chat", &externals, |_, c| {
+        use_endpoint(c, "gateway");
+        set(c, "/spec/model/auth", json!("injector"));
+    });
+    assert!(env_value(&r, env::MODEL_API_KEY).is_none());
+    assert!(env_value(&r, env::MODEL_BASE_URL).is_some());
+    // a key agent that names it is refused, naming the endpoint
+    let found = issues_with("chat", &externals, |_, c| use_endpoint(c, "gateway"));
+    assert!(
+        said(&found, "ModelEndpoint gateway spec.apiKeySecretRef").contains("no key"),
+        "{found:#?}"
+    );
+    // an injector agent that names an endpoint with a key is refused too
+    let keyed = Externals::default().with_model_endpoint(endpoint_like(&config));
+    let found = issues_with("chat", &keyed, |_, c| {
+        use_endpoint(c, "gateway");
+        set(c, "/spec/model/auth", json!("injector"));
+    });
+    assert!(
+        said(&found, "ModelEndpoint gateway spec.apiKeySecretRef")
+            .contains("beside model.auth injector"),
+        "{found:#?}"
+    );
+}

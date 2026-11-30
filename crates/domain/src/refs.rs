@@ -112,7 +112,7 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
                 if let Some(model) = &mut out.spec.model {
                     model.endpoint_ref = None;
                     model.base_url = Some(endpoint.spec.base_url.clone());
-                    model.api_key_secret_ref = Some(endpoint.spec.api_key_secret_ref.clone());
+                    model.api_key_secret_ref = endpoint.spec.api_key_secret_ref.clone();
                 }
                 origins.endpoint = Some(r.name.clone());
             }

@@ -238,6 +238,8 @@ Tests: `extra_body_owned_member_is_config_invalid`, `cache_mounts_at_slash_cache
 
 `model.wire` (AD-083) becomes no variable. `resolve` writes `model.wire: <wire>` into an immutable file set `<svc>-config-<hash8>` (`adam.yaml`). Every process of the agent mounts it read-only as one file (`subPath`) at adam's default path, `/etc/adam/adam.yaml`. With no wire there is no file and no digest moves. `extraEnv` may not name `MODEL_WIRE` or `ADAM_CONFIG` (`contract::env::FILE_OWNED`), because the environment beats the file.
 
+`model.auth` (AD-084) also becomes a key of `adam.yaml`, never a variable. With `injector`, `resolve` sets no `MODEL_API_KEY`. `validate` refuses a key beside `injector`, a `key` agent with no key, and an endpoint whose key does not fit the mode. `MODEL_AUTH` is in `FILE_OWNED`.
+
 ## Run pods (slice D15a)
 
 A coder whose `AgentConfig` sets `coder.runPods.sizeClass` runs the commands of a run in pods of their own. `resolve` makes, from the config and the deployment's `RunPodSettings` (`Externals::run_pods`): the **pod template** as a file set of the workers (`<svc>-run-pod`, `pod.yaml`, mounted at `/etc/adam/run-pod`, named by `RUN_POD_TEMPLATE_FILE`), the variables of adam's contract (`RUN_ENVIRONMENT=kubernetes`, `RUN_POD_NAMESPACE` from the pod's own namespace, `RUN_POD_INSTANCE`, `RUN_POD_CONTAINER`, the three times), the account the workers run as (and its token, in the workers' pods alone), and the neutral `RunPods` the provider renders. `contract::run_pods` is the one place that spells adam's names for it. A config that does not set the field resolves to exactly what it did, digest included.

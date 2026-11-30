@@ -771,6 +771,7 @@ fn outside_validate(file_name: &str) -> bool {
         || file_name == "extra-body-too-many.yaml"
         // AD-083: a closed enum. The schema refuses `anthropic`, and the types cannot even read it.
         || file_name == "model-wire-anthropic.yaml"
+        || file_name == "model-auth-unknown.yaml"
         || file_name == "mcp-servers-too-many.yaml"
         || file_name.starts_with("scaling-")
         || [
@@ -891,6 +892,7 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
             "endpoint-reasoning-too-many.yaml",
             "extra-body-too-many.yaml",
             "mcp-servers-too-many.yaml",
+            "model-auth-unknown.yaml",
             "model-endpoint-models-too-many.yaml",
             "model-endpoint-title-empty.yaml",
             "model-endpoint-title-too-long.yaml",
@@ -942,8 +944,8 @@ fn the_exclusive_forms_are_checked_again_without_an_api_server() {
     });
     assert_issue(
         &found,
-        "spec.model",
-        "needs an endpointRef, or both a baseUrl and an apiKeySecretRef",
+        "spec.model.apiKeySecretRef",
+        "no key: model.auth is key",
     );
     let found = issues("chat", |_, c| {
         remove(c, "/spec/model/baseUrl");
@@ -951,7 +953,7 @@ fn the_exclusive_forms_are_checked_again_without_an_api_server() {
     assert_issue(
         &found,
         "spec.model",
-        "needs an endpointRef, or both a baseUrl and an apiKeySecretRef",
+        "needs an endpointRef, or a baseUrl with an apiKeySecretRef",
     );
 
     let server = |extra: Value| {
