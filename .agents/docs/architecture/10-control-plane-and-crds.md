@@ -62,6 +62,11 @@ The adam-rs side is cited at revision `0391809`, the source of the coder image t
 
 - *Verified 2026-10-16*, CI run 38857024797 of `operator.yml`, job `runtime-kubernetes`, kindest/node v1.35.8: a pod running `sh -c "exit 1"` was `Terminated`, `Error`, exit code 1, restart count 5 after 240 s.
 - *Verified 2026-10-04*, revision `0391809`: the variable names and meanings are those of `bin/adam-coder/README.md` and `bin/adam-agent/README.md`.
+- *AD-083 (2026-11-29), the code*: `aap_api::ModelWire` and `Model::wire`. `contract::ADAM_CONFIG_FILE` is `/etc/adam/adam.yaml`. `ADAM_CONFIG_FILE_NAME` and `ADAM_CONFIG_VOLUME` name the file and the volume, and the validator reserves both.
+- *AD-083, the refusal*: `contract::env::FILE_OWNED` holds `ADAM_CONFIG` and `MODEL_WIRE`. `check_extra_env` refuses both.
+- *AD-083, the render*: `Cx::adam_yaml` in `crates/domain/src/resolve.rs` writes the file. `workloads` makes the immutable file set `<svc>-config-<hash8>`. `aap_ports::Mount::sub_path` stays out of the spec when `None`, so no earlier digest moves. `crates/runtime-kubernetes/src/render.rs` turns it into the `subPath`.
+- *AD-083, the tests*: `crates/domain/tests/examples.rs` (section "AD-083"). `crates/runtime-kubernetes/tests/render.rs` with the golden `chat-wire.yaml`. The `crates/forms` round trip carries `wire`. `examples/invalid/model-wire-anthropic.yaml` holds the enum bound, worded as kube-apiserver words it.
+- *AD-083, the source read*: adam-rs tag `v0.9.0`, `crates/adam-service/src/keys.rs` (`model.wire`, `MODEL_WIRE`, default `responses`) and `crates/adam-config/README.md` (the path, nested keys, strict unknown keys). Not run: a live 0.9.0 pod. The kind end-to-end scripts still pin older coder images.
 - *Verified 2026-11-14*: at adam-rs `4bc6742` (the revision of the parity goldens and of the vendored CRD, the same file as at `bec3e32`), K1 closes the listed differences with adam-rs's serde names, bounds and environment variables.
 - *Verified 2026-10-04*, `bin/adam-agent/README.md`, "Several agents, one database": adam keys a run by the agent's name, and several processes with the same name are replicas of one agent.
 - *Verified 2026-10-04*: another-agentic-system names the agent token `AGENT_REGISTRY_AGENT_TOKEN` (`orchestrator/crates/registry-platform/README.md`).

@@ -101,7 +101,7 @@ fn subset(a: &Value, b: &Value, path: &str) -> Result<(), String> {
 
 /// The bounds of the OpenAPI schema `kube-cel` does not check, worded as kube-apiserver words them
 /// (*verified 2026-10-15*, v1.35.8): `maxItems`, `maxProperties` (the same words, for a map),
-/// `maxLength`, `minLength`, `minimum` and `maximum`. Lengths count characters, as the server does.
+/// `maxLength`, `minLength`, `minimum` and `maximum`, and (AD-083) a string outside a closed `enum`. Lengths count characters, as the server does.
 /// Not a schema validator: a keyword the examples do not use is not read.
 fn bounds(schema: &Value, value: &Value, path: &str, out: &mut Vec<String>) {
     match value {
@@ -138,6 +138,19 @@ fn bounds(schema: &Value, value: &Value, path: &str, out: &mut Vec<String>) {
             }
         }
         Value::String(text) => {
+            if let Some(allowed) = schema["enum"]
+                .as_array()
+                .filter(|a| !a.iter().any(|v| v == value))
+            {
+                let allowed: Vec<String> = allowed
+                    .iter()
+                    .filter_map(|v| v.as_str().map(|s| format!("{s:?}")))
+                    .collect();
+                out.push(format!(
+                    "{path}: Unsupported value: {text:?}: supported values: {}",
+                    allowed.join(", ")
+                ));
+            }
             if let Some(max) = schema["maxLength"]
                 .as_u64()
                 .filter(|m| (text.chars().count() as u64) > *m)
@@ -184,6 +197,14 @@ fn bounds(schema: &Value, value: &Value, path: &str, out: &mut Vec<String>) {
 
 /// The object against a schema: its bounds, then its CEL rules.
 fn validate_with(schema: &Value, doc: &Value) -> Result<(), Vec<String>> {
+    // A value outside a closed enum is refused by the schema before any type reads it (the types would not
+    // read it at all): so the enums are judged on the document as written.
+    let mut unsupported = Vec::new();
+    bounds(schema, doc, "", &mut unsupported);
+    unsupported.retain(|m| m.contains("Unsupported value"));
+    if !unsupported.is_empty() {
+        return Err(unsupported);
+    }
     let typed = through_the_types(doc);
     let mut found = Vec::new();
     bounds(schema, &typed, "", &mut found);

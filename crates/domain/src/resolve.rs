@@ -275,6 +275,19 @@ impl<'a> Cx<'a> {
         }
     }
 
+    /// The text of `adam.yaml` (AD-083), or `None` when the config sets nothing the operator owns as a key of it.
+    /// Today that is `model.wire`. Every value is from a closed set, so nothing here needs quoting, and there is no
+    /// secret: a secret key of the file would have to be a `${VAR}` reference to a variable the operator already sets.
+    fn adam_yaml(&self) -> Option<String> {
+        let wire = self.config.spec.model.as_ref().and_then(|m| m.wire)?;
+        Some(format!(
+            "# Written by the another-agentic-platform operator from the AgentConfig (AD-083). Edit the AgentConfig, not this file.\n\
+             # It holds settings only: every secret stays a variable of the pod.\n\
+             model:\n  wire: {}\n",
+            wire.as_str()
+        ))
+    }
+
     /// The file sets and the workloads: the workers (or the one process that is everything) first,
     /// then the front of `split`.
     fn workloads(
@@ -350,6 +363,26 @@ impl<'a> Cx<'a> {
             })
         };
 
+        // adam's configuration file (AD-083): the settings the operator owns as keys of `/etc/adam/adam.yaml`, never a
+        // variable. Nothing to say is no file, and the pods are as they were. Content-named, so a change is a new
+        // ConfigMap and a rollout. Never a secret: every secret stays a Secret key behind a variable.
+        let config_volume = self.adam_yaml().map(|text| {
+            let files = BTreeMap::from([(contract::ADAM_CONFIG_FILE_NAME.to_owned(), text)]);
+            let set = format!("{}-config-{}", self.name, files_hash8(&files));
+            file_sets.push(FileSet {
+                name: set.clone(),
+                files,
+                immutable: true,
+            });
+            VolumeSpec {
+                name: contract::ADAM_CONFIG_VOLUME.to_owned(),
+                source: VolumeSource::Files {
+                    file_set: set,
+                    mode: contract::FILES_MODE,
+                },
+            }
+        });
+
         // The pod every run pod is made from: adam reads it at startup, so a changed one is a rollout (it is in
         // the digest as a file set is), and only the workers read it.
         let run_volume = match &self.run {
@@ -387,6 +420,7 @@ impl<'a> Cx<'a> {
                 workers,
                 database,
                 folder_volume.as_ref(),
+                config_volume.as_ref(),
                 mcp_volume.as_ref(),
                 run_volume.as_ref(),
             )?),
@@ -397,6 +431,7 @@ impl<'a> Cx<'a> {
                     workers,
                     database,
                     folder_volume.as_ref(),
+                    config_volume.as_ref(),
                     mcp_volume.as_ref(),
                     run_volume.as_ref(),
                 )?);
@@ -408,6 +443,7 @@ impl<'a> Cx<'a> {
                     replicas,
                     database,
                     folder_volume.as_ref(),
+                    config_volume.as_ref(),
                     None,
                     None,
                 )?);
@@ -601,6 +637,7 @@ impl<'a> Cx<'a> {
         replicas: u32,
         database: &SecretRef,
         folder: Option<&VolumeSpec>,
+        config: Option<&VolumeSpec>,
         mcp: Option<&VolumeSpec>,
         run_pods: Option<&VolumeSpec>,
     ) -> Result<Workload, ConfigIssue> {
@@ -642,6 +679,7 @@ impl<'a> Cx<'a> {
                     volume: v.name.clone(),
                     path: v.mount_path.clone(),
                     read_only: false,
+                    sub_path: None,
                 });
             }
             // The shared package cache: where the image keeps the caches of npm, pnpm and cargo.
@@ -656,6 +694,7 @@ impl<'a> Cx<'a> {
                     volume: contract::CACHE_VOLUME.to_owned(),
                     path: contract::CACHE_DIR.to_owned(),
                     read_only: false,
+                    sub_path: None,
                 });
             }
         }
@@ -665,6 +704,18 @@ impl<'a> Cx<'a> {
                 volume: f.name.clone(),
                 path: contract::AGENT_DIR.to_owned(),
                 read_only: true,
+                sub_path: None,
+            });
+        }
+        // adam's configuration file: one file at adam's default path, in every process of the agent (a front reads
+        // it too: it is how this deployment runs adam, and the front is adam).
+        if let Some(c) = config {
+            volumes.push(c.clone());
+            mounts.push(Mount {
+                volume: c.name.clone(),
+                path: contract::ADAM_CONFIG_FILE.to_owned(),
+                read_only: true,
+                sub_path: Some(contract::ADAM_CONFIG_FILE_NAME.to_owned()),
             });
         }
         if runs_workers {
@@ -674,6 +725,7 @@ impl<'a> Cx<'a> {
                     volume: m.name.clone(),
                     path: contract::EXTRA_MCP_DIR.to_owned(),
                     read_only: true,
+                    sub_path: None,
                 });
             }
             if let Some(t) = run_pods {
@@ -682,6 +734,7 @@ impl<'a> Cx<'a> {
                     volume: t.name.clone(),
                     path: contract::run_pods::TEMPLATE_DIR.to_owned(),
                     read_only: true,
+                    sub_path: None,
                 });
             }
             // Run pods: the account's credentials are the coder container's alone (the pod mounts no token by itself),
@@ -707,6 +760,7 @@ impl<'a> Cx<'a> {
                     volume: contract::GITHUB_APP_VOLUME.to_owned(),
                     path: contract::GITHUB_APP_DIR.to_owned(),
                     read_only: true,
+                    sub_path: None,
                 });
             }
         }

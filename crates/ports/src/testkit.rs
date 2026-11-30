@@ -337,16 +337,19 @@ pub fn sample_spec(id: &RuntimeId) -> RuntimeSpec {
                         volume: "work".to_owned(),
                         path: "/work".to_owned(),
                         read_only: false,
+                        sub_path: None,
                     },
                     Mount {
                         volume: "folder".to_owned(),
                         path: "/etc/adam/agent".to_owned(),
                         read_only: true,
+                        sub_path: None,
                     },
                     Mount {
                         volume: "key".to_owned(),
                         path: "/var/run/secrets/key".to_owned(),
                         read_only: true,
+                        sub_path: None,
                     },
                 ],
                 probes: Probes {
@@ -478,16 +481,19 @@ pub fn sample_spec_with_run_pods(id: &RuntimeId) -> RuntimeSpec {
             volume: "cache".to_owned(),
             path: "/cache".to_owned(),
             read_only: false,
+            sub_path: None,
         },
         Mount {
             volume: "kube-api-access".to_owned(),
             path: "/var/run/secrets/kubernetes.io/serviceaccount".to_owned(),
             read_only: true,
+            sub_path: None,
         },
         Mount {
             volume: "sandbox".to_owned(),
             path: "/run/sandbox".to_owned(),
             read_only: false,
+            sub_path: None,
         },
     ]);
     w.sidecars[0].read_only_root_filesystem = true;
@@ -496,16 +502,19 @@ pub fn sample_spec_with_run_pods(id: &RuntimeId) -> RuntimeSpec {
             volume: "work".to_owned(),
             path: "/work".to_owned(),
             read_only: false,
+            sub_path: None,
         },
         Mount {
             volume: "sandbox".to_owned(),
             path: "/run/sandbox".to_owned(),
             read_only: false,
+            sub_path: None,
         },
         Mount {
             volume: "sandbox-tmp".to_owned(),
             path: "/tmp".to_owned(),
             read_only: false,
+            sub_path: None,
         },
     ];
     spec.run_pods = Some(RunPods {

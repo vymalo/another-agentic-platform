@@ -139,6 +139,8 @@ They are optional, so an object that does not set them is what it was. **Nothing
 that sets a member the runtime owns and a bad claim name. `tests/superset.rs` (`crd_reads_everything_adam_rs_accepts_except_the_listed_differences`) holds every property path of adam-rs's two kinds in ours and, for each, our schema never stricter (type, minimum, maximum, minLength, maxLength, minItems, maxItems, maxProperties, required, enum, default), with the differences listed in the test and §59a *K1*, against its CRD file vendored in `tests/vendored/` (`UPSTREAM` names the revision, `4bc6742`, the last one that carried the file, which a test holds); to move it, re-vendor the file
 and read the failures.
 
+`model.wire` is `responses` or `chat` (`ModelWire`, AD-083). It is a closed enum, so the schema refuses `anthropic`. The operator writes it into adam's `adam.yaml` and never into a variable.
+
 ## CEL rules (`x-kubernetes-validations`)
 
 Every rule §59a lists for the CRD is a CEL rule on the schema, so an API server refuses the

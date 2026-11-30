@@ -1424,3 +1424,113 @@ fn extra_env_may_not_set_k1_variables() {
         );
     }
 }
+
+// ------------------------------------------------------------- AD-083: adam's configuration file
+
+fn config_set(r: &aap_domain::ResolvedAgent) -> Option<&aap_ports::FileSet> {
+    r.runtime
+        .file_sets
+        .iter()
+        .find(|f| f.files.contains_key("adam.yaml"))
+}
+
+#[test]
+fn the_model_wire_is_a_key_of_adam_yaml_mounted_as_one_file_and_never_a_variable() {
+    let r = must_resolve("chat", |_, c| set(c, "/spec/model/wire", json!("chat")));
+    let set = config_set(&r).expect("an adam.yaml file set");
+    assert!(set.immutable, "content-named: a change is a new ConfigMap");
+    assert!(set.name.starts_with("chat-config-"), "{}", set.name);
+    let text = &set.files["adam.yaml"];
+    assert!(text.ends_with("model:\n  wire: chat\n"), "{text}");
+    // a file of settings: nothing a secret could be written in
+    for secret in ["MODEL_API_KEY", "A2A_BEARER_TOKENS", "DATABASE_URL", "${"] {
+        assert!(!text.contains(secret), "{secret} in {text}");
+    }
+    for w in &r.runtime.workloads {
+        unset(w, env::MODEL_WIRE);
+        unset(w, env::ADAM_CONFIG);
+        let m = w
+            .container
+            .mounts
+            .iter()
+            .find(|m| m.path == "/etc/adam/adam.yaml")
+            .expect("mounted");
+        assert_eq!(m.sub_path.as_deref(), Some("adam.yaml"));
+        assert!(m.read_only);
+        // beside the folder, not over it
+        assert!(
+            w.container
+                .mounts
+                .iter()
+                .any(|m| m.path == "/etc/adam/agent")
+        );
+    }
+}
+
+#[test]
+fn a_config_that_sets_no_wire_has_no_adam_yaml_and_the_same_digest_as_before() {
+    let plain = must_resolve("chat", no_change);
+    assert!(config_set(&plain).is_none());
+    let responses = must_resolve("chat", |_, c| {
+        set(c, "/spec/model/wire", json!("responses"))
+    });
+    let chat = must_resolve("chat", |_, c| set(c, "/spec/model/wire", json!("chat")));
+    // the file is in the digest, so a change of the wire rolls the pod
+    assert_ne!(plain.digest, chat.digest);
+    assert_ne!(responses.digest, chat.digest);
+}
+
+#[test]
+fn the_file_reaches_a_split_front_and_its_workers_alike() {
+    let r = must_resolve("coder", |s, c| {
+        set(s, "/spec/scaling/topology", json!("split"));
+        set(s, "/spec/scaling/front", json!({"replicas": 1}));
+        set(c, "/spec/model/wire", json!("chat"));
+    });
+    assert_eq!(r.runtime.workloads.len(), 2);
+    for w in &r.runtime.workloads {
+        assert!(
+            w.container
+                .mounts
+                .iter()
+                .any(|m| m.path == "/etc/adam/adam.yaml"),
+            "{}",
+            w.name
+        );
+    }
+}
+
+#[test]
+fn extra_env_may_not_carry_what_the_file_owns() {
+    for name in ["MODEL_WIRE", "ADAM_CONFIG"] {
+        let found = issues("chat", |_, c| {
+            set(c, &format!("/spec/extraEnv/{name}"), json!("chat"))
+        });
+        assert_issue(
+            &found,
+            &format!("spec.extraEnv.{name}"),
+            "configuration file, /etc/adam/adam.yaml",
+        );
+    }
+}
+
+#[test]
+fn a_user_volume_may_not_cover_the_file() {
+    let found = issues("coder", |_, c| {
+        set(
+            c,
+            "/spec/environment/volumes",
+            json!([{
+                "name": "mine",
+                "scope": "agent",
+                "mountPath": "/etc/adam/adam.yaml",
+                "source": {"persistent": {"size": "1Gi"}}
+            }]),
+        )
+    });
+    assert_issue(
+        &found,
+        "volumes[mine].mountPath",
+        "overlaps /etc/adam/adam.yaml",
+    );
+}

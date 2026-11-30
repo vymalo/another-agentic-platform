@@ -769,6 +769,8 @@ fn outside_validate(file_name: &str) -> bool {
         || file_name == "account-too-long.yaml"
         || file_name.starts_with("release-")
         || file_name == "extra-body-too-many.yaml"
+        // AD-083: a closed enum. The schema refuses `anthropic`, and the types cannot even read it.
+        || file_name == "model-wire-anthropic.yaml"
         || file_name == "mcp-servers-too-many.yaml"
         || file_name.starts_with("scaling-")
         || [
@@ -892,6 +894,7 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
             "model-endpoint-models-too-many.yaml",
             "model-endpoint-title-empty.yaml",
             "model-endpoint-title-too-long.yaml",
+            "model-wire-anthropic.yaml",
             "release-channel-name.yaml",
             "release-channels-too-many.yaml",
             "release-default-channel-not-a-channel.yaml",

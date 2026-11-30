@@ -1342,6 +1342,7 @@ const MAY_BE_ABSENT: &[&str] = &[
     // The model's own settings (parity gap 16) are absent when the object has none.
     "ModelChoice/extraBody",
     "ModelChoice/echoReasoning",
+    "ModelChoice/wire",
     "ModelChoice/contextWindow",
     "ModelChoice/reasoningEffort",
     // A shared object has no status before the operator wrote one (`skip_serializing_if`).

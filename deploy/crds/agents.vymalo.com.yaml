@@ -610,6 +610,15 @@ spec:
                     - max
                     nullable: true
                     type: string
+                  wire:
+                    description: |-
+                      The wire protocol of the model gateway: the closed set adam builds in (adam-rs `MODEL_WIRE`, the file key
+                      `model.wire`, default `responses`). The source read is in AD-083.
+                    enum:
+                    - responses
+                    - chat
+                    nullable: true
+                    type: string
                 required:
                 - model
                 type: object

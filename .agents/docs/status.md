@@ -39,3 +39,7 @@ The first operator (v0: adam-rs agents from `AgentService` + `AgentConfig`, nati
 Kubernetes; AD-022 to AD-024) is specified in §59a
 (`docs/architecture/10-control-plane-and-crds.md`). Each slice that lands code updates this paragraph, the
 layout pages ([`.agents/docs/reference/layout.md`](reference/layout.md)) and the root `README.md`.
+
+**AD-083 (2026-11-29)** — the operator renders adam's `adam.yaml` (the owner's rule: files over variables). `AgentConfig.spec.model.wire`
+(`responses` or `chat`) is the first key; the file is a content-named ConfigMap mounted read-only as one file at adam-rs 0.9.0's default
+`/etc/adam/adam.yaml`. Evidence and sources: [the agent page](architecture/10-control-plane-and-crds.md). Not run against a live 0.9.0 pod.

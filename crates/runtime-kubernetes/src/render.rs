@@ -1410,6 +1410,7 @@ fn container(c: &Container) -> Result<core::Container, Error> {
                     name: m.volume.clone(),
                     mount_path: m.path.clone(),
                     read_only: m.read_only.then_some(true),
+                    sub_path: m.sub_path.clone(),
                     ..core::VolumeMount::default()
                 })
                 .collect()
