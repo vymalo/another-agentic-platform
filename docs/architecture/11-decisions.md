@@ -966,7 +966,7 @@ adam-rs has an auth mode, `MODEL_AUTH`, with the file key `model.auth` (*verifie
 | Configuration | The `catalog` section of the file is optional. The default lists `/v1` at `http://<listen>`, with `/v1/openapi.json` as `service-desc` and the health port's `/readyz` as `status`. **A section with `baseUrl` must name `apis`**: the health port's public address cannot be guessed |
 | Rules | The file is refused when a link has an `admin`, `internal`, `metrics`, `debug`, `pprof` or `actuator` path segment, credentials or a fragment, or an anchor has a query. The message names the key and never the value |
 
-Options: a required section would stop every existing deployment at the upgrade; a default status on the API's own origin would be a dead link, because the health endpoints are on their own port. Consequences: the contract page is [`docs/api/api-catalog.md`](../api/api-catalog.md); `service-desc` lists `/v1/openapi.json`, which needs `platform:agents.read`, so a caller reads it with a token.
+Options: a required section would stop every existing deployment at the upgrade. A default status on the API's own origin would be a dead link, because the health endpoints have their own port. Consequences: the contract page is [`docs/api/api-catalog.md`](../api/api-catalog.md). `service-desc` lists `/v1/openapi.json`. It needs `platform:agents.read`, so a caller reads it with a token.
 
 #### AD-066 — A run pod size class has a size weight on a fixed grid, and run pods can be pinned to the node types the deployment admits
 
