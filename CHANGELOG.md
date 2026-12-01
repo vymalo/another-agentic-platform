@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.6.0](https://github.com/vymalo/another-agentic-platform/compare/v0.5.0...v0.6.0) (2026-12-01)
+
+
+### Features
+
+* **api:** serve a public API catalogue at /.well-known/api-catalog ([#275](https://github.com/vymalo/another-agentic-platform/issues/275)) ([0af1c49](https://github.com/vymalo/another-agentic-platform/commit/0af1c4901da65984f504336b28269954f321c157))
+* **operator:** log as JSON by default, with log.format to choose ([#273](https://github.com/vymalo/another-agentic-platform/issues/273)) ([b5e229d](https://github.com/vymalo/another-agentic-platform/commit/b5e229d0552afb31fdd0b214167fdf5f9f781400))
+
+
+### Bug Fixes
+
+* **api:** decode the catalogue path guard and fix the default status link ([#276](https://github.com/vymalo/another-agentic-platform/issues/276)) ([ed661bc](https://github.com/vymalo/another-agentic-platform/commit/ed661bcd2a98937af66db2a31e69be3e74778f04))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-b5e229d ([ad34f41](https://github.com/vymalo/another-agentic-platform/commit/ad34f41d0043846563b7f84c85854349648f323c))
+* **deploy:** bump operator and api to sha-d89f1c1 ([1f82cb5](https://github.com/vymalo/another-agentic-platform/commit/1f82cb5819b4f05e19fb44797b5521ef509e98c2))
+
 ## [0.5.0](https://github.com/vymalo/another-agentic-platform/compare/v0.4.0...v0.5.0) (2026-11-30)
 
 
