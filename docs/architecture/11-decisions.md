@@ -956,15 +956,15 @@ adam-rs has an auth mode, `MODEL_AUTH`, with the file key `model.auth` (*verifie
 
 #### AD-085 — The Platform API serves a public API catalogue at `/.well-known/api-catalog`
 
-*(2026-12-01; the owner, stephane-segning: "all backends need a /.well-known/api-catalog endpoint. OpenBilling, FoundYa, another-* (SaaS and OSS), anything that can matter.")* The Platform API (`bin/api`) answers `GET` and `HEAD /.well-known/api-catalog` with an [RFC 9727](https://www.rfc-editor.org/rfc/rfc9727.html) catalogue, with no token. The operator has no public API and serves none.
+*(2026-12-01; the owner, stephane-segning: "all backends need a /.well-known/api-catalog endpoint. OpenBilling, FoundYa, another-* (SaaS and OSS), anything that can matter.")* The Platform API (`bin/api`) answers `GET` and `HEAD /.well-known/api-catalog` with an [RFC 9727](https://www.rfc-editor.org/rfc/rfc9727.html) catalogue, with no token. The operator has no public API and serves none. The catalogue is always on, by the owner's decision, and has no switch to turn it off.
 
 | Point | Decision |
 |---|---|
 | Route | On the person's listener only, merged beside the router and outside its authorization layer. It is not a route of `ROUTES`; the workload listener does not serve it. Any other method is `405` with `Allow: GET, HEAD` |
 | Document | A Linkset in JSON (RFC 9264 arrays), `application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"`. The first context lists each API as an `item`. Each API has `status` and `service-desc` or `service-doc`, and `service-meta` when set |
 | Answer | A SHA-256 `ETag` with `304`, `Cache-Control: public, max-age=300`, `X-Content-Type-Options: nosniff`, and the `Link` header with `rel="api-catalog"` |
-| Configuration | The `catalog` section of the file is optional. The default lists `/v1` at `http://<listen>`, with `/v1/openapi.json` as `service-desc` and the health port's `/readyz` as `status`. **A section with `baseUrl` must name `apis`**: the health port's public address cannot be guessed |
-| Rules | The file is refused when a link has an `admin`, `internal`, `metrics`, `debug`, `pprof` or `actuator` path segment, credentials or a fragment, or an anchor has a query. The message names the key and never the value |
+| Configuration | The `catalog` section of the file is optional. The default lists `/v1` at `http://<listen>`, with `/v1/openapi.json` as `service-desc` and the health port's `/readyz` as `status`, on the API's host (never the bind address of `healthListen`). **A section with `baseUrl` must name `apis`**: the health port's public address cannot be guessed |
+| Rules | The file is refused when a link has an `admin`, `internal`, `metrics`, `debug`, `pprof` or `actuator` path segment, credentials or a fragment, or an anchor has a query. A segment is decoded from percent-escapes before the check, so `%61dmin` is refused. The message names the key and never the value |
 
 Options: a required section would stop every existing deployment at the upgrade. A default status on the API's own origin would be a dead link, because the health endpoints have their own port. Consequences: the contract page is [`docs/api/api-catalog.md`](../api/api-catalog.md). `service-desc` lists `/v1/openapi.json`. It needs `platform:agents.read`, so a caller reads it with a token.
 

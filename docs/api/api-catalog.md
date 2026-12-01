@@ -59,11 +59,13 @@ The catalogue says nothing about how to authenticate. A caller reads that from t
 
 ### What it lists
 
-The catalogue lists the APIs a caller reaches at this origin. It never lists an operator path. The load check refuses a link with a path segment named `admin`, `internal`, `metrics`, `debug`, `pprof` or `actuator`. It also refuses a link that carries credentials or a fragment. An anchor carries no query.
+The catalogue lists the APIs a caller reaches at this origin. It never lists an operator path. The load check refuses a link with a path segment named `admin`, `internal`, `metrics`, `debug`, `pprof` or `actuator`. It also refuses a link that carries credentials or a fragment. An anchor carries no query. The check decodes percent-escapes first, so `%61dmin` is refused.
+
+The catalogue is always on, by the owner's decision. It has no switch.
 
 ## ⚙️ Configuration
 
-The API reads a `catalog:` section of its YAML file (`bin/api/config.example.yaml`). The section is **optional**. Without it the catalogue lists `/v1` at `http://<listen>` (`localhost` for an unspecified address), with `service-desc` `/v1/openapi.json`, the contract page as `service-doc`, and `status` `http://<healthListen>/readyz`. **A section that sets `baseUrl` must also name `apis`**: the health port's public address cannot be guessed. Unknown keys are refused.
+The API reads a `catalog:` section of its YAML file (`bin/api/config.example.yaml`). The section is **optional**. Without it the catalogue lists `/v1` at `http://<listen>` (`localhost` for an unspecified address). It has `service-desc` `/v1/openapi.json`, the contract page as `service-doc`. Its `status` is `http://<host>:<healthListen port>/readyz`, on the same host as the anchor. **A section that sets `baseUrl` must also name `apis`**: the health port's public address cannot be guessed. Unknown keys are refused.
 
 | Key | Type | Default | Description |
 |---|---|---|---|

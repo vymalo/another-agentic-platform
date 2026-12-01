@@ -1,4 +1,4 @@
-//! `GET` and `HEAD /.well-known/api-catalog`: the public catalogue of the APIs this server serves (AD-130, RFC 9727).
+//! `GET` and `HEAD /.well-known/api-catalog`: the public catalogue of the APIs this server serves (AD-085, RFC 9727).
 //!
 //! The binary reads the `catalog` section of the configuration file (or derives one), turns it into a [`CatalogSpec`] and
 //! builds a [`Catalog`]: the whole answer, written once at start. [`router`] is the route. It is **not** a route of
@@ -170,13 +170,9 @@ impl Resolver<'_> {
         if !query && url.query().is_some() {
             return self.refuse(key, "must not carry a query");
         }
-        let internal = url.path_segments().is_some_and(|mut segments| {
-            segments.any(|segment| {
-                INTERNAL_SEGMENTS
-                    .iter()
-                    .any(|name| segment.eq_ignore_ascii_case(name))
-            })
-        });
+        let internal = url
+            .path_segments()
+            .is_some_and(|mut segments| segments.any(internal_segment));
         if internal {
             return self.refuse(
                 key,
@@ -185,6 +181,36 @@ impl Resolver<'_> {
         }
         Some(url.to_string())
     }
+}
+
+/// Whether one raw path segment names an internal path once its percent-escapes are decoded. A segment that decodes to
+/// one holding a `/` is refused too: `%2F` could hide an internal segment from the check.
+fn internal_segment(raw: &str) -> bool {
+    let decoded = percent_decode(raw);
+    decoded.contains('/')
+        || INTERNAL_SEGMENTS
+            .iter()
+            .any(|name| decoded.eq_ignore_ascii_case(name))
+}
+
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| char::from(b).to_digit(16);
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            out.push(u8::try_from(h * 16 + l).unwrap_or(b'?'));
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn media_type_ok(media_type: &str) -> bool {
@@ -708,6 +734,10 @@ mod tests {
             ("/debug/zzz", "names an internal path"),
             ("/pprof/zzz", "names an internal path"),
             ("/actuator/zzz", "names an internal path"),
+            ("/adm%69n/x", "names an internal path"),
+            ("/%61dmin", "names an internal path"),
+            ("/v1/%4DETRICS", "names an internal path"),
+            ("/v1%2Fadmin/x", "names an internal path"),
             (
                 "https://user:zzz@host.example.test/readyz",
                 "must not carry credentials",
