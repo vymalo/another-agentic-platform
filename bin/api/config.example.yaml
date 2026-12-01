@@ -162,3 +162,13 @@ log:
 #     certificate: /etc/aap/otel/ca/ca.pem
 #     resourceAttributes:
 #       deployment.environment.name: prod
+
+# The public API catalogue at /.well-known/api-catalog (AD-085). Optional: without it the catalogue lists /v1 at the origin of
+# `listen`, with the OpenAPI document and the health port. With `baseUrl`, name `apis` too.
+# catalog:
+#   baseUrl: https://platform.example.test
+#   apis:
+#     - anchor: /v1
+#       title: Platform API v1
+#       serviceDesc: [{ href: /v1/openapi.json, type: application/json }]
+#       status: [{ href: "https://health.example.test/readyz" }]

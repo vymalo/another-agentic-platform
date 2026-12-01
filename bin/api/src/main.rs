@@ -5,6 +5,7 @@
 //! `/readyz` on a port of their own. `api --config <file> --check` only says whether the file is usable. `api openapi` prints
 //! the OpenAPI document of the API (K8) and needs no file.
 
+mod catalog;
 mod config;
 mod crl;
 mod mtls;

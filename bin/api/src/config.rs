@@ -127,6 +127,148 @@ pub struct ApiConfig {
     /// all there is.
     #[serde(default)]
     pub workload_listener: Option<WorkloadListener>,
+    /// The public API catalogue at `/.well-known/api-catalog` (AD-085, RFC 9727), on the person's listener. Absent: the
+    /// default, derived from `listen` and `healthListen`.
+    #[serde(default)]
+    pub catalog: Option<CatalogSection>,
+}
+
+/// `catalog`: what `GET /.well-known/api-catalog` lists. A link is an absolute `http(s)` URL or a `/path` on `baseUrl`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CatalogSection {
+    /// The public origin, `https://host[:port]`. Absent: `http://` and `listen` (`localhost` for an unspecified address).
+    pub base_url: Option<String>,
+    /// The APIs. Absent: `/v1`, with its OpenAPI document, its documentation and the health endpoint on `healthListen`.
+    /// **Required when `baseUrl` is set**: the health port's public address cannot be guessed.
+    pub apis: Option<Vec<CatalogApi>>,
+    /// Other catalogues (`api-catalog` relation).
+    #[serde(default)]
+    pub catalogs: Vec<String>,
+    /// Seconds a client may keep the answer: 1 to 86400, default 300.
+    pub max_age_secs: Option<u64>,
+}
+
+/// One API of the catalogue.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CatalogApi {
+    /// The API's root.
+    pub anchor: String,
+    /// A name a person reads.
+    pub title: String,
+    /// `service-desc` links.
+    #[serde(default)]
+    pub service_desc: Vec<CatalogLink>,
+    /// `service-doc` links.
+    #[serde(default)]
+    pub service_doc: Vec<CatalogLink>,
+    /// `status` links; at least one.
+    pub status: Vec<CatalogLink>,
+    /// `service-meta` links.
+    #[serde(default)]
+    pub service_meta: Vec<CatalogLink>,
+}
+
+/// One link of the catalogue.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CatalogLink {
+    /// An absolute URL or a `/path`.
+    pub href: String,
+    /// Its media type.
+    #[serde(rename = "type")]
+    pub media_type: Option<String>,
+    /// A label.
+    pub title: Option<String>,
+}
+
+const DEFAULT_DOC: &str =
+    "https://github.com/vymalo/another-agentic-platform/blob/main/docs/reference/openapi.md";
+
+fn spec_link(l: &CatalogLink) -> crate::catalog::LinkSpec {
+    crate::catalog::LinkSpec {
+        href: l.href.clone(),
+        media_type: l.media_type.clone(),
+        title: l.title.clone(),
+    }
+}
+
+/// The host a client reaches this process at, from an address it listens on: `localhost` for an unspecified one.
+fn host_of(addr: SocketAddr) -> String {
+    if addr.ip().is_unspecified() {
+        "localhost".to_owned()
+    } else if addr.ip().is_ipv6() {
+        format!("[{}]", addr.ip())
+    } else {
+        addr.ip().to_string()
+    }
+}
+
+/// The catalogue (AD-085): the file's section, or the default derived from the addresses the process listens on. The
+/// refusals name the key and never the value.
+fn build_catalog(
+    section: Option<&CatalogSection>,
+    listen: SocketAddr,
+    health: SocketAddr,
+) -> Result<crate::catalog::Catalog> {
+    use crate::catalog::{ApiSpec, CatalogSpec, LinkSpec};
+    let host = host_of(listen);
+    let link = |href: String, t: Option<&str>| LinkSpec {
+        href,
+        media_type: t.map(str::to_owned),
+        title: None,
+    };
+    let section_base = section.and_then(|s| s.base_url.clone());
+    let apis = match section.and_then(|s| s.apis.as_ref()) {
+        Some(apis) => apis
+            .iter()
+            .map(|a| ApiSpec {
+                anchor: a.anchor.clone(),
+                title: a.title.clone(),
+                service_desc: a.service_desc.iter().map(spec_link).collect(),
+                service_doc: a.service_doc.iter().map(spec_link).collect(),
+                status: a.status.iter().map(spec_link).collect(),
+                service_meta: a.service_meta.iter().map(spec_link).collect(),
+            })
+            .collect(),
+        None if section_base.is_some() => {
+            bail!(
+                "catalog.apis: name the APIs when catalog.baseUrl is set: the health endpoint's public address cannot be guessed"
+            )
+        }
+        None => vec![ApiSpec {
+            anchor: "/v1".to_owned(),
+            title: "Platform API v1".to_owned(),
+            service_desc: vec![link(
+                "/v1/openapi.json".to_owned(),
+                Some("application/json"),
+            )],
+            service_doc: vec![link(DEFAULT_DOC.to_owned(), Some("text/html"))],
+            // the health listener is a port of its own
+            status: vec![link(
+                format!("http://{}:{}/readyz", host_of(health), health.port()),
+                None,
+            )],
+            service_meta: Vec::new(),
+        }],
+    };
+    let spec = CatalogSpec {
+        base_url: section_base.unwrap_or_else(|| format!("http://{host}:{}", listen.port())),
+        apis,
+        catalogs: section.map(|s| s.catalogs.clone()).unwrap_or_default(),
+        max_age_secs: section.and_then(|s| s.max_age_secs),
+    };
+    crate::catalog::Catalog::new(&spec).map_err(|errors| {
+        anyhow::anyhow!(
+            "{}",
+            errors
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("; ")
+        )
+    })
 }
 
 /// How a log line is written (`log.format`).
@@ -259,6 +401,8 @@ pub struct Settings {
     pub log_format: LogFormat,
     /// The traces, when the file asks for them (validated).
     pub telemetry: Option<OtlpSection>,
+    /// The public API catalogue (AD-085), served beside the API on the person's listener.
+    pub catalog: crate::catalog::Catalog,
 }
 
 /// The workload listener and who may use it.
@@ -363,6 +507,8 @@ impl ApiConfig {
             listeners.push(("workloadListener.listen", w.listener.listen));
         }
         check_ports(&listeners)?;
+        let catalog = build_catalog(self.catalog.as_ref(), self.listen, self.health_listen)
+            .context("catalog")?;
         Ok(Settings {
             workload,
             log_filter: self.log.filter,
@@ -374,6 +520,7 @@ impl ApiConfig {
             oidc: self.oidc,
             cors,
             defaults: self.defaults,
+            catalog,
         })
     }
 }
@@ -1351,5 +1498,65 @@ workloadClients:
                 "{value}: {message}"
             );
         }
+    }
+
+    #[test]
+    fn the_catalogue_defaults_from_the_addresses_the_process_listens_on() {
+        let settings = ApiConfig::parse(include_str!("../config.example.yaml"))
+            .unwrap()
+            .validate()
+            .unwrap();
+        assert_eq!(
+            settings.catalog.url(),
+            "http://localhost:8080/.well-known/api-catalog"
+        );
+        let document: serde_json::Value = serde_json::from_slice(settings.catalog.body()).unwrap();
+        assert_eq!(document["linkset"][1]["anchor"], "http://localhost:8080/v1");
+        assert_eq!(
+            document["linkset"][1]["status"][0]["href"],
+            "http://localhost:8081/readyz"
+        );
+        assert_eq!(
+            document["linkset"][1]["service-desc"][0]["href"],
+            "http://localhost:8080/v1/openapi.json"
+        );
+    }
+
+    #[test]
+    fn a_catalog_section_sets_the_origin_and_must_name_the_apis_with_it() {
+        let example = include_str!("../config.example.yaml");
+        let with = |block: &str| format!("{example}\n{block}");
+        let only_a_base =
+            ApiConfig::parse(&with("catalog:\n  baseUrl: https://api.example.test\n"))
+                .unwrap()
+                .validate()
+                .unwrap_err();
+        assert!(
+            format!("{only_a_base:#}").contains("catalog.apis: name the APIs"),
+            "{only_a_base:#}"
+        );
+        let ok = ApiConfig::parse(&with(
+            "catalog:\n  baseUrl: https://api.example.test\n  apis:\n    - anchor: /v1\n      title: Platform\n      serviceDoc: [{href: /docs}]\n      status: [{href: \"https://health.example.test/readyz\"}]\n",
+        ))
+        .unwrap()
+        .validate()
+        .unwrap();
+        assert_eq!(
+            ok.catalog.url(),
+            "https://api.example.test/.well-known/api-catalog"
+        );
+        let bad = ApiConfig::parse(&with(
+            "catalog:\n  apis:\n    - anchor: /v1\n      title: Platform\n      serviceDoc: [{href: /docs}]\n      status: [{href: /admin/zzz}]\n",
+        ))
+        .unwrap()
+        .validate()
+        .unwrap_err();
+        let text = format!("{bad:#}");
+        assert!(
+            text.contains("catalog.apis[0].status[0].href: names an internal path"),
+            "{text}"
+        );
+        assert!(!text.contains("zzz"), "{text}");
+        assert!(ApiConfig::parse(&with("catalog:\n  nope: 1\n")).is_err());
     }
 }

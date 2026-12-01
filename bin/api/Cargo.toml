@@ -37,6 +37,8 @@ kube = { workspace = true, features = ["client", "rustls-tls", "ring"] }
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
+sha2.workspace = true
+url.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
