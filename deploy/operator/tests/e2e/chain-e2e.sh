@@ -896,7 +896,7 @@ read_log() {
   grep -qF -- "$3" "$work/$2" \
     || die "the log of deployment/$1 does not hold $4 ($3), so it is not the log of that component or the component did not start: $(redact < "$work/$2" | head -c 600)"
 }
-read_log "$api_name" api.log 'route=/v1/agents' "a request line for /v1/agents"
+read_log "$api_name" api.log '"route":"/v1/agents"' "a request line for /v1/agents"
 read_log aap-operator operator.log 'the caches are synced' "the line the operator logs when its caches have listed the cluster"
 read_log "$orch" orch.log '"message":"database migrations applied"' "the line the orchestrator logs when its migrations have run"
 read_log "$collector" otel.log 'ResourceSpans #0' "the header the collector's debug exporter writes for a batch of spans"

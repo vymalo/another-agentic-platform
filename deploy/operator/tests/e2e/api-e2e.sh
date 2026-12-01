@@ -1068,7 +1068,7 @@ read_log() {
   grep -qF -- "$3" "$work/$2" \
     || die "the log of deployment/$1 does not hold $4 ($3), so it is not the log of that component or the component did not start: $(redact < "$work/$2" | head -c 600)"
 }
-read_log "$api_name" api.log 'route=/v1/agents' "a request line for /v1/agents"
+read_log "$api_name" api.log '"route":"/v1/agents"' "a request line for /v1/agents"
 read_log aap-operator operator.log 'the caches are synced' "the line the operator logs when its caches have listed the cluster"
 for f in api.log operator.log seen; do
   if grep -qF -- "$sentinel" "$work/$f"; then die "the value of the model's API key is in $f"; fi
