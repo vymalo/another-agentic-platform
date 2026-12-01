@@ -1,6 +1,6 @@
 # Send logs to a collector
 
-The operator and the Platform API log to the **container's log stream**: one JSON object per line and per event, on stderr, which the kubelet writes to the node's log file. A collector reads those files and exports them over OTLP, exactly as it reads any other pod's.
+The operator and the Platform API log to the **container's log stream**: one JSON object per event, on stderr. The kubelet writes that stream to the node's log file. A collector reads those files and exports them over OTLP, exactly as it reads any other pod's.
 
 There is **nothing to turn on here**, and no chart value: neither binary ships a logs exporter, and neither reads a variable for one. The application's logs are its output, and the transport is the collector's.
 
