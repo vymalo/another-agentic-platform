@@ -77,6 +77,7 @@ file writes wins.
 | `leaderElection.namespace` | the primary | The namespace of the `Lease`: the primary one (the first of `watch.namespaces`), where the chart's `Role` is. **With the election on and no namespace anywhere, `run` refuses to start**: a `Lease` lives in one |
 | `leaderElection.leaseSecs` / `renewSecs` / `retrySecs` | 15 / 10 / 2 | How long the lease lives, how often the holder renews, and how often a replica that is not the holder tries. `retry < renew < lease`, each at least a second, or `run` refuses to start |
 | `log.filter` | `info` | A `tracing` filter (`info,kube=warn,aap_controller=debug`); logs go to standard error. One `tracing` does not parse stops the operator |
+| `log.format` | `json` | `json` (one object per line, no colour) or `text` (the human line, with colour). Another value is refused |
 | `telemetry.otlp` | none | The traces (K5): `endpoint`, `headers` (a map of header name to reference), `certificate` (a path), `timeout` (ms), `sampler` (`always_on`, `always_off`, `traceidratio`) with `samplerRatio`, `serviceName` and `resourceAttributes`. Absent: no span. A header needs an `https` endpoint |
 | `KUBECONFIG` | | Not a setting of the file: used when there is no in-cluster environment (`kube::Client::try_default`) |
 

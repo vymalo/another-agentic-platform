@@ -17,7 +17,7 @@ ExternalSecrets that offer keys, and it takes people's tokens; the operator hold
 | `--config <file>` | The configuration file; `/etc/aap-api/config.yaml` when absent (ANR-970) |
 | `--check` | Read the file, say whether the API can work with it, exit `0` or `1` |
 
-**Everything is the file's** (ANR-970): the three ports, the log's filter (`log.filter`) and the traces (`telemetry.otlp`).
+**Everything is the file's** (ANR-970): the three ports, the log's filter (`log.filter`) and format (`log.format`: `json` by default, or `text`) and the traces (`telemetry.otlp`).
 The binary reads no `API_*` variable and no `RUST_LOG`; a variable of those names is ignored. The cluster is
 `kube::Client::try_default`: the pod's ServiceAccount, or `KUBECONFIG`.
 

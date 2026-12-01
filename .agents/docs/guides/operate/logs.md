@@ -4,10 +4,10 @@ The page for people is [`docs/guides/operate/logs.md`](../../../../docs/guides/o
 
 ## What the code does
 
-- `bin/operator/src/main.rs` builds `tracing_subscriber::fmt()` with `EnvFilter::try_new(&settings.log_filter)`, `.with_writer(io::stderr)`.
+- `bin/operator/src/main.rs` builds `tracing_subscriber::fmt()` (`.json().with_ansi(false)` for `log.format: json`, the default) with `EnvFilter::try_new(&settings.log_filter)`, `.with_writer(io::stderr)`.
 - `bin/api/src/main.rs` builds the same, from `settings.log_filter`, with the file loaded **before** the subscriber, so no `RUST_LOG` is read (ANR-970).
 - The filter is `LogSection.filter` in each binary's configuration (`bin/operator/src/config.rs`, `bin/api/src/config.rs`), default `info`, `deny_unknown_fields`.
-- The format is `tracing_subscriber`'s default (`Full`): the current span's fields, then the event's message and fields, one line. No JSON: `fmt().json()` is not used, and no setting selects it.
+- The format is `LogSection.format` (`LogFormat`): `json` by default, or `text`. `json` uses `fmt().json()` with ANSI off, and the root `tracing-subscriber` entry has the `json` feature. `text` is `tracing_subscriber`'s default (`Full`). The chart sets neither, so the default applies.
 
 ## What the page for people asserts, and what backs it
 

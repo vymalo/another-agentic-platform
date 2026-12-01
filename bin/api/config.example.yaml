@@ -142,9 +142,10 @@ defaults:
   allowedImageRegistries: [ghcr.io]
 
 # The log. `filter` is a `tracing` filter, `info` when absent; it is what `RUST_LOG` used to be, and the binary reads no
-# variable of that name (ANR-970).
+# variable of that name (ANR-970). `format` is `json` (one object per line, no colour; the default) or `text`.
 log:
   filter: info
+  format: json
 
 # Traces (K5, §48a): the OTLP/HTTP JSON exporter's settings, as the `OTEL_*` variables used to say them. Absent or empty: no span
 # is made. The API makes one SERVER span per request, named by its route template, and no subject, agent name, body, header,
