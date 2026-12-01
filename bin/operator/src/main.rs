@@ -88,13 +88,21 @@ fn real_main(cli: Cli) -> Result<ExitCode> {
                 println!("the registry on {}", settings.listen.registry);
                 return Ok(ExitCode::SUCCESS);
             }
-            tracing_subscriber::fmt()
-                .with_env_filter(
-                    tracing_subscriber::EnvFilter::try_new(&settings.log_filter)
-                        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-                )
-                .with_writer(io::stderr)
-                .init();
+            let filter = tracing_subscriber::EnvFilter::try_new(&settings.log_filter)
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+            // JSON is one object per line and has no colour; `text` keeps the human line (`log.format`).
+            match settings.log_format {
+                config::LogFormat::Json => tracing_subscriber::fmt()
+                    .json()
+                    .with_ansi(false)
+                    .with_env_filter(filter)
+                    .with_writer(io::stderr)
+                    .init(),
+                config::LogFormat::Text => tracing_subscriber::fmt()
+                    .with_env_filter(filter)
+                    .with_writer(io::stderr)
+                    .init(),
+            }
             let result = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()

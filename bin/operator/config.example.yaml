@@ -130,9 +130,10 @@ metering:
     intervalSecs: 5
     timeoutSecs: 10
 
-# A `tracing` filter. `info` when absent.
+# A `tracing` filter, `info` when absent. `format` is `json` (one object per line, no colour; the default) or `text`.
 log:
   filter: info
+  format: json
 
 # Traces (K5): the OTLP/HTTP JSON exporter's settings, as the OTEL_* variables would say them. Absent: no span is made.
 telemetry:

@@ -382,6 +382,7 @@ pub async fn run(settings: Settings) -> Result<()> {
         defaults,
         workload,
         log_filter: _,
+        log_format: _,
         telemetry,
     } = settings;
     // Before the cluster and the issuer. A tracing setting that is refused never stops the API (tracing is not a security

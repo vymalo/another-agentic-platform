@@ -47,10 +47,20 @@ fn real_main(args: run::Args) -> Result<()> {
     }
     // The file first: its `log.filter` is the subscriber's, so a running API has no `RUST_LOG` to read (ANR-970).
     let settings = config::load(&args.config)?;
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::new(&settings.log_filter))
-        .with_writer(io::stderr)
-        .init();
+    let filter = tracing_subscriber::EnvFilter::new(&settings.log_filter);
+    // JSON is one object per line and has no colour; `text` keeps the human line (`log.format`).
+    match settings.log_format {
+        config::LogFormat::Json => tracing_subscriber::fmt()
+            .json()
+            .with_ansi(false)
+            .with_env_filter(filter)
+            .with_writer(io::stderr)
+            .init(),
+        config::LogFormat::Text => tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_writer(io::stderr)
+            .init(),
+    }
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

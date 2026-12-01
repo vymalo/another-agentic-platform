@@ -129,6 +129,17 @@ pub struct ApiConfig {
     pub workload_listener: Option<WorkloadListener>,
 }
 
+/// How a log line is written (`log.format`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogFormat {
+    /// One JSON object per line, with no colour. The default.
+    #[default]
+    Json,
+    /// The human-readable line, with colour.
+    Text,
+}
+
 /// The `log` block.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -136,12 +147,16 @@ pub struct LogSection {
     /// A `tracing` filter, such as `info,kube=warn,aap_controller=debug`. `info` when absent.
     #[serde(default = "default_filter")]
     pub filter: String,
+    /// `json` (one object per line, no colour) or `text`. `json` when absent.
+    #[serde(default)]
+    pub format: LogFormat,
 }
 
 impl Default for LogSection {
     fn default() -> Self {
         Self {
             filter: default_filter(),
+            format: LogFormat::default(),
         }
     }
 }
@@ -240,6 +255,8 @@ pub struct Settings {
     pub workload: Option<WorkloadSettings>,
     /// The `tracing` filter of the log (validated).
     pub log_filter: String,
+    /// How a line of the log is written.
+    pub log_format: LogFormat,
     /// The traces, when the file asks for them (validated).
     pub telemetry: Option<OtlpSection>,
 }
@@ -349,6 +366,7 @@ impl ApiConfig {
         Ok(Settings {
             workload,
             log_filter: self.log.filter,
+            log_format: self.log.format,
             telemetry: self.telemetry.otlp,
             listen: self.listen,
             health_listen: self.health_listen,
@@ -676,6 +694,17 @@ mod tests {
         // file says `version: 1` (absent, it is 1).
         let settings = ApiConfig::parse(EXAMPLE).unwrap().validate().unwrap();
         assert_eq!(settings.log_filter, "info", "the example's default");
+        assert_eq!(settings.log_format, LogFormat::Json, "json when absent");
+        let mut v = example();
+        v["log"] = serde_yaml::from_str("{ format: text }").unwrap();
+        let text = ApiConfig::parse(&serde_yaml::to_string(&v).unwrap())
+            .unwrap()
+            .validate()
+            .unwrap();
+        assert_eq!(text.log_format, LogFormat::Text);
+        let mut v = example();
+        v["log"] = serde_yaml::from_str("{ format: yaml }").unwrap();
+        assert!(refused(&v).contains("format"), "{}", refused(&v));
         assert!(settings.telemetry.is_none(), "no traces in the example");
 
         let mut v = example();

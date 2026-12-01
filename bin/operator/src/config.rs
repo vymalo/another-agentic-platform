@@ -575,19 +575,34 @@ fn default_retry_secs() -> u64 {
     2
 }
 
-/// `log`: the filter of the log.
+/// How a log line is written (`log.format`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LogFormat {
+    /// One JSON object per line, with no colour. The default.
+    #[default]
+    Json,
+    /// The human-readable line, with colour.
+    Text,
+}
+
+/// `log`: the filter and the format of the log.
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LogSection {
     /// A `tracing` filter, such as `info,kube=warn,aap_controller=debug`. `info` when absent.
     #[serde(default = "default_filter")]
     pub filter: String,
+    /// `json` (one object per line, no colour) or `text`. `json` when absent.
+    #[serde(default)]
+    pub format: LogFormat,
 }
 
 impl Default for LogSection {
     fn default() -> Self {
         Self {
             filter: default_filter(),
+            format: LogFormat::default(),
         }
     }
 }
@@ -634,6 +649,8 @@ pub struct Settings {
     pub metering: Option<Metering>,
     /// The `tracing` filter.
     pub log_filter: String,
+    /// How a line of the log is written.
+    pub log_format: LogFormat,
     /// The traces, as the section says them (no header read yet).
     pub telemetry: Option<OtlpSection>,
 }
@@ -1031,6 +1048,7 @@ impl Config {
             },
             metering,
             log_filter: self.log.filter,
+            log_format: self.log.format,
             signing,
             telemetry: self.telemetry.otlp,
         })
@@ -1644,6 +1662,7 @@ mod tests {
         assert_eq!(s.retention_after_delete_days, 90);
         assert!(!s.leader.enabled);
         assert_eq!(s.log_filter, "info");
+        assert_eq!(s.log_format, LogFormat::Json);
         assert!(s.telemetry.is_some(), "the example documents the traces");
     }
 
@@ -1893,6 +1912,15 @@ mod tests {
             assert!(error.contains("toolProbe.timeoutSecs"), "{bad}: {error}");
         }
         settings(&format!("{}toolProbe: {{ timeoutSecs: 60 }}\n", minimal()));
+    }
+
+    #[test]
+    fn the_log_format_is_json_unless_the_file_says_text() {
+        assert_eq!(settings(&minimal()).log_format, LogFormat::Json);
+        let s = settings(&format!("{}log: {{ format: text }}\n", minimal()));
+        assert_eq!(s.log_format, LogFormat::Text);
+        let error = refused(&format!("{}log: {{ format: yaml }}\n", minimal()));
+        assert!(error.contains("format"), "{error}");
     }
 
     #[test]

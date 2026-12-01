@@ -1,6 +1,6 @@
 # Send logs to a collector
 
-The operator and the Platform API log to the **container's log stream**: one text line per event, on stderr, which the kubelet writes to the node's log file. A collector reads those files and exports them over OTLP, exactly as it reads any other pod's.
+The operator and the Platform API log to the **container's log stream**: one JSON object per line and per event, on stderr, which the kubelet writes to the node's log file. A collector reads those files and exports them over OTLP, exactly as it reads any other pod's.
 
 There is **nothing to turn on here**, and no chart value: neither binary ships a logs exporter, and neither reads a variable for one. The application's logs are its output, and the transport is the collector's.
 
@@ -22,11 +22,14 @@ The filter is the **file's**, not a variable. `log.filter` takes a `tracing` fil
 ```yaml
 log:
   filter: info
+  format: json
 ```
+
+`log.format` is `json` (the default: one object per line, no colour) or `text` (the human-readable line, with colour). The chart sets neither value, so a release logs JSON. A pod that needs the text line sets it in the file.
 
 `RUST_LOG` is read by neither binary. The operator's file is `/etc/aap-operator/config.yaml` (the chart's ConfigMap `aap-operator`); the API's is the ConfigMap `aap-operator-api`. Change the key, then roll the pod: the subscriber is built once at start.
 
-A line looks like this, from the operator of a test install:
+A JSON line carries `timestamp`, `level`, `fields` (the message and the event's fields), `target` and, inside a span, `span` and `spans`. The shape is *unverified* against a running install. In `text` format, a line of the operator looks like this:
 
 ```text
 2026-11-27T15:42:10.512034Z  INFO aap_controller::operator: the caches are synced namespaces=aap-system

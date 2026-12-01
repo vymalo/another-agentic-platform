@@ -400,14 +400,33 @@
       },
       "additionalProperties": false
     },
+    "LogFormat": {
+      "description": "How a log line is written (`log.format`).",
+      "oneOf": [
+        {
+          "description": "One JSON object per line, with no colour. The default.",
+          "type": "string",
+          "const": "json"
+        },
+        {
+          "description": "The human-readable line, with colour.",
+          "type": "string",
+          "const": "text"
+        }
+      ]
+    },
     "LogSection": {
-      "description": "`log`: the filter of the log.",
+      "description": "`log`: the filter and the format of the log.",
       "type": "object",
       "properties": {
         "filter": {
           "description": "A `tracing` filter, such as `info,kube=warn,aap_controller=debug`. `info` when absent.",
           "type": "string",
           "default": "info"
+        },
+        "format": {
+          "description": "`json` (one object per line, no colour) or `text`. `json` when absent.",
+          "$ref": "#/$defs/LogFormat"
         }
       },
       "additionalProperties": false
