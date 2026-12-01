@@ -92,6 +92,14 @@ What is built, read against the code on `main` on 2026-11-27 (`2f6ad6d`), not ag
 | Usage | The usage port: the pod-minute event, `UsageSink` and `AccountSource`, a conformance testkit | ✅ built | [`usage`](crates/usage/README.md), [AD-069](docs/architecture/11-decisions.md#ad-069--the-platform-provides-opentelemetry-only-the-pod-minute-meter-is-a-sink-and-the-usage-ingest-is-removed); the kit and its fakes in CI's `test` job |
 | Usage | The pod-minute meter, for run pods and agent pods | 🚧 planned | [AD-069](docs/architecture/11-decisions.md#ad-069--the-platform-provides-opentelemetry-only-the-pod-minute-meter-is-a-sink-and-the-usage-ingest-is-removed); its logic and its leader-gated loop are tested on a fake API server, but it is not wired into `operator run`, and no OTLP adapter or account source exists yet. The platform's own usage ingest was removed |
 
+## API catalogue
+
+The Platform API serves a public API catalogue at `/.well-known/api-catalog`, as [RFC 9727](https://www.rfc-editor.org/rfc/rfc9727.html)
+defines it. It is a Linkset (`application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"`, arrays as in
+[RFC 9264](https://www.rfc-editor.org/rfc/rfc9264.html)). It lists the API, its OpenAPI document and its health endpoint, and it needs
+no token. The `catalog:` section of the configuration file is optional. The operator has no public API and serves none.
+See [the reference](docs/api/api-catalog.md).
+
 ## Install `aapctl`
 
 `aapctl` is the platform's command line, published with each release at the same version as the operator and the Platform API

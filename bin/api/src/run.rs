@@ -384,6 +384,7 @@ pub async fn run(settings: Settings) -> Result<()> {
         log_filter: _,
         log_format: _,
         telemetry,
+        catalog,
     } = settings;
     // Before the cluster and the issuer. A tracing setting that is refused never stops the API (tracing is not a security
     // control): one warning, by setting, and tracing is off.
@@ -436,6 +437,9 @@ pub async fn run(settings: Settings) -> Result<()> {
         counters.clone(),
         tracer.clone(),
     )?;
+    // The public API catalogue (AD-085): on the person's listener only, beside the API's router and outside its guard.
+    tracing::info!(url = catalog.url(), "the API catalogue is served");
+    let router = router.merge(crate::catalog::router(catalog));
 
     // Bound before anything is served: a port in use is found at once.
     let api = tokio::net::TcpListener::bind(listen)
