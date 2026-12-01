@@ -245,9 +245,10 @@ fn build_catalog(
                 Some("application/json"),
             )],
             service_doc: vec![link(DEFAULT_DOC.to_owned(), Some("text/html"))],
-            // the health listener is a port of its own
+            // The API's listener serves no health route and the health listener is a port of its own. The host is the
+            // anchor's, never the bind address of `healthListen`: `0.0.0.0` or an internal IP is no address a reader can use.
             status: vec![link(
-                format!("http://{}:{}/readyz", host_of(health), health.port()),
+                format!("http://{host}:{}/readyz", health.port()),
                 None,
             )],
             service_meta: Vec::new(),
@@ -1519,6 +1520,23 @@ workloadClients:
         assert_eq!(
             document["linkset"][1]["service-desc"][0]["href"],
             "http://localhost:8080/v1/openapi.json"
+        );
+    }
+
+    #[test]
+    fn the_default_status_link_uses_the_api_host_and_never_the_health_bind_address() {
+        let example = include_str!("../config.example.yaml");
+        let mut v: serde_yaml::Value = serde_yaml::from_str(example).unwrap();
+        v["listen"] = "0.0.0.0:8080".into();
+        v["healthListen"] = "10.1.2.3:8081".into();
+        let settings = ApiConfig::parse(&serde_yaml::to_string(&v).unwrap())
+            .unwrap()
+            .validate()
+            .unwrap();
+        let document: serde_json::Value = serde_json::from_slice(settings.catalog.body()).unwrap();
+        assert_eq!(
+            document["linkset"][1]["status"][0]["href"],
+            "http://localhost:8081/readyz"
         );
     }
 
