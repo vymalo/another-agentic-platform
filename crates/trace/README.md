@@ -1,6 +1,6 @@
 # aap-trace
 
-Traces of the operator and the Platform API (slice K5, [§48a](../../docs/architecture/09-operations.md)). This crate is the
+Traces of the operator and the Platform API (slice K5, [§48a](../../docs/architecture/README.md)). This crate is the
 **closed span API**, the **bounded pipeline** and the **`SpanExporter` seam** (AD-020); it has no HTTP and no OpenTelemetry
 library. The exporter that speaks OTLP is [`aap-trace-otlp`](../trace-otlp/README.md).
 

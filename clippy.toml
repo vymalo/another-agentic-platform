@@ -1,7 +1,7 @@
 # AD-081: no `std::sync` synchronisation primitive anywhere, in code, tests, test kits or build scripts. Only `tokio::sync`,
 # `Arc`, and atomics. State changed from synchronous code (a `Drop`, a callback, a plain getter) is a `tokio::sync::watch`
 # channel used as a cell (`send_modify`, `send_replace`, `borrow`), an atomic, or owned by a task and reached by a channel;
-# a one-time static is a `tokio::sync::OnceCell`. See docs/architecture/11-decisions.md.
+# a one-time static is a `tokio::sync::OnceCell`. See docs/architecture/09-architecture-decisions.md.
 
 disallowed-types = [
     { path = "std::sync::Mutex", reason = "AD-081: use tokio::sync::Mutex, or a tokio::sync::watch cell in synchronous code" },

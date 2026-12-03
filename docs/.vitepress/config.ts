@@ -26,7 +26,6 @@ const sidebar = [
     text: "Overview",
     items: [
       { text: "another-agentic-platform", link: "/" },
-      { text: "MVP cut", link: "/mvp" },
     ],
   },
   {
@@ -86,21 +85,15 @@ const sidebar = [
       { text: "Concepts", link: "/concepts" },
       { text: "Index", link: "/architecture/" },
       ...pages("architecture", [
-        "01-overview.md",
-        "02-domain-model.md",
-        "03-interfaces.md",
-        "04-workflows.md",
-        "05-runtime.md",
-        "06-environments-and-storage.md",
-        "07-tools.md",
-        "08-security.md",
-        "09-operations.md",
+        "01-introduction-and-goals.md",
+        "03-context-and-scope.md",
+        "05-building-block-view.md",
+        "09-architecture-decisions.md",
+        "12-glossary.md",
         "10-control-plane-and-crds.md",
-        "12-summary.md",
       ]),
     ],
   },
-  { text: "Decisions", items: pages("architecture", ["11-decisions.md"]) },
   {
     text: "Contributing",
     items: [
@@ -158,7 +151,7 @@ export default defineMd3Config({
       { text: "Get started", link: "/get-started" },
       { text: "Reference", link: "/reference/" },
       { text: "Architecture", link: "/architecture/" },
-      { text: "Decisions", link: "/architecture/11-decisions" },
+      { text: "Decisions", link: "/architecture/09-architecture-decisions" },
     ],
     sidebar,
     outline: { level: [2, 3] },

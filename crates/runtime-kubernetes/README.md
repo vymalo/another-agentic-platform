@@ -1,7 +1,7 @@
 # aap-runtime-kubernetes
 
-`RuntimeProvider` on native Kubernetes ([§23](../../docs/architecture/05-runtime.md#23-native-kubernetes-runtime),
-[§59a](../../docs/architecture/10-control-plane-and-crds.md#59a-operator-v0-adam-rs-agents), AD-020, AD-023). It
+`RuntimeProvider` on native Kubernetes ([§23](../../docs/architecture/README.md),
+[§59a](../../docs/architecture/README.md), AD-020, AD-023). It
 turns an [`aap_ports::RuntimeSpec`](../ports/README.md) into the objects of an agent, applies them by
 **server-side apply**, and reads the pods back as a `RuntimeStatus`.
 

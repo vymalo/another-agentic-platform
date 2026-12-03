@@ -161,5 +161,5 @@ On 2026-11-27, on a kind cluster (Kubernetes v1.35.8), the operator at `sha-2c16
 - **The rows marked *no*.** They are read from the code, and the unit tests of `derive.rs` (`crates/controller/tests/pure.rs`) hold them. No cluster showed `ClusterNotReady`, `Sleeping` or `RegistryFull`. I found no test that names `NoEndpoint`.
 - **The rows marked *cluster test*** were not reproduced on the walk.
 - **The Events route on the walk.** It was not called: no issuer ran there. `api-e2e` calls it with the testkit's issuer.
-- **The Events route's names against a real CloudNativePG.** The names of its `Cluster`, pods and jobs are from its documentation and not from a run ([§60a](../../architecture/10-control-plane-and-crds.md#60a-admin-dashboard-v0), *Events and the OpenAPI document*).
+- **The Events route's names against a real CloudNativePG.** The names of its `Cluster`, pods and jobs are from its documentation and not from a run ([§60a](../../architecture/README.md), *Events and the OpenAPI document*).
 - **`aapctl get` against a real Keycloak.** The CLI is tested against the real router over in-memory ports, and `api-e2e` drives it against the deployed API with the testkit's issuer.

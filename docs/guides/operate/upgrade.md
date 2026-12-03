@@ -138,7 +138,7 @@ The CRDs chart is **additive for what is stored**. The `kind` job of [`operator.
 | | One replica (the default) | `replicas` above 1 |
 |---|---|---|
 | Operator strategy | `Recreate` | `RollingUpdate`, `maxSurge: 1`, `maxUnavailable: 0` |
-| During the swap | The old pod stops, then the new one starts. Nothing reconciles, and the registry has no pod behind it, until the new pod is ready. Agents keep running, because each is a `Deployment` of its own ([§59a](../../architecture/10-control-plane-and-crds.md), the risk table: "a short reconcile gap on upgrade; agents keep running") | A new pod is ready before an old one stops. The leader hands over through the `Lease`: [Run two replicas](replicas.md) |
+| During the swap | The old pod stops, then the new one starts. Nothing reconciles, and the registry has no pod behind it, until the new pod is ready. Agents keep running, because each is a `Deployment` of its own ([§59a](../../architecture/README.md), the risk table: "a short reconcile gap on upgrade; agents keep running") | A new pod is ready before an old one stops. The leader hands over through the `Lease`: [Run two replicas](replicas.md) |
 | Budget | none | `PodDisruptionBudget`, `maxUnavailable: 1` |
 
 The **Platform API** is a separate `Deployment`. It always uses `RollingUpdate` with `maxSurge: 1` and `maxUnavailable: 0`, with a `preStop` sleep of 5 s and a grace period of 40 s by default. A new pod that never becomes ready, because its file is wrong or it cannot reach the issuer, leaves the old pods serving: the rollout stalls, and `helm upgrade --wait` times out. [Turn on the Platform API](../deploy/platform-api.md#the-api-pod-is-not-ready-until-it-can-reach-the-issuer) says how to see why.
@@ -148,7 +148,7 @@ Any change to the operator's rendered file rolls its pods: the pod template carr
 :::
 ::: in-depth What a change of v1alpha1 can be
 
-The CRDs are `agents.vymalo.com/v1alpha1`, served and stored, with **no conversion webhook**. [§62](../../architecture/10-control-plane-and-crds.md#62-api--crd-versioning) plans the path `v1alpha1`, then `v1beta1`, then `v1`, with a conversion webhook where one is needed. The record is plain about where that leaves you today: breaking changes are made while no deployment is proven, and a conversion path comes with `v1beta1` ([§59a's risk table](../../architecture/10-control-plane-and-crds.md)).
+The CRDs are `agents.vymalo.com/v1alpha1`, served and stored, with **no conversion webhook**. [§62](../../architecture/README.md) plans the path `v1alpha1`, then `v1beta1`, then `v1`, with a conversion webhook where one is needed. The record is plain about where that leaves you today: breaking changes are made while no deployment is proven, and a conversion path comes with `v1beta1` ([§59a's risk table](../../architecture/README.md)).
 
 So read it this way. A change today is meant to be additive: a new optional field, a new rule that old objects pass. The `kind` job holds that for the stored examples. A breaking change would be a new version and a conversion path. Before any upgrade, read the diff of `deploy/crds/agents.vymalo.com.yaml` for the rules your objects must pass.
 

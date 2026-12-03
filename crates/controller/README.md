@@ -1,6 +1,6 @@
 # aap-controller
 
-The reconcilers of the v0 operator ([§59a](../../docs/architecture/10-control-plane-and-crds.md#reconciliation),
+The reconcilers of the v0 operator ([§59a](../../docs/architecture/README.md),
 AD-020): two kube-rs controllers, one for `AgentService` and one for `AgentConfig`, generic over
 `<R: RuntimeProvider, S: StoreProvisioner>` from [`aap-ports`](../ports/README.md). The binary
 ([`bin/operator`](../../bin/operator/README.md)) is what names the provider types.

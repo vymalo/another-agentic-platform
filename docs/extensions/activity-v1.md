@@ -2,9 +2,9 @@
 
 - **URI:** `https://agents.vymalo.com/activity/v1`
 - **Status:** draft (2026-11-28)
-- **Build status:** 🚧 planned as a contract that a deployment can point at any agent. What exists: adam-rs's listener and the operator's client ([Implementation](#implementation)). The custom resource field that names a probe is not built ([AD-075](../architecture/11-decisions.md#ad-075--workingness-an-agent-is-asked-whether-it-holds-work-over-activityv1-and-unknown-is-busy), ANR-1177)
+- **Build status:** 🚧 planned as a contract that a deployment can point at any agent. What exists: adam-rs's listener and the operator's client ([Implementation](#implementation)). The custom resource field that names a probe is not built ([AD-075](../architecture/09-architecture-decisions.md), ANR-1177)
 - **Implemented by:** the agent. The first implementation is adam-rs's `GET /internal/activity` ([adam ADR 0083](https://github.com/vymalo/another-adam-rs/blob/main/docs/decisions/0083-the-activity-route-has-a-listener-and-tokens-of-its-own.md))
-- **Consumed by:** the platform operator's idle loop, which decides whether an agent may scale to zero ([architecture §21a](../architecture/05-runtime.md#21a-sleep-when-idle-the-plan), [AD-058](../architecture/11-decisions.md#ad-058--an-agent-sleeps-when-the-agent-says-it-is-idle-and-an-activator-wakes-it))
+- **Consumed by:** the platform operator's idle loop, which decides whether an agent may scale to zero ([architecture §21a](../architecture/README.md), [AD-058](../architecture/09-architecture-decisions.md))
 
 The URI is a **profile identifier**: it names this contract and its version. It does not have to
 resolve, and neither the request nor the answer carries it.
@@ -143,7 +143,7 @@ stateDiagram-v2
 ```
 
 How long "idle" must last and how soon is "due soon" are the client's policy. For the platform
-they are `scaling.idleTimeout` and `scaling.wakeAhead` ([§21a](../architecture/05-runtime.md#21a-sleep-when-idle-the-plan)).
+they are `scaling.idleTimeout` and `scaling.wakeAhead` ([§21a](../architecture/README.md)).
 
 ## Implementation
 
@@ -171,7 +171,7 @@ Where adam is narrower than the contract, or does something the contract leaves 
 The operator's idle loop (`crates/controller/src/sleeper.rs`) asks through
 [`aap-activity-http`](../../crates/activity-http/README.md). An unknown answer keeps the agent up,
 and the loop asks a second time right before it proposes a sleep. When the operator asks at all is
-in [§21a](../architecture/05-runtime.md#21a-sleep-when-idle-the-plan). An agent with no activity
+in [§21a](../architecture/README.md). An agent with no activity
 listener, such as a bring-your-own A2A image today, is not asked and does not sleep.
 
 The platform's deployment uses one bearer for every agent it asks (ANR-Q142); a per-agent token is not part of this
@@ -189,7 +189,7 @@ The client today differs from this contract in these ways:
 | `busy` as a float | `1.0` is refused, because the client reads an unsigned whole number: unknown, the safe direction |
 
 A probe that a custom resource names (path, port, token reference and timing) is **not built**; see
-[AD-075](../architecture/11-decisions.md#ad-075--workingness-an-agent-is-asked-whether-it-holds-work-over-activityv1-and-unknown-is-busy).
+[AD-075](../architecture/09-architecture-decisions.md).
 
 ## Versioning
 

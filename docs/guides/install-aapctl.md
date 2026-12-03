@@ -2,9 +2,9 @@
 
 `aapctl` is the platform's command line: `validate` and `render` judge agent documents offline, and `get`, `apply`, `delete`,
 `export`, `whoami` and `login` talk to the Platform API. It is published with each release, at the same version as the
-operator and the Platform API, and it ships in no image. Design: [§60b](../architecture/10-control-plane-and-crds.md#60b-cli),
-the release: [§59a *Releases*](../architecture/10-control-plane-and-crds.md#releases-ad-070) and
-[AD-071](../architecture/11-decisions.md#ad-071--a-release-also-publishes-aapctl-four-signed-binaries-and-the-formula-in-the-tap).
+operator and the Platform API, and it ships in no image. Design: [§60b](../architecture/README.md),
+the release: [§59a *Releases*](../architecture/README.md) and
+[AD-071](../architecture/09-architecture-decisions.md).
 
 ## Homebrew
 

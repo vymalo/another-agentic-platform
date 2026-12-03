@@ -307,7 +307,7 @@ Each page below starts from a fresh cluster and says what it was adapted from an
 
 ## Next
 
-- [Architecture §59a](architecture/10-control-plane-and-crds.md): what the operator does, slice by slice.
+- [Architecture §59a](architecture/README.md): what the operator does, slice by slice.
 - [The registry contract](extensions/agent-registry-v1.md): the document you just read.
 - [The operator chart](../deploy/operator/README.md): every value, the rights it holds, the Platform API and run pods.
 - [CRDs](reference/crds.md) and [the Platform API](reference/openapi.md): the objects, and the REST API over them.

@@ -21,7 +21,7 @@ to `docs/`, and deploys `main` to GitHub Pages.
 
 - **Never renumber a section.** A cross-reference is `§N`, and a new section takes a letter suffix after its neighbour (`§12a`,
   `§17a`).
-- **A decision is `AD-NNN`** in [`11-decisions.md`](architecture/11-decisions.md), the next free number, referenced from the section
+- **A decision is `AD-NNN`** in [`11-decisions.md`](architecture/09-architecture-decisions.md), the next free number, referenced from the section
   it changes. A proposal is `P-NNN`; an open question stays in §93, struck through and annotated once decided.
 - **A CRD or a record:** slow-changing desired state is a CRD (`agents.vymalo.com/v1alpha1`); per-request or high-churn data (runs,
   leases, conversations, audit) is an application-database record (AD-016).

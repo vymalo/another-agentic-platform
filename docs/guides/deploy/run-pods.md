@@ -205,7 +205,7 @@ With run pods, the coder's pod gets a second container, `git-sandbox`, and the c
 
 A run pod shares the node's kernel unless a `RuntimeClass` puts a kernel in user space between them. Name one with `runPods.runtimeClassName`. Empty (the default), no trace of it is rendered.
 
-**You make the `RuntimeClass`. The chart never does.** The operator has no right on the kind. gVisor's handler is `runsc`, not `runsc-kvm`, because the nodes are virtual machines ([AD-052](../../architecture/11-decisions.md#ad-052--gvisor-a-sandboxed-runtime-class-for-run-pods-and-for-the-agents-own-pods), decisions 4 and 5):
+**You make the `RuntimeClass`. The chart never does.** The operator has no right on the kind. gVisor's handler is `runsc`, not `runsc-kvm`, because the nodes are virtual machines ([AD-052](../../architecture/09-architecture-decisions.md), decisions 4 and 5):
 
 ```yaml
 apiVersion: node.k8s.io/v1
@@ -217,11 +217,11 @@ handler: runsc
 
 Once named, the class is **required**: the admission policy refuses a run pod of the agent's account that names another class, or none. A class the cluster does not have is a pod that never starts, and the operator cannot tell that from a bad image tag. A size class may name its own: `runPodClasses.<name>.runtimeClassName` replaces the deployment's for the pods of that class.
 
-`agent.runtimeClassName` is the same setting for the agents' own pods. **Leave it empty.** The owner's order is run pods first, and the agents' pods only after a run pod has started under `runsc` on a real node ([AD-052](../../architecture/11-decisions.md#ad-052--gvisor-a-sandboxed-runtime-class-for-run-pods-and-for-the-agents-own-pods), amended 2026-11-24). Whether the k3d run below counts as a real node is open for the owner.
+`agent.runtimeClassName` is the same setting for the agents' own pods. **Leave it empty.** The owner's order is run pods first, and the agents' pods only after a run pod has started under `runsc` on a real node ([AD-052](../../architecture/09-architecture-decisions.md), amended 2026-11-24). Whether the k3d run below counts as a real node is open for the owner.
 
 ### What gVisor measured
 
-The record is [§59c, row K14](../../architecture/10-control-plane-and-crds.md#59c-operator-increments-kagent-grade-minimum) and the paragraph after the K14a table, *Measured 2026-11-26 in a local k3d cluster*, with [AD-052](../../architecture/11-decisions.md#ad-052--gvisor-a-sandboxed-runtime-class-for-run-pods-and-for-the-agents-own-pods). Its words, which this page does not improve on:
+The record is [§59c, row K14](../../architecture/README.md) and the paragraph after the K14a table, *Measured 2026-11-26 in a local k3d cluster*, with [AD-052](../../architecture/09-architecture-decisions.md). Its words, which this page does not improve on:
 
 - The shim was told `ignore-cgroups = "true"` in a file containerd names in the runtime's options. In the record: "that is how runsc starts at all on this node ... this log does not show a start without it". K14b measured, on a kind node, that runsc's device cgroup is refused (`configuring device cgroup: loading device filter: operation not permitted`) and the pod never starts.
 - With that setting, a run pod made from the operator's own template, as the agent's service account, "was admitted by the policy and ran".

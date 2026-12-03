@@ -1,4 +1,4 @@
-//! The activator (AD-058, slice P3b of [§21a](../../../docs/architecture/05-runtime.md#21a-sleep-when-idle-the-plan)): the small
+//! The activator (AD-058, slice P3b of [§21a](../../../docs/architecture/README.md)): the small
 //! front that stays up while an agent sleeps.
 //!
 //! * The agent card is answered from a [`CardSource`] with **no wake at all**, so discovery needs no running agent.

@@ -30,8 +30,9 @@ jobs:
         run: npm --prefix tools/docs-check ci --no-fund --no-audit
       - name: Check diagrams and links
         run: node tools/docs-check/check-docs.mjs
-      - name: The agent guide's word budget and the prose of the changed pages
-        # tools/docs-check/guardrails.sh: context-budget --strict on CLAUDE.md, prose-check --strict --diff on the pages this change touches.
+      - name: The agent guide's word budget, the length of every page and the prose of the changed pages
+        # tools/docs-check/guardrails.sh: context-budget --strict on CLAUDE.md, no page over 2,400 words but the listed ones,
+        # prose-check --strict --diff on the pages this change touches.
         run: sh tools/docs-check/guardrails.sh "${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}"
       - name: The api-docs profile mounts every OpenAPI document
         # Swagger UI lists each document and mounts it (compose.yaml, profile `api-docs`): a document under docs/ that says `openapi`

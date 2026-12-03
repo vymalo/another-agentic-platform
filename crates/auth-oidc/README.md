@@ -1,6 +1,6 @@
 # aap-auth-oidc
 
-The `Authenticator` of the **Platform API** ([§60a](../../docs/architecture/10-control-plane-and-crds.md#the-platform-api-ad-025-ad-027),
+The `Authenticator` of the **Platform API** ([§60a](../../docs/architecture/README.md),
 slice D6, AD-020, AD-025, AD-027, AD-032): a bearer JWT signed by an OIDC issuer, checked here against the issuer's keys, so that
 the API is an OAuth 2 resource server and trusts no header a client can send. The values of the configured roles claim are the
 person's **permissions** (`agentic_roles` on netcup); the API checks them one by one and never compares a role name.

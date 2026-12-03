@@ -3,8 +3,8 @@
 - **URI:** `https://agents.vymalo.com/registry/v1`
 - **Status:** draft (2026-10-01)
 - **Build status:** built: the operator serves it ([`aap-registry`](../../crates/registry/README.md)) and the system's orchestrator reads it, proven in CI by the kind job `chain-e2e` (a coder made through the Platform API is listed by the pinned orchestrator, by audience; *verified 2026-10-17*). Not proven: a real Keycloak, and more than one replica of the chain
-- **Implemented by:** the another-agentic-platform control plane (platform API); **v0: the operator binary** ([architecture §59a](../architecture/10-control-plane-and-crds.md#registry-in-v0)), serving the same document with one static bearer and no per-caller filtering until a control plane exists. A header note of 2026-10-04: the contract is unchanged, and the deviations are the server's, not the client's. Built 2026-10-05 as [`aap-registry`](../../crates/registry/README.md) (S7), which holds the contract's document rules in code and reads its own output with the consumer's reader
-- **Amended 2026-10-15 (D3):** an optional item attribute `audience` (who may use the agent, enforced by a consumer that offers agents to people, failing closed; by convention the values are use permissions, `agent.use:<agent-name>`), accepted by the owner on 2026-10-05 and specified in [architecture §60a](../architecture/10-control-plane-and-crds.md#who-may-use-an-agent-ad-028) as AD-028 (was P-009). It is added to the *Item* table and to the rules below, with [its own section](#audience). The contract is **additive, so it stays `v1`**: see [Versioning](#versioning). Built as slice D3 in [`aap-registry`](../../crates/registry/README.md), which publishes it from `AgentService.spec.access.audience`
+- **Implemented by:** the another-agentic-platform control plane (platform API); **v0: the operator binary** ([architecture §59a](../architecture/README.md)), serving the same document with one static bearer and no per-caller filtering until a control plane exists. A header note of 2026-10-04: the contract is unchanged, and the deviations are the server's, not the client's. Built 2026-10-05 as [`aap-registry`](../../crates/registry/README.md) (S7), which holds the contract's document rules in code and reads its own output with the consumer's reader
+- **Amended 2026-10-15 (D3):** an optional item attribute `audience` (who may use the agent, enforced by a consumer that offers agents to people, failing closed; by convention the values are use permissions, `agent.use:<agent-name>`), accepted by the owner on 2026-10-05 and specified in [architecture §60a](../architecture/README.md) as AD-028 (was P-009). It is added to the *Item* table and to the rules below, with [its own section](#audience). The contract is **additive, so it stays `v1`**: see [Versioning](#versioning). Built as slice D3 in [`aap-registry`](../../crates/registry/README.md), which publishes it from `AgentService.spec.access.audience`
 - **Amended 2026-11-18 (K6b):** rule 3 says what a server does when two services it lists share one id in different scopes: it lists **neither** (both in its skip log). The contract stays `v1`: no member, media type or profile URI moves, a client that meets no duplicate is unaffected, and a client already tolerates a service being absent (rules 1 and 5); it narrows a server behaviour the contract never promised, rather than breaking a client. Built as slice K6b in [`aap-registry`](../../crates/registry/README.md)
 - **Consumed by:** any client that wants to list the fleet's A2A agents — first consumer: another-agentic-system ([ADR 0022](https://github.com/vymalo/another-agentic-system/blob/main/docs/decisions/0022-platform-provisions-agents-system-discovers-them.md))
 
@@ -26,15 +26,15 @@ contract is that API for the platform's fleet.
 What the registry is **not**:
 
 - It is not a gateway. It lists addresses; it never proxies an invocation, and it does not put
-  all agents behind one endpoint ([architecture §44](../architecture/03-interfaces.md)). Each
+  all agents behind one endpoint ([architecture §44](../architecture/README.md)). Each
   agent keeps its own host, identity, authorization and card.
 - It does not carry releases. Channels and revisions stay on each agent card, in the
-  [release-channels extension](release-channels-v1.md) ([architecture §12a](../architecture/03-interfaces.md)).
+  [release-channels extension](release-channels-v1.md) ([architecture §12a](../architecture/README.md)).
 - It carries no prompts, configuration, credentials or UI concepts. The platform knows nothing
   about any client's user interface; it provisions A2A-capable agents and lists them.
 
 Clients that do not know this contract lose nothing: every agent card and every service's
-`/.well-known/api-catalog` ([architecture §12](../architecture/03-interfaces.md)) works without it.
+`/.well-known/api-catalog` ([architecture §12](../architecture/README.md)) works without it.
 
 ## The document
 
@@ -110,7 +110,7 @@ even when there is only one. Relation members are arrays even when they hold one
 | `href` | yes | string | Absolute `http` or `https` URL of the agent card, normally `<service host>/.well-known/agent-card.json`. A client MAY accept a service base URL and derive the card path from it. |
 | `type` | no | string | Media type of the card: `application/json`. |
 | `title` | no | string | Display name. A client defaults to the `service` id when absent. |
-| `service` | yes | array of one string | The service id: the `AgentService` name ([architecture §7](../architecture/02-domain-model.md)), lower-case letters, digits and dashes, starting with a letter or digit, at most 63 characters (`^[a-z0-9][a-z0-9-]{0,62}$`). Stable for the life of the service. |
+| `service` | yes | array of one string | The service id: the `AgentService` name ([architecture §7](../architecture/README.md)), lower-case letters, digits and dashes, starting with a letter or digit, at most 63 characters (`^[a-z0-9][a-z0-9-]{0,62}$`). Stable for the life of the service. |
 | `tags` | no | array of strings | Labels for grouping and filtering (see [Tags](#tags)). Omitted when the service has none. |
 | `audience` | no | array of strings | Who may use the agent, for a client that offers agents to people (see [Audience](#audience)), read as a set: at most 32 distinct values, each of 1 to 64 bytes in `0x21` to `0x7E`, or the single value `"*"`. Omitted when the service has none. |
 
@@ -121,9 +121,9 @@ it holds one value (*verified 2026-10-01*, RFC 9264 §4.2.4.1 and §4.2.4.3).
 ## Rules
 
 1. **One item per service.** A service appears if its A2A interface is enabled
-   ([architecture §11](../architecture/03-interfaces.md)) **and** the caller may invoke it
-   (`agent.invoke`, [architecture §52](../architecture/08-security.md), within the tenants and
-   projects the caller can see, [§53](../architecture/08-security.md)). Two callers can get
+   ([architecture §11](../architecture/README.md)) **and** the caller may invoke it
+   (`agent.invoke`, [architecture §52](../architecture/README.md), within the tenants and
+   projects the caller can see, [§53](../architecture/README.md)). Two callers can get
    different lists.
 2. **Display order.** `item` order is the order a client shows. The control plane decides it and
    keeps it stable between reads. A client that needs a default agent MAY take the first item.
@@ -173,7 +173,7 @@ optional `tags` attribute of an item.
 
 The optional `audience` attribute says **who may use the agent**, to a client that offers listed
 agents to people. The platform keeps it on the `AgentService` (`spec.access.audience`, [architecture
-§60a](../architecture/10-control-plane-and-crds.md#who-may-use-an-agent-ad-028), AD-028), set and
+§60a](../architecture/README.md), AD-028), set and
 changed in the control plane; it appears **only** as this attribute of an item, and reaches no
 agent: it is not in any pod's environment or configuration.
 
@@ -202,7 +202,7 @@ is a string that a person's roles claim may hold. The prefix `agent.use:` is 10 
 used with the convention is **at most 54 characters**, and a service id may be 63: a service with a
 longer name cannot have its own use permission as a value. The platform's dashboard makes names of
 at most 40 characters, so conventional values of at most 50
-([architecture §60a](../architecture/10-control-plane-and-crds.md#who-may-use-an-agent-ad-028)).
+([architecture §60a](../architecture/README.md)).
 
 **The three cases a server publishes.**
 
@@ -253,16 +253,16 @@ it is about the caller of the registry, and `audience` is about the people behin
   full URL from their configuration and do not derive it, so a deployment may serve the
   document anywhere (RFC 9727 leaves the location to the publisher).
 - **Served by the control plane.** Reading the registry never wakes runtime compute
-  ([architecture §13](../architecture/03-interfaces.md)); it is metadata, like the agent card.
+  ([architecture §13](../architecture/README.md)); it is metadata, like the agent card.
 - **Authorization.** The registry takes the platform API's standard bearer token
-  ([architecture §51](../architecture/08-security.md), [§52](../architecture/08-security.md)):
+  ([architecture §51](../architecture/README.md), [§52](../architecture/README.md)):
   `Authorization: Bearer <token>`. `401` when the token is missing or invalid, `403` when it is
   valid but may not read the registry. A caller who may read it but may invoke nothing gets
   `200` and an empty list. The list is filtered per caller (rule 1), so the response carries
   `Vary: Authorization` and `Cache-Control: private`.
 - **Listing is not a grant.** The registry hands out no credentials. Each agent card and A2A
   endpoint applies its own service's authorization
-  ([architecture §44](../architecture/03-interfaces.md), [§68](../architecture/08-security.md)).
+  ([architecture §44](../architecture/README.md), [§68](../architecture/README.md)).
   An `audience` ([Audience](#audience)) is no grant either: it is what a client reads to decide
   whom to offer an agent to.
 - **Transport.** HTTPS outside a trusted cluster network, and the endpoint is rate-limited like

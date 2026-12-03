@@ -1,7 +1,7 @@
 # aap-activator
 
-The activator of [AD-058](../../docs/architecture/11-decisions.md) (slice P3b of
-[§21a](../../docs/architecture/05-runtime.md#21a-sleep-when-idle-the-plan)): the small front that stays up while an agent
+The activator of [AD-058](../../docs/architecture/09-architecture-decisions.md) (slice P3b of
+[§21a](../../docs/architecture/README.md)): the small front that stays up while an agent
 sleeps. A library: an axum `Router` generic over three ports of [`aap-ports`](../ports/README.md). The binary, the image, the
 chart and the Kubernetes adapters are ANR-1068; the operator's wake path is ANR-1067. **Nothing here touches a cluster.**
 
