@@ -1,0 +1,27 @@
+# Pages over 2,400 words that the docs revamp of 2026-12-03 has not split yet (tools/docs-check/guardrails.sh).
+# Each one is split in a later pull request, and its line goes with it. Never add a line: split the page instead.
+bin/api/README.md
+bin/cli/README.md
+bin/operator/README.md
+crates/api/README.md
+crates/auth-oidc/README.md
+crates/controller/README.md
+crates/domain/README.md
+crates/domain/tests/golden/README.md
+crates/forms/README.md
+crates/objects-kubernetes/README.md
+crates/platform-api/README.md
+crates/ports/README.md
+crates/registry/README.md
+crates/runtime-kubernetes/README.md
+deploy/operator/README.md
+deploy/operator/tests/e2e/README.md
+docs/extensions/agent-registry-v1.md
+docs/guides/deploy/platform-api.md
+docs/guides/deploy/run-pods.md
+docs/guides/operate/metrics.md
+docs/guides/operate/not-ready.md
+docs/guides/operate/replicas.md
+docs/guides/operate/traces.md
+docs/reference/crds/AgentConfig.md
+docs/reference/crds/AgentService.md
