@@ -3,7 +3,7 @@
 - **URI:** `https://agents.vymalo.com/activity/v1`
 - **Status:** draft (2026-11-28)
 - **Build status:** 🚧 planned as a contract that a deployment can point at any agent. What exists: adam-rs's listener and the operator's client ([Implementation](#implementation)). The custom resource field that names a probe is not built ([AD-075](../architecture/09-architecture-decisions.md), ANR-1177)
-- **Implemented by:** the agent. The first implementation is adam-rs's `GET /internal/activity` ([adam ADR 0083](https://github.com/vymalo/another-adam-rs/blob/main/docs/decisions/0083-the-activity-route-has-a-listener-and-tokens-of-its-own.md))
+- **Implemented by:** the agent. The first implementation is adam-rs's `GET /internal/activity` ([adam ADR 0083](https://github.com/vymalo/another-adam-rs/blob/1b32453f42d2c7533e081e600c58c1461055b2d3/docs/decisions/0083-the-activity-route-has-a-listener-and-tokens-of-its-own.md))
 - **Consumed by:** the platform operator's idle loop, which decides whether an agent may scale to zero ([architecture §21a](../architecture/README.md), [AD-058](../architecture/09-architecture-decisions.md))
 
 The URI is a **profile identifier**: it names this contract and its version. It does not have to
