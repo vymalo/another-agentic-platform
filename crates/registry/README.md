@@ -140,93 +140,11 @@ first 128 bits of the SHA-256 of the body, quoted. A change of the `anchor` is a
 * **No rate limit and plain HTTP**, behind a NetworkPolicy and a ClusterIP (§59a): the contract wants both outside a
   trusted cluster network.
 
-## Deviations from the contract and from §59a
+## Kept in the context repository
 
-| The contract, §59a, or the brief | This crate | Why |
-|---|---|---|
-| `401` or `403` | `401` only | one bearer: there is no caller that is valid and not allowed. §59a lists it |
-| the list filtered per caller (`agent.invoke`, §52) | every holder of the token sees every listed service | §59a, v0; an open question in §93 |
-| a size cap "which yields `RegistryFull` on the services it leaves out" (the brief) | past 500 items or 1 MiB the registry **lists nothing**, answers `503`, and **every service that would be listed** is `RegistryFull` | §59a: "the operator **refuses rather than truncates**: past either limit it answers `503` and every service gets `Listed=False` `RegistryFull`". The contract forbids truncating, and a service the cap "left out" would be an arbitrary one. A service that is not listable anyway keeps its own, more specific reason (`A2ADisabled`, `ServiceBlocked`) |
-| releases on the card (§12a) | none | the contract's items have none, and v0 has no release-channels extension |
-| the agent token rule: the registry's consumer sends one token to every agent, which must be one of each service's `A2A_BEARER_TOKENS` | **not checked here** | the operator has no right on Secrets, so no code can check it; it is a deployment rule (§59a). The consumer test below reads the document and says nothing of tokens |
-| `Last-Modified` (the contract allows it) | not sent | the `ETag` is enough |
-| `anchor` (the contract: a server SHOULD) | sent when the operator's file key `registry.publicUrl` (was `REGISTRY_PUBLIC_URL`) is set | the operator does not know the URL it is reached at |
-| a service name used in two namespaces (§59a does not say; K6b) | **listed for neither**: every entry of a shared id is in `Built::skipped`, and the reason says so | the contract forbids a duplicate `service`, and "the first" would be the directory's order (which namespace came first), not a decision the platform made. A reader that met two would keep the first, silently. The `Listed` condition of both services still says `True`: the controller does not build the document, so it cannot know (a note in the K6b report) |
-| §60a: the item's `audience` is the service's list of values | the values as a **sorted set**, an empty list as no attribute, and a list that breaks the contract's shape not at all | the `ETag` must not move when only an order moves; absent, empty and malformed are the same to a consumer; the contract defines what is malformed |
+These sections of this page moved on 2026-12-03 to the private context repository, with the long form of the
+architecture:
 
-## The consumer's reader
-
-The reader of this contract that matters is the system's: `orchestrator/crates/registry-platform/src/linkset.rs` in
-[another-agentic-system](https://github.com/vymalo/another-agentic-system). **It is vendored**, with its unit tests (its
-parsing test vectors), in [`tests/vendored/consumer_linkset.rs`](tests/vendored/consumer_linkset.rs), at commit
-`8df44c6f88f0d9eb47aa7c9f5874a914765c8376` (2026-10-17), the commit of the system's slice D8, whose reader parses `audience`.
-The file differs from upstream in five ways only, so that this repository does not depend on that one; each is listed in its
-header and in [`tests/vendored/UPSTREAM`](tests/vendored/UPSTREAM), which also says how to refresh it. (1) `is_valid_agent_id` is
-defined in the file, as before, with its constant `MAX_AGENT_ID_LEN`, private here and `pub` upstream, and shorter doc comments. (2) `AgentAudience`, `AudienceRoles` and `AgentAudience::from_values`, which the reader calls
-in `orch-ports`, are defined in it **verbatim**. (3) Their unit tests, the contract's malformed vectors and three property
-tests, are one module at the end. (4) The file's `//!` comment is `//`. (5) A file-level `#![allow(dead_code, clippy::unwrap_used, clippy::expect_used, missing_docs)]`, which upstream
-does not have: the file is a module of a test binary of this workspace. One fixture comes from there too, the document its
-compose stack's mock registry serves, now four items with audiences (`platform-coder` for everybody, `platform-restricted` for
-one role value, `platform-admins` with none, `platform-malformed` with `["*", "x"]`). The contract's own example,
-`tests/fixtures/contract-example.json`, is this repository's, and a test holds it equal to the contract's first JSON block.
-
-What the tests hold with it: the fleet's document parses with **nothing skipped**; an empty fleet is an empty list and not
-an unreadable one; a document at 500 items is readable; and a property test over arbitrary entries (names that are and are
-not ids, odd titles, up to 24 tags, cards that are and are not URLs, listed or not, arbitrary audiences) shows that whatever
-the directory holds, the builder either refuses the document or writes one the consumer reads **with no item skipped** and
-with exactly the ids the builder says it listed. The HTTP half of the consumer (its cache headers and its fail-closed reading)
-is tested in that repository, against its own mock; this crate's `tests/router.rs` is the server's half.
-
-**The audience round trip (D8).** The document this builder publishes for a fleet with audiences reads, through the system's
-reader, as **the same audiences**: `["*"]` as `Everyone`; values as the same *set* (the builder sorts and de-duplicates them, the
-reader takes them as a set, so order and repeats change nothing); no audience, `[]`, and one the builder withholds as malformed
-all as `AdminsOnly` (administrators only); and never `Static`, which is for the deployment's own agents. The reader also reports
-none of the audiences the builder published as malformed: the two grammars agree, and a value the builder lets through, the
-reader accepts. Three tests hold it in `tests/document.rs`: an example (six shapes, one of which, `none`, publishes no attribute,
-and nine withheld, the answers written out by hand), a property test over arbitrary lists on many services at once (each keeps its own), and one over order and
-repeats; the two fixtures are read with the audiences they state; and the older test "an item with an audience reads as the same
-item without one" now says so *but for the audience*, which the reader now reads. That a reader that does not know the attribute
-ignores it rests on the reader's own `members_and_attributes_this_reader_does_not_know_are_ignored` (*verified 2026-10-15*, on the
-previous copy), and that an item is kept whatever its `audience` member holds on
-`the_consumer_keeps_an_item_whatever_its_audience_member_holds`, which now also says how each reads.
-
-*Not vacuous* (*verified 2026-10-17*: each change made in `src/document.rs`, `cargo test -p aap-registry --test document` run,
-the change undone):
-
-| The builder's audience output, broken | Fails |
-|---|---|
-| dropped | 15 of 62 tests: the three tests of the round trip, the consumer test of the fleet's audiences, and the builder's own |
-| only the first value published | 12: the three tests of the round trip, the consumer test, and the builder's |
-| unsorted, with the repeats said | 8, **none of the three tests of the round trip**: the reader takes the values as a set, so the order is the builder's own claim, held by its tests and by the text the consumer test looks for |
-| a star allowed beside another value | 5: the three tests of the round trip (`malformed_audience` is not empty), and two of the builder's |
-| a value of 65 characters allowed | 5: the three tests of the round trip and two of the builder's (its test of withheld audiences and its property test); the property's strategy reaches 64, 65 and 66 bytes on purpose |
-| a DEL (`0x7F`) allowed in a value | 4: the three tests of the round trip and the builder's property test; the example holds a value with DEL, and the strategy has arms for a space and DEL among visible characters |
-
-Two differences from the contract are the system's, recorded in its ADR 0045 and in §60a: a role that holds `admin` sees every
-listed agent whatever its audience (the contract's consumer rule 4 says otherwise, pending the owner), and a roles claim with a
-non-string element is read by skipping the element (the contract's rule 2 says no roles). Both are in how the system *uses*
-the audience, not in how its reader reads the document, so neither shows in these tests.
-
-## Tests
-
-```sh
-cargo test -p aap-registry
-AAP_UPDATE_GOLDENS=1 cargo test -p aap-registry --test document   # rewrite tests/fixtures/golden-document.json, then read the diff
-```
-
-| File | What |
-|---|---|
-| `src/token.rs` unit tests | the token matches only itself, is trimmed, `Debug` hides it, a file is read, a missing or empty one is an error |
-| `tests/document.rs` | what is listed and in what order; the same bytes for the same entries in any order; the strong `ETag` follows the body; **the golden document and its `ETag`** (a fleet with no audience: byte for byte what it was before D3); **the golden with audiences** (`tests/fixtures/golden-document-audience.json`); the version marker and the anchor; cards and names a reader would skip are not listed; **an id two namespaces share is listed for neither** (both in `skipped`, with the reason; the same bytes and `ETag` whatever the order; the survivor is listed when the other goes; a namesake the directory does not list keeps no one out, and one whose card is refused still does, K6b); titles and tags made to fit; the limits are refusals (501 items, and a body past 1 MiB); the ids; the consumer reads the fleet, the empty fleet, the vendored documents and a document of 500 items; the property test. **Audience (D3):** the §60a item, exactly; none and `[]` publish nothing and the same bytes; `["*"]`; the values as a set in byte order; all 24 orders of four values, each said twice, give the same body and `ETag` (and any change of the values does not); the bounds (32 values of 64 characters) published whole, 33 said with a repeat being 32; eight malformed audiences withheld with the item kept and named in `audience_withheld`; **the size**: 500 items with 32 values are refused whole, the largest number that fits is found and read by the consumer, and a body of **exactly 1 MiB** is accepted and one byte more is refused; the consumer tests above; the contract's example; two property tests (the published audience equals the contract's rule over arbitrary lists, and in any order and said twice it is the same bytes). **Round trip (D8):** the system's reader, re-vendored, reads the audiences the builder publishes as the same audiences (an example, and two property tests: per service, and over order and repeats); a malformed audience is never published, so the reader reports none; the two fixtures read with their audiences |
-| `tests/router.rs` | `401` for ten kinds of missing or wrong credential on `GET` and `HEAD`, with no body; the scheme is case-insensitive and the token not; no `304` for the unauthenticated; the headers of the contract; `HEAD`; `304` for the five forms of a match and `200` for the four of a mismatch; a change of the fleet is a new `ETag`; a blocked or A2A-less service leaves the list; an empty fleet; `503` before the directory has synced; past a limit `503`, the flag raised and, when it fits again, cleared; `document()` sets the flag without a request; other paths and methods. **Audience (D3):** served in byte order and absent for a service with none; the same values reordered or repeated are still `304` for the old `ETag`, another value is `200` and a new one, and no audience takes the attribute away; 500 services whose audiences pass 1 MiB are `503` with the flag raised and `200` with it cleared once they are open to everybody |
-| `bin/operator/tests/cluster.rs` | against a real cluster: the operator serves the registry with a token, lists the Ready agent **with the audience of its `AgentService`, as a set** (D3) and not a Blocked one, refuses without the token, answers `304` and `HEAD`, reads the registry and the card it lists **from a pod**, and drops a deleted service; without a token nothing listens |
-
-### What is not tested
-
-* **A pod reading the registry has not been run.** No kind or docker daemon existed where this slice was written. The case
-  does it when `AAP_TEST_HOST_ADDR` is set (CI computes the gateway of the docker network `kind`) and is *unverified*
-  until the `operator-e2e` job has run. The same case, host side, **was run** against a bare kube-apiserver v1.35.8 on
-  2026-10-05 (the controller manager and the kubelet played by the test): all of it passed but the pod.
-* A reader over real HTTP and TLS: the registry is plain HTTP in the cluster, and the system's own reader is tested in its
-  repository. The two have not been run against each other.
-* Behaviour under load, and a registry of more than a few hundred services.
+- Deviations from the contract and from §59a
+- The consumer's reader
+- Tests
