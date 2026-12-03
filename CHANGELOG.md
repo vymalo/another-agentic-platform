@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.6.1](https://github.com/vymalo/another-agentic-platform/compare/v0.6.0...v0.6.1) (2026-12-03)
+
+
+### Documentation
+
+* a public roadmap of this repository's own work ([#281](https://github.com/vymalo/another-agentic-platform/issues/281)) ([324e110](https://github.com/vymalo/another-agentic-platform/commit/324e110ad909712d5f165f93f8611d11fd3ac846))
+* fix the links into another-adam-rs that its docs revamp broke ([#283](https://github.com/vymalo/another-agentic-platform/issues/283)) ([6921437](https://github.com/vymalo/another-agentic-platform/commit/6921437ffec92cae62b082c285dea2c2c155c70f))
+* move the long-form architecture out and keep a small arc42 (revamp, pair 1) ([#278](https://github.com/vymalo/another-agentic-platform/issues/278)) ([07f9ce6](https://github.com/vymalo/another-agentic-platform/commit/07f9ce684b4cb4f28d144fc66cae375257d09245))
+* split the last pages over 2,400 words and change what reads them (revamp, pair 3) ([#282](https://github.com/vymalo/another-agentic-platform/issues/282)) ([08fe73e](https://github.com/vymalo/another-agentic-platform/commit/08fe73e02c8633109d57308745a71b787deb62a8))
+* split the long READMEs of the crates and the end-to-end tests (revamp, pair 2) ([#279](https://github.com/vymalo/another-agentic-platform/issues/279)) ([bfc935f](https://github.com/vymalo/another-agentic-platform/commit/bfc935ff8984a96624fb9d00aa7ee12c9ad7df89))
+
+
+### Build System
+
+* pin the local toolchain in mise.toml ([#277](https://github.com/vymalo/another-agentic-platform/issues/277)) ([75e2429](https://github.com/vymalo/another-agentic-platform/commit/75e2429c0dcd960f6b5b51ea6c58d53b3c8ae025))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-07f9ce6 ([cd42f6d](https://github.com/vymalo/another-agentic-platform/commit/cd42f6d17048e5b50a2949e56c85ab5b31edcd32))
+* **deploy:** bump operator and api to sha-08fe73e ([b47bdb8](https://github.com/vymalo/another-agentic-platform/commit/b47bdb8ffb3db070c9f115bd150a9adc8ac69809))
+* **deploy:** bump operator and api to sha-2d061f4 ([cb0a61f](https://github.com/vymalo/another-agentic-platform/commit/cb0a61ffd9d25a48400104a42307e29ba7766b0a))
+* **deploy:** bump operator and api to sha-bfc935f ([bb94fd0](https://github.com/vymalo/another-agentic-platform/commit/bb94fd0967febd57ea61560af46492d42d841bc6))
+
 ## [0.6.0](https://github.com/vymalo/another-agentic-platform/compare/v0.5.0...v0.6.0) (2026-12-01)
 
 
