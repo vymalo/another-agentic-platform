@@ -3,7 +3,7 @@
 The generated CRDs are checked in as [`deploy/crds/agents.vymalo.com.yaml`](../../deploy/crds/agents.vymalo.com.yaml)
 (`AgentService`, `AgentConfig`, `ModelEndpoint`, `ToolProvider`). One page per kind is generated from that file
 (`npm --prefix docs run crds`), and `npm --prefix docs run check-crds` fails when the CRDs change and the pages do not.
-The design is §59a.
+The design is [§59a](../architecture/README.md).
 
 | Kind | What |
 |---|---|

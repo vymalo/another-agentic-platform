@@ -34,8 +34,8 @@ Some limits are already written down. Reporting them privately adds nothing; a f
 ordinary issue or pull request.
 
 - The risks and the decisions marked "for the owner to confirm" in
-  §60a, and the open questions in
-  §93.
+  [§60a](docs/architecture/README.md), and the open questions in
+  [§93](docs/architecture/09-architecture-decisions.md).
 - What the status paragraph of [`CLAUDE.md`](CLAUDE.md) lists as unverified: for example a real Keycloak, and more than
   one replica.
 - The hardening work on the [product roadmap](https://github.com/vymalo/another-agentic-system/blob/main/ROADMAP.md):

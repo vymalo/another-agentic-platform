@@ -1,7 +1,7 @@
 # aap-store-cnpg
 
 `StoreProvisioner` for an **operator-owned CloudNativePG `Cluster`**
-(§59a, AD-020, AD-024): the store of a
+([§59a](../../docs/architecture/README.md), AD-020, AD-024): the store of a
 service whose `spec.store.postgres.cnpg` is set. It makes the Cluster `<service>-db`, says where its connection string
 is, and says whether the Cluster is ready.
 

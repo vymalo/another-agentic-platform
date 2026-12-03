@@ -1,6 +1,6 @@
 # aap-tool-probe
 
-The MCP probe of a `ToolProvider` (K3b, AD-053, §59c): the operator asks a remote MCP
+The MCP probe of a `ToolProvider` (K3b, [AD-053](../../docs/architecture/09-architecture-decisions.md), §59c): the operator asks a remote MCP
 server what tools it has and writes the reachability and the tool names into the provider's status.
 
 ## What it does

@@ -1,7 +1,7 @@
 # aap-platform-client
 
-A client of the Platform API (§60a), the calls
-`aapctl` makes (§60b, K9b). The contract is
+A client of the Platform API ([§60a](../../docs/architecture/README.md)), the calls
+`aapctl` makes ([§60b](../../docs/architecture/README.md), K9b). The contract is
 [`docs/api/platform-api-v1.openapi.json`](../../docs/api/platform-api-v1.openapi.json); this crate is one client of it, the web is
 another.
 

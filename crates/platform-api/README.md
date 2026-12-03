@@ -1,6 +1,6 @@
 # aap-platform-api
 
-The **Platform API** of the admin dashboard (§60a,
+The **Platform API** of the admin dashboard ([§60a](../../docs/architecture/README.md),
 slice D7a, AD-020, AD-025, AD-027, AD-030, AD-031, AD-032): an axum router over `/v1`, **generic over the two ports**
 [`AgentObjects`](../ports/README.md#agentobjects-and-authenticator-d4) and [`Authenticator`](../ports/README.md#authenticator), so that no
 implementation type is in any signature of this crate. [`bin/api`](../../bin/api/README.md) composes it with
@@ -200,7 +200,7 @@ written; a `DELETE` that carries `If-None-Match` is `400` (a mistake of the requ
 
 ## Decisions for the owner
 
-§60a does not say these, or says them in other words; each is in the D7a note
+§60a does not say these, or says them in other words; each is in the [D7a note](../../docs/architecture/README.md)
 with its alternative. The eleven of the slice:
 
 * **`428 Precondition Required`** for a write that is not conditional, a delete without `If-Match`, and `If-Match: *` (the port has no unconditional write).

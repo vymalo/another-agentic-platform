@@ -11,7 +11,7 @@ repository.
 | [05-building-block-view.md](05-building-block-view.md) | Building block view | Reference | 2026-12-03, commit `cb0a61f` |
 | [09-architecture-decisions.md](09-architecture-decisions.md) | Architecture decisions: the titles of the `AD-NNN` decisions | Reference | 2026-12-03, commit `cb0a61f` |
 | [12-glossary.md](12-glossary.md) | Glossary | Reference | 2026-12-03, commit `cb0a61f` |
-| [10-control-plane-and-crds.md](10-control-plane-and-crds.md) | Not an arc42 section: the permissions of the Platform API | Reference | Held equal to `aap_api::permission` by `crates/api/tests/permission.rs` |
+| [10-control-plane-and-crds.md](README.md) | Not an arc42 section: the permissions of the Platform API | Reference | Held equal to `aap_api::permission` by `crates/api/tests/permission.rs` |
 
 `10-control-plane-and-crds.md` keeps the name of the section it came from, because a test reads that path. It holds the
 permission of each route and the table of permissions and roles (AD-032).

@@ -1,7 +1,7 @@
 # aap-registry
 
 The **`agent-registry/v1` registry** of the v0 operator
-(§59a, "Registry in v0", AD-021,
+([§59a, "Registry in v0"](../../docs/architecture/README.md), AD-021,
 [the contract](../../docs/extensions/agent-registry-v1.md)): a builder of the linkset document from an
 [`aap_ports::AgentDirectory`](../ports/README.md), and an axum router that serves it behind one static bearer. The
 operator binary mounts it on port 8080; `another-agentic-system`'s `orch-registry-platform` is its first reader.
