@@ -173,7 +173,7 @@ optional `tags` attribute of an item.
 
 The optional `audience` attribute says **who may use the agent**, to a client that offers listed
 agents to people. The platform keeps it on the `AgentService` (`spec.access.audience`, [architecture
-§60a](../architecture/10-control-plane-and-crds.md#who-may-use-an-agent-ad-028), AD-028), set and
+§60a](../architecture/README.md), AD-028), set and
 changed in the control plane; it appears **only** as this attribute of an item, and reaches no
 agent: it is not in any pod's environment or configuration.
 
