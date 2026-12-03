@@ -1,0 +1,21 @@
+# The local toolchain: `mise install` installs the tools CI uses, at the versions CI uses.
+# Every tool is a prebuilt binary (nothing compiles). The `scripts` job of operator-image.yml fails
+# when a pin here differs from the workflow it is read from, so a version moves in both places at once.
+[tools]
+# RUST_TOOLCHAIN of operator.yml (and of operator-image.yml, release.yml, release-please.yml).
+# `rust-version` in Cargo.toml (1.94) is only the floor.
+rust = { version = "1.94.1", profile = "minimal", components = "rustfmt,clippy" }
+# The `deny` job runs EmbarkStudios/cargo-deny-action@v2. That tag builds its Dockerfile, which
+# downloads cargo-deny 0.22.2 (*verified 2026-12-03*, the v2 tag's Dockerfile). The tag can move,
+# so the check cannot read this version from the repository.
+"aqua:EmbarkStudios/cargo-deny" = "0.22.2"
+# HELM_VERSION of operator-image.yml, gvisor-k3d.yml and release.yml (Helm 4 only: AD-067).
+helm = "4.3.2"
+# KUBECONFORM_VERSION of operator-image.yml (the `chart` job).
+kubeconform = "0.7.0"
+# The `version:` of every helm/kind-action step (operator.yml, operator-image.yml).
+kind = "0.33.0"
+# The `kubectl_version:` of those steps, and KUBECTL_VERSION of gvisor-k3d.yml.
+kubectl = "1.37.2"
+# setup-node's `node-version` in docs.yml and docs-site.yml: CI names only the major.
+node = "24"

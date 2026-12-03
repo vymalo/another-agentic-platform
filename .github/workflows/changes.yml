@@ -114,8 +114,8 @@ jobs:
           # examples they resolve, the dependency policy, the gate script itself, and the registry contract a test parses
           # (`crates/registry/tests` reads the first JSON block of `docs/extensions/agent-registry-v1.md`).
           if match '^(crates/|bin/|Cargo\.(toml|lock)$|rust-toolchain|deny\.toml$|examples/|deploy/crds/|deploy/operator-crds/|tools/check-dependencies\.sh$|docs/extensions/)'; then rust=1; fi
-          # What a Helm render reads.
-          if match '^(deploy/operator/|deploy/operator-crds/|deploy/crds/|examples/|tools/dashboards/)'; then chart=1; fi
+          # What a Helm render reads, and mise.toml, whose Helm and kubeconform pins (with the others) the `scripts` job compares.
+          if match '^(deploy/operator/|deploy/operator-crds/|deploy/crds/|examples/|tools/dashboards/|mise\.toml$)'; then chart=1; fi
           # A page for people, a README, or an agent page.
           if match '^(docs/|README\.md$|CONTRIBUTING\.md$|SECURITY\.md$|CLAUDE\.md$|AGENTS\.md$|\.agents/docs/|(crates|bin|deploy)/[^/]+/README\.md$)'; then docs=1; fi
           # The dashboards as code, and the two `metrics.rs` whose series they query.
