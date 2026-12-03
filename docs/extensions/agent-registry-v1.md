@@ -351,7 +351,7 @@ service has an audience. The system's reader from before the attribute (its comm
 tested to read such a document with no item skipped; the copy vendored since 2026-10-17 is the system's
 reader of its slice D8 (commit `8df44c6`), which parses `audience`, and a round-trip test holds
 that it reads each published audience as the same audience
-([`aap-registry`](../../crates/registry/README.md#the-consumers-reader)).
+([`aap-registry`](../../crates/registry/README.md)).
 
 A service may declare both versions during a transition: the document then carries both `profile`
 links, either in one context object whose items are valid under both versions or in one context
