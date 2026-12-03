@@ -498,7 +498,7 @@ jobs:
           done
           {
             echo
-            echo "A new GHCR package is private until it is made public (deploy/operator/README.md, \"Releases\"): the two chart packages, the first time."
+            echo "A new GHCR package is private until it is made public (deploy/operator/docs/leader-election-and-releases.md, \"Releases\"): the two chart packages, the first time."
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------------------------------------------------

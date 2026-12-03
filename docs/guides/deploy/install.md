@@ -7,7 +7,7 @@ To try the operator on a laptop first, use [Get started](../../get-started.md). 
 ## Before you start
 
 - A Kubernetes cluster. Kubernetes 1.37 or later is the floor: both charts say `kubeVersion: ">=1.37.0-0"` and Helm refuses an install on an older cluster, so below 1.37 the platform is unsupported, not merely untested. CI is configured to run every kind job on Kubernetes v1.37.0 and the `gvisor-k3d` workflow on k3s v1.37.2; that is unverified until CI has run it (see [What is unverified](#what-is-unverified)).
-- `kubectl` and Helm 4 (Helm 3 is not supported), with the repository checked out. Nothing publishes either chart: you install them from their paths. The chart's own note says so ([Known limitations](../../../deploy/operator/README.md#known-limitations)).
+- `kubectl` and Helm 4 (Helm 3 is not supported), with the repository checked out. Nothing publishes either chart: you install them from their paths. The chart's own note says so ([Known limitations](../../../deploy/operator/docs/tests-and-limits.md#known-limitations)).
 - Namespaces for the agents. The operator is namespaced and has no `ClusterRole`. The chart makes a `Role` in each namespace you list, so each one must exist before you install.
 
 ## The order
@@ -69,7 +69,7 @@ kubectl -n aap-system create secret generic aap-registry-token --from-literal=to
 helm upgrade --install aap-operator deploy/operator --namespace aap-system -f values.yaml --wait
 ```
 
-The chart has many more values. This page names only the ones this task needs. The rest are in the chart's [Values](../../../deploy/operator/README.md#values) section and in [`values.yaml`](../../../deploy/operator/values.yaml), which has a comment on each.
+The chart has many more values. This page names only the ones this task needs. The rest are in the chart's [Values](../../../deploy/operator/docs/values.md#values) section and in [`values.yaml`](../../../deploy/operator/values.yaml), which has a comment on each.
 
 The chart pins the operator's image by a `sha-<7 hex>` tag that CI bumps on every green build of `main`. Never set `latest`: the chart refuses it.
 
@@ -83,7 +83,7 @@ The first namespace is the primary. Three things follow it: the leader-election 
 
 ### `defaultAgentImage`
 
-An `AgentConfig` that names no `environment.image` runs `defaultAgentImage`. It is a pin of its own: a `repository:tag@sha256:...` string, with both a tag and a digest. CI's tag bump never touches it, because the operator's image and the coder's image have two release trains. Move it by hand, after reading the digest from the registry ([The default agent image](../../../deploy/operator/README.md#the-default-agent-image)).
+An `AgentConfig` that names no `environment.image` runs `defaultAgentImage`. It is a pin of its own: a `repository:tag@sha256:...` string, with both a tag and a digest. CI's tag bump never touches it, because the operator's image and the coder's image have two release trains. Move it by hand, after reading the digest from the registry ([The default agent image](../../../deploy/operator/docs/leader-election-and-releases.md#the-default-agent-image)).
 
 The chart's pin is older than two things the run pods need. **It does not contain `adam-egress` or `adam-git-sandbox`** (`values.yaml` says so beside both blocks). An agent with run pods that names no image of its own gets an egress proxy that cannot start and a coder pod that never becomes ready. The operator cannot tell, so it does not refuse. Give such an agent its own `environment.image`. See [Turn on run pods](run-pods.md).
 
@@ -147,7 +147,7 @@ On 2026-11-27, on a throwaway kind cluster (Kubernetes v1.35.8), the commands of
 
 ### What is unverified
 
-- **Argo CD.** An Argo CD that tracks this repository's chart paths and installs both charts on a real cluster (slice S10) is unverified ([CLAUDE.md](../../../CLAUDE.md)). That Argo CD syncs the CRDs before the operator is unverified too ([What is not proven](../../../deploy/operator/README.md#what-is-not-proven)).
+- **Argo CD.** An Argo CD that tracks this repository's chart paths and installs both charts on a real cluster (slice S10) is unverified ([CLAUDE.md](../../../CLAUDE.md)). That Argo CD syncs the CRDs before the operator is unverified too ([What is not proven](../../../deploy/operator/docs/tests-and-limits.md#what-is-not-proven)).
 - **Recovering a failed release** after a missing namespace: the fix is expected, not tried.
 - **Kubernetes other than v1.37.0 and k3s v1.37.2.** The chart's floor is 1.37 (AD-067). CI's kind jobs run v1.37.0 and `gvisor-k3d` runs k3s v1.37.2; those runs are unverified until CI has run them on the pull request that moved the floor.
 - **Leader election.** `leader-e2e` does not prove that two writers never overlap, and it does not prove the budget under a real drain.

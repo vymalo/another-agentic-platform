@@ -27,7 +27,7 @@ dashboards:
   labels: {}                 # beside the chart's, for the operator's watch
 ```
 
-The charts README has the details and the refusals: [Grafana dashboards](../../../deploy/operator/README.md#grafana-dashboards-anr-1547).
+The charts README has the details and the refusals: [Grafana dashboards](../../../deploy/operator/docs/platform-api-the-pod.md#grafana-dashboards-anr-1547).
 The dashboards' `uid` is fixed in the JSON (`aap-operator`, `aap-platform-api`), so two installs in one Grafana overwrite each
 other's dashboards; give each its own Grafana, or edit the generator.
 
