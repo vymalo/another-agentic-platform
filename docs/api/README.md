@@ -26,3 +26,11 @@
 **`aapctl` is the second client of this contract** ([K9b-1](../architecture/10-control-plane-and-crds.md#60b-cli), `crates/platform-client`): `get`, `apply`, `delete`, `export`, `whoami` and `login --token-stdin` call only what this document lists, and `client_calls_are_documented` holds the client's table of calls (method, path template, and every status it acts on) to it, so a route renamed or a status dropped here fails a test and not a person at a terminal. What it shows a client of the contract has to know: **the API takes forms, not custom resources** (an `AgentService` and its `AgentConfig` are one form; the deployment's part is the server's, filled from `GET /v1/info`'s `defaults` on a create and kept on a replace, so a client that reads a file compares it instead of sending it), **an agent's `ETag` moves when the operator writes its status** (a `412` is not always a person's edit: read again, and retry only if the form is what you read), and a second create is `409 already-exists`, never a replace. The sign-in of `aapctl` with the browser (PKCE) is not built yet: it takes a token from `AAPCTL_TOKEN` or `login --token-stdin`.
 
 Every answer is `Cache-Control: no-store`. A browser client is allowed only if its exact origin is in the deployment's list (there is no wildcard, and no credentials: the token is the only credential).
+
+## API catalogue
+
+The Platform API serves a public API catalogue at `/.well-known/api-catalog`, as [RFC 9727](https://www.rfc-editor.org/rfc/rfc9727.html)
+defines it. It is a Linkset (`application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"`, arrays as in
+[RFC 9264](https://www.rfc-editor.org/rfc/rfc9264.html)). It lists the API, its OpenAPI document and its health endpoint, and it needs
+no token. The `catalog:` section of the configuration file is optional. The operator has no public API and serves none.
+See [the reference](docs/api/api-catalog.md).
