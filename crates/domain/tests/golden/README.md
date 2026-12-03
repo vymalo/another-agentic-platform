@@ -92,78 +92,16 @@ script and the revision in `tests/parity.rs` (`the_goldens_say_where_they_came_f
 diff: **that diff is the change of the env contract**. Then fix `aap-domain` until `cargo test -p aap-domain`
 passes, and say in the commit what changed.
 
-## What differs on purpose
-
-`tests/parity.rs` normalises exactly these, and `the_normalisations_are_the_documented_ones` fails if it
-starts to hide anything else, so this list is kept honest by a test:
-
-1. **`PUBLIC_URL`'s default host.** The chart says `http://<name>.<ns>.svc.cluster.local:8080/`; §59a (and its
-   status example) says `http://<name>.<ns>.svc:8080/`. Both resolve in a cluster; the operator follows §59a.
-2. **The image's digest.** The chart pins `repository:tag` only; the operator's examples pin
-   `repository:tag@sha256:…` ("tag and digest", as the comments of the examples say). Compared before the `@`.
-
-And these are not compared, because they are structure or the chart's own business:
-
-* The container is named `coder` by the chart and `agent` by the operator; the projection keys it as `agent`.
-* **The chart's conveniences the operator does not have in v0:** the `ExternalSecret` (secrets are references
-  to Secrets someone else makes, AD-024), the CloudNativePG `Cluster` (the operator's own, later: S6),
-  `imagePullSecrets`, `podLabels`/`podAnnotations`, `nodeSelector`, `tolerations`, `affinity`, `config.role`
-  (an `AgentService` has `topology`), `modelBaseUrlFromSecret`'s placeholder logic (a `baseUrl` is a `value` or a
-  `secretRef`), `workspace.sharedVolume.existingClaim` (the volume's size and class come from `AgentConfig`),
-  and per-server `tools` allow-lists of the extra MCP servers.
-* **What the operator does that the chart cannot:** a Secret name and key of any spelling (the chart's are
-  fixed: `MODEL_API_KEY`, `GITHUB_TOKEN`, …), several headers and any number of extra MCP servers (the chart has
-  `websearch` and `context7`, one header each), `MCP_ALLOW_INSECURE=true` whenever `tools.allowInsecureHttp` is
-  (the chart sets it only for a plain-http extra server; `examples/chat.yaml` has none and still needs it for the
-  orchestrator's thread tools), and the whole of `adam-agent` (a folder, `ADAM_AGENT_DIR`, the command).
-* **`ALLOW_COMMANDS_NEXT_TO_SECRETS`** (adam-rs #131). The chart refuses `github.auth: app` with `runPods.enabled: false`
-  unless `runPods.allowCommandsNextToSecrets: true`, and then renders that variable on the pods that run workers. The two
-  cases with a GitHub App and no run pods (`coder`, `coder-split`) are about the pods of the agent, so **they keep their
-  meaning and set the acknowledgement** (the other choice, `runPods.enabled: true`, would change the case into a run-pods
-  one: another service account, token, volume, variables and resources); `extract.py` does not project the variable
-  (`NOT_PROJECTED_ENV`) and the operator has no field for it: **an `AgentConfig` takes it in `extraEnv`**
-  (`ALLOW_COMMANDS_NEXT_TO_SECRETS: "true"`), which puts it on every workload, a split front included, where the chart renders
-  it on the workers only. **`aap-domain` does not refuse an App coder with no run pods** (§60a, "D15a built": the image the
-  chart pins, `9a1fd4e`, predates the refusal, and refusing would make every such service `ConfigInvalid` at the operator's next
-  upgrade); an image that includes #131 exits 78 with it, and the remedy is `runPods` or that variable.
-* **Run pods (D15a).** `tests/parity.rs` compares the template of each of the five run pod cases (the Pod, its env, volumes, security,
-  affinity and the account of each workload) with the chart's. The rest of `runPods` in the goldens (quota, priority class, network policy,
-  account, Role, binding, admission policy and its binding, and since D15c the six objects of the egress proxy) is compared in `aap-runtime-kubernetes` (`tests/run_pods_parity.rs`) and not here,
-  because the operator makes them as objects and the chart's policy and Role are written once for every agent. What differs there, on purpose:
-  the **names of the cluster-scoped objects** (the operator chart's are the release's and the namespace's, the coder chart's the agent's), the
-  **match condition** of the policy (it reads the account from the parameter, so one policy serves every agent), and the **coder's image digest**
-  (as the workloads'). The policy is compared **after the agent's parameters are substituted into the chart's expressions**, so a reworded rule fails.
-* **The egress proxy (D15c).** Its six objects are compared, field by field, in `tests/run_pods_parity.rs` in all four run pod cases. What differs, on
-  purpose, and is asserted to differ: the **labels** of the objects (the chart's carry the release's `version`, `managed-by: Helm` and `helm.sh/chart`; the
-  operator's `managed-by: aap-operator`; the three selector labels, which every selector uses, are compared), the **value of the allow-list's checksum**
-  (`checksum/egress-allow` is the SHA-256 of the file here and of the chart's rendered ConfigMap there; the key is compared), and the **digest of the coder's
-  image** (the proxy runs it). The operator chart's default allow-list is held equal to the coder chart's, host for host and in order. Not compared because the
-  operator has no setting for them: the proxy's `nodeSelector`, `tolerations` and `affinity` (§60a, D15c, decision 8). `networkPolicy.enabled` of the coder chart
-  is gone from both (adam-rs refuses `false`; the operator's settings file refuses the key).
-* **The git sandbox (D15d).** The `git-sandbox` sidecar, the volumes and the mounts are compared in `tests/parity.rs`, in all four run pod cases: the
-  sidecar's image (tag without the digest), command, variables, mounts, probes (the two `exec` probes), resources and `readOnlyRootFilesystem`; the
-  volumes (`emptyDir` with its medium and size, and the projected `kube-api-access` with the chart's sources, whole); the coder container's two mounts and
-  `GIT_SANDBOX_SOCKET`; the pod's `automountServiceAccountToken`, which is `false` in every case of the chart now, with and without run pods.
-  `aap-runtime-kubernetes` holds its **real render** equal to the same golden (`tests/run_pods_parity.rs`), so the three agree. What differs, on purpose:
-  (1) the chart repeats `seccompProfile: RuntimeDefault` on the sandbox container, which the pod already has; the operator sets it once, for the pod
-  (`extract.py` accepts that and raises for any other container security context it does not know); (2) the chart writes `/work` in the sandbox's
-  `GIT_SANDBOX_ROOT`, its mount and its probes; the operator writes **the path the config mounts the work volume at**, which is `/work` in all four cases and
-  anything else for an agent (`tests/parity.rs` shows a path with a space, quoted for the shell in the probe); (3) the sandbox's memory limit, size and
-  commands come from the operator chart's `runPods.gitSandbox`, with the coder chart's defaults and checks (a size of zero is refused here and not there: a tmpfs of
-  size 0 has no limit); (4) the sandbox is always on with run pods, in both charts (no switch); (5) the chart renders the sandbox with `imagePullPolicy` of the
-  release, the operator with none for either container (as for the coder's). `automountServiceAccountToken` was `true` for the workers of a run pods case and
-  is `false` now in the chart and in the operator.
-* **The access tier ceiling and `$` (K1).** The operator has a ceiling the chart does not (`maxAccessTier`, AD-050): with the default (`auto`) nothing differs, but with a ceiling below `auto` a config that names no tier gets `MAX_ACCESS_TIER` set to the ceiling and the chart renders nothing for it; no golden sets one (`tests/examples.rs`, `an_agent_that_asks_for_no_tier_gets_the_ceiling_when_it_is_below_auto`). And every `$` of `model.extraBody` is doubled in the variable, because the kubelet expands `$(VAR)` in a literal and turns `$$` into `$` (the chart renders the JSON as it is): a body with no `$` is the same in both, and no golden has one (`extra_body_reaches_the_process_as_the_json_the_config_says`).
-* **The coder container's resources with run pods on.** The coder chart replaces them with `runPods.coderResources` (a smaller container: the commands
-  run elsewhere). The operator does not swap them: a config's `environment.resources` are the coder's, and **the four cases set the config's to the
-  chart's `coderResources`** (`tests/parity.rs`, `run_pods_case`) so that the comparison is of the rest. A deployment that wants the smaller coder sets it in
-  the agent's config (or the Platform API's `defaults.coder.resources`).
-* **Validation messages** differ (the chart's are `fail` strings, the operator's are `ConfigIssue`s); the
-  *mistakes* are the same.
-
 ## Differences from §59a's table that the goldens revealed
 
 None in the variable names, defaults or sources: every variable of the three renders is set by `resolve` with
 the same source (literal, Secret reference or pod name) and, but for the two above, the same value. The
 differences found are in §59a's *structure* and are listed in the READMEs of `aap-ports` and `aap-domain`
 (a StatefulSet is needed by `affinity` too; the digest's scope), not in the contract.
+
+## Kept in the context repository
+
+These sections of this page moved on 2026-12-03 to the private context repository, with the long form of the
+architecture:
+
+- What differs on purpose
