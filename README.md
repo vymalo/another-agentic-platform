@@ -53,8 +53,8 @@ To run the platform, start with [Get started](docs/get-started.md).
 
 ## Contributing · Security · License
 
-- **Roadmap:** the product roadmap to launch, with every open piece of work as an issue, is
-  [`ROADMAP.md` in another-agentic-system](https://github.com/vymalo/another-agentic-system/blob/main/ROADMAP.md).
+- **Roadmap:** this repository's roadmap, with every open piece of work as an issue, is
+  [`ROADMAP.md`](ROADMAP.md).
 - **Contributing:** [`CONTRIBUTING.md`](CONTRIBUTING.md).
 - **Security:** report a vulnerability privately, as [`SECURITY.md`](SECURITY.md) says.
 
