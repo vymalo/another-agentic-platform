@@ -1,0 +1,157 @@
+{
+ "crates/controller/README.md": {
+  "kept_words": 1785,
+  "moved": [
+   "One pass over an `AgentService`",
+   "`ReflectorDirectory`",
+   "Traces (K5)",
+   "Deviations from \u00a759a",
+   "Cluster rights",
+   "Tests",
+   "The idle decision (AD-058, P2a)",
+   "Idle loop (ANR-851, AD-058 P2b)",
+   "The pod-minute meter (ANR-673, AD-069)"
+  ],
+  "dst": "projects/another-agentic-platform/crates/controller/README.md"
+ },
+ "crates/ports/README.md": {
+  "kept_words": 1633,
+  "moved": [
+   "`AgentObjects` and `Authenticator` (D4)",
+   "`LeaderElection` (K7a)",
+   "The neutral types",
+   "Feature `testkit`",
+   "Tests"
+  ],
+  "dst": "projects/another-agentic-platform/crates/ports/README.md"
+ },
+ "crates/domain/README.md": {
+  "kept_words": 1759,
+  "moved": [
+   "The digest",
+   "Validation",
+   "References and the default image (slice D2, AD-029)",
+   "What adam-rs's former operator (removed, its ADR 0046) accepted too (slice K1)",
+   "Run pods (slice D15a)",
+   "Deviations from \u00a759a",
+   "Parity with the chart",
+   "Tests"
+  ],
+  "dst": "projects/another-agentic-platform/crates/domain/README.md"
+ },
+ "crates/objects-kubernetes/README.md": {
+  "kept_words": 1704,
+  "moved": [
+   "A write",
+   "Applying",
+   "What `Stored` holds",
+   "Answers of the API server",
+   "Offered keys",
+   "Tests"
+  ],
+  "dst": "projects/another-agentic-platform/crates/objects-kubernetes/README.md"
+ },
+ "crates/auth-oidc/README.md": {
+  "kept_words": 1627,
+  "moved": [
+   "What it does",
+   "Tests",
+   "What is left out, and what was decided",
+   "Facts"
+  ],
+  "dst": "projects/another-agentic-platform/crates/auth-oidc/README.md"
+ },
+ "crates/runtime-kubernetes/README.md": {
+  "kept_words": 1722,
+  "moved": [
+   "Run pods (D15a)",
+   "Status",
+   "Deleting",
+   "`watch()`",
+   "Cluster rights",
+   "Tests"
+  ],
+  "dst": "projects/another-agentic-platform/crates/runtime-kubernetes/README.md"
+ },
+ "crates/platform-api/README.md": {
+  "kept_words": 1628,
+  "moved": [
+   "Routes",
+   "Decisions for the owner",
+   "Tests"
+  ],
+  "dst": "projects/another-agentic-platform/crates/platform-api/README.md"
+ },
+ "crates/forms/README.md": {
+  "kept_words": 1850,
+  "moved": [
+   "Deployment defaults, and what the round trip does with them",
+   "Which objects are a form, and which are YAML only",
+   "Validation, and the form field of every error",
+   "What editing a shared object does to its agents",
+   "The image of an agent",
+   "The YAML export",
+   "Tests"
+  ],
+  "dst": "projects/another-agentic-platform/crates/forms/README.md"
+ },
+ "crates/api/README.md": {
+  "kept_words": 1615,
+  "moved": [
+   "The dashboard's fields (D1)",
+   "CEL rules (`x-kubernetes-validations`)",
+   "Permissions (slice D4)",
+   "Tests"
+  ],
+  "dst": "projects/another-agentic-platform/crates/api/README.md"
+ },
+ "crates/registry/README.md": {
+  "kept_words": 1625,
+  "moved": [
+   "Deviations from the contract and from \u00a759a",
+   "The consumer's reader",
+   "Tests"
+  ],
+  "dst": "projects/another-agentic-platform/crates/registry/README.md"
+ },
+ "crates/domain/tests/golden/README.md": {
+  "kept_words": 1645,
+  "moved": [
+   "What differs on purpose"
+  ],
+  "dst": "projects/another-agentic-platform/crates/domain/tests/golden/README.md"
+ },
+ "bin/api/README.md": {
+  "kept_words": 1645,
+  "moved": [
+   "What it runs",
+   "Traces (K5)",
+   "Tests",
+   "The image and the chart",
+   "Not here"
+  ],
+  "dst": "projects/another-agentic-platform/bin/api/README.md"
+ },
+ "bin/operator/README.md": {
+  "kept_words": 1072,
+  "moved": [
+   "`run`: the configuration file",
+   "Tests"
+  ],
+  "dst": "projects/another-agentic-platform/bin/operator/README.md"
+ },
+ "deploy/operator/tests/e2e/README.md": {
+  "kept_words": 1550,
+  "moved": [
+   "The kind end-to-end of the Platform API (D7b2)",
+   "The kind end-to-end of the whole chain (D13)",
+   "The kind end-to-end of run pods (D15b)",
+   "The kind end-to-end of the pod-minute meter (ANR-1447)",
+   "The kind end-to-end of the tool catalogue (K10)",
+   "The kind end-to-end of several watched namespaces (K6b)",
+   "The kind end-to-end of leader election (K7b)",
+   "A run pod under gVisor's runsc, in k3d (ANR-404, K14c)"
+  ],
+  "dst": "projects/another-agentic-platform/deploy/operator/tests/e2e/README.md"
+ }
+}

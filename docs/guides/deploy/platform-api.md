@@ -109,7 +109,7 @@ A limit per token only means something behind a check of the JWT. A limit keyed 
 
 ::: in-depth The request path
 
-Every route is in one table, with the permission it needs. One layer over the whole router reads the table and decides before any handler runs, so a handler never decides who may call it ([`aap-platform-api`](../../../crates/platform-api/README.md#authorization-one-layer-applied-last)).
+Every route is in one table, with the permission it needs. One layer over the whole router reads the table and decides before any handler runs, so a handler never decides who may call it ([`aap-platform-api`](../../../crates/platform-api/README.md)).
 
 ```mermaid
 sequenceDiagram

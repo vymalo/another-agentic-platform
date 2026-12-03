@@ -138,7 +138,7 @@ how it reaches the API.
 ## Rights
 
 The `Role` is the sum of the three crates' tables, no more
-([controller](../../crates/controller/README.md#cluster-rights), [runtime](../../crates/runtime-kubernetes/README.md#cluster-rights),
+([controller](../../crates/controller/README.md), [runtime](../../crates/runtime-kubernetes/README.md),
 [store](../../crates/store-cnpg/README.md#cluster-rights)); `tests/render-check.sh` compares it with this table line by line. **K6a:**
 one in each namespace of `watchNamespaces`, each with a `RoleBinding` to the release's service account, and never a `ClusterRole`.
 
@@ -295,7 +295,7 @@ kubectl auth can-i create pods --as system:serviceaccount:<agent-namespace>:<ser
 kubectl auth can-i get secrets --as system:serviceaccount:<agent-namespace>:<service> -n <agent-namespace>   # no
 ```
 
-`run-pods-admission.sh` was run against a real API server (a bare kube-apiserver v1.35.8, no controller) with the objects this chart and the operator make, and against the coder chart's own policy with the same table. What a bare server cannot show is what D15b's kind end-to-end ([`tests/e2e/run-pods-e2e.sh`](tests/e2e/README.md#the-kind-end-to-end-of-run-pods-d15b), the job `run-pods-e2e`) shows: that a kubelet starts the pod, that the quota counts it, that the network policy is enforced, that the coder reads the mounted template and runs a command in the pod, that the pod sees only its own run, and that a deleted service leaves nothing. It has run green in CI (job `run-pods-e2e` of `operator-image.yml`, run 40435825771 at `0b5a67f` on 2026-10-27, and job 140423711689 of run 45973874969 at `36ca2e0` on 2026-11-27, *verified* in the jobs' logs).
+`run-pods-admission.sh` was run against a real API server (a bare kube-apiserver v1.35.8, no controller) with the objects this chart and the operator make, and against the coder chart's own policy with the same table. What a bare server cannot show is what D15b's kind end-to-end ([`tests/e2e/run-pods-e2e.sh`](tests/e2e/README.md), the job `run-pods-e2e`) shows: that a kubelet starts the pod, that the quota counts it, that the network policy is enforced, that the coder reads the mounted template and runs a command in the pod, that the pod sees only its own run, and that a deleted service leaves nothing. It has run green in CI (job `run-pods-e2e` of `operator-image.yml`, run 40435825771 at `0b5a67f` on 2026-10-27, and job 140423711689 of run 45973874969 at `36ca2e0` on 2026-11-27, *verified* in the jobs' logs).
 
 ## The sandboxed runtime (K14a)
 
@@ -380,7 +380,7 @@ flowchart LR
 | `api.metrics.port`, `.allowFrom`, `.serviceMonitor.enabled`, `.serviceMonitor.interval`, `.serviceMonitor.labels` | `9090`, `[]`, off, `30s`, `{}` | The API's `/metrics` and its `ServiceMonitor` (K4): [below](#metrics-and-servicemonitors). The chart writes `port` into the file (`metricsListen`) only while the port is exposed; it is not a key of `api.config` |
 | `api.config.oidc` | none | `issuer`, `audiences`, `rolesClaim` (required), `jwksUrl` (optional) |
 | `api.config.cors.allowedOrigins` | `[]` | Exact origins, `scheme://host[:port]`, lower case, no path, **no wildcard**, not the default port of the scheme (a browser leaves it out). Empty: no CORS. Refused here as the binary refuses it |
-| `api.config.defaults` | cnpg store (1 instance, 5Gi), `a2aBearer`, `allowFrom: []`, `allowedImageRegistries: []` | `aap_forms::Defaults` ([the crate](../../crates/forms/README.md#deployment-defaults-and-what-the-round-trip-does-with-them)); the rest of its keys (`coder`, `folder`, `security`, `offerLabel`) are as in [`bin/api/config.example.yaml`](../../bin/api/config.example.yaml). A map is merged with the default, a list replaces it; `store` holds exactly one of `cnpg` and `secretRef`, so to switch say `cnpg: null` beside the new one. **`defaults.namespace` is the chart's**: the namespace the operator watches, where the `Role` is. A different value is refused |
+| `api.config.defaults` | cnpg store (1 instance, 5Gi), `a2aBearer`, `allowFrom: []`, `allowedImageRegistries: []` | `aap_forms::Defaults` ([the crate](../../crates/forms/README.md)); the rest of its keys (`coder`, `folder`, `security`, `offerLabel`) are as in [`bin/api/config.example.yaml`](../../bin/api/config.example.yaml). A map is merged with the default, a list replaces it; `store` holds exactly one of `cnpg` and `secretRef`, so to switch say `cnpg: null` beside the new one. **`defaults.namespace` is the chart's**: the namespace the operator watches, where the `Role` is. A different value is refused |
 | `api.serviceAccount.create`, `.name`, `.annotations` | `true`, `<fullname>-api`, none | |
 | `api.terminationGracePeriodSeconds`, `api.preStopSleepSeconds` | `40`, `5` | [Below](#a-pod-that-leaves) |
 | `api.ingress.enabled`, `.className`, `.host`, `.path`, `.pathType`, `.annotations`, `.tls.enabled`, `.tls.secretName` | off, none, none, `/v1`, `Prefix`, none, `true`, none | The edge's route (below). `host` is required when it is on |
@@ -823,7 +823,7 @@ is private until made public, as the images were (above). *Unverified* until the
 ## The configuration file
 
 `operator run` reads **one YAML file** and no setting is an environment variable (ANR-962, AD-064; the schema and every key are
-in [`bin/operator/README.md`](../../bin/operator/README.md#run-the-configuration-file) and
+in [`bin/operator/README.md`](../../bin/operator/README.md) and
 [`config.example.yaml`](../../bin/operator/config.example.yaml)). The chart renders it into the ConfigMap `<fullname>`
 (`templates/config.yaml`) from the values of this file — `watchNamespaces`, `tuning`, `registry`, `defaultAgentImage`,
 `agent.runtimeClassName`, `cacheAllowedClaims`, `maxAccessTier`, `runPods`/`runPodClasses`, `toolProbe`, `retention`,
@@ -910,7 +910,7 @@ CI also runs kubeconform in strict mode over ten renders (the defaults, netcup, 
 
 * **The Platform API component has not run on a cluster where it was written.** It is rendered, linted, checked with kubeconform, and its file is read by the binary (`api --check`,
   here and in CI); the image is built by CI (not here: no container daemon runs where this was written). **D7b2 is the job that runs it**, `api-e2e`
-  ([`tests/e2e/README.md`](tests/e2e/README.md#the-kind-end-to-end-of-the-platform-api-d7b2)), and it passed (*verified 2026-10-16* by its first run, run 38896792093 at `ef0b86f`, and *2026-10-17* by run 38970194294 on `main` at `2ca4454`, job 117207892113, with the script as the review of 2026-10-16 left it, in the jobs' logs):
+  ([`tests/e2e/README.md`](tests/e2e/README.md)), and it passed (*verified 2026-10-16* by its first run, run 38896792093 at `ef0b86f`, and *2026-10-17* by run 38970194294 on `main` at `2ca4454`, job 117207892113, with the script as the review of 2026-10-16 left it, in the jobs' logs):
   the pod starts with a read-only root file system, the `Role` is enough under real RBAC (`/readyz` says so when it is not), the NetworkPolicy's egress reaches an issuer, and the whole chain works: a folder agent created through the
   API, `Ready` and listed, replaced and deleted. (The hardening of its logs and diagnostics that D13's review gave `chain-e2e.sh` was then ported to the script: *unverified* until CI has run it.) **Still not proven now that it has**: a real Keycloak (the issuer is the testkit's), the edge (TLS, a JWT check, rate limits), that `preStop.sleep` and the grace period do what is described under a rolling update (the pod has the hook; nothing measures it, and what 1.29 does without its
   gate is not tried), two replicas, and a coder or a tool server made through the API.
