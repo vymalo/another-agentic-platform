@@ -1,5 +1,21 @@
 # 5. Building block view
 
+Three binaries run the platform: the operator, the Platform API and `aapctl`. Each is a composition of library crates
+behind Rust traits (the ports), so an implementation is swapped at build time.
+
+```mermaid
+flowchart LR
+  cli["aapctl<br/>[Container: Rust CLI, bin/cli]<br/>Validates, renders and applies agents"]
+  api["Platform API<br/>[Container: Rust, axum, bin/api]<br/>Reads and writes the four kinds over /v1"]
+  op["Operator<br/>[Container: Rust, kube-rs, bin/operator]<br/>Reconciles agents, serves the registry"]
+  crds["CRDs<br/>[deploy/crds]<br/>AgentService, AgentConfig, ModelEndpoint, ToolProvider"]
+  k8s["Kubernetes API server<br/>[External]"]
+  cli -->|"HTTPS, bearer JWT"| api
+  api -->|"Server-side apply"| k8s
+  op -->|"Watches and applies"| k8s
+  crds -->|"Installed in"| k8s
+```
+
 ## Workspace
 
 One Cargo workspace (§59a, "Workspace layout"); crates are prefixed `aap-`. Built so far:
@@ -39,6 +55,8 @@ One Cargo workspace (§59a, "Workspace layout"); crates are prefixed `aap-`. Bui
 | [`deploy/operator/tests/e2e`](../../deploy/operator/tests/e2e/README.md) | The end-to-end scripts, each a job of `operator-image.yml` in kind: `coder-e2e.sh` (S9, the real coder; `coder.yaml` is `examples/coder.yaml` adapted to the real image, with a Postgres the job runs), `api-e2e.sh` (the deployed Platform API and `aapctl`), `chain-e2e.sh` (an agent made through the API and listed by a pinned orchestrator; the traces), `run-pods-e2e.sh` (run pods, the egress proxy and the git sandbox), `namespaces-e2e.sh` (two namespaces and an A2A image), `leader-e2e.sh` (two replicas and a `Lease`) and `k10-e2e.sh` (a catalogue tool called); and `gvisor-k3d.sh`, a run pod under gVisor's `runsc` in a local k3d cluster, run by its own workflow that gates nothing |
 | [`tools/adam-parity`](../../tools/adam-parity/regen.sh) | Regenerates the parity goldens from the adam-rs chart (by hand: needs helm and a clone of adam-rs) |
 | [`examples`](../../examples/coder.yaml) | `coder.yaml` and `chat.yaml` (a service and its config each), [`coder-me.yaml`](../../examples/coder-me.yaml) (the dashboard's `ModelEndpoint` and `ToolProvider` and a coder that references them), and [`invalid/`](../../examples/invalid), one object per CEL rule and per bound of the dashboard's fields, each refused by an API server |
+
+## How the blocks are checked
 
 ```sh
 cargo fmt --all --check

@@ -1,5 +1,8 @@
 # 1. Introduction and goals
 
+another-agentic-platform runs durable, versioned, independently addressable AI agent services on disposable compute,
+on Kubernetes.
+
 An agent is a stable logical service — not a Pod, a model, a workspace or a
 process. It has a stable identity, immutable revisions selected through
 release channels, explicitly enabled protocol surfaces (A2A, MCP, Responses),
@@ -18,7 +21,7 @@ flowchart TB
     Workflow[WorkflowProvider] --> Run
 ```
 
-## 2. Goals
+## Goals
 
 The primary goals of `another-agentic-platform` are:
 
@@ -40,7 +43,7 @@ The primary goals of `another-agentic-platform` are:
 
 ---
 
-## 3. Non-Goals
+## Non-goals
 
 `another-agentic-platform` is not intended to:
 
