@@ -1,6 +1,6 @@
 # aap-objects-kubernetes
 
-`AgentObjects` on the **Kubernetes API server** ([§60a](../../docs/architecture/10-control-plane-and-crds.md#the-platform-api-ad-025-ad-027),
+`AgentObjects` on the **Kubernetes API server** (§60a,
 slice D5, AD-020, AD-025, AD-030, AD-031): the store behind the admin dashboard's Platform API. It reads and writes the four kinds
 the dashboard owns, `AgentService`, `AgentConfig`, `ModelEndpoint` and `ToolProvider`, by **server-side apply**, and reads the
 `ExternalSecret`s that offer Secret keys. The contract it keeps is [the port's](../ports/README.md#the-contract-of-agentobjects);

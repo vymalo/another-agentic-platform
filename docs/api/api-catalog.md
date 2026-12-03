@@ -1,6 +1,6 @@
 # API catalogue
 
-The Platform API serves a public API catalogue at `/.well-known/api-catalog`, as [RFC 9727](https://www.rfc-editor.org/rfc/rfc9727.html) defines it. A client finds the API, its OpenAPI document, its documentation and its health endpoint from the origin alone. The decision record is [AD-085](../architecture/11-decisions.md).
+The Platform API serves a public API catalogue at `/.well-known/api-catalog`, as [RFC 9727](https://www.rfc-editor.org/rfc/rfc9727.html) defines it. A client finds the API, its OpenAPI document, its documentation and its health endpoint from the origin alone. The decision record is AD-085.
 
 ## 🌐 The endpoint
 

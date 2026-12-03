@@ -3,13 +3,13 @@
 - **URI:** `https://agents.vymalo.com/a2a/extensions/release-channels/v1`
 - **Status:** draft (2026-09-28)
 - **Build status:** nothing built in the platform: the contract is written, and nothing in this repository serves it (see *Implemented by*)
-- **Implemented by:** nothing in another-agentic-platform yet (*verified 2026-11-26*: no platform code serves it; AD-023 kept it out of v0 and [§10a](../architecture/02-domain-model.md#10a-release-channels-and-rolling-upgrades-the-plan) (AD-059) is the plan). Today only the consumer, another-agentic-system, reads it (proven against a WireMock agent), and adam agents advertise it themselves
+- **Implemented by:** nothing in another-agentic-platform yet (*verified 2026-11-26*: no platform code serves it; AD-023 kept it out of v0 and §10a (AD-059) is the plan). Today only the consumer, another-agentic-system, reads it (proven against a WireMock agent), and adam agents advertise it themselves
 - **Consumed by:** any A2A client that wants to select a release — first consumer: another-agentic-system (release dropdown)
 
 ## Purpose
 
 Let an A2A client discover an agent's release channels and revisions
-([architecture §10](../architecture/02-domain-model.md)) and invoke a specific one, **using
+(architecture §10) and invoke a specific one, **using
 only the A2A agent card and message metadata** — no platform-specific API, no
 Kubernetes access, no client-side state.
 
@@ -19,7 +19,7 @@ default channel.
 ## Discovery: the agent card
 
 The control plane serves `/.well-known/agent-card.json` (discovery never wakes
-runtime compute — [architecture §13](../architecture/03-interfaces.md)) and declares the extension in
+runtime compute — architecture §13) and declares the extension in
 `capabilities.extensions`:
 
 ```json
@@ -53,7 +53,7 @@ runtime compute — [architecture §13](../architecture/03-interfaces.md)) and d
 
 - `channels` maps channel name → revision name. Always contains `defaultChannel`.
 - `revisions` lists invocable revisions, newest first, bounded by the
-  retention policy ([architecture §66](../architecture/09-operations.md)). Each channel's target is always listed.
+  retention policy (architecture §66). Each channel's target is always listed.
 
 ## Invocation: selecting a release
 
@@ -108,7 +108,7 @@ Rules:
    `{ "requested": "staging", "revision": "coder-r51" }`, so the client can
    record which revision actually ran without keeping any platform state.
 4. **Authorization applies per revision.** Selecting a revision is subject to
-   the same policy as invoking the service ([architecture §52, §68](../architecture/08-security.md)); a policy may
+   the same policy as invoking the service (architecture §52, §68); a policy may
    restrict non-default channels to some callers.
 
 ## Client flow

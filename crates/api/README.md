@@ -2,11 +2,11 @@
 
 The CRD types of the v0 operator, and nothing else: `AgentService` and `AgentConfig`, group
 `agents.vymalo.com`, version `v1alpha1`, namespaced. The specification is
-[§59a](../../docs/architecture/10-control-plane-and-crds.md#59a-operator-v0-adam-rs-agents)
+§59a
 ("The v0 CRDs", "Validation"); this crate follows it field for field, in camelCase.
 
 For the admin dashboard it also has the two kinds of
-[§60a](../../docs/architecture/10-control-plane-and-crds.md#what-the-custom-resources-gain), slice D1: `ModelEndpoint`
+§60a, slice D1: `ModelEndpoint`
 and `ToolProvider` (a v0 subset: one remote MCP server), the fields that reference them, `access.audience`, and an
 optional `environment.image`. All additive to `v1alpha1`: an object written before D1 is valid and means what it meant,
 with one exception: `tools.mcpServers` now holds at most 32 servers (see *Bounds*; **confirmed by the owner on 2026-10-15**, existing
@@ -213,7 +213,7 @@ the `githubMcp` port beyond its 1 to 65535 range (the range is also in the schem
 
 ## Permissions (slice D4)
 
-[§60a](../../docs/architecture/10-control-plane-and-crds.md#the-platform-api-ad-025-ad-027) says that the permission of each route is
+§60a says that the permission of each route is
 "a compile-time constant of `aap-api`, so no configuration lists roles". `aap_api::permission` holds them. A permission is a
 Keycloak client role of the client `another-agentic`; the roles claim of a token holds the permissions a person has, composites
 expanded (AD-032). **The Platform API checks one of these strings and never a role name.**

@@ -1,6 +1,6 @@
 # aap-store-secret
 
-`StoreProvisioner` for a **referenced Secret** ([§59a](../../docs/architecture/10-control-plane-and-crds.md#secrets-and-databases),
+`StoreProvisioner` for a **referenced Secret** (§59a,
 AD-020, AD-024): the store of a service whose `spec.store.postgres.secretRef` names a Secret key that someone else
 owns. Nothing is made. `ensure` checks that the reference is well formed (`StoreSpec::check`) and reports it:
 

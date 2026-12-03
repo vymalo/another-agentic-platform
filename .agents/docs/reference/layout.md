@@ -4,7 +4,7 @@ The page for people is [`docs/reference/layout.md`](../../../docs/reference/layo
 
 ## Status
 
-**Status:** design, plus the v0 operator (§59a, slices S1 to S9), the admin dashboard (§60a, slices D1 to D15d) and the kagent-grade minimum's slices (§59c, K0 to K11b and K14a) — the slice-by-slice status log, with its evidence, is [`.agents/docs/status.md`](../status.md). The first operator is specified in §59a; each slice that lands code updates that log, the layout table below and the root `README.md`.
+**Status:** design, plus the v0 operator (§59a, slices S1 to S9), the admin dashboard (§60a, slices D1 to D15d) and the kagent-grade minimum's slices (§59c, K0 to K11b and K14a) — the slice-by-slice status log, with its evidence, is `.agents/docs/status.md`. The first operator is specified in §59a; each slice that lands code updates that log, the layout table below and the root `README.md`.
 
 ## Areas
 

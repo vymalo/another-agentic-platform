@@ -1,9 +1,9 @@
 # aap-ports
 
-The provider seams of the v0 operator ([§59a](../../docs/architecture/10-control-plane-and-crds.md#59a-operator-v0-adam-rs-agents),
-[§22](../../docs/architecture/05-runtime.md#22-runtimeprovider), AD-020): three traits and the neutral
+The provider seams of the v0 operator (§59a,
+§22, AD-020): three traits and the neutral
 types that cross them; and the two seams of the admin dashboard's Platform API
-([§60a](../../docs/architecture/10-control-plane-and-crds.md#the-platform-api-ad-025-ad-027), slice D4): `AgentObjects` and
+(§60a, slice D4): `AgentObjects` and
 `Authenticator`, and, since AD-065, `ClientAuthenticator` for a workload certificate (mode 2, URI SAN), and, since ANR-1482 / AD-077, `WorkloadIdentity` for mode 1 (DNS SAN, the port that no mode signature can leak); and, for several replicas of the operator (K7a), `LeaderElection`.
 
 | Trait | Does | Implemented by (later slices) |
@@ -134,7 +134,7 @@ instead of depending on that repository.
 
 ## `AgentObjects` and `Authenticator` (D4)
 
-[§60a](../../docs/architecture/10-control-plane-and-crds.md#the-platform-api-ad-025-ad-027): the Platform API is generic over these two
+§60a: the Platform API is generic over these two
 traits and a router; the Kubernetes implementation ([`objects-kubernetes`](../objects-kubernetes/README.md), D5) and the OIDC one
 ([`auth-oidc`](../auth-oidc/README.md), D6) are other crates. **The contract below is what `agent_objects_conformance!` and `authenticator_conformance!` hold them to.**
 

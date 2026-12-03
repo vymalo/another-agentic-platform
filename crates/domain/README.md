@@ -1,6 +1,6 @@
 # aap-domain
 
-The pure core of the v0 operator ([§59a](../../docs/architecture/10-control-plane-and-crds.md#59a-operator-v0-adam-rs-agents)):
+The pure core of the v0 operator (§59a):
 
 * **`validate(&AgentService, &AgentConfig, &Externals) -> Result<(), Vec<ConfigIssue>>`** (and `validate_config(&AgentConfig)`, the config's rules alone): the rules §59a leaves to
   the reconciler (the ones `aap-api` could not put in CEL, and the cross-object ones), and the same rules applied to the
@@ -8,7 +8,7 @@ The pure core of the v0 operator ([§59a](../../docs/architecture/10-control-pla
 * **`resolve(&AgentService, &AgentConfig, &Externals, OwnerHandle) -> Result<ResolvedAgent, Vec<ConfigIssue>>`**: the
   `RuntimeSpec` of the agent, the `StoreSpec` of its ledger and the sha256 **digest** the pods are
   stamped with. The referenced objects and the operator's default image come in `Externals` and are read into the
-  config before anything else (slice D2 of the admin dashboard, AD-029, [§60a](../../docs/architecture/10-control-plane-and-crds.md#what-the-custom-resources-gain)).
+  config before anything else (slice D2 of the admin dashboard, AD-029, §60a).
 * **The env contract** of `adam-coder` and `adam-agent`: every variable name, default and rule of
   §59a's table is in this crate and only here ([`src/contract.rs`](src/contract.rs),
   [`src/resolve.rs`](src/resolve.rs)).

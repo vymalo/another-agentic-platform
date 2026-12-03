@@ -1,6 +1,6 @@
 # aap-forms
 
-The admin dashboard's forms ([§60a](../../docs/architecture/10-control-plane-and-crds.md#the-platform-api-ad-025-ad-027), slice D4):
+The admin dashboard's forms (§60a, slice D4):
 the **agent** (a coder, a folder agent or an image that serves A2A itself, K11b), the **model endpoint** and the **tool server**, to and from the custom resources of
 [`aap-api`](../api/README.md), with the deployment's defaults filled in; the validation that names every error by its form
 field; and the YAML export.
@@ -109,7 +109,7 @@ a name that starts with `..`. A Secret that lists its keys takes only those. The
 
 ## Deployment defaults, and what the round trip does with them
 
-[§60a](../../docs/architecture/10-control-plane-and-crds.md#deployment-defaults): the forms show what matters to an administrator; the rest comes
+§60a: the forms show what matters to an administrator; the rest comes
 from the API's configuration file. `Defaults` is that file's section (`deny_unknown_fields` on it and on the types of this crate, and the binary compares the rest of the file with what `Defaults` writes back,
 because the CRD types below it deny nothing: a typo stops the API at start, and
 `Defaults::check()` makes a sample agent of each kind from the defaults and asks `aap-domain::validate`, so a store with no instances or a

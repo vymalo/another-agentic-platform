@@ -1,7 +1,7 @@
 # aap-trace-otlp
 
 The OTLP/HTTP **JSON** exporter of the traces of the operator and the Platform API (slice K5,
-[§48a](../../docs/architecture/09-operations.md)): an implementation of the `SpanExporter` seam of
+§48a): an implementation of the `SpanExporter` seam of
 [`aap-trace`](../trace/README.md) on the workspace's reqwest 0.12 (rustls with ring, one feature, nothing else turned on).
 
 ## Settings

@@ -3,7 +3,7 @@
 The CustomResourceDefinitions of the operator, `agentservices.agents.vymalo.com` and `agentconfigs.agents.vymalo.com` and, for
 the admin dashboard (§60a), `modelendpoints.agents.vymalo.com` and `toolproviders.agents.vymalo.com` (`v1alpha1`), as a chart of
 their own. A separate chart because the CRDs are installed by their own Argo CD Application in the
-infrastructure project, and upgraded apart from the operator ([§59a](../../docs/architecture/10-control-plane-and-crds.md#the-operator-chart), §93).
+infrastructure project, and upgraded apart from the operator (§59a, §93).
 
 ```sh
 helm template aap-operator-crds deploy/operator-crds | kubectl apply --server-side -f -
@@ -16,7 +16,7 @@ of the manifest in an annotation.
 
 Each release `vX.Y.Z` publishes this chart, at the same version as the operator's, to
 `oci://ghcr.io/vymalo/another-agentic-platform/charts/aap-operator-crds`, signed with cosign (keyless) and attested
-([AD-070](../../docs/architecture/11-decisions.md#ad-070--releases-release-please-cuts-vxyz-the-tested-sha-7-images-are-copied-by-digest-and-the-charts-are-published-with-the-releases-pins),
+(AD-070,
 the operator chart's README, *Releases*). The `version` and `appVersion` of `Chart.yaml` are release-please's; the markers are comments, so what the
 chart renders does not change, and the files the other repositories read from this directory are unchanged.
 

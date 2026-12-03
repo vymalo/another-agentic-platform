@@ -114,6 +114,6 @@ The platform adds no metric for this: there is no counter of log lines, because 
 
 ## Why not an exporter in the binaries
 
-Recorded as [AD-079](../../architecture/11-decisions.md#ad-079--logs-are-read-by-a-collector-not-exported-by-the-platform), for the owner to confirm. In short: the binaries already write what an operator reads, the collector is the component that speaks the wire format, and a hand-rolled OTLP logs encoder would be a second protocol to own beside the traces' (K5). The meter's logs are the one exception, and it is a usage record with a contract of its own (AD-069).
+Recorded as AD-079, for the owner to confirm. In short: the binaries already write what an operator reads, the collector is the component that speaks the wire format, and a hand-rolled OTLP logs encoder would be a second protocol to own beside the traces' (K5). The meter's logs are the one exception, and it is a usage record with a contract of its own (AD-069).
 
 *What this page was checked against, the code paths behind each claim, and the gates are recorded in [the agent page](../../../.agents/docs/guides/operate/logs.md).*

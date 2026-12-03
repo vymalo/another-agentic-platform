@@ -1,6 +1,6 @@
 # aap-operator (the chart)
 
-The Helm chart of the operator of [§59a](../../docs/architecture/10-control-plane-and-crds.md#the-operator-chart): **one or more replicas** (a leader election when more than one)
+The Helm chart of the operator of §59a: **one or more replicas** (a leader election when more than one)
 of the `operator` binary ([`bin/operator`](../../bin/operator/README.md)), which reconciles `AgentService` and `AgentConfig` in
 **every namespace of `watchNamespaces`** (the first is the primary) and serves the agent registry. The CRDs are another chart, [`deploy/operator-crds`](../operator-crds/README.md)
 (§93: a separate Argo CD app); the agents are custom resources of their own, in adam-rs's chart `deploy/coder-agent` and the
@@ -170,7 +170,7 @@ With `runPods.enabled` the table gains these rows, and no other (`tests/render-c
 
 ## Run pods
 
-A coder can run the commands of a run in **pods of their own** instead of in its own container (adam-rs [#131](https://github.com/vymalo/another-adam-rs/pull/131)): it makes a pod from a template, runs `exec` in it, and deletes it. That needs, besides the coder, a template, an account that may make pods, a quota, a network policy that is **deny by default** with an **egress proxy** as the one way out (D15c, adam-rs's ADR 0042), and a guard that stops the account making any other pod. adam-rs's coder chart renders them; with `runPods.enabled` this chart and the operator do, for an `AgentConfig` that sets `coder.runPods.sizeClass`, and for no other (slices D15a and D15c, [§60a](../../docs/architecture/10-control-plane-and-crds.md), the *D15a built* and *D15c built* notes). Since D15d they also run **the coder's own git in a sidecar that holds no secret** ([below](#the-git-sandbox-of-the-coders-pod)): a repository's configuration can make git run a program, and that program must not be able to read the coder's token, key and model key.
+A coder can run the commands of a run in **pods of their own** instead of in its own container (adam-rs [#131](https://github.com/vymalo/another-adam-rs/pull/131)): it makes a pod from a template, runs `exec` in it, and deletes it. That needs, besides the coder, a template, an account that may make pods, a quota, a network policy that is **deny by default** with an **egress proxy** as the one way out (D15c, adam-rs's ADR 0042), and a guard that stops the account making any other pod. adam-rs's coder chart renders them; with `runPods.enabled` this chart and the operator do, for an `AgentConfig` that sets `coder.runPods.sizeClass`, and for no other (slices D15a and D15c, §60a, the *D15a built* and *D15c built* notes). Since D15d they also run **the coder's own git in a sidecar that holds no secret** ([below](#the-git-sandbox-of-the-coders-pod)): a repository's configuration can make git run a program, and that program must not be able to read the coder's token, key and model key.
 
 ```mermaid
 sequenceDiagram
@@ -336,7 +336,7 @@ agent token rule of §59a).
 
 ## The Platform API
 
-The dashboard's REST API ([§60a](../../docs/architecture/10-control-plane-and-crds.md#the-platform-api-ad-025-ad-027), slice D7b1;
+The dashboard's REST API (§60a, slice D7b1;
 the binary is [`bin/api`](../../bin/api/README.md), the router [`aap-platform-api`](../../crates/platform-api/README.md)). **Off by default**
 (`api.enabled: false`): with it off nothing of the component is rendered and none of its values is checked, and the three golden renders
 ([Tests](#tests)) are byte for byte what they were before it existed. It is a Deployment of its own, not a part of the operator, for the reasons of §60a:
@@ -570,7 +570,7 @@ kubeconform against the vendored schemas (`tests/schemas/grafana.integreatly.org
 
 K5 (2026-11-15). The operator (`otel.*`) and the Platform API (`api.otel.*`) can send **traces** as OTLP/HTTP JSON to a collector. Two blocks of the same shape, **off by default and then not a trace**: the five goldens that existed are
 byte for byte what they were (no variable, volume, mount, `POD_NAMESPACE` or rule on a collector port). What a span is, what it may and may not hold, and how a collector that is down
-costs nothing: [§48a](../../docs/architecture/09-operations.md), [`aap-trace`](../../crates/trace/README.md), [`aap-trace-otlp`](../../crates/trace-otlp/README.md).
+costs nothing: §48a, [`aap-trace`](../../crates/trace/README.md), [`aap-trace-otlp`](../../crates/trace-otlp/README.md).
 
 | Value (`otel.`, and `api.otel.` for the API) | Default | What |
 |---|---|---|
@@ -620,11 +620,11 @@ list is empty (`templates/NOTES.txt`).
 
 ### The workload listener (ANR-1011)
 
-`api.workload` is a second listener of the API, **mutual TLS**, for a service that calls it with a client certificate and not a token (the orchestrator; [AD-068](../../docs/architecture/11-decisions.md)).
+`api.workload` is a second listener of the API, **mutual TLS**, for a service that calls it with a client certificate and not a token (the orchestrator; AD-068).
 **Off by default, and then not a trace of it in any render** (the goldens are what they were). It serves **only** `/v1/owners/{owner}/agents...` (`platform:agents.own` or `platform:agents.read.owner`): every other path is a `404`.
 The person's listener (`api.port`) reads a bearer token and never a certificate; this one reads a certificate and never a token; neither falls back to the other.
 
-The **workload identity** ([AD-077](../../docs/architecture/11-decisions.md), ANR-1482) is read through a
+The **workload identity** (AD-077, ANR-1482) is read through a
 port: each mode reads a different SAN, and **mode 1's DNS SAN, `<serviceaccount>.<namespace>.svc`,
 names the workload by a name Kubernetes already owns**, never the CN. Three modes:
 
@@ -636,7 +636,7 @@ names the workload by a name Kubernetes already owns**, never the CN. Three mode
 
 The `trustDomain` is a deployment value (AD-077 decision 4) — required for `uriSan` (the SPIFFE id
 carries it), empty for `dnsSan`. The chart makes no OpenBao object; mode 1's PKI role is documented
-at [§40](../../docs/architecture/08-security.md#40-workload-identity-openbao-spiffe-and-spire).
+at §40.
 
 ```yaml
 api:
@@ -793,7 +793,7 @@ Until it answers 200, a cluster that pulls it anonymously gets `ImagePullBackOff
 
 ## Releases
 
-Production deploys a **release**, never a `sha-<7>` of `main` ([AD-070](../../docs/architecture/11-decisions.md#ad-070--releases-release-please-cuts-vxyz-the-tested-sha-7-images-are-copied-by-digest-and-the-charts-are-published-with-the-releases-pins), [§59a *Releases*](../../docs/architecture/10-control-plane-and-crds.md#releases-ad-070)).
+Production deploys a **release**, never a `sha-<7>` of `main` (AD-070, §59a *Releases*).
 [`release-please.yml`](../../.github/workflows/release-please.yml) keeps a release pull request open on `main`; merging it tags `vX.Y.Z`, and
 [`release.yml`](../../.github/workflows/release.yml) then publishes, without building the images or the charts (the command line is built, AD-071):
 
@@ -804,7 +804,7 @@ Production deploys a **release**, never a `sha-<7>` of `main` ([AD-070](../../do
   git tracks), and the CRDs chart at `.../charts/aap-operator-crds`, both signed;
 - the command line `aapctl`, built here for linux x86_64/aarch64 (static, musl) and darwin x86_64/arm64: the four tarballs and a `SHA256SUMS` on the
   release, each with a cosign `.bundle` and a provenance attestation, and a Homebrew formula proposed in `vymalo/homebrew-tap`
-  ([install](../../docs/guides/install-aapctl.md), [AD-071](../../docs/architecture/11-decisions.md#ad-071--a-release-also-publishes-aapctl-four-signed-binaries-and-the-formula-in-the-tap)).
+  ([install](../../docs/guides/install-aapctl.md), AD-071).
 
 ```sh
 helm install aap-operator-crds oci://ghcr.io/vymalo/another-agentic-platform/charts/aap-operator-crds --version X.Y.Z
@@ -839,7 +839,7 @@ not have, or a value it refuses, fails there.
 
 ## The default agent image
 
-An `AgentConfig` that names no `environment.image` runs the operator's default, the coder image (AD-029, [§60a](../../docs/architecture/10-control-plane-and-crds.md#deployment-defaults),
+An `AgentConfig` that names no `environment.image` runs the operator's default, the coder image (AD-029, §60a,
 *Deployment defaults*). The chart sets it with `defaultAgentImage`, which becomes `defaults.agentImage`. It is **a pin of its own**:
 `bump-tag.sh` moves the operator's `image.tag` and nothing else (`tests/bump-tag-test.sh` holds that, with a `defaultAgentImage` line next to
 it), because the operator's image and the coder's are two images with two release trains (this repository's and adam-rs's). §60a says "a
@@ -906,7 +906,7 @@ CI also runs kubeconform in strict mode over ten renders (the defaults, netcup, 
 
 ## What is not proven
 
-* **Run pods, the egress proxy and the git sandbox have run on a kubelet.** The chart renders, lints, passes kubeconform (strict, Kubernetes 1.37.0 schemas since AD-067; 1.31 before), the policy was run against a **bare kube-apiserver v1.35.8** with `tests/run-pods-admission.sh` (44 refusals in the shape the end-to-end installs, node types named and no runtime class, each answering with its rule's message), and the job `run-pods-e2e` has run green in CI (D15b: run 40435825771 at `0b5a67f`; D15c: run 40484065490, job 122121514621, *verified 2026-10-27* with `gh run view`, step 7, the network checks, passing after a fix to step 5's mount expectation): a real kubelet started the run pod, the quota counted it, the `exec` worked with this Role on 1.35, and step 7, which asserts that the proxy starts from the pin, that kindnet refuses a run pod a private address, a public one, the API server and another pod, and that `curl` and `npm` go through the proxy, passed. **D15d** (the git sandbox: [§60a, *D15d built*](../../docs/architecture/10-control-plane-and-crds.md)) changed the coder's pod, the script (step 4b and a few lines in steps 2, 8, 9 and 11) and the pin (`sha-581aeed`), and the job has run green with its checks (run 40520862547, job `run-pods-e2e` 122249371008, at `b8290bf`, *verified 2026-10-27* in its log), which showed that a kubelet starts the sidecar from the pinned image and the coder container after it, that the sidecar holds no token, key, Secret or secret variable and sees none of the coder's processes, that a commit through the socket works, that a filter and an fsmonitor run in the sandbox and read none of the five secrets (the control reads all five), that the coder's own git for a run (a worktree) goes through it, and that nothing about run C's mirror and worktree broke with git in another container. Also unproven: a Kubernetes older than 1.35 (`params` in a match condition), Pod Security admission, git, cargo, pip and go through the proxy, a filter in the sandbox that reads the whole work volume (it can), and an agent whose image has no `adam-egress` or no `adam-git-sandbox` (`defaultAgentImage` has both since `sha-b5d1c7e`).
+* **Run pods, the egress proxy and the git sandbox have run on a kubelet.** The chart renders, lints, passes kubeconform (strict, Kubernetes 1.37.0 schemas since AD-067; 1.31 before), the policy was run against a **bare kube-apiserver v1.35.8** with `tests/run-pods-admission.sh` (44 refusals in the shape the end-to-end installs, node types named and no runtime class, each answering with its rule's message), and the job `run-pods-e2e` has run green in CI (D15b: run 40435825771 at `0b5a67f`; D15c: run 40484065490, job 122121514621, *verified 2026-10-27* with `gh run view`, step 7, the network checks, passing after a fix to step 5's mount expectation): a real kubelet started the run pod, the quota counted it, the `exec` worked with this Role on 1.35, and step 7, which asserts that the proxy starts from the pin, that kindnet refuses a run pod a private address, a public one, the API server and another pod, and that `curl` and `npm` go through the proxy, passed. **D15d** (the git sandbox: §60a, *D15d built*) changed the coder's pod, the script (step 4b and a few lines in steps 2, 8, 9 and 11) and the pin (`sha-581aeed`), and the job has run green with its checks (run 40520862547, job `run-pods-e2e` 122249371008, at `b8290bf`, *verified 2026-10-27* in its log), which showed that a kubelet starts the sidecar from the pinned image and the coder container after it, that the sidecar holds no token, key, Secret or secret variable and sees none of the coder's processes, that a commit through the socket works, that a filter and an fsmonitor run in the sandbox and read none of the five secrets (the control reads all five), that the coder's own git for a run (a worktree) goes through it, and that nothing about run C's mirror and worktree broke with git in another container. Also unproven: a Kubernetes older than 1.35 (`params` in a match condition), Pod Security admission, git, cargo, pip and go through the proxy, a filter in the sandbox that reads the whole work volume (it can), and an agent whose image has no `adam-egress` or no `adam-git-sandbox` (`defaultAgentImage` has both since `sha-b5d1c7e`).
 
 * **The Platform API component has not run on a cluster where it was written.** It is rendered, linted, checked with kubeconform, and its file is read by the binary (`api --check`,
   here and in CI); the image is built by CI (not here: no container daemon runs where this was written). **D7b2 is the job that runs it**, `api-e2e`
