@@ -41,8 +41,35 @@ const sidebar = [
     items: [
       { text: "Guides", link: "/guides/" },
       ...pages("guides", ["install-aapctl.md"]),
-      { text: "Deploy", items: pages("guides/deploy", ["install.md", "platform-api.md", "run-pods.md", "metering.md"]) },
-      { text: "Operate", items: pages("guides/operate", ["not-ready.md", "upgrade.md", "replicas.md", "metrics.md", "dashboards.md", "traces.md", "logs.md"]) },
+      // A page split under the 2,400-word limit is followed by its parts (the folder named after it).
+      {
+        text: "Deploy",
+        items: pages("guides/deploy", [
+          "install.md",
+          "platform-api.md",
+          "platform-api/the-workload-listener-and-its-certificates.md",
+          "run-pods.md",
+          "run-pods/putting-it-together.md",
+          "run-pods/check-a-cluster.md",
+          "metering.md",
+        ]),
+      },
+      {
+        text: "Operate",
+        items: pages("guides/operate", [
+          "not-ready.md",
+          "not-ready/read-the-events.md",
+          "upgrade.md",
+          "replicas.md",
+          "replicas/what-the-chart-refuses.md",
+          "metrics.md",
+          "metrics/the-values.md",
+          "dashboards.md",
+          "traces.md",
+          "traces/is-it-working.md",
+          "logs.md",
+        ]),
+      },
     ],
   },
   {
@@ -74,8 +101,23 @@ const sidebar = [
           ...pages("reference/crds", ["AgentService.md", "AgentConfig.md", "ModelEndpoint.md", "ToolProvider.md"]),
         ],
       },
-      { text: "CLI", items: [{ text: "aapctl", link: "/reference/cli" }] },
-      { text: "Extensions", items: [{ text: "Extensions", link: "/extensions/" }, ...pages("extensions", ["release-channels-v1.md", "agent-registry-v1.md", "activity-v1.md"])] },
+      {
+        text: "CLI",
+        items: [
+          { text: "aapctl", link: "/reference/cli" },
+          // The parts of bin/cli/README.md (bin/cli/docs/), each included by its page under reference/cli/.
+          { text: "aapctl over the Platform API", link: "/reference/cli/platform-api" },
+          { text: "aapctl login in the browser", link: "/reference/cli/browser-login" },
+          { text: "aapctl login, continued", link: "/reference/cli/browser-login-2" },
+        ],
+      },
+      {
+        text: "Extensions",
+        items: [
+          { text: "Extensions", link: "/extensions/" },
+          ...pages("extensions", ["release-channels-v1.md", "agent-registry-v1.md", "agent-registry-v1/audience.md", "activity-v1.md"]),
+        ],
+      },
     ],
   },
   {
