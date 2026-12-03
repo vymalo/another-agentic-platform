@@ -3,7 +3,7 @@
 A Kubernetes-native platform for running **durable, versioned, independently
 addressable AI agent services on disposable compute**.
 
-The documentation site: <https://vymalo.github.io/another-agentic-platform/>.
+The documentation site: <https://vymalo.github.io/another-agentic-platform/> (built from `docs/`, see `docs/.vitepress/STRUCTURE.md`).
 
 ## Install
 
@@ -15,7 +15,21 @@ brew install --formula vymalo/tap/aapctl
 aapctl --version
 ```
 
-[Install `aapctl`](docs/guides/install-aapctl.md) has the whole recipe, what a re-run signs with, and what is not provided. It also shows how to check a release tarball against `SHA256SUMS` and verify who built it.
+Or take the tarball of the platform from [the releases](https://github.com/vymalo/another-agentic-platform/releases), check it
+against `SHA256SUMS`, and verify who built it:
+
+```sh
+base=https://github.com/vymalo/another-agentic-platform/releases/download/v0.2.0
+asset=aapctl_0.2.0_linux_x86_64.tar.gz
+curl -fsSLO "$base/$asset" -O "$base/$asset.bundle" -O "$base/SHA256SUMS"
+cosign verify-blob "$asset" \
+  --bundle "$asset.bundle" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/vymalo/another-agentic-platform/\.github/workflows/release\.yml@refs/tags/v'
+gh attestation verify "$asset" -R vymalo/another-agentic-platform
+```
+
+[Install `aapctl`](docs/guides/install-aapctl.md) has the whole recipe, what a re-run signs with, and what is not provided.
 
 ## Use it
 
