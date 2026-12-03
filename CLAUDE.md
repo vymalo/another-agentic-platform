@@ -17,10 +17,11 @@ gates, the risk tiers and the documentation rules. Install or update the skills 
 
 Rules of this repository that override the skills:
 
-- Decisions are `AD-NNN` entries in `docs/architecture/11-decisions.md`, written with `edit-architecture`, not MADR files (overrides `aa-madr`).
-- The architecture is `docs/architecture/` with fixed `§N` numbers, never renumbered (overrides `aa-arc42`'s file names and sections).
+- Decisions are `AD-NNN` entries, written with `edit-architecture`, not MADR files (overrides `aa-madr`). They and the long form of the architecture (fixed `§N` numbers, never renumbered) are kept in the private context repository, `adr/another-agentic-platform/` and `projects/another-agentic-platform/architecture/`.
+- `docs/architecture/` is a small public arc42 (`aa-arc42`); section 9 lists the decision titles. `10-control-plane-and-crds.md` keeps its name: `crates/api/tests/permission.rs` reads it.
+- No Markdown page is over 2,400 words (`tools/docs-check/guardrails.sh`).
 
-## Rules for editing the architecture
+## Rules for editing the architecture (the long form)
 
 Full text: [architecture-rules.md](.agents/docs/reference/architecture-rules.md). Skill: `edit-architecture`.
 
