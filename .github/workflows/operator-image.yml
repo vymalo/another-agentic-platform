@@ -340,6 +340,34 @@ jobs:
           node --test tools/release/release.test.mjs
       # ANR-1326: release-please.yml refuses a release branch whose top commit is not release-please's before it adds the lock commit.
       # This proves the guard accepts the two identities release-please uses and refuses a person's commit.
+      # mise.toml is the local toolchain (`mise install`). Each version it names must be the one the workflows install, so a pin
+      # moves in both places in one change. cargo-deny is not compared: the `deny` job takes it from cargo-deny-action's v2 tag,
+      # which the repository does not pin (mise.toml says which version that tag installs).
+      - name: mise.toml pins the versions CI installs
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail=0
+          # same <mise.toml key> <the versions the workflows name, one per line>: the workflows agree, and mise.toml says the same.
+          same() {
+            local ci mine
+            ci=$(printf '%s\n' "$2" | grep . | sort -u || true)
+            mine=$(sed -nE "s/^\"?$1\"? = (\"([^\"]*)\"|\{ version = \"([^\"]*)\".*)\$/\2\3/p" mise.toml)
+            # shellcheck disable=SC2086 # one word per version, on purpose
+            if [ "$(printf '%s\n' "$ci" | grep -c .)" -ne 1 ] || [ "$mine" != "$ci" ]; then
+              echo "::error file=mise.toml::$1 is '${mine:-missing}'; the workflows name: $(printf '%s ' ${ci:-nothing})"
+              fail=1
+            else
+              echo "ok: $1 $mine"
+            fi
+          }
+          same rust "$(sed -nE 's/^ *RUST_TOOLCHAIN: *"?([0-9.]+)"?$/\1/p' .github/workflows/*.yml)"
+          same helm "$(sed -nE 's/^ *HELM_VERSION: *"?v([0-9.]+)"?$/\1/p' .github/workflows/*.yml)"
+          same kubeconform "$(sed -nE 's/^ *KUBECONFORM_VERSION: *"?v([0-9.]+)"?$/\1/p' .github/workflows/*.yml)"
+          same kind "$(grep -h -A4 'uses: helm/kind-action@' .github/workflows/*.yml | sed -nE 's/^ *version: *v([0-9.]+)$/\1/p')"
+          same kubectl "$(sed -nE 's/^ *(kubectl_version|KUBECTL_VERSION): *"?v([0-9.]+)"?$/\2/p' .github/workflows/*.yml)"
+          same node "$(sed -nE 's/^ *node-version: *"?([0-9]+)"?$/\1/p' .github/workflows/*.yml)"
+          exit "$fail"
       - name: the release branch guard accepts release-please and refuses a person
         run: sh tools/check-release-branch-author-test.sh
       # The scripted model of the run pods end-to-end (a Node script the coder's image runs in the cluster): its turns, its probe (valid shell, run for real), and its two
