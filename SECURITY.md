@@ -38,7 +38,7 @@ ordinary issue or pull request.
   [§93](docs/architecture/09-architecture-decisions.md).
 - What the status paragraph of [`CLAUDE.md`](CLAUDE.md) lists as unverified: for example a real Keycloak, and more than
   one replica.
-- The hardening work on the [product roadmap](https://github.com/vymalo/another-agentic-system/blob/main/ROADMAP.md):
+- The hardening work on the [roadmap](ROADMAP.md):
   the tickets labelled `security`.
 
 ## Supported versions

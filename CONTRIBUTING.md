@@ -1,10 +1,10 @@
 # Contributing to another-agentic-platform
 
 Thank you for helping. This repository is a Kubernetes-native platform for running **durable, versioned,
-independently addressable AI agent services on disposable compute**: the architecture (`docs/architecture/`), the
-v0 operator (`AgentService`, `AgentConfig`, a Rust workspace of `aap-*` crates), the Platform API, and their charts.
-It is one of four repositories. The product roadmap, with every open piece of work as a GitHub issue, is in
-[`ROADMAP.md` of another-agentic-system](https://github.com/vymalo/another-agentic-system/blob/main/ROADMAP.md).
+independently addressable AI agent services on disposable compute**. It holds the architecture (`docs/architecture/`),
+the v0 operator (`AgentService`, `AgentConfig`, a Rust workspace of `aap-*` crates), the Platform API, and their charts.
+It is one of four repositories. This repository's roadmap, with every open piece of work as a GitHub issue, is
+[`ROADMAP.md`](ROADMAP.md).
 The work that belongs here is
 [D15: run pods through the operator](https://github.com/vymalo/another-agentic-platform/issues/36) and
 [Move GitHub Actions off Node 20](https://github.com/vymalo/another-agentic-platform/issues/37).
