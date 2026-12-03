@@ -1,7 +1,7 @@
 # 3. Context and scope
 
 The platform runs agents on Kubernetes. People configure agents through the Platform API, from the dashboard or
-`aapctl`; the operator turns the custom resources into running agents and lists them in a registry that other systems
+`aapctl`. The operator turns the custom resources into running agents. It lists them in a registry that other systems
 read. Every element below is named in [the building block view](05-building-block-view.md).
 
 ```mermaid
@@ -41,7 +41,7 @@ flowchart LR
 
 - **another-agentic-system** — a protocol-agnostic orchestration layer (chat
   surface + stateless orchestrator). It consumes agents over A2A, MCP and
-  webhooks like any other system; when an agent comes from this platform, it
+  webhooks like any other system. When an agent comes from this platform, it
   offers release selection through the
   [release-channels extension](../extensions/release-channels-v1.md).
 - **vymalo/another-adam-rs** — the agent harness (AD-022): `adam-coder` and
