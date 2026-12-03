@@ -1776,16 +1776,17 @@ rp_pin() {
   [ -n "$pin_digest" ] && [ "$(grep -cF "$pin_digest" "$fixtures")" -eq 2 ] || return 1
   # The digest is in this file of deploy/ and .github/ (the script reads the pin from it, the model's manifest gets it from the script) and in four
   # others, and no more: the chart's `defaultAgentImage`, which is the same image since ANR-1200 (the default coder is the one this end-to-end
-  # proves), the coder of S9's end-to-end (a test holds it equal to that default), the README that documents both, and the sleep/wake end-to-end's
+  # proves), the coder of S9's end-to-end (a test holds it equal to that default), the README's Values section that documents both (docs/values.md
+  # since the README's long sections moved there), and the sleep/wake end-to-end's
   # coder (ANR-763, which must run the same image). The chart's golden renders carry it because they render that default, so they are left out of the count.
   found=$(grep -rlF "$pin_digest" "$chart/.." "$chart/../../.github" | grep -v '/tests/golden/')
   [ "$(printf '%s\n' "$found" | wc -l)" -eq 5 ] || return 1
-  for f in '/values\.yaml$' '/tests/e2e/run-pods\.yaml$' '/tests/e2e/sleep\.yaml$' '/tests/e2e/coder\.yaml$' '/README\.md$'; do
+  for f in '/values\.yaml$' '/tests/e2e/run-pods\.yaml$' '/tests/e2e/sleep\.yaml$' '/tests/e2e/coder\.yaml$' '/docs/values\.md$'; do
     printf '%s\n' "$found" | grep -Eq "$f" || return 1
   done
   grep -Eq "^defaultAgentImage: ghcr\.io/vymalo/another-adam-rs/coder:sha-[0-9a-f]{7}@$pin_digest\$" "$chart/values.yaml"
 }
-check "run pods e2e: the coder is pinned by tag and digest, on two lines of run-pods.yaml that are one pin, and its digest is in no file of deploy/ or .github/ but run-pods.yaml, the chart's defaultAgentImage, S9's coder, the sleep end-to-end's coder and the README" rp_pin
+check "run pods e2e: the coder is pinned by tag and digest, on two lines of run-pods.yaml that are one pin, and its digest is in no file of deploy/ or .github/ but run-pods.yaml, the chart's defaultAgentImage, S9's coder, the sleep end-to-end's coder and the README's Values (docs/values.md)" rp_pin
 rp_support() {
   support="$here/e2e/run-pods-support.yaml"
   [ "$(grep -c '^          image: __CODER_IMAGE__$' "$support")" -eq 1 ] || return 1
