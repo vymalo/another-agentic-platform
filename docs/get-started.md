@@ -150,7 +150,7 @@ helm upgrade --install aap-operator deploy/operator --namespace aap -f operator.
 ```
 
 The operator image is the chart's default pin, `ghcr.io/vymalo/another-agentic-platform/operator:<tag>`. The chart watches its own
-namespace unless `watchNamespaces` says otherwise. For a list of every value, see the chart's [README](../deploy/operator/README.md#values).
+namespace unless `watchNamespaces` says otherwise. For a list of every value, see the chart's [README](../deploy/operator/docs/values.md#values).
 
 ## 4. Apply an agent
 

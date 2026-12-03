@@ -91,7 +91,7 @@ The binaries' log lines are written to be safe to ship, with **one thing that is
 - **The class of an error, never its text** when the text could quote a value the answer came from.
 - **An agent's namespace and name** in the operator's lines, which is the object it reconciled, not a person.
 
-The same rule holds for the spans, minus the subject: a span never carries one ([what a span never holds](traces.md#what-a-span-holds-and-never-holds)). A log line is written by the code that has the value, so the rule is kept by construction and reviewed with the code, not enforced by the collector. **A collector does not redact**: a line that carries a value is sent as it is. If your deployment adds a log line of its own through an agent's or a tool server's image, that image's output is yours to judge.
+The same rule holds for the spans, minus the subject: a span never carries one ([what a span never holds](traces/is-it-working.md#what-a-span-holds-and-never-holds)). A log line is written by the code that has the value, so the rule is kept by construction and reviewed with the code, not enforced by the collector. **A collector does not redact**: a line that carries a value is sent as it is. If your deployment adds a log line of its own through an agent's or a tool server's image, that image's output is yours to judge.
 
 ## Two streams that are not this one
 

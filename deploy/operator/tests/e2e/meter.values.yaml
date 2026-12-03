@@ -10,7 +10,7 @@
 #
 # Nothing here is a secret: the broker's bearer is the Secret the script makes (`meter-broker-token`, key `token`), which
 # the chart mounts as a file and the operator re-reads when it changes. No value below is advice for a deployment
-# (deploy/operator/README.md, "The pod-minute meter", is).
+# (deploy/operator/docs/platform-api-workload-listener.md, "The pod-minute meter", is).
 runPods:
   enabled: true
   # ANR-660 (AD-066): the key the script puts on the node itself (`aap-e2e/node-type=standard`, and it refuses if a node

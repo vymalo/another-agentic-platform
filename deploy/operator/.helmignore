@@ -5,3 +5,5 @@ tests/
 bump-tag.sh
 release-pin.sh
 *.tgz
+# The long sections of README.md (docs/): they stay in git, beside the chart, and are not packaged.
+docs/

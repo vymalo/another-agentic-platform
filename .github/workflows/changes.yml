@@ -117,7 +117,7 @@ jobs:
           # What a Helm render reads, and mise.toml, whose Helm and kubeconform pins (with the others) the `scripts` job compares.
           if match '^(deploy/operator/|deploy/operator-crds/|deploy/crds/|examples/|tools/dashboards/|mise\.toml$)'; then chart=1; fi
           # A page for people, a README, or an agent page.
-          if match '^(docs/|README\.md$|CONTRIBUTING\.md$|SECURITY\.md$|CLAUDE\.md$|AGENTS\.md$|\.agents/docs/|(crates|bin|deploy)/[^/]+/README\.md$)'; then docs=1; fi
+          if match '^(docs/|README\.md$|CONTRIBUTING\.md$|SECURITY\.md$|CLAUDE\.md$|AGENTS\.md$|\.agents/docs/|(crates|bin|deploy)/[^/]+/(README|docs/[^/]+)\.md$)'; then docs=1; fi
           # The dashboards as code, and the two `metrics.rs` whose series they query.
           if match '^(tools/dashboards/|deploy/operator/dashboards/|crates/(controller|platform-api)/src/metrics\.rs$)'; then dashboards=1; fi
           # An image is the Dockerfile plus the workspace it builds.

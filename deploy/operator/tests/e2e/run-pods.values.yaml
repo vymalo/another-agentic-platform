@@ -7,7 +7,7 @@
 # run image of another-agentic-images by tag and digest, the network policy (no ingress, DNS and the internet but not the private ranges), and a
 # watched namespace that is the release's. There is no registry and no Platform API: this end-to-end is about the operator and the coder.
 #
-# Nothing here is a secret. The cluster is a throwaway one; no value below is advice for a deployment (deploy/operator/README.md, "Run pods", is).
+# Nothing here is a secret. The cluster is a throwaway one; no value below is advice for a deployment (deploy/operator/docs/run-pods.md, "Run pods", is).
 tuning:
   # A pending service is looked at again every 5 s instead of 15: the job waits for pods, not for a timer.
   resyncPendingSecs: 5

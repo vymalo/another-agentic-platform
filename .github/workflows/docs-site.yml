@@ -5,10 +5,10 @@ name: Docs site
 # A pull request builds the site and uploads the artifact (that is its proof) but never deploys.
 on:
   pull_request:
-    paths: ["docs/**", "deploy/crds/**", "bin/cli/README.md", ".github/workflows/docs-site.yml"]
+    paths: ["docs/**", "deploy/crds/**", "bin/cli/README.md", "bin/cli/docs/**", ".github/workflows/docs-site.yml"]
   push:
     branches: [main]
-    paths: ["docs/**", "deploy/crds/**", "bin/cli/README.md", ".github/workflows/docs-site.yml"]
+    paths: ["docs/**", "deploy/crds/**", "bin/cli/README.md", "bin/cli/docs/**", ".github/workflows/docs-site.yml"]
   workflow_dispatch:
 
 permissions:

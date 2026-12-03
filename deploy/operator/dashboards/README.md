@@ -10,7 +10,7 @@ Two Grafana dashboards over the counters of the operator and of the Platform API
 ## Import
 
 The chart ships this directory (`dashboards/`, packaged with it) and, with `dashboards.enabled`, renders the Grafana operator's
-`GrafanaFolder` and one `GrafanaDashboard` per file: `deploy/operator/README.md#grafana-dashboards-anr-1547`. The import below is
+`GrafanaFolder` and one `GrafanaDashboard` per file: `deploy/operator/docs/platform-api-the-pod.md#grafana-dashboards-anr-1547`. The import below is
 for a Grafana that has no operator.
 
 You need a Prometheus that scrapes the services ([Scrape metrics](../../../docs/guides/operate/metrics.md)). In Grafana, open **Dashboards**, **New**, **Import**, upload the JSON file, and pick your Prometheus in the **Prometheus** list at the top of the dashboard. A file-based dashboard provisioner can read this directory as it is.

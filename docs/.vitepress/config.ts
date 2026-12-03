@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineMd3Config } from "@vaam-apps/vitepress-md3/config";
@@ -7,6 +7,7 @@ import { groupIconMdPlugin, groupIconVitePlugin } from "vitepress-plugin-group-i
 import { DEFAULT_BASE } from "./openapi/shared";
 import { loadSpec } from "./openapi/spec";
 import { inDepth } from "./theme/in-depth";
+import { OUT as CRD_PAGES, renderAll as crdPages } from "./crds/generate.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -41,8 +42,35 @@ const sidebar = [
     items: [
       { text: "Guides", link: "/guides/" },
       ...pages("guides", ["install-aapctl.md"]),
-      { text: "Deploy", items: pages("guides/deploy", ["install.md", "platform-api.md", "run-pods.md", "metering.md"]) },
-      { text: "Operate", items: pages("guides/operate", ["not-ready.md", "upgrade.md", "replicas.md", "metrics.md", "dashboards.md", "traces.md", "logs.md"]) },
+      // A page split under the 2,400-word limit is followed by its parts (the folder named after it).
+      {
+        text: "Deploy",
+        items: pages("guides/deploy", [
+          "install.md",
+          "platform-api.md",
+          "platform-api/the-workload-listener-and-its-certificates.md",
+          "run-pods.md",
+          "run-pods/putting-it-together.md",
+          "run-pods/check-a-cluster.md",
+          "metering.md",
+        ]),
+      },
+      {
+        text: "Operate",
+        items: pages("guides/operate", [
+          "not-ready.md",
+          "not-ready/read-the-events.md",
+          "upgrade.md",
+          "replicas.md",
+          "replicas/what-the-chart-refuses.md",
+          "metrics.md",
+          "metrics/the-values.md",
+          "dashboards.md",
+          "traces.md",
+          "traces/is-it-working.md",
+          "logs.md",
+        ]),
+      },
     ],
   },
   {
@@ -71,11 +99,35 @@ const sidebar = [
         text: "CRDs",
         items: [
           { text: "Custom resources", link: "/reference/crds" },
-          ...pages("reference/crds", ["AgentService.md", "AgentConfig.md", "ModelEndpoint.md", "ToolProvider.md"]),
+          // Each kind, then the parts the generator splits a long kind into (docs/reference/crds/<Kind>/).
+          ...["AgentService", "AgentConfig", "ModelEndpoint", "ToolProvider"].flatMap((kind) =>
+            crdPages()
+              .map(({ file, content }) => ({ rel: posix.relative(CRD_PAGES, file).replace(/\.md$/, ""), content }))
+              .filter(({ rel }) => rel === kind || rel.startsWith(`${kind}/`))
+              .map(({ rel, content }) => ({
+                text: (content.match(/^# (.+)$/m)?.[1] ?? rel).replace(/`/g, ""),
+                link: `/reference/crds/${rel}`,
+              })),
+          ),
         ],
       },
-      { text: "CLI", items: [{ text: "aapctl", link: "/reference/cli" }] },
-      { text: "Extensions", items: [{ text: "Extensions", link: "/extensions/" }, ...pages("extensions", ["release-channels-v1.md", "agent-registry-v1.md", "activity-v1.md"])] },
+      {
+        text: "CLI",
+        items: [
+          { text: "aapctl", link: "/reference/cli" },
+          // The parts of bin/cli/README.md (bin/cli/docs/), each included by its page under reference/cli/.
+          { text: "aapctl over the Platform API", link: "/reference/cli/platform-api" },
+          { text: "aapctl login in the browser", link: "/reference/cli/browser-login" },
+          { text: "aapctl login, continued", link: "/reference/cli/browser-login-2" },
+        ],
+      },
+      {
+        text: "Extensions",
+        items: [
+          { text: "Extensions", link: "/extensions/" },
+          ...pages("extensions", ["release-channels-v1.md", "agent-registry-v1.md", "agent-registry-v1/audience.md", "activity-v1.md"]),
+        ],
+      },
     ],
   },
   {
@@ -135,6 +187,19 @@ export function githubSlug(s: string): string {
   return s.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}_ -]/gu, "").replace(/ /g, "-");
 }
 
+// Pages that are an `<!--@include: -->` of a file outside docs/ (the aapctl reference: bin/cli/README.md and its parts in
+// bin/cli/docs/). Their links are written from the included file, so they resolve from its folder, and a link to another
+// included file lands on the page that includes it.
+const includedBy = new Map<string, string>();
+const includeOf = new Map<string, string>();
+for (const page of ["reference/cli.md", ...readdirSync(join(root, "reference/cli")).map((f) => `reference/cli/${f}`)]) {
+  const target = readFileSync(join(root, page), "utf8").match(/<!--@include: (\S+?)-->/)?.[1];
+  if (!target) continue;
+  const file = posix.normalize(posix.join(posix.dirname(page), target));
+  includeOf.set(page, file);
+  includedBy.set(file, page);
+}
+
 export default defineMd3Config({
   title: "another-agentic-platform",
   description: "A Kubernetes-native platform for durable, versioned AI agent services on disposable compute.",
@@ -171,7 +236,8 @@ export default defineMd3Config({
       // resolves) must land on that index, not on a page that does not exist.
       md.core.ruler.push("readme-links", (state: any) => {
         const repo = "https://github.com/vymalo/another-agentic-platform";
-        const from = posix.dirname(state.env?.relativePath ?? "index.md");
+        const page = state.env?.relativePath ?? "index.md";
+        const from = posix.dirname(includeOf.get(page) ?? page);
         for (const block of state.tokens)
           for (const t of block.children ?? [])
             if (t.type === "link_open") {
@@ -181,6 +247,11 @@ export default defineMd3Config({
               const resolved = posix.normalize(posix.join(from, decodeURI(path)));
               const isDir = path.endsWith("/") || posix.extname(resolved) === "";
               const outside = resolved === ".." || resolved.startsWith("../");
+              const including = includedBy.get(resolved);
+              if (including) {
+                t.attrSet("href", posix.relative(posix.dirname(page), including) + rest);
+                continue;
+              }
               // A link out of docs/, or to a file in docs/ that is not a page (json, yaml, images): the file on GitHub.
               if (outside || (posix.extname(resolved) !== "" && posix.extname(resolved) !== ".md")) {
                 const repoPath = outside ? posix.normalize(resolved.replace(/^(\.\.\/)/, "")) : `docs/${resolved}`;

@@ -80,7 +80,7 @@ A template error fails before any new revision exists, so there is nothing to ro
 
 2. **Compare your values with the release.** `helm get values aap-operator --namespace aap-system` prints what the running release was installed with. Compare it with your file: a value given with `--set` at install time is lost on an upgrade that passes only `-f`. And a tag you pinned yourself (`image.tag` or `api.image.tag`, above) **keeps winning** after you check out a newer bump commit: remove it, or move it.
 
-3. **Render before you apply.** `helm template aap-operator deploy/operator --namespace aap-system -f values.yaml` must succeed, and its output should pass `kubeconform`. With the API on, run the new image's own `--check` on the file you render ([Turn on the Platform API](../deploy/platform-api.md#check-the-file-before-you-deploy-it)).
+3. **Render before you apply.** `helm template aap-operator deploy/operator --namespace aap-system -f values.yaml` must succeed, and its output should pass `kubeconform`. With the API on, run the new image's own `--check` on the file you render ([Turn on the Platform API](../deploy/platform-api/the-workload-listener-and-its-certificates.md#check-the-file-before-you-deploy-it)).
 
 4. **The CRDs, server-side.**
 
@@ -141,7 +141,7 @@ The CRDs chart is **additive for what is stored**. The `kind` job of [`operator.
 | During the swap | The old pod stops, then the new one starts. Nothing reconciles, and the registry has no pod behind it, until the new pod is ready. Agents keep running, because each is a `Deployment` of its own ([§59a](../../architecture/README.md), the risk table: "a short reconcile gap on upgrade; agents keep running") | A new pod is ready before an old one stops. The leader hands over through the `Lease`: [Run two replicas](replicas.md) |
 | Budget | none | `PodDisruptionBudget`, `maxUnavailable: 1` |
 
-The **Platform API** is a separate `Deployment`. It always uses `RollingUpdate` with `maxSurge: 1` and `maxUnavailable: 0`, with a `preStop` sleep of 5 s and a grace period of 40 s by default. A new pod that never becomes ready, because its file is wrong or it cannot reach the issuer, leaves the old pods serving: the rollout stalls, and `helm upgrade --wait` times out. [Turn on the Platform API](../deploy/platform-api.md#the-api-pod-is-not-ready-until-it-can-reach-the-issuer) says how to see why.
+The **Platform API** is a separate `Deployment`. It always uses `RollingUpdate` with `maxSurge: 1` and `maxUnavailable: 0`, with a `preStop` sleep of 5 s and a grace period of 40 s by default. A new pod that never becomes ready, because its file is wrong or it cannot reach the issuer, leaves the old pods serving: the rollout stalls, and `helm upgrade --wait` times out. [Turn on the Platform API](../deploy/platform-api/the-workload-listener-and-its-certificates.md#the-api-pod-is-not-ready-until-it-can-reach-the-issuer) says how to see why.
 
 Any change to the operator's rendered file rolls its pods: the pod template carries a checksum of it. A change in what an agent is made from can roll that agent too. `agent.runtimeClassName` rolls every agent once, and a new `defaultAgentImage` rolls the agents that name no image of their own, and no other.
 
@@ -180,7 +180,7 @@ So one upgrade across that change, from one replica to two, was uneventful for a
 
 - **Any other starting revision,** and an agent that uses a model endpoint, a tool server, run pods or a CloudNativePG store across the upgrade.
 - **A rollback.** `helm rollback` and an older operator over newer CRDs were not run.
-- **The upgrade through Argo CD.** An Argo CD that syncs the CRDs before the operator is unverified ([What is not proven](../../../deploy/operator/README.md#what-is-not-proven)).
-- **The API's rolling update** under load, and `preStop.sleep` during it. The strategy is rendered. Nothing measures it ([the README](../../../deploy/operator/README.md#what-is-not-proven)).
+- **The upgrade through Argo CD.** An Argo CD that syncs the CRDs before the operator is unverified ([What is not proven](../../../deploy/operator/docs/tests-and-limits.md#what-is-not-proven)).
+- **The API's rolling update** under load, and `preStop.sleep` during it. The strategy is rendered. Nothing measures it ([the README](../../../deploy/operator/docs/tests-and-limits.md#what-is-not-proven)).
 - **The `PodDisruptionBudget` under a real drain.**
 - **The headers key of the operator's traces** across that upgrade, on a cluster ([Send traces to a collector](traces.md)).

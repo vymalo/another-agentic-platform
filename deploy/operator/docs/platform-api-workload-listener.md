@@ -1,0 +1,117 @@
+# aap-operator (the chart): The workload listener (ANR-1011)
+
+This page is part of [aap-operator (the chart)](../README.md).
+
+## The Platform API (continued)
+
+### The workload listener (ANR-1011)
+
+`api.workload` is a second listener of the API, **mutual TLS**, for a service that calls it with a client certificate and not a token (the orchestrator; [AD-068](../../../docs/architecture/09-architecture-decisions.md)).
+**Off by default, and then not a trace of it in any render** (the goldens are what they were). It serves **only** `/v1/owners/{owner}/agents...` (`platform:agents.own` or `platform:agents.read.owner`): every other path is a `404`.
+The person's listener (`api.port`) reads a bearer token and never a certificate; this one reads a certificate and never a token; neither falls back to the other.
+
+The **workload identity** ([AD-077](../../../docs/architecture/09-architecture-decisions.md), ANR-1482) is read through a
+port: each mode reads a different SAN, and **mode 1's DNS SAN, `<serviceaccount>.<namespace>.svc`,
+names the workload by a name Kubernetes already owns**, never the CN. Three modes:
+
+| `identity.mode` | Identity | When |
+|---|---|---|
+| `uriSan` (default) | the certificate's **URI SAN** (a SPIFFE id) | mode 2, AD-065 / AD-068 |
+| `dnsSan` | the certificate's **DNS SAN**, of the shape `<sa>.<ns>.svc`, lower-cased | mode 1, AD-077 decision 3 |
+| `spiffe` | an attested SPIFFE SVID | mode 3, AD-077 — reserved, not built |
+
+The `trustDomain` is a deployment value (AD-077 decision 4) — required for `uriSan` (the SPIFFE id
+carries it), empty for `dnsSan`. The chart makes no OpenBao object; mode 1's PKI role is documented
+at [§40](../../../docs/architecture/README.md).
+
+```yaml
+api:
+  workload:
+    enabled: true
+    clients:                                   # mode-2 shape (AD-065); required while `identity` is absent, the default
+      - spiffeId: spiffe://another/ns/another-agents/sa/orchestrator
+        permissions: [platform:agents.own, platform:agents.read.owner]
+      - spiffeId: spiffe://another/ns/another-agents/sa/staff
+        permissions: [platform:agents.read.owner]
+    # identity:                                # the new mode block; when present, the legacy `clients` is ignored
+    #   mode: dnsSan                            # dnsSan | uriSan | spiffe (the block absent is no workload identity)
+    #   trustDomain: ""                         # the deployment's trust domain; the chart names it, the binary does not read it
+    #   clients:
+    #     - dnsSan: orchestrator.agents.svc
+    #       permissions: [platform:agents.own]
+    tls:
+      secretName: aap-api-workload-tls         # REQUIRED: a kubernetes.io/tls Secret you make (the chart makes none and holds no key)
+    clientCa:
+      configMap: aap-api-workload-ca           # REQUIRED: a ConfigMap whose `key` (default ca.crt) is the PEM bundle clients chain to
+    from:                                      # REQUIRED while api.networkPolicy.enabled: the orchestrator's pods
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: another-agents}}
+        podSelector: {matchLabels: {app.kubernetes.io/name: orchestrator}}
+```
+
+[`tests/workload.values.yaml`](../tests/workload.values.yaml) sets every value, the legacy URI-SAN
+mode; its render is the golden [`tests/golden/workload.yaml`](../tests/golden/workload.yaml).
+[`tests/workload-dnssan.values.yaml`](../tests/workload-dnssan.values.yaml) is the same shape in
+`dnsSan` mode.
+
+It adds a container port `workload`, a Service `<fullname>-api-workload` (the person's Service and the Ingress never name it), a NetworkPolicy ingress rule from `from` on the TLS port, the Secret
+mounted read-only at `/etc/aap-api-workload/tls` (mode 0440; the pod's `fsGroup` lets the non-root user read it) and the CA key as `/etc/aap-api-workload/ca/ca.crt`, and `workloadListener` and
+`workloadClients` in the configuration file. `handshakeTimeoutSecs`, `maxHandshakesPerIp` and `maxConnections` bound the listener (a peer behind a NAT or a proxy that hides addresses shares one per-address allowance: raise it). A **PKI with an intermediate** works with the root alone in the CA ConfigMap: the client sends its leaf and its intermediates. **A client certificate is always required**: a peer with none does not complete the handshake (there is no `clientAuth` value any more: the owner removed it on 2026-11-27, and a values file that still says it is refused). **The server certificate and the CA bundle are both re-read when they change (within about a minute): a renewal or a CA rotation needs no restart.** The next handshake and the next request take the new bundle together, a connection already open is not cut (its next request is judged by the new bundle), and a bundle that cannot be read or holds no usable CA keeps the old one and the API warns once. **The revocation list (ANR-1373)** is `crlUrl` (with `crlRefreshSecs` and `crlMaxAgeSecs`): the API fetches it, checks every certificate's chain against it (a listed leaf **or intermediate** is refused), and fails closed — a list never read or older than `crlMaxAgeSecs` (2 h by default) refuses every certificate as `503`, never `401`. A fetch that fails keeps the list in use, and its age decides; `crlTo` narrows the NetworkPolicy egress rule (its port comes from the URL). **Off, a revoked certificate is refused only when it expires: keep the leaf short.** The chart refuses a missing client, Secret or ConfigMap, a SPIFFE id that is not `spiffe://<domain>/<path>`, an identity
+twice, a permission outside the two workload ones, a port that clashes with `api.port`, `api.healthPort` or `api.metrics.port`, an empty `from` while the policy is on, a `from` ipBlock that is every address (as `api.networkPolicy.from`'s is too, since ANR-1339), an unknown key, a `crlUrl` that is not `http(s)://`, a CRL bound out of range, a refresh that leaves less than two attempts before the bound, CRL bounds without a URL, and an
+`extraVolumes` or `extraVolumeMounts` that takes `workload-tls`, `workload-ca` or `/etc/aap-api-workload`. [`tests/workload.values.yaml`](../tests/workload.values.yaml) sets every value (the CRL is the one block it leaves off, so its golden is unmoved); its render is
+`tests/golden/workload.yaml`, `api --check` reads its file (`tests/api-shapes.sh`, which also has the CRL shape), and `render-check.sh` holds the guarantees. *Unverified until a cluster has run it:* a kubelet mounting the Secret, a
+client reaching the port through the NetworkPolicy, a leaf of a real PKI, and a real OpenBao CRL endpoint.
+
+### The tool probe (K3a, K3b)
+
+K3a and K3b (2026-11-18; AD-053). With `toolProbe.to` non-empty the operator probes each `ToolProvider`'s MCP server (`initialize` and
+`tools/list`, [`aap-tool-probe`](../../../crates/tool-probe/README.md)) and writes `Reachable` and the tool names into its status; a provider
+that names a header is `Reachable: Unknown`, reason `NeedsHeader`, because the operator reads no Secret (AD-024). **Off by default**:
+`to` empty, and then not a rule or a variable of it is rendered and the goldens are byte for byte what they were. On, `to` lists the
+peers the operator may reach (NetworkPolicyPeers: `namespaceSelector`, `podSelector`, `ipBlock`), `ports` the ports a probe may use and
+`timeoutSecs` its deadline; the chart adds **one egress rule to exactly those peers on those ports and one DNS rule**, turns the probe on
+(`toolProbe.enabled`) and passes the deadline (`toolProbe.timeoutSecs`). A NetworkPolicy names peers and never host names: a probe to a
+server that is not covered has no route.
+
+**The API server's own egress rule is separate.** With `networkPolicy.apiServer.cidrs` empty (the default) it already allows any address on
+443 and 6443, so an https probe on 443 is bounded by `toolProbe.to` only once `apiServer.cidrs` names the API server's addresses. Narrow it
+in a deployment that probes https servers; the chart cannot know the addresses.
+
+| Value | Default | What |
+|---|---|---|
+| `toolProbe.to` | `[]` | The peers the operator may reach. Empty: no probe, and not a trace of it in any render. A peer needs a `namespaceSelector`, a `podSelector` or an `ipBlock`; in this and every other list of peers, an empty `namespaceSelector` selects every namespace and is refused (name `matchLabels` or `matchExpressions`); in this list and in `dns.to`, an `ipBlock` without a `cidr`, or whose CIDR has a `/0` prefix (`0.0.0.0/0`, `::/0`, `0::/0`), is refused |
+| `toolProbe.ports` | `[80, 443]` | The ports a probe may use, as the provider's URL names them: 443 for an https server, 80 or the port of an in-cluster server. At least one while `to` is set |
+| `toolProbe.timeoutSecs` | `5` | How long one probe may take, 1 to 60 s. A server that does not answer by then is `Reachable: False`, reason `Timeout`; the operator cuts it to five seconds under the pass's own deadline, so the pass is never dropped with no status |
+| `toolProbe.dns.to`, `dns.ports` | kube-dns, `[53]` | The operator's policy has no DNS rule, so with a probe it gets one. `dns.to` is required while `to` is set and `networkPolicy.enabled`; the same `ipBlock` rule applies |
+
+The status is the K2 `SharedStatus` with `probe.tools` (at most 64 names, sorted, each once, `toolsMore` for the rest, and `incomplete` when the server still named a cursor after five pages) and the
+`Reachable` condition (`Probed`, `NeedsHeader`, `Invalid`, `Unreachable`, `NotMcp` or `Timeout`; its message holds no URL and no header
+name or value). `render-check.sh` holds that the default render has one egress rule, no port 80 and no probe key, that the probe render
+has DNS and exactly the listed peers and ports, the two keys of the operator's file (`toolProbe.enabled` and `toolProbe.timeoutSecs`), the `Role` unmoved, that traces and the probe stack (five rules), and
+every refusal by name; `api-e2e.sh` step 6a makes a provider through the deployed API, probes a stub MCP server on the runner through this
+egress, and reads `Reachable: True` and the tools back; a second provider that names a header is `Unknown`, `NeedsHeader`. `k10-e2e.sh`
+probes the catalogue's Kubernetes server through it (the example's pods as the peers, `tests/e2e/k10.values.yaml`) and then has a folder agent
+call its `pods_list_in_namespace` through a `ToolProvider` (K10, *verified 2026-11-21* on a throwaway kind cluster; the job `k10-e2e` is
+*unverified* until CI has run it).
+
+### The rights
+
+The `Role` `aap-operator-api` (in the primary namespace, the first of `watchNamespaces`; its `RoleBinding` is to the API's own service account) is **exactly** the one
+[`crates/objects-kubernetes/tests/rbac.yaml`](../../../crates/objects-kubernetes/tests/rbac.yaml) holds, which that crate's tests hold equal to the calls it makes
+and run its conformance suite under: `render-check.sh` reads that file and compares it with the rendered `Role`, so the two cannot drift.
+
+| Resources | Verbs |
+|---|---|
+| `agentservices`, `agentconfigs`, `modelendpoints`, `toolproviders` (`agents.vymalo.com`) | `create delete get list patch` |
+| `externalsecrets` (`external-secrets.io`) | `list` |
+| `events` (the core group) | `list` (K8: `GET /v1/agents/{name}/events`; nothing wider, no `get`, no `watch`) |
+
+**No right on Secrets** (a `list` on Secrets would return their values), no `watch`, no workload, pod or ConfigMap, no `ClusterRole`. `/readyz`'s one call
+(a `list` of one `ModelEndpoint`) is inside it. The operator's `Role` gains nothing, and has no right on ExternalSecrets or on Events. The goldens that render the API's `Role` (`api.yaml`, `runpods.yaml`) moved by the rule `events: list` (K8) and the others did not.
+
+## The pod-minute meter (ANR-1103, AD-069)
+
+`metering` is **off by default**, and then not a trace of it is in any render (every golden but `tests/golden/metering.yaml` is unmoved). On, the chart renders the file's `metering` section, mounts the broker's bearer (`metering.broker.tokenSecret`) as the file `/var/run/secrets/aap/metering/broker-token`, and adds to the operator's NetworkPolicy DNS and exactly the peers of `metering.broker.to` and `metering.collector.to`, each on its own port. With `metering.collector.caFile` set (ANR-1194, an `https` endpoint only, a ConfigMap reference: `configMap` and `key` together, both names, mirroring `otel.certificate`), the chart mounts that key read-only at `/etc/aap/metering/ca/ca.pem` (the volume names the item `ca.pem`, so the path is fixed whatever the ConfigMap key is) and the file's `metering.collector.caFile` becomes that path. Empty: the platform roots apply. It refuses at render time what the binary would refuse at start: no run pods, a `runPods.nodeType` that does not admit exactly one value, a peer list that is empty or is every address, a URL with credentials or a query, a missing Secret, bounds out of range, a `caFile` with one of `configMap` or `key`, a `caFile` with an `http` endpoint, a `caFile` whose names are not names. Operator, collector and broker are described in [Turn on the pod-minute meter](../../../docs/guides/deploy/metering.md). **It may be enabled once the OpenTelemetry Collector's dedupe on `event_id` spans at least 24 h (ANR-1101).** Since ANR-1198 the facts of a pod that vanished with minutes not acknowledged are kept in `ConfigMap`s `aap-meter-tombstones-<namespace>` in the operator's own namespace, which the Role's existing `configmaps` verbs `get list patch create delete` there already allow (no verb was added); they have no owner, so `kubectl -n <operator namespace> delete configmap -l app.kubernetes.io/component=meter-tombstones` removes them on uninstall. **Since ANR-1327 an agent pod is attributed by its owner chain**, so the meter reads the `ReplicaSet`, `Deployment`, `StatefulSet` and `Job` of a pod with a `get` by name (the Role's rows above), never by parsing a name; a chain that ends nowhere bills nothing (`no-identity`). The sink's counters and gauges (ANR-1194) appear on `/metrics` only when the meter is on: `aap_meter_sink_queued_total`, `aap_meter_sink_sent_total`, `aap_meter_sink_dropped_queue_full_total`, `aap_meter_sink_refused_total`, `aap_meter_sink_retries_total`, `aap_meter_sink_unsent_at_shutdown_total`, `aap_meter_sink_outcomes_dropped_total`, `aap_meter_sink_queue_depth` and `aap_meter_sink_retrying_secs` (alert on a rise of the last). `tests/metering.values.yaml` is its golden render, and `render-check.sh` holds each guarantee (each broken once on purpose). Not proven: a kind cluster with a real broker and collector.
+
+## The usage ingest is removed (AD-069)
+
+The chart had a `usageIngest` component (AD-060). It is gone, with `bin/usage-ingest`, its image and its CI jobs: the platform provides OpenTelemetry only, and the OpenTelemetry Collector routes, enriches and dedupes. **The chart refuses a values file that still sets `usageIngest`** ("usageIngest was removed (AD-069) ... delete the key"), so an old file fails at render and does not silently deploy nothing. The image already pushed to ghcr stays where it is, and `bump-tag.sh` no longer knows the component (`usage-ingest` is refused, exit 2).

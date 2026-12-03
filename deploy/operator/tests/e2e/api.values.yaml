@@ -4,7 +4,7 @@
 # and the one egress rule that reaches it, the namespace the agents live in (a namespace of the script's own, aap-e2e-api) and the Secret of
 # the A2A bearer, which has a name of its own too.
 #
-# Nothing here is a secret. The cluster is a throwaway one; no value below is advice for a deployment (deploy/operator/README.md, "The
+# Nothing here is a secret. The cluster is a throwaway one; no value below is advice for a deployment (deploy/operator/docs/platform-api.md, "The
 # Platform API", is).
 
 tuning:
@@ -46,5 +46,5 @@ api:
           matchLabels:
             aap-e2e/client: "true"
     # `apiServer.cidrs` is left empty (any address on 443 and 6443): the API server's address is the control-plane node container's, which
-    # the script does not look up. A deployment sets it (deploy/operator/README.md, "The NetworkPolicy").
+    # the script does not look up. A deployment sets it (deploy/operator/docs/platform-api-traces.md, "The NetworkPolicy").
     # `issuer.to` and `issuer.ports` are the script's: one /32 (the host) and the port the issuer was given.
