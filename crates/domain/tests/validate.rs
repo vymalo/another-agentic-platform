@@ -772,6 +772,8 @@ fn outside_validate(file_name: &str) -> bool {
         // AD-083: a closed enum. The schema refuses `anthropic`, and the types cannot even read it.
         || file_name == "model-wire-anthropic.yaml"
         || file_name == "model-auth-unknown.yaml"
+        // The tier is a closed enum: the types cannot read `root`.
+        || file_name == "max-access-tier-unknown.yaml"
         || file_name == "mcp-servers-too-many.yaml"
         || file_name.starts_with("scaling-")
         || [
@@ -891,6 +893,7 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
             "endpoint-reasoning-efforts-too-many.yaml",
             "endpoint-reasoning-too-many.yaml",
             "extra-body-too-many.yaml",
+            "max-access-tier-unknown.yaml",
             "mcp-servers-too-many.yaml",
             "model-auth-unknown.yaml",
             "model-endpoint-models-too-many.yaml",

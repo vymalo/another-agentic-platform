@@ -527,6 +527,15 @@ spec:
                         required:
                         - github
                         type: object
+                      maxAccessTier:
+                        description: The highest access tier a deployment lets a person pick (`access-tier/v1`).
+                        enum:
+                        - plan
+                        - edits
+                        - auto
+                        - bypass
+                        nullable: true
+                        type: string
                       maxParallelToolCalls:
                         description: |-
                           The most tool calls of one model turn that run at the same time (`MAX_PARALLEL_TOOL_CALLS`, 1 to 32; `1` is
@@ -575,6 +584,16 @@ spec:
                         x-kubernetes-validations:
                         - message: 'sessions.maxWorking is at most sessions.maxOpen (16 when maxOpen is not set): adam exits 78 on a conflict'
                           rule: '!has(self.maxWorking) || self.maxWorking <= (has(self.maxOpen) ? self.maxOpen : 16)'
+                      uploadsInlineMaxBytes:
+                        description: |-
+                          `UPLOADS_INLINE_MAX_BYTES` (`uploads/v1`): the largest file the agent sends inline, 1 to 268435456 bytes (256 MiB);
+                          a larger one asks for an upload slot. Unset: adam's own default (10 MiB). Both binaries read it, on every role. The
+                          folder's own `limits.max_inline_upload_bytes` wins over it.
+                        format: int64
+                        maximum: 268435456.0
+                        minimum: 1.0
+                        nullable: true
+                        type: integer
                     required:
                     - agent
                     - binary
@@ -584,6 +603,8 @@ spec:
                       rule: self.binary != 'adam-coder' || (has(self.agent.embedded) && has(self.coder))
                     - message: binary adam-agent needs agent.folder and no coder block
                       rule: self.binary != 'adam-agent' || (has(self.agent.folder) && !has(self.coder))
+                    - message: maxAccessTier is for an agent folder; the coder has coder.maxAccessTier
+                      rule: '!has(self.maxAccessTier) || self.binary == ''adam-agent'''
                   type:
                     description: The harness type.
                     enum:
@@ -2050,10 +2071,20 @@ spec:
               reasoning:
                 additionalProperties:
                   description: |-
-                    The reasoning levels one model alias of the endpoint accepts, and nothing else (ADR 0063): an
-                    agent's `model.reasoningEffort` must be one of them, and an alias with no entry (or an empty list)
-                    takes no reasoning setting.
+                    The reasoning levels one model alias of the endpoint accepts (ADR 0063): an agent's `model.reasoningEffort`
+                    must be one of them, and an alias with no entry (or an empty list) takes no reasoning setting. With a `wire`
+                    the entry is the model's profile, which the operator gives the agent's pods (`MODEL_ALIASES_FILE`).
                   properties:
+                    budgets:
+                      additionalProperties:
+                        description: A thinking budget, in tokens.
+                        format: int32
+                        minimum: 1.0
+                        type: integer
+                      description: |-
+                        The token budget of **every** level but `none`, for the `thinking_budget` wire and no other
+                        (`reasoningBudgets`), each at least 1.
+                      type: object
                     efforts:
                       default: []
                       description: The levels, each at most once, at most the seven of the vocabulary.
@@ -2073,13 +2104,23 @@ spec:
                         type: string
                       maxItems: 7
                       type: array
+                    wire:
+                      description: |-
+                        How a reasoning level reaches the model (adam-rs ADR 0063, decision 2): the closed set of shapes a gateway was
+                        observed to take. The words are the ones adam's profile file reads (`reasoningWire`).
+                      enum:
+                      - reasoning_effort
+                      - reasoning_object
+                      - thinking_budget
+                      nullable: true
+                      type: string
                   type: object
                 description: |-
                   The reasoning levels each alias accepts (`spec.reasoning.<alias>.efforts`), at most 32 aliases
                   (ADR 0063; the owner's ruling: the levels live on the endpoint, the agent picks among them). An
-                  alias with no entry, or with an empty list, takes no reasoning setting. The wire (the
-                  `reasoning_effort` member, a `reasoning` object, a thinking budget) belongs to the model's
-                  profile in adam's `MODEL_ALIASES_FILE`: the platform only names the levels.
+                  alias with no entry, or with an empty list, takes no reasoning setting. An entry that also names
+                  the `wire` (the shape a gateway takes a level in) is the model's **profile**: the operator writes it
+                  into the file adam reads (`MODEL_ALIASES_FILE`, `profiles.<alias>`), for an agent that uses the alias.
                 maxProperties: 32
                 type: object
               title:

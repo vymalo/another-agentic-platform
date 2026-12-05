@@ -80,6 +80,15 @@ pub struct ModelEndpointForm {
     /// aliases. An alias with no entry takes no reasoning setting.
     #[serde(default)]
     pub reasoning: BTreeMap<String, Vec<aap_api::ReasoningEffort>>,
+    /// How a level of an alias is sent (`spec.reasoning.<alias>.wire`): with it the alias is a model profile the
+    /// operator gives the agents that use it (`MODEL_ALIASES_FILE`). An alias that has a wire has levels. Absent on
+    /// the wire when empty.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reasoning_wires: BTreeMap<String, aap_api::ReasoningWire>,
+    /// The token budget of each level but `none` of an alias on the `thinking_budget` wire
+    /// (`spec.reasoning.<alias>.budgets`), each at least 1. Absent on the wire when empty.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reasoning_budgets: BTreeMap<String, BTreeMap<aap_api::ReasoningEffort, i32>>,
 }
 
 impl ModelEndpointForm {
@@ -119,6 +128,16 @@ impl ModelEndpointForm {
                         alias.clone(),
                         aap_api::ModelReasoning {
                             efforts: efforts.clone(),
+                            wire: self.reasoning_wires.get(alias).copied(),
+                            budgets: self
+                                .reasoning_budgets
+                                .get(alias)
+                                .map(|b| {
+                                    b.iter()
+                                        .map(|(l, n)| (*l, aap_api::ReasoningBudget(*n)))
+                                        .collect()
+                                })
+                                .unwrap_or_default(),
                         },
                     )
                 })
@@ -173,6 +192,22 @@ impl ModelEndpointForm {
                 .reasoning
                 .iter()
                 .map(|(alias, r)| (alias.clone(), r.efforts.clone()))
+                .collect(),
+            reasoning_wires: spec
+                .reasoning
+                .iter()
+                .filter_map(|(alias, r)| r.wire.map(|w| (alias.clone(), w)))
+                .collect(),
+            reasoning_budgets: spec
+                .reasoning
+                .iter()
+                .filter(|(_, r)| !r.budgets.is_empty())
+                .map(|(alias, r)| {
+                    (
+                        alias.clone(),
+                        r.budgets.iter().map(|(l, b)| (*l, b.0)).collect(),
+                    )
+                })
                 .collect(),
         };
         differences(

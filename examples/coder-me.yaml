@@ -23,7 +23,7 @@ spec:
     key: GATEWAY_API_KEY
   models: [coding-model, chat-model] # the aliases the forms offer; informative
   reasoning: # ADR 0063: the reasoning levels each alias accepts; an alias with no entry takes none
-    coding-model: { efforts: [none, low] }
+    coding-model: { efforts: [none, low], wire: reasoning_effort }
 ---
 apiVersion: agents.vymalo.com/v1alpha1
 kind: ToolProvider

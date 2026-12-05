@@ -177,6 +177,7 @@ pub fn coder_form(name: &str) -> AgentForm {
         sessions: None,
         a2a_push: None,
         a2a_card_signing: None,
+        uploads_inline_max_bytes: None,
         agent: AgentKindForm::Coder(CoderSettings {
             github: GithubAppForm {
                 app_id: "Iv1.example".to_owned(),
@@ -225,7 +226,9 @@ pub fn folder_form(name: &str) -> AgentForm {
         sessions: None,
         a2a_push: None,
         a2a_card_signing: None,
+        uploads_inline_max_bytes: None,
         agent: AgentKindForm::Folder(FolderSettings {
+            max_access_tier: None,
             files: BTreeMap::from([
                 (
                     "instructions.md".to_owned(),
@@ -257,6 +260,7 @@ pub fn a2a_form(name: &str) -> AgentForm {
         sessions: None,
         a2a_push: None,
         a2a_card_signing: None,
+        uploads_inline_max_bytes: None,
         agent: AgentKindForm::A2a(A2aSettings {
             image: "registry.invalid/a2a:sha-1234567".to_owned(),
             port: aap_api::A2A_PORT,
@@ -292,6 +296,12 @@ pub fn model_form(name: &str) -> ModelEndpointForm {
                 aap_api::ReasoningEffort::Low,
             ],
         )]),
+        // The wire makes the alias a profile, which an agent's `reasoningEffort` needs (ADR 0063).
+        reasoning_wires: BTreeMap::from([(
+            "coding-model".to_owned(),
+            aap_api::ReasoningWire::ReasoningEffort,
+        )]),
+        reasoning_budgets: BTreeMap::new(),
     }
 }
 
@@ -579,7 +589,10 @@ fn arb_folder_settings() -> impl Strategy<Value = FolderSettings> {
                 "instructions.md".to_owned(),
                 "---\nname: x\n---\nHi\n".to_owned(),
             );
-            FolderSettings { files }
+            FolderSettings {
+                files,
+                max_access_tier: None,
+            }
         },
     )
 }
@@ -863,6 +876,7 @@ pub fn arb_agent_form() -> impl Strategy<Value = AgentForm> {
                     sessions: if a2a { None } else { extras.sessions },
                     a2a_push: if a2a { None } else { extras.push },
                     a2a_card_signing: if a2a { None } else { extras.signing },
+                    uploads_inline_max_bytes: None,
                     agent,
                 }
             },
@@ -1057,6 +1071,8 @@ pub fn arb_model_form() -> impl Strategy<Value = ModelEndpointForm> {
                 api_key,
                 models,
                 reasoning,
+                reasoning_wires: BTreeMap::new(),
+                reasoning_budgets: BTreeMap::new(),
             },
         )
 }

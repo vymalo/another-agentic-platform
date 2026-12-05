@@ -22,8 +22,10 @@ The object is `agents.vymalo.com/v1alpha1`, namespaced, kind `ModelEndpoint`, pl
 | <code>spec.baseUrl.value</code> | string | no | — | — | The URL. |
 | <code>spec.models</code> | array of string | no | <code>[]</code> | maxItems <code>32</code> | The model aliases the forms offer, at most 32. Informative: nothing checks that the endpoint serves them. |
 | <code>spec.reasoning</code> | map of object | no | — | maxProperties <code>32</code> | The reasoning levels each alias accepts (`spec.reasoning.<alias>.efforts`), at most 32 aliases (ADR 0063; the owner's ruling: the levels live on the endpoint, the agent picks among them). An alias with no entry, or with an empty list, takes no reasoning setti… |
-| <code>spec.reasoning{}</code> | object | no | — | — | The reasoning levels one model alias of the endpoint accepts, and nothing else (ADR 0063): an agent's `model.reasoningEffort` must be one of them, and an alias with no entry (or an empty list) takes no reasoning setting. |
+| <code>spec.reasoning{}</code> | object | no | — | — | The reasoning levels one model alias of the endpoint accepts (ADR 0063): an agent's `model.reasoningEffort` must be one of them, and an alias with no entry (or an empty list) takes no reasoning setting. With a `wire` the entry is the model's profile, which th… |
+| <code>spec.reasoning{}.budgets</code> | map of integer | no | — | — | The token budget of **every** level but `none`, for the `thinking_budget` wire and no other (`reasoningBudgets`), each at least 1. |
 | <code>spec.reasoning{}.efforts</code> | array of string | no | <code>[]</code> | maxItems <code>7</code> | The levels, each at most once, at most the seven of the vocabulary. |
+| <code>spec.reasoning{}.wire</code> | string | no | — | one of <code>"reasoning_effort"</code>, <code>"reasoning_object"</code>, <code>"thinking_budget"</code> | How a reasoning level reaches the model (adam-rs ADR 0063, decision 2): the closed set of shapes a gateway was observed to take. The words are the ones adam's profile file reads (`reasoningWire`). |
 | <code>spec.title</code> | string | yes | — | minLength <code>1</code>; maxLength <code>128</code> | What the dashboard shows. 1 to 128 characters. |
 
 ::: in-depth The status the operator writes

@@ -216,10 +216,61 @@ struct Cx<'a> {
     run: Option<Run<'a>>,
     /// The deployment's ceiling of the access tier (K1).
     max_tier: aap_api::AccessTierCap,
+    /// The text of the model's profile file (`MODEL_ALIASES_FILE`), when the `ModelEndpoint` of the agent's model gives the
+    /// model a wire (adam-rs ADR 0063): see [`model_profiles`].
+    model_profiles: Option<String>,
     /// The `RuntimeClass` of every agent's pod (K14a, AD-052): the deployment's, empty for none.
     agent_runtime_class: Option<String>,
     /// The activity listener this agent gets, when it gets one (AD-058, ANR-1030a; see [`plan::activity`]).
     activity: Option<&'a ActivityExternals>,
+}
+
+/// The model's profile file (adam-rs ADR 0063 and 0064, `MODEL_ALIASES_FILE`), or `None` when there is none to write: the agent's
+/// model must come from a `ModelEndpoint` whose `reasoning` entry for the model's alias names a `wire`. The levels are the
+/// entry's (lowest first, as adam sorts them), the wire and the budgets are the entry's, and `reasoningEffort` is the level the
+/// agent picked (`model.reasoningEffort`), which `validate` held to one of the levels. The shape is the chart's
+/// (`config.modelProfiles`): `{"profiles": {"<model id>": {...}}}`, JSON.
+fn model_profiles(
+    config: &AgentConfig,
+    origins: &Origins,
+    externals: &Externals,
+) -> Option<String> {
+    let model = config.spec.model.as_ref()?;
+    let endpoint = externals
+        .model_endpoints
+        .get(origins.endpoint.as_deref()?)?;
+    let entry = endpoint.spec.reasoning.get(&model.model)?;
+    let wire = entry.wire?;
+    if entry.efforts.is_empty() {
+        return None;
+    }
+    let mut levels = entry.efforts.clone();
+    levels.sort_unstable();
+    levels.dedup();
+    let mut profile = serde_json::Map::new();
+    profile.insert(
+        "reasoningEfforts".to_owned(),
+        serde_json::json!(levels.iter().map(|l| l.as_str()).collect::<Vec<_>>()),
+    );
+    profile.insert("reasoningWire".to_owned(), serde_json::json!(wire.as_str()));
+    if !entry.budgets.is_empty() {
+        let budgets: serde_json::Map<String, serde_json::Value> = entry
+            .budgets
+            .iter()
+            .map(|(level, tokens)| (level.as_str().to_owned(), serde_json::json!(tokens.0)))
+            .collect();
+        profile.insert("reasoningBudgets".to_owned(), budgets.into());
+    }
+    if let Some(level) = model.reasoning_effort {
+        profile.insert(
+            "reasoningEffort".to_owned(),
+            serde_json::json!(level.as_str()),
+        );
+    }
+    let doc = serde_json::json!({ "profiles": { model.model.clone(): profile } });
+    let mut text = serde_json::to_string_pretty(&doc).ok()?;
+    text.push('\n');
+    Some(text)
 }
 
 /// What the config asks of run pods and the deployment gives: the settings, and the class chosen.
@@ -247,6 +298,7 @@ impl<'a> Cx<'a> {
         let adam = plan::adam(config);
         Self {
             max_tier: externals.max_access_tier,
+            model_profiles: adam.and_then(|_| model_profiles(config, origins, externals)),
             agent_runtime_class: externals.agent_runtime_class.clone(),
             activity: plan::activity(service, config, externals),
             service,
@@ -407,6 +459,26 @@ impl<'a> Cx<'a> {
             }
         });
 
+        // The profile of the model (adam-rs ADR 0063): the levels the `ModelEndpoint` declares, the wire they are sent in and the
+        // agent's own level, as the file adam reads at startup (`MODEL_ALIASES_FILE`). Content-named, so a change is a rollout.
+        let profiles_volume = self.model_profiles.as_ref().map(|text| {
+            let files =
+                BTreeMap::from([(contract::MODEL_PROFILES_FILE_NAME.to_owned(), text.clone())]);
+            let set = format!("{}-model-profiles-{}", self.name, files_hash8(&files));
+            file_sets.push(FileSet {
+                name: set.clone(),
+                files,
+                immutable: true,
+            });
+            VolumeSpec {
+                name: contract::MODEL_PROFILES_VOLUME.to_owned(),
+                source: VolumeSource::Files {
+                    file_set: set,
+                    mode: contract::FILES_MODE,
+                },
+            }
+        });
+
         // The pod every run pod is made from: adam reads it at startup, so a changed one is a rollout (it is in
         // the digest as a file set is), and only the workers read it.
         let run_volume = match &self.run {
@@ -447,6 +519,7 @@ impl<'a> Cx<'a> {
                 config_volume.as_ref(),
                 mcp_volume.as_ref(),
                 run_volume.as_ref(),
+                profiles_volume.as_ref(),
             )?),
             Topology::Split => {
                 workloads.push(self.workload(
@@ -458,6 +531,7 @@ impl<'a> Cx<'a> {
                     config_volume.as_ref(),
                     mcp_volume.as_ref(),
                     run_volume.as_ref(),
+                    profiles_volume.as_ref(),
                 )?);
                 let replicas =
                     u32::try_from(scaling.front.as_ref().map_or(1, |f| f.replicas)).unwrap_or(1);
@@ -468,6 +542,7 @@ impl<'a> Cx<'a> {
                     database,
                     folder_volume.as_ref(),
                     config_volume.as_ref(),
+                    None,
                     None,
                     None,
                 )?);
@@ -664,6 +739,7 @@ impl<'a> Cx<'a> {
         config: Option<&VolumeSpec>,
         mcp: Option<&VolumeSpec>,
         run_pods: Option<&VolumeSpec>,
+        profiles: Option<&VolumeSpec>,
     ) -> Result<Workload, ConfigIssue> {
         let spec = &self.config.spec;
         let runs_workers = role.runs_workers();
@@ -750,6 +826,16 @@ impl<'a> Cx<'a> {
                     path: contract::EXTRA_MCP_DIR.to_owned(),
                     read_only: true,
                     sub_path: None,
+                });
+            }
+            // The model's profile: one file at the chart's path, in the pods that run workers.
+            if let Some(p) = profiles {
+                volumes.push(p.clone());
+                mounts.push(Mount {
+                    volume: p.name.clone(),
+                    path: contract::MODEL_PROFILES_FILE.to_owned(),
+                    read_only: true,
+                    sub_path: Some(contract::MODEL_PROFILES_FILE_NAME.to_owned()),
                 });
             }
             if let Some(t) = run_pods {
@@ -1050,6 +1136,19 @@ impl<'a> Cx<'a> {
                 e.push(lit(env::MAX_ACCESS_TIER, effective.as_str()));
             }
         }
+        // The same for an agent that is a folder (`adam-agent`, `harness.adam.maxAccessTier`): the lower of the config's tier and the
+        // deployment's ceiling, written unless it is the default.
+        if !self.is_coder {
+            let asked = adam.max_access_tier;
+            let effective = asked.unwrap_or_default().min(self.max_tier);
+            if asked.is_some() || effective != aap_api::AccessTierCap::default() {
+                e.push(lit(env::MAX_ACCESS_TIER, effective.as_str()));
+            }
+        }
+        // The largest file sent inline (`uploads/v1`): read by every role, as the chart's `uploads.inlineMaxBytes` is.
+        if let Some(n) = adam.uploads_inline_max_bytes {
+            e.push(lit(env::UPLOADS_INLINE_MAX_BYTES, n.to_string()));
+        }
         if adam.agent.folder.is_some() {
             e.push(lit(env::ADAM_AGENT_DIR, contract::AGENT_DIR));
         }
@@ -1132,6 +1231,9 @@ impl<'a> Cx<'a> {
                 }
             }
             e.push(lit(env::MODEL, &model.model));
+            if self.model_profiles.is_some() {
+                e.push(lit(env::MODEL_ALIASES_FILE, contract::MODEL_PROFILES_FILE));
+            }
             if let Some(body) = &model.extra_body
                 && !body.is_empty()
             {

@@ -704,6 +704,22 @@ fn a_coder_with_the_worker_settings_renders_what_the_chart_renders() {
     );
 }
 
+/// `cases/coder-uploads.yaml`: the uploads limit (adam-rs#274, `uploads.inlineMaxBytes`).
+fn uploads(_service: &mut Value, config: &mut Value) {
+    set(
+        config,
+        "/spec/harness/adam/uploadsInlineMaxBytes",
+        json!(1_048_576),
+    );
+}
+
+#[test]
+fn a_coder_with_the_uploads_limit_renders_what_the_chart_renders() {
+    let r = must_resolve("coder", uploads);
+    let mut applied = Applied::default();
+    parity("coder-uploads", &project(&r.runtime, "coder"), &mut applied);
+}
+
 /// `cases/coder-a2a.yaml`: push notifications and the signed card (#75, adam-rs ADR 0030).
 fn a2a_server(service: &mut Value, _config: &mut Value) {
     set(
@@ -1064,6 +1080,7 @@ fn the_goldens_say_where_they_came_from() {
         "coder-tiers",
         "coder-worker-settings",
         "coder-a2a",
+        "coder-uploads",
     ] {
         let g = golden(case);
         let s = &g["source"];
@@ -1131,6 +1148,7 @@ fn every_variable_of_the_contract_is_covered_by_a_golden_or_a_test() {
         "coder-tiers",
         "coder-worker-settings",
         "coder-a2a",
+        "coder-uploads",
     ] {
         for w in golden(case)["workloads"].as_object().unwrap().values() {
             for e in w["agent"]["env"].as_array().unwrap() {
@@ -1151,6 +1169,9 @@ fn every_variable_of_the_contract_is_covered_by_a_golden_or_a_test() {
         vec![
             &"ADAM_REFERENCES_FILE",
             &"ADAM_AGENT_DIR",
+            // The model profile file: the chart makes it from `config.modelProfiles`, the operator from a `ModelEndpoint`, and the
+            // two are held apart in tests/uploads_tiers_profiles.rs (the operator's file set is content-named, the chart's is not).
+            &"MODEL_ALIASES_FILE",
             &"GITHUB_APP_INSTALLATION_ID",
             &"ACTIVITY_LISTEN_ADDR",
             &"ACTIVITY_BEARER_TOKENS"

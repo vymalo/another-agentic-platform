@@ -71,6 +71,11 @@ pub mod env {
     pub const CREATE_REPO_OWNERS: &str = "CREATE_REPO_OWNERS";
     /// The highest access tier a person may pick (`plan`, `edits`, `auto`, `bypass`).
     pub const MAX_ACCESS_TIER: &str = "MAX_ACCESS_TIER";
+    /// The largest file the agent sends inline (`uploads/v1`), in bytes (`harness.adam.uploadsInlineMaxBytes`).
+    pub const UPLOADS_INLINE_MAX_BYTES: &str = "UPLOADS_INLINE_MAX_BYTES";
+    /// The per-model profiles file (adam-rs ADR 0063 and 0064): where the operator mounts the one it writes from the
+    /// `ModelEndpoint` of the agent's model.
+    pub const MODEL_ALIASES_FILE: &str = "MODEL_ALIASES_FILE";
     /// GitHub App mode: the App's id.
     pub const GITHUB_APP_ID: &str = "GITHUB_APP_ID";
     /// App mode: one pinned installation.
@@ -192,6 +197,8 @@ pub mod env {
         GITHUB_API_URL,
         CREATE_REPO_OWNERS,
         MAX_ACCESS_TIER,
+        UPLOADS_INLINE_MAX_BYTES,
+        MODEL_ALIASES_FILE,
         GITHUB_APP_ID,
         GITHUB_APP_INSTALLATION_ID,
         GITHUB_APP_OWNERS,
@@ -272,6 +279,16 @@ pub const REFERENCES_DIR: &str = "/etc/adam/references";
 /// The volume of the references file.
 pub const REFERENCES_VOLUME: &str = "references";
 
+/// Where the model profiles are mounted, as one file, in the pods that run workers (the chart's
+/// `coder.modelProfilesFile`); `MODEL_ALIASES_FILE` is this path.
+pub const MODEL_PROFILES_FILE: &str = "/etc/adam/model-profiles.json";
+
+/// The file's name in its ConfigMap.
+pub const MODEL_PROFILES_FILE_NAME: &str = "model-profiles.json";
+
+/// The volume of the file.
+pub const MODEL_PROFILES_VOLUME: &str = "model-profiles";
+
 /// Where the GitHub App key is mounted, as one file.
 pub const GITHUB_APP_DIR: &str = "/var/run/secrets/github-app";
 
@@ -309,6 +326,7 @@ pub const RESERVED_VOLUMES: &[&str] = &[
     CARD_SIGNING_VOLUME,
     ADAM_CONFIG_VOLUME,
     REFERENCES_VOLUME,
+    MODEL_PROFILES_VOLUME,
 ];
 
 /// Mount paths the operator uses itself.
@@ -319,6 +337,7 @@ pub const RESERVED_MOUNTS: &[&str] = &[
     GITHUB_APP_DIR,
     CARD_SIGNING_DIR,
     ADAM_CONFIG_FILE,
+    MODEL_PROFILES_FILE,
 ];
 
 /// The permission bits of mounted ConfigMap files: readable by the runtime user whatever `fsGroup`.

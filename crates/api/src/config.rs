@@ -193,6 +193,7 @@ pub struct A2aEnv {
 #[serde(rename_all = "camelCase")]
 #[x_kube(validation = Rule::new("self.binary != 'adam-coder' || (has(self.agent.embedded) && has(self.coder))").message("binary adam-coder needs agent.embedded and the coder block"))]
 #[x_kube(validation = Rule::new("self.binary != 'adam-agent' || (has(self.agent.folder) && !has(self.coder))").message("binary adam-agent needs agent.folder and no coder block"))]
+#[x_kube(validation = Rule::new("!has(self.maxAccessTier) || self.binary == 'adam-agent'").message("maxAccessTier is for an agent folder; the coder has coder.maxAccessTier"))]
 pub struct Adam {
     /// The binary the container runs.
     pub binary: Binary,
@@ -215,6 +216,19 @@ pub struct Adam {
     /// apply. Both binaries read them, on every role, so the operator writes them into each process of the agent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sessions: Option<Sessions>,
+
+    /// `MAX_ACCESS_TIER` of an agent that is a **folder** (`adam-agent`, `access-tier/v1`): the highest tier a person may
+    /// pick for a message, on every role. Unset: `auto`. The coder has its own, `coder.maxAccessTier`. The `adam-agent`
+    /// of the pinned image does not read it yet (adam-rs#274): it is written all the same and ignored until the image does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_access_tier: Option<AccessTierCap>,
+
+    /// `UPLOADS_INLINE_MAX_BYTES` (`uploads/v1`): the largest file the agent sends inline, 1 to 268435456 bytes (256 MiB);
+    /// a larger one asks for an upload slot. Unset: adam's own default (10 MiB). Both binaries read it, on every role. The
+    /// folder's own `limits.max_inline_upload_bytes` wins over it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 268_435_456))]
+    pub uploads_inline_max_bytes: Option<i64>,
 }
 
 /// The adam's own default of `SESSION_MAX_OPEN`: the largest `maxWorking` that a `sessions` which names no `maxOpen` allows.
