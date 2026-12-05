@@ -558,6 +558,31 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "minLength",
         "mcp-server-provider-ref-name-empty",
     ),
+    // #72: the sign-in of `auth: device` and what the model reads
+    (
+        "AgentConfig",
+        "spec.model.inputModalities",
+        "maxItems",
+        "model-input-modalities-too-many",
+    ),
+    (
+        "AgentConfig",
+        "spec.model.oauth.issuer",
+        "maxLength",
+        "model-oauth-issuer-too-long",
+    ),
+    (
+        "AgentConfig",
+        "spec.model.oauth.clientId",
+        "maxLength",
+        "model-oauth-client-id-too-long",
+    ),
+    (
+        "AgentConfig",
+        "spec.model.oauth.scope",
+        "maxLength",
+        "model-oauth-scope-too-long",
+    ),
     // ModelEndpoint
     (
         "ModelEndpoint",

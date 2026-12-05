@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use aap_api::{
     A2a, A2aEnv, A2aInterface, Access, Adam, AgentConfig, AgentConfigSpec, AgentService,
     AgentServiceSpec, AgentSource, Binary, Coder, DeletionPolicy, Empty, Environment, Folder,
-    Github, GithubApp, Harness, HarnessType, Image, Interfaces, McpServer, Model, NameRef,
-    Registry, RunPods, Scaling, Tools, UnsupportedInterface,
+    Github, GithubApp, Harness, HarnessType, Image, Interfaces, McpServer, Model, ModelOauth,
+    NameRef, Registry, RunPods, Scaling, Sessions, Tools, UnsupportedInterface,
 };
 use aap_ports::{Agent, AgentDraft, Kind, MANAGED_BY_DASHBOARD, MANAGED_BY_LABEL};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -21,7 +21,7 @@ use serde_json::Value;
 
 use crate::agent::{
     A2aEnvForm, A2aSettings, AgentForm, AgentKind, AgentKindForm, CoderSettings, FolderSettings,
-    GithubAppForm, ModelChoice,
+    GithubAppForm, ModelChoice, OauthForm, SessionsForm,
 };
 use crate::defaults::{CoderDeployment, Deployment};
 use crate::represent::{Loaded, Representation, Unrepresentable, differences, dropped};
@@ -62,6 +62,15 @@ pub struct AgentView {
 /// Serialising the types of `aap-api` cannot fail: every map has string keys.
 pub(crate) fn json<T: Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
+}
+
+fn sessions_of(form: &AgentForm) -> Option<Sessions> {
+    form.sessions.as_ref().map(|s| Sessions {
+        max_open: s.max_open,
+        max_working: s.max_working,
+        max_rounds: s.max_rounds,
+        idle_days: s.idle_days,
+    })
 }
 
 fn meta(name: &str, namespace: &str) -> ObjectMeta {
@@ -136,6 +145,7 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                     git_author: deployment.coder.git_author.clone(),
                     create_repo_owners: c.create_repo_owners.clone(),
                     opencode_model: c.opencode_model.clone(),
+                    language_servers: c.language_servers,
                     max_access_tier: c.max_access_tier,
                     run_pods: c.run_pod_size_class.as_ref().map(|size_class| RunPods {
                         size_class: size_class.clone(),
@@ -150,6 +160,8 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                         token: None,
                     },
                 }),
+                max_parallel_tool_calls: form.max_parallel_tool_calls,
+                sessions: sessions_of(form),
             }),
             a2a: None,
         },
@@ -165,6 +177,8 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                     embedded: None,
                 },
                 coder: None,
+                max_parallel_tool_calls: form.max_parallel_tool_calls,
+                sessions: sessions_of(form),
             }),
             a2a: None,
         },
@@ -209,6 +223,13 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
             wire: m.wire,
             context_window: m.context_window,
             reasoning_effort: m.reasoning_effort,
+            oauth: m.oauth.as_ref().map(|o| ModelOauth {
+                issuer: o.issuer.clone(),
+                client_id: o.client_id.clone(),
+                scope: o.scope.clone(),
+            }),
+            input_modalities: m.input_modalities.clone(),
+            prompt_cache_key: m.prompt_cache_key,
         }),
         tools: Tools {
             github_mcp: deployment.github_mcp.clone(),
@@ -369,6 +390,7 @@ fn extract(
                     workers: coder.and_then(|c| c.workers),
                     pr_draft: coder.and_then(|c| c.pr_draft),
                     opencode_model: coder.and_then(|c| c.opencode_model.clone()),
+                    language_servers: coder.and_then(|c| c.language_servers),
                     max_access_tier: coder.and_then(|c| c.max_access_tier),
                     run_pod_size_class: coder
                         .and_then(|c| c.run_pods.as_ref())
@@ -425,6 +447,13 @@ fn extract(
             wire: m.wire,
             context_window: m.context_window,
             reasoning_effort: m.reasoning_effort,
+            oauth: m.oauth.as_ref().map(|o| OauthForm {
+                issuer: o.issuer.clone(),
+                client_id: o.client_id.clone(),
+                scope: o.scope.clone(),
+            }),
+            input_modalities: m.input_modalities.clone(),
+            prompt_cache_key: m.prompt_cache_key,
         }),
         tool_servers: config.tools.mcp_servers.keys().cloned().collect(),
         allow_insecure_http: config.tools.allow_insecure_http,
@@ -434,6 +463,15 @@ fn extract(
             .as_ref()
             .map(|i| i.reference.clone()),
         audience: service.access.audience.clone(),
+        max_parallel_tool_calls: adam.and_then(|a| a.max_parallel_tool_calls),
+        sessions: adam
+            .and_then(|a| a.sessions.as_ref())
+            .map(|s| SessionsForm {
+                max_open: s.max_open,
+                max_working: s.max_working,
+                max_rounds: s.max_rounds,
+                idle_days: s.idle_days,
+            }),
         agent: kind,
     };
     let deployment = Deployment {

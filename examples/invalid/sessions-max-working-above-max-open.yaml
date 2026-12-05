@@ -1,0 +1,26 @@
+# Refused: sessions.maxWorking (20) is more than sessions.maxOpen (16, its default, as maxOpen is left out): adam exits 78 on a conflict.
+# expect: sessions.maxWorking is at most sessions.maxOpen (16 when maxOpen is not set): adam exits 78 on a conflict
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentConfig
+metadata:
+  name: invalid-sessions-max-working-above-max-open
+  namespace: another-agentic-system
+spec:
+  harness:
+    type: adam-rs
+    adam:
+      binary: adam-agent
+      agent:
+        folder:
+          files:
+            instructions.md: |
+              Hello.
+      sessions:
+        maxWorking: 20
+  model:
+    model: m
+    baseUrl:
+      value: https://gateway.example.invalid/v1
+  environment:
+    image:
+      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-0391809

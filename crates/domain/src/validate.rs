@@ -692,6 +692,62 @@ fn check_adam(v: &mut Issues, cfg: &AgentConfig, adam: &aap_api::Adam) {
     if let Some(coder) = coder {
         check_coder(v, cfg, coder);
     }
+    check_worker_settings(v, adam);
+}
+
+/// The bounds of adam for `maxParallelToolCalls` and `sessions` (adam-rs `crates/adam-service/src/config.rs`, *verified 2026-12-05*): the
+/// CRD says the same, and adam would exit 78 on a value outside them, so a pod that cannot start is refused here, naming the field.
+fn check_worker_settings(v: &mut Issues, adam: &aap_api::Adam) {
+    let at = "AgentConfig spec.harness.adam";
+    if let Some(n) = adam.max_parallel_tool_calls
+        && !(1..=32).contains(&n)
+    {
+        v.add(
+            format!("{at}.maxParallelToolCalls"),
+            format!(
+                "{n}: a whole number from 1 to 32 (adam exits 78 on anything else), or leave it out"
+            ),
+        );
+    }
+    let Some(sessions) = &adam.sessions else {
+        return;
+    };
+    let mut all_in_bounds = true;
+    for (field, value, low, high) in [
+        ("maxOpen", sessions.max_open, 1, 100),
+        ("maxWorking", sessions.max_working, 1, 32),
+        ("maxRounds", sessions.max_rounds, 2, 200),
+        ("idleDays", sessions.idle_days, 1, 365),
+    ] {
+        if let Some(n) = value
+            && !(low..=high).contains(&n)
+        {
+            all_in_bounds = false;
+            v.add(
+                format!("{at}.sessions.{field}"),
+                format!("{n}: a whole number from {low} to {high} (adam exits 78 on anything else), or leave it out"),
+            );
+        }
+    }
+    // A bound that is wrong is its own issue: the pair is judged only when both are fine.
+    if all_in_bounds && let Some(working) = sessions.max_working {
+        let open = sessions
+            .max_open
+            .unwrap_or(aap_api::SESSION_MAX_OPEN_DEFAULT);
+        if working > open {
+            v.add(
+                format!("{at}.sessions.maxWorking"),
+                format!(
+                    "{working} is more than maxOpen ({open}{}): adam exits 78 on a conflict",
+                    if sessions.max_open.is_none() {
+                        ", its default"
+                    } else {
+                        ""
+                    }
+                ),
+            );
+        }
+    }
 }
 
 /// The rules of a bring-your-own A2A image (AD-054): its own fields, and the adam-rs fields it has no
@@ -885,24 +941,31 @@ fn check_model(v: &mut Issues, cfg: &AgentConfig, origins: &Origins) {
         (None, Some(base), key) => {
             check_base_url(v, &base_at, base);
             // AD-084: `key` (the default) needs a key; `injector` holds none, and a key beside it is refused.
+            // `device` holds none either: it signs in with the issuer's device grant, and adam exits 78 on a key beside it.
             match (model.auth.unwrap_or_default(), key) {
                 (aap_api::ModelAuth::Key, Some(key)) => secret_ref(v, &key_at, key),
                 (aap_api::ModelAuth::Key, None) => v.add(
                     &key_at,
-                    "no key: model.auth is key, which needs one (an apiKeySecretRef, or a ModelEndpoint that has one), or set model.auth to injector",
+                    "no key: model.auth is key, which needs one (an apiKeySecretRef, or a ModelEndpoint that has one), or set model.auth to injector or device",
                 ),
                 (aap_api::ModelAuth::Injector, Some(_)) => v.add(
                     &key_at,
                     "a key beside model.auth injector: the agent holds none, so remove the key (and use a ModelEndpoint that has none)",
                 ),
-                (aap_api::ModelAuth::Injector, None) => {}
+                (aap_api::ModelAuth::Device, Some(_)) => v.add(
+                    &key_at,
+                    "a key beside model.auth device: the agent signs in and holds none, so remove the key (and use a ModelEndpoint that has none)",
+                ),
+                (aap_api::ModelAuth::Injector | aap_api::ModelAuth::Device, None) => {}
             }
         }
         (None, None, _) => v.add(
             format!("{me} spec.model"),
-            "needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector)",
+            "needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector or device)",
         ),
     }
+    check_oauth(v, model);
+    check_input_modalities(v, model);
 
     if let Some(body) = &model.extra_body {
         let size = crate::digest::canonical_json(&serde_json::Value::Object(body.clone())).len();
@@ -934,6 +997,90 @@ fn check_model(v: &mut Issues, cfg: &AgentConfig, origins: &Origins) {
     }
 }
 
+/// `model.oauth`, the sign-in of `model.auth: device` (adam-rs ADR 0058; the rules of `adam-service`'s `device_provider`,
+/// *verified 2026-12-05*): needed by `device` and refused beside any other mode, an issuer that is `https` (or `http` on a
+/// loopback address) with no user name or password in it, and a client and scope with no blank in them. None of it is a secret.
+fn check_oauth(v: &mut Issues, model: &aap_api::Model) {
+    let at = "AgentConfig spec.model";
+    let device = model.auth == Some(aap_api::ModelAuth::Device);
+    let Some(oauth) = &model.oauth else {
+        if device {
+            v.add(
+                format!("{at}.oauth"),
+                "model.auth is device, which needs the issuer and the public client to sign in to (model.oauth)",
+            );
+        }
+        return;
+    };
+    if !device {
+        v.add(
+            format!("{at}.oauth"),
+            "model.oauth goes with model.auth device: adam exits 78 on a sign-in beside any other mode",
+        );
+    }
+    let issuer = oauth.issuer.trim();
+    match parse_http_url(issuer, false) {
+        Err(why) => v.add(
+            format!("{at}.oauth.issuer"),
+            format!("{:?}: {why}", shown_url(issuer)),
+        ),
+        Ok(_) if is_plain_http_remote(issuer) => v.add(
+            format!("{at}.oauth.issuer"),
+            format!(
+                "{:?}: plain http is for a loopback address only (adam exits 78): use https",
+                shown_url(issuer)
+            ),
+        ),
+        Ok(_) => {}
+    }
+    if oauth.issuer.chars().count() > aap_api::MAX_OAUTH_URL as usize {
+        v.add(
+            format!("{at}.oauth.issuer"),
+            format!("at most {} characters", aap_api::MAX_OAUTH_URL),
+        );
+    }
+    let word = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_graphic());
+    if !word(oauth.client_id.trim())
+        || oauth.client_id.chars().count() > aap_api::MAX_OAUTH_WORD as usize
+    {
+        v.add(
+            format!("{at}.oauth.clientId"),
+            format!(
+                "the public client's id: 1 to {} visible characters, no space",
+                aap_api::MAX_OAUTH_WORD
+            ),
+        );
+    }
+    if let Some(scope) = &oauth.scope
+        && (scope.trim().is_empty()
+            || scope.chars().count() > aap_api::MAX_OAUTH_WORD as usize
+            || !scope.trim().split(' ').all(word))
+    {
+        v.add(
+            format!("{at}.oauth.scope"),
+            format!("words of visible characters joined by single spaces, 1 to {} characters, or leave it out (adam asks for offline_access)", aap_api::MAX_OAUTH_WORD),
+        );
+    }
+}
+
+/// `model.inputModalities`: `text`, or `text` and `image`, each once (adam's `parse_modalities`).
+fn check_input_modalities(v: &mut Issues, model: &aap_api::Model) {
+    let Some(modalities) = &model.input_modalities else {
+        return;
+    };
+    let at = "AgentConfig spec.model.inputModalities";
+    if !modalities.contains(&aap_api::InputModality::Text) {
+        v.add(
+            at,
+            "includes text: adam exits 78 on a model that cannot read text",
+        );
+    }
+    let set: BTreeSet<_> = modalities.iter().collect();
+    if set.len() != modalities.len() {
+        v.add(at, "names a modality twice");
+    }
+}
+
 /// `extraEnv`: names the operator does not set.
 fn check_extra_env(v: &mut Issues, cfg: &AgentConfig) {
     let me = "AgentConfig";
@@ -947,7 +1094,7 @@ fn check_extra_env(v: &mut Issues, cfg: &AgentConfig) {
         } else if env::FILE_OWNED.contains(&name.as_str()) {
             v.add(
                 format!("{me} spec.extraEnv.{name}"),
-                "the operator writes this setting into adam's configuration file, /etc/adam/adam.yaml (AD-083): use the field that becomes it (`model.wire` for MODEL_WIRE); a variable would beat the file",
+                "the operator writes this setting into adam's configuration file, /etc/adam/adam.yaml (AD-083): use the field that becomes it (`model.wire` for MODEL_WIRE, `model.oauth` for MODEL_OAUTH_*); a variable would beat the file",
             );
         } else if env::OPERATOR_SET.contains(&name.as_str()) || header_names.contains(name.as_str())
         {

@@ -407,6 +407,13 @@ spec:
                             description: '`GITHUB_API_URL`.'
                             nullable: true
                             type: string
+                          languageServers:
+                            description: |-
+                              The language-server tools of the coder (`file_diagnostics`, `find_definition`, `find_references`):
+                              `true` is `LANGUAGE_SERVERS=on`, `false` is `off`. Unset: adam's own default (on). Only the coder reads it:
+                              `adam-agent` exits 78 on it.
+                            nullable: true
+                            type: boolean
                           maxAccessTier:
                             description: The highest access tier a deployment lets a person pick (`access-tier/v1`).
                             enum:
@@ -473,6 +480,54 @@ spec:
                         required:
                         - github
                         type: object
+                      maxParallelToolCalls:
+                        description: |-
+                          The most tool calls of one model turn that run at the same time (`MAX_PARALLEL_TOOL_CALLS`, 1 to 32; `1` is
+                          one at a time). Unset: adam's own default (10). Both binaries read it, and a person's `start.config` is held to
+                          it on every role, so the operator writes it into each process of the agent.
+                        format: int32
+                        maximum: 32.0
+                        minimum: 1.0
+                        nullable: true
+                        type: integer
+                      sessions:
+                        description: |-
+                          The limits of the sessions of one conversation (`child-sessions/v1`, `SESSION_*`). Unset: adam's defaults
+                          apply. Both binaries read them, on every role, so the operator writes them into each process of the agent.
+                        nullable: true
+                        properties:
+                          idleDays:
+                            description: Days a kept-open session may sit idle before it reads closed (`SESSION_IDLE_DAYS`), 1 to 365.
+                            format: int32
+                            maximum: 365.0
+                            minimum: 1.0
+                            nullable: true
+                            type: integer
+                          maxOpen:
+                            description: The most sessions of one conversation open at once (`SESSION_MAX_OPEN`), 1 to 100.
+                            format: int32
+                            maximum: 100.0
+                            minimum: 1.0
+                            nullable: true
+                            type: integer
+                          maxRounds:
+                            description: The most rounds one session may have, a close included (`SESSION_MAX_ROUNDS`), 2 to 200.
+                            format: int32
+                            maximum: 200.0
+                            minimum: 2.0
+                            nullable: true
+                            type: integer
+                          maxWorking:
+                            description: The most rounds of one conversation working at once (`SESSION_MAX_WORKING`), 1 to 32 and at most `maxOpen`.
+                            format: int32
+                            maximum: 32.0
+                            minimum: 1.0
+                            nullable: true
+                            type: integer
+                        type: object
+                        x-kubernetes-validations:
+                        - message: 'sessions.maxWorking is at most sessions.maxOpen (16 when maxOpen is not set): adam exits 78 on a conflict'
+                          rule: '!has(self.maxWorking) || self.maxWorking <= (has(self.maxOpen) ? self.maxOpen : 16)'
                     required:
                     - agent
                     - binary
@@ -523,10 +578,11 @@ spec:
                   auth:
                     description: |-
                       How the agent authenticates to the model gateway: the modes of adam's `model.auth` this platform builds
-                      (`device` is not one of them).
+                      (`leaf`, which needs a leaf source the platform does not give, is not one of them).
                     enum:
                     - key
                     - injector
+                    - device
                     nullable: true
                     type: string
                   baseUrl:
@@ -600,9 +656,65 @@ spec:
                     nullable: true
                     type: object
                     x-kubernetes-preserve-unknown-fields: true
+                  inputModalities:
+                    description: |-
+                      What the model `model` names can read (`MODEL_INPUT_MODALITIES`): `text`, or `text` and `image`. With `image`
+                      an image the person sends or a tool returns reaches the model. Unset: adam's own default (text only). The
+                      operator writes `text` or `text,image`, whatever the order here.
+                    items:
+                      description: A kind of input a model can read (`MODEL_INPUT_MODALITIES`).
+                      enum:
+                      - text
+                      - image
+                      type: string
+                    maxItems: 2
+                    minItems: 1
+                    nullable: true
+                    type: array
                   model:
                     description: The model alias (`MODEL`).
                     minLength: 1
+                    type: string
+                  oauth:
+                    description: |-
+                      The sign-in of `auth: device`: the OAuth 2.0 issuer, the public client and the scope (`model.oauth` of adam's
+                      configuration file). Needed by `auth: device` and refused with any other. **There is no secret in it**: the
+                      client is a public one, and the code the person types and the token the issuer gives are in the pod's log and
+                      memory, never in an object. The operator writes it into the file, never a variable.
+                    nullable: true
+                    properties:
+                      clientId:
+                        description: The public client the issuer knows the agent as (`model.oauth.clientId`). Not a secret.
+                        maxLength: 512
+                        minLength: 1
+                        pattern: ^[!-~]+$
+                        type: string
+                      issuer:
+                        description: |-
+                          The issuer (`model.oauth.issuer`): `https`, or `http` on a loopback address. Its
+                          `/.well-known/openid-configuration` names the device and token endpoints, which must be on its origin.
+                        maxLength: 2048
+                        minLength: 1
+                        type: string
+                      scope:
+                        description: |-
+                          The scope asked for (`model.oauth.scope`), words joined by single spaces. Unset: adam's own default
+                          (`offline_access`).
+                        maxLength: 512
+                        minLength: 1
+                        nullable: true
+                        pattern: ^[!-~]+( [!-~]+)*$
+                        type: string
+                    required:
+                    - clientId
+                    - issuer
+                    type: object
+                  promptCacheKey:
+                    description: Whether a request carries a prompt cache key (`MODEL_PROMPT_CACHE_KEY`).
+                    enum:
+                    - off
+                    - conversation
+                    nullable: true
                     type: string
                   reasoningEffort:
                     description: |-
@@ -634,8 +746,12 @@ spec:
                 x-kubernetes-validations:
                 - message: model.endpointRef is exclusive with model.baseUrl and model.apiKeySecretRef
                   rule: '!has(self.endpointRef) || (!has(self.baseUrl) && !has(self.apiKeySecretRef))'
-                - message: model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector)
-                  rule: has(self.endpointRef) || (has(self.baseUrl) && (has(self.apiKeySecretRef) != (has(self.auth) && self.auth == 'injector')))
+                - message: model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector or device)
+                  rule: has(self.endpointRef) || (has(self.baseUrl) && (has(self.apiKeySecretRef) != (has(self.auth) && (self.auth == 'injector' || self.auth == 'device'))))
+                - message: model.oauth goes with model.auth device, and model.auth device needs model.oauth
+                  rule: (has(self.auth) && self.auth == 'device') == has(self.oauth)
+                - message: model.inputModalities includes text
+                  rule: '!has(self.inputModalities) || self.inputModalities.exists(m, m == ''text'')'
               security:
                 default: {}
                 description: The pod's security context. Everything else of it is fixed by the operator.

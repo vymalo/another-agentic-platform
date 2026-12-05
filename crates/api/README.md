@@ -98,7 +98,22 @@ and read the failures.
 
 `model.wire` is `responses` or `chat` (`ModelWire`, AD-083). It is a closed enum, so the schema refuses `anthropic`. The operator writes it into adam's `adam.yaml` and never into a variable.
 
-`model.auth` is `key` (the default) or `injector` (`ModelAuth`, AD-084). An injector agent holds no key: the CRD refuses an `apiKeySecretRef` beside it, and `ModelEndpoint.apiKeySecretRef` is optional so a keyless endpoint can serve it.
+`model.auth` is `key` (the default) or `injector` (`ModelAuth`, AD-084). An injector agent holds no key: the CRD refuses an `apiKeySecretRef` beside it, and `ModelEndpoint.apiKeySecretRef` is optional so a keyless endpoint can serve it.. `device` (#72) is the third mode: no key either, and the agent signs in to an OAuth 2.0 issuer with the device grant. It needs `model.oauth` `{ issuer, clientId, scope? }` and refuses it with any other mode (CEL). **There is no secret in it**: the client is public, and the code a person types is a `WARN` line of the pod's log. The operator writes `model.auth` and `model.oauth` into `adam.yaml`, never variables, and `extraEnv` may not name `MODEL_OAUTH_*`.
+
+Other worker settings have typed fields too (#72). The bounds are adam's: a value outside them is exit 78 there. *Verified 2026-12-05* against adam-rs `main`, `docs/reference/environment/01-…` and `02-…`.
+
+| Field | Variable | Bounds |
+|---|---|---|
+| `harness.adam.maxParallelToolCalls` | `MAX_PARALLEL_TOOL_CALLS` | 1 to 32 |
+| `harness.adam.sessions.maxOpen` | `SESSION_MAX_OPEN` | 1 to 100 |
+| `harness.adam.sessions.maxWorking` | `SESSION_MAX_WORKING` | 1 to 32, at most `maxOpen` (16 when unset) |
+| `harness.adam.sessions.maxRounds` | `SESSION_MAX_ROUNDS` | 2 to 200 |
+| `harness.adam.sessions.idleDays` | `SESSION_IDLE_DAYS` | 1 to 365 |
+| `model.promptCacheKey` | `MODEL_PROMPT_CACHE_KEY` | `off` or `conversation` |
+| `model.inputModalities` | `MODEL_INPUT_MODALITIES` | `text`, or `text` and `image`; written as `text` or `text,image` |
+| `harness.adam.coder.languageServers` | `LANGUAGE_SERVERS` | a boolean, written `on` or `off`; the coder only |
+
+`MAX_PARALLEL_TOOL_CALLS` and `SESSION_*` go to every role of an agent; the others go to the workers. Each is a variable the operator sets, so `extraEnv` may not name it.
 
 ## Versions
 

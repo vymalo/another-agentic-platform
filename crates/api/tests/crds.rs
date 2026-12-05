@@ -171,8 +171,22 @@ const SPEC_RULES: &[(&str, &str)] = &[
     ),
     // ... and the inline form stays complete: the schema used to require both fields
     (
-        "has(self.endpointRef) || (has(self.baseUrl) && (has(self.apiKeySecretRef) != (has(self.auth) && self.auth == 'injector')))",
-        "model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector)",
+        "has(self.endpointRef) || (has(self.baseUrl) && (has(self.apiKeySecretRef) != (has(self.auth) && (self.auth == 'injector' || self.auth == 'device'))))",
+        "model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector or device)",
+    ),
+    // #72: the sign-in of `auth: device` is `model.oauth`, and only that mode takes one; the model reads text
+    (
+        "(has(self.auth) && self.auth == 'device') == has(self.oauth)",
+        "model.oauth goes with model.auth device, and model.auth device needs model.oauth",
+    ),
+    (
+        "!has(self.inputModalities) || self.inputModalities.exists(m, m == 'text')",
+        "model.inputModalities includes text",
+    ),
+    // #72: adam exits 78 when more sessions work at once than may be open (`maxOpen` is 16 unless it is set)
+    (
+        "!has(self.maxWorking) || self.maxWorking <= (has(self.maxOpen) ? self.maxOpen : 16)",
+        "sessions.maxWorking is at most sessions.maxOpen (16 when maxOpen is not set): adam exits 78 on a conflict",
     ),
     // §60a, AD-029: an MCP server is a providerRef, or the inline url and headers, never both
     (

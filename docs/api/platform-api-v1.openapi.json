@@ -1104,6 +1104,12 @@
               "null"
             ]
           },
+          "maxParallelToolCalls": {
+            "description": "The most tool calls of one model turn that run at once (MAX_PARALLEL_TOOL_CALLS). Absent: adam's default (10). Refused on an A2A image (422).",
+            "maximum": 32,
+            "minimum": 1,
+            "type": "integer"
+          },
           "model": {
             "description": "The model: an endpoint and an alias. Required of a coder and of a folder agent; null only for an A2A image, which gets none from the platform (AD-054).",
             "oneOf": [
@@ -1126,6 +1132,14 @@
               "string",
               "null"
             ]
+          },
+          "sessions": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SessionsForm"
+              }
+            ],
+            "description": "The limits of the sessions of one conversation (SESSION_*). Absent: adam's defaults. Refused on an A2A image."
           },
           "suspend": {
             "type": "boolean"
@@ -1300,6 +1314,10 @@
           },
           "kind": {
             "const": "coder"
+          },
+          "languageServers": {
+            "description": "The coder's language-server tools (LANGUAGE_SERVERS): true is on, false off. Absent: adam's default (on).",
+            "type": "boolean"
           },
           "maxAccessTier": {
             "enum": [
@@ -1839,10 +1857,11 @@
         "additionalProperties": false,
         "properties": {
           "auth": {
-            "description": "How the agent authenticates (model.auth, AD-084): key (the default) or injector (no key; X-Run-Id and no Authorization; the endpoint must carry no key). The operator writes it into adam's configuration file, never a variable. null: key.",
+            "description": "How the agent authenticates (model.auth, AD-084): key (the default), injector (no key; X-Run-Id and no Authorization; the endpoint must carry no key) or device (no key either: it signs in to an OAuth 2.0 issuer with the device grant, `oauth` names the issuer and the public client, and the code a person types is a line of the pod's log). The operator writes it into adam's configuration file, never a variable. null: key.",
             "enum": [
               "key",
               "injector",
+              "device",
               null
             ],
             "type": [
@@ -1885,9 +1904,49 @@
               "null"
             ]
           },
+          "inputModalities": {
+            "description": "What the model reads (model.inputModalities, MODEL_INPUT_MODALITIES): text, or text and image; it must hold text. Absent or null: adam's default (text only).",
+            "items": {
+              "enum": [
+                "text",
+                "image"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ],
+            "uniqueItems": true
+          },
           "model": {
             "description": "The alias.",
             "type": "string"
+          },
+          "oauth": {
+            "description": "The sign-in of auth device (model.oauth): needed by device and refused with any other mode (422 on `model.oauth`). It holds no secret. Absent or null: none.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OauthForm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "promptCacheKey": {
+            "description": "Whether requests carry a prompt cache key derived from the conversation (model.promptCacheKey, MODEL_PROMPT_CACHE_KEY). Absent or null: adam's default (off).",
+            "enum": [
+              "off",
+              "conversation",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reasoningEffort": {
             "description": "The reasoning effort (model.reasoningEffort, ADR 0063): one of the levels the ModelEndpoint declares for the model; null: nothing is sent. Stored and validated; it reaches no model yet.",
@@ -2104,6 +2163,37 @@
         },
         "required": [
           "models"
+        ],
+        "type": "object"
+      },
+      "OauthForm": {
+        "additionalProperties": false,
+        "properties": {
+          "clientId": {
+            "description": "The public client the issuer knows the agent as. Not a secret.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "issuer": {
+            "description": "The OAuth 2.0 issuer (model.oauth.issuer): https, or http on a loopback address; no user name or password.",
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          },
+          "scope": {
+            "description": "The scope asked for, words joined by single spaces. Absent or null: adam's default (offline_access).",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "clientId",
+          "issuer"
         ],
         "type": "object"
       },
@@ -2389,6 +2479,37 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "SessionsForm": {
+        "additionalProperties": false,
+        "properties": {
+          "idleDays": {
+            "description": "SESSION_IDLE_DAYS: days a kept-open session may sit idle.",
+            "maximum": 365,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxOpen": {
+            "description": "SESSION_MAX_OPEN: sessions of a conversation open at once.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxRounds": {
+            "description": "SESSION_MAX_ROUNDS: rounds one session may have.",
+            "maximum": 200,
+            "minimum": 2,
+            "type": "integer"
+          },
+          "maxWorking": {
+            "description": "SESSION_MAX_WORKING: rounds working at once; at most maxOpen (16 when maxOpen is absent).",
+            "maximum": 32,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [],
         "type": "object"
       },
       "SharedStatus": {

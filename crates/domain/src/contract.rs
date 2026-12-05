@@ -100,10 +100,42 @@ pub mod env {
     /// How adam authenticates to the model. The operator never sets it: `model.auth` is a key of the file (AD-084).
     pub const MODEL_AUTH: &str = "MODEL_AUTH";
 
+    /// The sign-in of `model.auth: device`: the issuer, the public client and the scope. The operator never sets them
+    /// either: `model.oauth` is a key of the file (#72). Neither is a secret.
+    pub const MODEL_OAUTH_ISSUER: &str = "MODEL_OAUTH_ISSUER";
+    /// See [`MODEL_OAUTH_ISSUER`].
+    pub const MODEL_OAUTH_CLIENT_ID: &str = "MODEL_OAUTH_CLIENT_ID";
+    /// See [`MODEL_OAUTH_ISSUER`].
+    pub const MODEL_OAUTH_SCOPE: &str = "MODEL_OAUTH_SCOPE";
+
     /// The variables the operator does not set because it renders the setting into `adam.yaml` instead (AD-083), and
     /// that `extraEnv` may not name: the environment beats the file in adam, so such a variable would silently
     /// override what the config says. Not part of [`OPERATOR_SET`], which is what the operator sets.
-    pub const FILE_OWNED: &[&str] = &[ADAM_CONFIG, MODEL_WIRE, MODEL_AUTH];
+    pub const FILE_OWNED: &[&str] = &[
+        ADAM_CONFIG,
+        MODEL_WIRE,
+        MODEL_AUTH,
+        MODEL_OAUTH_ISSUER,
+        MODEL_OAUTH_CLIENT_ID,
+        MODEL_OAUTH_SCOPE,
+    ];
+
+    /// The most tool calls of one model turn that run at once (`harness.adam.maxParallelToolCalls`).
+    pub const MAX_PARALLEL_TOOL_CALLS: &str = "MAX_PARALLEL_TOOL_CALLS";
+    /// The limits of the sessions of one conversation (`harness.adam.sessions`): every role reads them.
+    pub const SESSION_MAX_OPEN: &str = "SESSION_MAX_OPEN";
+    /// See [`SESSION_MAX_OPEN`].
+    pub const SESSION_MAX_WORKING: &str = "SESSION_MAX_WORKING";
+    /// See [`SESSION_MAX_OPEN`].
+    pub const SESSION_MAX_ROUNDS: &str = "SESSION_MAX_ROUNDS";
+    /// See [`SESSION_MAX_OPEN`].
+    pub const SESSION_IDLE_DAYS: &str = "SESSION_IDLE_DAYS";
+    /// `off` or `conversation` (`model.promptCacheKey`).
+    pub const MODEL_PROMPT_CACHE_KEY: &str = "MODEL_PROMPT_CACHE_KEY";
+    /// `text` or `text,image` (`model.inputModalities`).
+    pub const MODEL_INPUT_MODALITIES: &str = "MODEL_INPUT_MODALITIES";
+    /// `on` or `off`: the coder's language-server tools (`coder.languageServers`).
+    pub const LANGUAGE_SERVERS: &str = "LANGUAGE_SERVERS";
 
     /// Every variable the operator can set on an agent container. `extraEnv` may name none of them,
     /// whether or not the operator sets it for this agent.
@@ -145,6 +177,14 @@ pub mod env {
         GIT_AUTHOR_EMAIL,
         ACTIVITY_LISTEN_ADDR,
         ACTIVITY_BEARER_TOKENS,
+        MAX_PARALLEL_TOOL_CALLS,
+        SESSION_MAX_OPEN,
+        SESSION_MAX_WORKING,
+        SESSION_MAX_ROUNDS,
+        SESSION_IDLE_DAYS,
+        MODEL_PROMPT_CACHE_KEY,
+        MODEL_INPUT_MODALITIES,
+        LANGUAGE_SERVERS,
     ];
 }
 

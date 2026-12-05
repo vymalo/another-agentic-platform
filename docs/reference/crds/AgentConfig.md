@@ -17,7 +17,7 @@ The fields of `spec`; the rows under a field are on the page linked after the ta
 | <code>spec.environment</code> | object | yes | — | — | The image, resources and volumes of the agent's pods. |
 | <code>spec.extraEnv</code> | map of string | no | <code>{}</code> | — | Literal environment variables. Names only the adam binaries do not own; never a secret. |
 | <code>spec.harness</code> | object | yes | — | rule: harness.type adam-rs needs harness.adam and no harness.a2a; rule: harness.type a2a needs harness.a2a and no harness.adam | The agent framework that runs. |
-| <code>spec.model</code> | object | no | — | rule: model.endpointRef is exclusive with model.baseUrl and model.apiKeySecretRef; rule: model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector) | The model the agent talks to. Required for `adam-rs`; an `a2a` image gets none from the platform (AD-054). |
+| <code>spec.model</code> | object | no | — | rule: model.endpointRef is exclusive with model.baseUrl and model.apiKeySecretRef; rule: model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector or device); rule: model.oauth goes with model.auth device, and model.auth device needs model.oauth; rule: model.inputModalities includes text | The model the agent talks to. Required for `adam-rs`; an `a2a` image gets none from the platform (AD-054). |
 | <code>spec.security</code> | object | no | <code>{}</code> | — | The pod's security context. Everything else of it is fixed by the operator. |
 | <code>spec.tools</code> | object | no | <code>{"allowInsecureHttp":false,"mcpServers":{}}</code> | — | The tools the agent may use. |
 

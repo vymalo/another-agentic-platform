@@ -1,5 +1,5 @@
 # Refused: auth injector holds no key, so an inline model with a baseUrl and an apiKeySecretRef is refused (AD-084).
-# expect: model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector)
+# expect: model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector or device)
 apiVersion: agents.vymalo.com/v1alpha1
 kind: AgentConfig
 metadata:

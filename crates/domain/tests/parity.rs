@@ -667,6 +667,39 @@ fn a_coder_with_the_models_optional_variables_and_a_tier_cap_renders_what_the_ch
     parity("coder-tiers", &project(&r.runtime, "coder"), &mut applied);
 }
 
+/// `cases/coder-worker-settings.yaml`: the worker settings of #72 (MAX_PARALLEL_TOOL_CALLS, SESSION_*, the prompt cache key, the input
+/// modalities, the language servers).
+fn worker_settings(_service: &mut Value, config: &mut Value) {
+    set(config, "/spec/harness/adam/maxParallelToolCalls", json!(6));
+    set(
+        config,
+        "/spec/harness/adam/sessions",
+        json!({ "maxOpen": 20, "maxWorking": 5, "maxRounds": 30, "idleDays": 14 }),
+    );
+    set(config, "/spec/model/promptCacheKey", json!("conversation"));
+    set(
+        config,
+        "/spec/model/inputModalities",
+        json!(["text", "image"]),
+    );
+    set(
+        config,
+        "/spec/harness/adam/coder/languageServers",
+        json!(false),
+    );
+}
+
+#[test]
+fn a_coder_with_the_worker_settings_renders_what_the_chart_renders() {
+    let r = must_resolve("coder", worker_settings);
+    let mut applied = Applied::default();
+    parity(
+        "coder-worker-settings",
+        &project(&r.runtime, "coder"),
+        &mut applied,
+    );
+}
+
 const RUN_POD_CASES: [(&str, Change); 5] = [
     ("coder-run-pods", |_, _| {}),
     ("coder-run-pods-shared", affinity_token),
@@ -991,6 +1024,7 @@ fn the_goldens_say_where_they_came_from() {
         "coder-run-pods-cache",
         "coder-cache",
         "coder-tiers",
+        "coder-worker-settings",
     ] {
         let g = golden(case);
         let s = &g["source"];
@@ -1056,6 +1090,7 @@ fn every_variable_of_the_contract_is_covered_by_a_golden_or_a_test() {
         "coder-run-pods",
         "coder-cache",
         "coder-tiers",
+        "coder-worker-settings",
     ] {
         for w in golden(case)["workloads"].as_object().unwrap().values() {
             for e in w["agent"]["env"].as_array().unwrap() {

@@ -82,8 +82,35 @@ pub struct AgentForm {
     /// them, by convention `agent.use:<name>`; `*` admits everyone. Absent or empty: administrators only.
     #[serde(default)]
     pub audience: Option<Vec<String>>,
+    /// The most tool calls of one model turn that run at once (`harness.adam.maxParallelToolCalls`,
+    /// `MAX_PARALLEL_TOOL_CALLS`), 1 to 32. Absent: adam's own default (10), and absent on the wire when absent. Refused on an
+    /// A2A image, which is not adam.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_parallel_tool_calls: Option<i32>,
+    /// The limits of the sessions of one conversation (`harness.adam.sessions`, `SESSION_*`). Absent: adam's defaults, and
+    /// absent on the wire when absent. Refused on an A2A image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<SessionsForm>,
     /// What is particular to the kind.
     pub agent: AgentKindForm,
+}
+
+/// The limits of the sessions of one conversation (`harness.adam.sessions`): each absent is adam's own default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionsForm {
+    /// The most sessions open at once (`SESSION_MAX_OPEN`), 1 to 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_open: Option<i32>,
+    /// The most rounds working at once (`SESSION_MAX_WORKING`), 1 to 32 and at most `maxOpen` (16 when it is absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_working: Option<i32>,
+    /// The most rounds one session may have (`SESSION_MAX_ROUNDS`), 2 to 200.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rounds: Option<i32>,
+    /// Days a kept-open session may sit idle (`SESSION_IDLE_DAYS`), 1 to 365.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_days: Option<i32>,
 }
 
 /// The model of an agent: a `ModelEndpoint` by name and one of its aliases, or one typed by hand, and
@@ -124,6 +151,31 @@ pub struct ModelChoice {
     /// model yet** — the coder's card's levels and the orchestrator's `reasoning/v1` follow (§60a).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<aap_api::ReasoningEffort>,
+    /// The sign-in of `auth: device` (`model.oauth`): the issuer, the public client and the scope. Needed by `device`, refused
+    /// with any other mode. **It holds no secret**: the code a person types is in the pod's log. Absent on the wire when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth: Option<OauthForm>,
+    /// What the model reads (`model.inputModalities`, `MODEL_INPUT_MODALITIES`): `text`, or `text` and `image`. Absent:
+    /// adam's own default (text only), and absent on the wire when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_modalities: Option<Vec<aap_api::InputModality>>,
+    /// Whether requests carry a prompt cache key derived from the conversation (`model.promptCacheKey`,
+    /// `MODEL_PROMPT_CACHE_KEY`): `off` or `conversation`. Absent: adam's own default (`off`), and absent on the wire when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_cache_key: Option<aap_api::PromptCacheKey>,
+}
+
+/// The sign-in of `model.auth: device`: an OAuth 2.0 issuer and the public client the agent signs in as. No secret.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OauthForm {
+    /// The issuer (`model.oauth.issuer`): `https`, or `http` on a loopback address.
+    pub issuer: String,
+    /// The public client's id (`model.oauth.clientId`). Not a secret.
+    pub client_id: String,
+    /// The scope asked for (`model.oauth.scope`), words joined by single spaces. Absent: adam's own default (`offline_access`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
 }
 
 /// What is particular to a kind of agent.
@@ -161,6 +213,10 @@ pub struct CoderSettings {
     /// `edits`, `auto` or `bypass`. Absent: the coder's own default (`auto`), and absent on the wire when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_access_tier: Option<aap_api::AccessTierCap>,
+    /// The coder's language-server tools (`coder.languageServers`, `LANGUAGE_SERVERS`): `true` is on, `false` off. Absent:
+    /// adam's own default (on), and absent on the wire when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language_servers: Option<bool>,
     /// The commands of a run in pods of their own (`coder.runPods.sizeClass`, slice D15): a size class of the
     /// operator's chart, offered by `GET /v1/info` (`runPodSizeClasses`). Absent: no run pods, and a GitHub App coder
     /// runs its commands next to the App's private key (the access tiers are no boundary against a command).

@@ -185,6 +185,49 @@ pub struct Adam {
     /// The coder's settings. Only with `adam-coder`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coder: Option<Coder>,
+
+    /// The most tool calls of one model turn that run at the same time (`MAX_PARALLEL_TOOL_CALLS`, 1 to 32; `1` is
+    /// one at a time). Unset: adam's own default (10). Both binaries read it, and a person's `start.config` is held to
+    /// it on every role, so the operator writes it into each process of the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 32))]
+    pub max_parallel_tool_calls: Option<i32>,
+
+    /// The limits of the sessions of one conversation (`child-sessions/v1`, `SESSION_*`). Unset: adam's defaults
+    /// apply. Both binaries read them, on every role, so the operator writes them into each process of the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<Sessions>,
+}
+
+/// The adam's own default of `SESSION_MAX_OPEN`: the largest `maxWorking` that a `sessions` which names no `maxOpen` allows.
+pub const SESSION_MAX_OPEN_DEFAULT: i32 = 16;
+
+/// The limits of the sessions of one conversation. A field left out is not set, so adam's own default applies
+/// (`maxOpen` 16, `maxWorking` 4, `maxRounds` 20, `idleDays` 7). Bounds are adam's (*verified 2026-12-05*,
+/// `docs/reference/environment/01-the-store-the-server-and-the-limits.md` at adam-rs `main`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
+#[serde(rename_all = "camelCase")]
+#[x_kube(validation = Rule::new("!has(self.maxWorking) || self.maxWorking <= (has(self.maxOpen) ? self.maxOpen : 16)").message("sessions.maxWorking is at most sessions.maxOpen (16 when maxOpen is not set): adam exits 78 on a conflict"))]
+pub struct Sessions {
+    /// The most sessions of one conversation open at once (`SESSION_MAX_OPEN`), 1 to 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 100))]
+    pub max_open: Option<i32>,
+
+    /// The most rounds of one conversation working at once (`SESSION_MAX_WORKING`), 1 to 32 and at most `maxOpen`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 32))]
+    pub max_working: Option<i32>,
+
+    /// The most rounds one session may have, a close included (`SESSION_MAX_ROUNDS`), 2 to 200.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 2, max = 200))]
+    pub max_rounds: Option<i32>,
+
+    /// Days a kept-open session may sit idle before it reads closed (`SESSION_IDLE_DAYS`), 1 to 365.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 365))]
+    pub idle_days: Option<i32>,
 }
 
 /// The two binaries of the adam-rs image.
@@ -279,6 +322,12 @@ pub struct Coder {
     /// `OPENCODE_MODEL`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opencode_model: Option<String>,
+
+    /// The language-server tools of the coder (`file_diagnostics`, `find_definition`, `find_references`):
+    /// `true` is `LANGUAGE_SERVERS=on`, `false` is `off`. Unset: adam's own default (on). Only the coder reads it:
+    /// `adam-agent` exits 78 on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language_servers: Option<bool>,
 
     /// `MAX_ACCESS_TIER`: the highest access tier a person may pick for a message, on every role.
     /// Unset: `auto`. `bypass` (renaming and deleting repositories) is the deployment's opt-in.
@@ -413,7 +462,9 @@ pub struct GithubToken {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
 #[serde(rename_all = "camelCase")]
 #[x_kube(validation = Rule::new("!has(self.endpointRef) || (!has(self.baseUrl) && !has(self.apiKeySecretRef))").message("model.endpointRef is exclusive with model.baseUrl and model.apiKeySecretRef"))]
-#[x_kube(validation = Rule::new("has(self.endpointRef) || (has(self.baseUrl) && (has(self.apiKeySecretRef) != (has(self.auth) && self.auth == 'injector')))").message("model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector)"))]
+#[x_kube(validation = Rule::new("has(self.endpointRef) || (has(self.baseUrl) && (has(self.apiKeySecretRef) != (has(self.auth) && (self.auth == 'injector' || self.auth == 'device'))))").message("model needs an endpointRef, or a baseUrl with an apiKeySecretRef (a baseUrl alone, with no key, when auth is injector or device)"))]
+#[x_kube(validation = Rule::new("(has(self.auth) && self.auth == 'device') == has(self.oauth)").message("model.oauth goes with model.auth device, and model.auth device needs model.oauth"))]
+#[x_kube(validation = Rule::new("!has(self.inputModalities) || self.inputModalities.exists(m, m == 'text')").message("model.inputModalities includes text"))]
 pub struct Model {
     /// The model alias (`MODEL`).
     #[schemars(length(min = 1))]
@@ -455,6 +506,26 @@ pub struct Model {
     /// with none. The operator writes the mode into the file, never a variable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<ModelAuth>,
+
+    /// The sign-in of `auth: device`: the OAuth 2.0 issuer, the public client and the scope (`model.oauth` of adam's
+    /// configuration file). Needed by `auth: device` and refused with any other. **There is no secret in it**: the
+    /// client is a public one, and the code the person types and the token the issuer gives are in the pod's log and
+    /// memory, never in an object. The operator writes it into the file, never a variable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth: Option<ModelOauth>,
+
+    /// What the model `model` names can read (`MODEL_INPUT_MODALITIES`): `text`, or `text` and `image`. With `image`
+    /// an image the person sends or a tool returns reaches the model. Unset: adam's own default (text only). The
+    /// operator writes `text` or `text,image`, whatever the order here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 2))]
+    pub input_modalities: Option<Vec<InputModality>>,
+
+    /// Whether every request carries a `prompt_cache_key` derived from the conversation (`MODEL_PROMPT_CACHE_KEY`):
+    /// `off` or `conversation`, so a gateway with a prompt cache routes one conversation together. Unset: adam's own
+    /// default (`off`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_cache_key: Option<PromptCacheKey>,
 
     /// The wire protocol the agent speaks to the gateway (`model.wire` of adam's configuration file, AD-083):
     /// `responses` (adam's default, `/v1/responses`) or `chat` (`/v1/chat/completions`). Unset: the key is not
@@ -522,7 +593,7 @@ pub enum ModelWire {
 }
 
 /// How the agent authenticates to the model gateway: the modes of adam's `model.auth` this platform builds
-/// (`device` is not one of them).
+/// (`leaf`, which needs a leaf source the platform does not give, is not one of them).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ModelAuth {
@@ -531,6 +602,79 @@ pub enum ModelAuth {
     Key,
     /// The agent holds no key. Each call names its run in `X-Run-Id` and an injector adds the credential.
     Injector,
+    /// The agent holds no key either: it signs in to an OAuth 2.0 issuer with the device grant (`model.oauth`) and
+    /// renews the token. The code the person types is a `WARN` line of the pod's log, so the sign-in is by hand, once
+    /// per start (adam-rs ADR 0058).
+    Device,
+}
+
+/// The sign-in of `model.auth: device` (adam's `model.oauth.*`). A public client: the object holds no secret.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelOauth {
+    /// The issuer (`model.oauth.issuer`): `https`, or `http` on a loopback address. Its
+    /// `/.well-known/openid-configuration` names the device and token endpoints, which must be on its origin.
+    #[schemars(length(min = 1, max = MAX_OAUTH_URL))]
+    pub issuer: String,
+
+    /// The public client the issuer knows the agent as (`model.oauth.clientId`). Not a secret.
+    #[schemars(length(min = 1, max = MAX_OAUTH_WORD), regex(pattern = r"^[!-~]+$"))]
+    pub client_id: String,
+
+    /// The scope asked for (`model.oauth.scope`), words joined by single spaces. Unset: adam's own default
+    /// (`offline_access`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = MAX_OAUTH_WORD), regex(pattern = r"^[!-~]+( [!-~]+)*$"))]
+    pub scope: Option<String>,
+}
+
+/// The longest `model.oauth.issuer` (a schema bound).
+pub const MAX_OAUTH_URL: u64 = 2048;
+/// The longest `model.oauth.clientId` and `model.oauth.scope` (a schema bound).
+pub const MAX_OAUTH_WORD: u64 = 512;
+
+/// A kind of input a model can read (`MODEL_INPUT_MODALITIES`).
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum InputModality {
+    /// Text: every model reads it, and the list holds it always.
+    Text,
+    /// Images, as `data:` URL parts, within adam's `MODEL_IMAGE_*` limits.
+    Image,
+}
+
+impl InputModality {
+    /// The word of `MODEL_INPUT_MODALITIES`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Image => "image",
+        }
+    }
+}
+
+/// Whether a request carries a prompt cache key (`MODEL_PROMPT_CACHE_KEY`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PromptCacheKey {
+    /// No key: adam's default.
+    Off,
+    /// A key derived from the conversation id (the first 32 hex digits of its SHA-256, never the id).
+    Conversation,
+}
+
+impl PromptCacheKey {
+    /// The value of `MODEL_PROMPT_CACHE_KEY`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Conversation => "conversation",
+        }
+    }
 }
 
 impl ModelAuth {
@@ -540,6 +684,7 @@ impl ModelAuth {
         match self {
             Self::Key => "key",
             Self::Injector => "injector",
+            Self::Device => "device",
         }
     }
 }
