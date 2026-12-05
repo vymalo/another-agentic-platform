@@ -1155,3 +1155,41 @@ fn find_config_map<'a>(docs: &'a [Value], name: &str) -> &'a Value {
         .find(|d| d["kind"] == "ConfigMap" && d["metadata"]["name"] == name)
         .unwrap_or_else(|| panic!("no ConfigMap {name}"))
 }
+
+/// ADR 0052 (adam-rs): with image prefixes named, the coder chart's images rule is the exact list or, for the run container alone, an image under a
+/// prefix. The operator chart's rule is the same with the list read from the parameter: the checked-in render names no prefix, so this holds the
+/// golden's rule to the operator's default rule plus the tail, and the template to writing that tail. `render-check.sh` holds the render, and
+/// `run-pods-admission.sh` asks an API server.
+#[test]
+fn with_repository_image_prefixes_the_images_rule_gains_the_run_container_alternative_as_the_coder_charts_does()
+ {
+    let adam = adam_case("coder-run-pods-repository-images");
+    let theirs = adam["admissionPolicy"]["validations"][2].clone();
+    let off = adam_case("coder-run-pods")["admissionPolicy"]["validations"][2].clone();
+    let expression = theirs["expression"].as_str().unwrap();
+    let without = off["expression"].as_str().unwrap();
+    let head = without.strip_suffix(')').unwrap();
+    let tail = expression
+        .strip_prefix(head)
+        .expect("the exact list is the first alternative");
+    assert_eq!(
+        tail,
+        " || (c.name == 'run' && (c.image.startsWith('ghcr.io/acme/') || c.image.startsWith('registry.example:5000/team/tool:'))))"
+    );
+    let template = std::fs::read_to_string(
+        repo_root().join("deploy/operator/templates/run-pods-admission.yaml"),
+    )
+    .unwrap();
+    for part in [
+        "c.image in params.data.images.split('\\\\n') || (c.name == '%s' && (%s)))",
+        "printf \"c.image.startsWith('%s')\"",
+        "join \" || \" $starts",
+        "a run pod uses only the images the chart allows, or (the run container alone) an image under one of the repository prefixes %s",
+    ] {
+        assert!(template.contains(part), "the template writes {part:?}");
+    }
+    assert_eq!(
+        theirs["message"],
+        "a run pod uses only the images the chart allows, or (the run container alone) an image under one of the repository prefixes ghcr.io/acme/,registry.example:5000/team/tool:"
+    );
+}

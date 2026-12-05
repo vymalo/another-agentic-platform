@@ -83,7 +83,9 @@ pub fn plain_text(spec: &RuntimeSpec) -> Vec<String> {
         }
         for v in &w.volumes {
             out.push(v.name.clone());
-            if let VolumeSource::SecretFile { file, .. } = &v.source {
+            if let VolumeSource::SecretFile { file, .. } | VolumeSource::ExternalFile { file, .. } =
+                &v.source
+            {
                 out.push(file.clone());
             }
         }

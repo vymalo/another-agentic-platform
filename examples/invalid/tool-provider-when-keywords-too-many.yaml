@@ -1,0 +1,30 @@
+# Refused: a ToolProvider's mcp.when.keywords has 17 words; at most 16 (a bound of the schema, not a CEL rule).
+# expect: Too many: 17: must have at most 16 items
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolProvider
+metadata:
+  name: invalid-provider-when-keywords-too-many
+  namespace: another-agentic-system
+spec:
+  title: Web search
+  mcp:
+    url: http://another-agentic-websearch.another-agentic-system.svc:8080/mcp
+    when:
+      keywords:
+        - word-00
+        - word-01
+        - word-02
+        - word-03
+        - word-04
+        - word-05
+        - word-06
+        - word-07
+        - word-08
+        - word-09
+        - word-10
+        - word-11
+        - word-12
+        - word-13
+        - word-14
+        - word-15
+        - word-16

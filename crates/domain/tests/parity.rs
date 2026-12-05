@@ -142,6 +142,10 @@ fn project(spec: &RuntimeSpec, svc: &str) -> Value {
                 VolumeSource::ExternalFiles { name, mode } => {
                     volumes.push(json!({"name": v.name, "kind": "configMap", "configMap": name, "mode": mode}));
                 }
+                VolumeSource::ExternalFile { name, key, file, mode } => volumes.push(json!({
+                    "name": v.name, "kind": "configMap", "configMap": name, "mode": mode,
+                    "items": [{"key": key, "path": file}],
+                })),
                 VolumeSource::SecretFile { secret, file, mode } => volumes.push(json!({
                     "name": v.name, "kind": "secret", "secret": secret.name, "mode": mode,
                     "items": [{"key": secret.key, "path": file}],
@@ -667,12 +671,13 @@ fn a_coder_with_the_models_optional_variables_and_a_tier_cap_renders_what_the_ch
     parity("coder-tiers", &project(&r.runtime, "coder"), &mut applied);
 }
 
-const RUN_POD_CASES: [(&str, Change); 5] = [
+const RUN_POD_CASES: [(&str, Change); 6] = [
     ("coder-run-pods", |_, _| {}),
     ("coder-run-pods-shared", affinity_token),
     ("coder-run-pods-split", split_shared),
     ("coder-run-pods-tuned", |_, _| {}),
     ("coder-run-pods-cache", cache),
+    ("coder-run-pods-repository-images", |_, _| {}),
 ];
 
 #[test]
@@ -716,10 +721,13 @@ fn run_pods_set_the_variables_the_chart_sets_and_the_workers_alone() {
         panic!("a split coder has two workloads");
     };
     for name in contract::run_pods::SET {
-        assert!(
-            workers.container.env.iter().any(|e| e.name == *name),
-            "{name} is not set on the workers"
-        );
+        // Set only when the deployment names image prefixes (the case `coder-run-pods-repository-images`).
+        if *name != contract::run_pods::RUN_POD_REPOSITORY_IMAGES {
+            assert!(
+                workers.container.env.iter().any(|e| e.name == *name),
+                "{name} is not set on the workers"
+            );
+        }
         assert!(
             front.container.env.iter().all(|e| e.name != *name),
             "{name} is set on the control plane, which starts no command"
@@ -989,6 +997,7 @@ fn the_goldens_say_where_they_came_from() {
         "coder-run-pods-split",
         "coder-run-pods-tuned",
         "coder-run-pods-cache",
+        "coder-run-pods-repository-images",
         "coder-cache",
         "coder-tiers",
     ] {
@@ -1069,9 +1078,12 @@ fn every_variable_of_the_contract_is_covered_by_a_golden_or_a_test() {
         .collect();
     assert_eq!(
         unseen,
+        // ADAM_REFERENCES_FILE is a file of the deployment's the coder chart renders from adam-rs `main` on (`config.references`), newer than
+        // the pin: tests/examples.rs covers it.
         // The two ACTIVITY_* names are adam-rs's ADR 0083, newer than the revision the goldens are at: tests/activity.rs sets them.
         // Remove them from this list when the parity goldens move to adam-rs 707d597 or later (ANR-1200).
         vec![
+            &"ADAM_REFERENCES_FILE",
             &"ADAM_AGENT_DIR",
             &"GITHUB_APP_INSTALLATION_ID",
             &"ACTIVITY_LISTEN_ADDR",

@@ -284,6 +284,112 @@ pub fn is_adam_tool_name(server: &str, tool: &str) -> bool {
         && server.len() + 2 + tool.len() <= MODEL_NAME_MAX
 }
 
+/// The most characters a group's name may hold (adam-rs `MAX_GROUP_NAME_CHARS`, ADR 0066).
+pub const MAX_GROUP_NAME_CHARS: usize = 40;
+
+/// The most keywords a `when` may hold (adam-rs `MAX_WHEN_KEYWORDS`).
+pub const MAX_WHEN_KEYWORDS: usize = 16;
+
+/// The longest keyword a `when` may hold, in characters (adam-rs `MAX_WHEN_KEYWORD_CHARS`).
+pub const MAX_WHEN_KEYWORD_CHARS: usize = 64;
+
+/// Whether `name` can be the name of a **group**, which the name of a server with a `when` becomes, by the rule of adam-rs
+/// `group_name_fits` in `crates/adam-agent-fs/src/schema/mcp.rs` (*verified 2026-12-05*, read with `git show` on
+/// `origin/main`; the file is identical at `b5d1c7e`, the revision of the parity goldens; **not run**): not empty, at most
+/// 40 characters, lower-case letters and digits in parts joined by one `_`. adam refuses a `when` server whose name does not
+/// fit and never renames it, because a rename would change the names of its tools.
+pub fn is_adam_group_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_GROUP_NAME_CHARS
+        && name.split('_').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+}
+
+/// Whether `c` is a control or format character, which a `when` keyword may not hold: adam-rs `is_format_or_control`
+/// (`crates/adam-agent-fs/src/invisible.rs`, *verified 2026-12-05* at `b5d1c7e`), the Unicode `Cf` ranges and `Cc`.
+pub fn is_format_or_control(c: char) -> bool {
+    const FORMAT: [(u32, u32); 19] = [
+        (0x00AD, 0x00AD),
+        (0x0600, 0x0605),
+        (0x061C, 0x061C),
+        (0x06DD, 0x06DD),
+        (0x070F, 0x070F),
+        (0x0890, 0x0891),
+        (0x08E2, 0x08E2),
+        (0x180E, 0x180E),
+        (0x200B, 0x200F),
+        (0x202A, 0x202E),
+        (0x2060, 0x206F),
+        (0xFEFF, 0xFEFF),
+        (0xFFF9, 0xFFFB),
+        (0x110BD, 0x110BD),
+        (0x110CD, 0x110CD),
+        (0x13430, 0x1343F),
+        (0x1BCA0, 0x1BCA3),
+        (0x1D173, 0x1D17A),
+        (0xE0000, 0xE007F),
+    ];
+    let code = u32::from(c);
+    c.is_control() || FORMAT.iter().any(|&(from, to)| (from..=to).contains(&code))
+}
+
+/// What is wrong with one keyword of a `when`, by the rule of adam-rs `when_of` (`crates/adam-agent-fs/src/load/mcp.rs`,
+/// *verified 2026-12-05* at `b5d1c7e`): it is trimmed, then not empty, at most 64 characters, no control or format
+/// character. `None`: it is a keyword. The text never quotes the keyword.
+pub fn when_keyword_issue(word: &str) -> Option<&'static str> {
+    let word = word.trim();
+    if word.is_empty() {
+        Some("a keyword is empty")
+    } else if word.chars().count() > MAX_WHEN_KEYWORD_CHARS {
+        Some("a keyword is longer than 64 characters")
+    } else if word.chars().any(is_format_or_control) {
+        Some("a keyword holds a control or format character: write visible words")
+    } else {
+        None
+    }
+}
+
+/// The most image prefixes a deployment may allow for repository images, and the longest one (the variable that carries them
+/// is one value of a pod's environment).
+pub const MAX_REPOSITORY_IMAGE_PREFIXES: usize = 16;
+
+/// The longest image prefix, in characters.
+pub const MAX_REPOSITORY_IMAGE_PREFIX_CHARS: usize = 256;
+
+/// Whether `prefix` (already trimmed) can be an entry of `RUN_POD_REPOSITORY_IMAGES`, by the rule of adam-rs
+/// `repository_image_prefixes` in `bin/adam-coder/src/config.rs` and of the coder chart's `_validate.tpl` (`^[A-Za-z0-9][A-Za-z0-9._/:@-]*[/:]$`;
+/// *verified 2026-12-05* at `b5d1c7e`): it ends with `/` (a registry path such as `ghcr.io/acme/`) or `:` (a tag such as
+/// `ghcr.io/acme/tool:`), so that a bare host cannot admit a look-alike (`ghcr.io` would admit `ghcr.io.evil.com`), and it holds no `*`,
+/// `${...}`, space or quote, which the admission policy writes into an expression.
+pub fn is_repository_image_prefix(prefix: &str) -> bool {
+    let mut chars = prefix.chars();
+    let (Some(first), Some(last)) = (chars.next(), prefix.chars().next_back()) else {
+        return false;
+    };
+    prefix.chars().count() <= MAX_REPOSITORY_IMAGE_PREFIX_CHARS
+        && first.is_ascii_alphanumeric()
+        && matches!(last, '/' | ':')
+        && prefix
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | ':' | '@' | '-'))
+}
+
+/// Whether `key` can be a key of a ConfigMap or a Secret that is mounted as a file named by it: 1 to 253 letters, digits, `-`, `_` and
+/// `.`, and not `.`, `..` or a name that starts with `..` (the rule of the API server for the keys of a ConfigMap's `data`, and of a
+/// Secret's).
+pub fn is_config_key(key: &str) -> bool {
+    (1..=253).contains(&key.len())
+        && key
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+        && key != "."
+        && !key.starts_with("..")
+}
+
 /// A relative path inside a folder: not empty, not absolute, no empty, `.` or `..` segment, no
 /// backslash and no NUL.
 pub fn is_relative_file_path(s: &str) -> bool {
@@ -318,6 +424,79 @@ pub fn paths_overlap(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_names_and_keywords() {
+        for ok in ["web", "web_search", "a1_b2", "x".repeat(40).as_str()] {
+            assert!(is_adam_group_name(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "Web",
+            "web-search",
+            "web__search",
+            "_web",
+            "web_",
+            "x".repeat(41).as_str(),
+        ] {
+            assert!(!is_adam_group_name(bad), "{bad}");
+        }
+        assert_eq!(when_keyword_issue("search"), None);
+        assert_eq!(when_keyword_issue("  search  "), None);
+        assert!(when_keyword_issue("   ").is_some());
+        assert!(when_keyword_issue(&"k".repeat(65)).is_some());
+        assert_eq!(when_keyword_issue(&"k".repeat(64)), None);
+        assert!(when_keyword_issue("a\u{200b}b").is_some());
+        assert!(when_keyword_issue("a\nb").is_some());
+    }
+
+    #[test]
+    fn repository_image_prefixes() {
+        for ok in [
+            "ghcr.io/acme/",
+            "ghcr.io/acme/tool:",
+            "registry.example:5000/team/",
+            "a/",
+        ] {
+            assert!(is_repository_image_prefix(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "/",
+            ":",
+            "ghcr.io",
+            "ghcr.io/acme",
+            "-a/",
+            "ghcr.io/acme/*",
+            "ghcr.io/${X}/",
+            "ghcr.io/a b/",
+            "ghcr.io/a'b/",
+            "ghcr.io/\u{e9}/",
+        ] {
+            assert!(!is_repository_image_prefix(bad), "{bad}");
+        }
+        assert!(is_repository_image_prefix(&format!("{}/", "a".repeat(255))));
+        assert!(!is_repository_image_prefix(&format!(
+            "{}/",
+            "a".repeat(256)
+        )));
+    }
+
+    #[test]
+    fn config_keys() {
+        for ok in [
+            "references.json",
+            "a",
+            "A_b-1",
+            ".hidden",
+            "x".repeat(253).as_str(),
+        ] {
+            assert!(is_config_key(ok), "{ok}");
+        }
+        for bad in ["", ".", "..", "..a", "a/b", "a b", "x".repeat(254).as_str()] {
+            assert!(!is_config_key(bad), "{bad}");
+        }
+    }
 
     #[test]
     fn dns_labels() {

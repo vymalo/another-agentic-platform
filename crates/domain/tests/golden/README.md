@@ -13,6 +13,7 @@ renders, projected onto the shape `tests/parity.rs` reads, so that `aap-domain` 
 | `coder-run-pods-shared.json` | `coder-affinity-token` with run pods on: two `affinity` workers on one shared ReadWriteMany volume (a run pod mounts the shared claim and may go anywhere), a GitHub token, a GitHub Enterprise sidecar host, a literal gateway URL, `extraEnv` | `cases/coder-run-pods-shared.yaml` (the egress proxy at **one replica**: no PodDisruptionBudget) |
 | `coder-run-pods-split.json` | `coder-split` with run pods on and the workers on one shared ReadWriteMany volume (the chart refuses run pods with several workers on per-replica volumes): the front makes no run pod and holds no token; the two workers do | `cases/coder-run-pods-split.yaml` |
 | `coder-run-pods-tuned.json` | run pods with every setting moved off its default (image, quota, times, node selector, tolerations, affinity, the network policy's ranges and an extra rule, a second class, and the egress proxy: three replicas, two ports, more hosts (one written in upper case and one already on the list), names that bypass it, other resources, and, D15d, a git sandbox with other resources, a larger `/tmp` and fewer commands at once) | `cases/coder-run-pods-tuned.yaml` |
+| `coder-run-pods-repository-images.json` | **#74:** `coder-run-pods` with `runPods.repositoryImages.allowedPrefixes` (two prefixes): `RUN_POD_REPOSITORY_IMAGES` after `RUN_POD_WAIT_SECS`, and the admission policy's images rule with the run container's alternative. **Written by editing `coder-run-pods.json` by hand from the chart's templates (`_runpods.tpl`, `run-pods-admission.yaml`, `statefulset.yaml` at the pinned revision), not rendered: no helm was at hand. Run `regen.sh --check` where helm 4 is, and `regen.sh` if it differs** | `cases/coder-run-pods-repository-images.yaml` |
 | `coder-cache.json` | **K1:** `coder` with `cache.existingClaim: package-cache`: the claim mounted at `/cache` of the pod that runs workers | `cases/coder-cache.yaml` |
 | `coder-tiers.json` | **K1:** `coder` with `accessTiers.max: edits`, `modelExtraBody`, `modelEchoReasoning` and `modelContextWindow` | `cases/coder-tiers.yaml` |
 | `coder-run-pods-cache.json` | **K1:** `coder-run-pods` with the cache: the run pod template mounts it and the admission policy admits its claim as the second one | `cases/coder-run-pods-cache.yaml` |
@@ -45,6 +46,12 @@ is the revision, `GIT_SANDBOX_SOCKET` (after `RUN_POD_WAIT_SECS`), two mounts of
 alone). (Earlier, *verified 2026-10-27*: between `3f714d0` and `7598255` the three cases without run pods differed by the revision alone, and the four
 with them by the six proxy variables, the run pods' network policy and `runPods.egressProxy`; *verified 2026-10-26*: between `0391809` and `3f714d0` the
 three first cases differed by the two keys the projection gained (`serviceAccount`, `automountServiceAccountToken` of each pod) and the revision.)
+
+## What no golden holds (parity issues #73, #74, #76)
+
+- **`when` and `files` of an extra MCP server (#73).** The coder chart renders two fixed servers, `mcp.websearch` and `mcp.context7`. It has no key for either field, at the pin or on `main`. `tests/references.rs` and `tests/validate.rs` hold them against adam's `mcp.json` schema (*verified 2026-12-05*).
+- **`ADAM_REFERENCES_FILE` (#76).** The binary reads it at the pin. The chart renders it only from adam-rs [#283](https://github.com/vymalo/another-adam-rs/issues/283) on (`config.references`). The operator names a ConfigMap or Secret key of the deployment's instead, so a golden would say another thing. `tests/examples.rs` holds it. Moving the pin past that change is its own commit.
+- **The pin.** adam-rs `main` has moved far past `b5d1c7e`: settings are keys of `adam.yaml` (ADR 0099), and `adam-coder` is a profile of `adam-agent` (ADR 0109). The operator's contract is still the pin's env, plus `adam.yaml` for `model.auth` and `model.wire` (AD-083). These three changes add env variables only, and adam reads the environment over the file.
 
 ## K1: the cache and the tiers
 

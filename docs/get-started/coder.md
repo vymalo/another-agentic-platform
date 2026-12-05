@@ -269,6 +269,7 @@ rm -f coder.yaml gateway.yaml
 - An audience and the registry: the registry needs its own token, see [Get started](../get-started.md#6-read-the-registry) and
   [Install](../guides/deploy/install.md).
 - A CloudNativePG store (`store.postgres.cnpg`): it needs CloudNativePG installed.
+- Read-only references. `harness.adam.coder.references` names a key of a ConfigMap or a Secret that holds `{"references": [{"name", "url", "branch", "description"}]}`. The operator mounts it read-only and sets `ADAM_REFERENCES_FILE`. The coder reads those repositories and never writes them. Restart the pods after you edit the object: the operator does not read it.
 
 ## Run status
 

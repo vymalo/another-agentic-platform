@@ -192,6 +192,23 @@ else
   try "no node types named anywhere: a run pod with no node restriction is admitted (the policy has no rule)" allowed "" 'del(.spec.nodeSelector)'
 fi
 
+# ADR 0052 (adam-rs): with image prefixes named (the coder's RUN_POD_REPOSITORY_IMAGES, which the operator writes from the same chart value the
+# policy reads), the RUN container alone may use an image under a prefix; the init container keeps the exact list, an extra container is not the run
+# container, and a look-alike host is not under the prefix. With none named, the busybox cases above are the whole of it and nothing here is judged.
+prefixes=$(kubectl -n "$ns" get statefulset,deployment -o json 2>/dev/null \
+  | jq -r --arg svc "$svc" '[.items[] | select(.metadata.name == $svc) | .spec.template.spec.containers[] | select(.name == "agent") | .env[]? | select(.name == "RUN_POD_REPOSITORY_IMAGES") | .value] | first // ""')
+if [ -n "$prefixes" ]; then
+  first=${prefixes%%,*}
+  case "$first" in *:) under="${first}1" ;; *) under="${first}tool:1" ;; esac
+  host=${first%%[/:]*}
+  words="a run pod uses only the images the chart allows"
+  try "repository images: the run container with an image under a prefix" allowed "" ".spec.containers[0].image = \"$under\""
+  try "repository images: the init container with an image under a prefix" denied "$words" ".spec.initContainers[0].image = \"$under\""
+  try "repository images: another container with an image under a prefix" denied "$words" ".spec.containers += [.spec.containers[0] | .name = \"extra\" | .image = \"$under\"]"
+  try "repository images: a look-alike host of the prefix" denied "$words" ".spec.containers[0].image = \"$host.evil.invalid/x:1\""
+  try "repository images: an image under no prefix" denied "$words" '.spec.containers[0].image = "docker.io/library/busybox:latest"'
+fi
+
 # The guard is for the agent's account, and for it alone: another account is judged by what the cluster judges everybody by.
 if out=$(kubectl --dry-run=server create -f - 2>&1 <<EOF
 $(jq '.spec.volumes += [{name: "host", hostPath: {path: "/"}}]' "$work/pod.json")

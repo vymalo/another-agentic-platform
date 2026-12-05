@@ -724,6 +724,21 @@
       },
       "additionalProperties": false
     },
+    "RepositoryImageSettings": {
+      "description": "The image prefixes a repository may name for its run pod (adam-rs ADR 0052; the coder chart's `runPods.repositoryImages`). The\ndeployment's: an `AgentConfig` has no say in what its coder may run, because the images run in the namespace's own nodes.",
+      "type": "object",
+      "properties": {
+        "allowedPrefixes": {
+          "description": "At most 16 prefixes of at most 256 characters, each ending in `/` (a registry path, `ghcr.io/acme/`) or `:` (a tag,\n`ghcr.io/acme/tool:`), never a bare host (`ghcr.io` would admit `ghcr.io.evil.com`), and with no `*`, `${…}` or space.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "RetentionSection": {
       "description": "`retention`: what a deleted agent leaves behind.",
       "type": "object",
@@ -950,6 +965,10 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "repositoryImages": {
+          "description": "The image prefixes a repository's own `devcontainer.json` may name for the run container (adam-rs ADR 0052). Empty (the\ndefault): the coder never offers `use_repository_environment` and the run pods use the template's image, and then the field\nis not written, so no file, variable, policy or digest moves.",
+          "$ref": "#/$defs/RepositoryImageSettings"
         },
         "role": {
           "description": "The `Role` that lets an account make, find, watch and delete pods and `exec` in them. The chart made it;\nthe operator binds each coder's account to it and holds the right to bind that role alone.",

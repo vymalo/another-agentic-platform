@@ -539,6 +539,19 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "maxProperties",
         "mcp-servers-too-many",
     ),
+    // `when` of an MCP server (adam-rs ADR 0066): at most 16 keywords of at most 64 characters
+    (
+        "AgentConfig",
+        "spec.tools.mcpServers{}.when.keywords",
+        "maxItems",
+        "mcp-server-when-keywords-too-many",
+    ),
+    (
+        "AgentConfig",
+        "spec.tools.mcpServers{}.when.keywords[]",
+        "maxLength",
+        "mcp-server-when-keyword-too-long",
+    ),
     // AD-054: the variables of an a2a image
     (
         "AgentConfig",
@@ -649,6 +662,24 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "spec.mcp.tools",
         "maxItems",
         "tool-provider-tools-too-many",
+    ),
+    (
+        "ToolProvider",
+        "spec.mcp.when.keywords",
+        "maxItems",
+        "tool-provider-when-keywords-too-many",
+    ),
+    (
+        "ToolProvider",
+        "spec.mcp.when.keywords[]",
+        "maxLength",
+        "tool-provider-when-keyword-too-long",
+    ),
+    (
+        "ToolProvider",
+        "spec.mcp.when.keywords[]",
+        "minLength",
+        "tool-provider-when-keyword-empty",
     ),
 ];
 

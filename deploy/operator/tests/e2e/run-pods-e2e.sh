@@ -743,6 +743,7 @@ jqok "$work/statefulset.json" "the coder's pod is not given the account, the tem
   and ([.spec.template.spec.containers[] | select(.name == "agent") | .env[] | select(.name == "RUN_ENVIRONMENT") | .value] == ["kubernetes"])
   and ([.spec.template.spec.containers[] | select(.name == "agent") | .env[] | select(.name == "RUN_POD_TEMPLATE_FILE") | .value] == ["/etc/adam/run-pod/pod.yaml"])
   and ([.spec.template.spec.containers[] | select(.name == "agent") | .env[] | select(.name == "RUN_POD_INSTANCE") | .value] == [$svc])
+  and ([.spec.template.spec.containers[] | select(.name == "agent") | .env[] | select(.name == "RUN_POD_REPOSITORY_IMAGES") | .value] == ["ghcr.io/vymalo/another-agentic-images/"])
   and ([.spec.template.spec.volumes[] | select(.name == "run-pod") | .configMap.name] == [$svc + "-run-pod"])'
 jq -r '.data["pod.yaml"]' "$work/template-cm.json" > "$work/template.json"
 jqok "$work/template.json" "the template is not a Pod with a container run and an init container tools" '.kind == "Pod" and (.spec.containers | map(.name)) == ["run"] and (.spec.initContainers | map(.name)) == ["tools"]'
@@ -817,7 +818,7 @@ ok "the account of $coder may make, get, list, watch and delete pods and exec in
 # that breaks a rule is refused with that rule's message. 25 of them.
 sh "$here/../run-pods-admission.sh" "$ns" "$coder" > "$work/admission.out" 2>&1 \
   || die "run-pods-admission.sh failed in this cluster: $(redact < "$work/admission.out" | tail -n 30 | head -c 3000)"
-[ "$(grep -c '^ok ' "$work/admission.out")" -ge 40 ] || die "run-pods-admission.sh ran fewer than 40 cases (27, and the 13 of the node types, ANR-660): $(redact < "$work/admission.out" | tail -n 8)"
+[ "$(grep -c '^ok ' "$work/admission.out")" -ge 40 ] || die "run-pods-admission.sh ran fewer than 40 cases (27, the 13 of the node types, ANR-660, and the 5 of the repository images, ADR 0052): $(redact < "$work/admission.out" | tail -n 8)"
 if grep -q '^FAIL' "$work/admission.out"; then die "run-pods-admission.sh printed a failure: $(grep '^FAIL' "$work/admission.out" | head -n 3)"; fi
 ok "run-pods-admission.sh, run here against the policy the chart installed and the parameters the operator made: $(tail -n 1 "$work/admission.out")"
 # ANR-660 (AD-066), the fallback: the operator always writes nodeTypeKey, so the branch of the policy for parameters that LACK it (an operator older than the

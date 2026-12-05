@@ -31,7 +31,7 @@ mod yaml;
 
 pub use agent::{
     A2aEnvForm, A2aSettings, AgentForm, AgentKind, AgentKindForm, CoderSettings, FolderSettings,
-    GithubAppForm, ModelChoice,
+    GithubAppForm, ModelChoice, ReferencesForm,
 };
 pub use defaults::{
     A2aDefaults, CoderDefaults, CoderDeployment, Defaults, Deployment, FolderDefaults,
@@ -44,7 +44,7 @@ pub use referents::{Referents, SharedChange, dependents_after, externals};
 pub use represent::{Loaded, Representation, Unrepresentable};
 pub use resources::{AgentView, Resources, load_agent, to_resources};
 pub use secret::{OfferedKeys, SecretPick};
-pub use shared::{BaseUrlForm, HeaderForm, ModelEndpointForm, ToolServerForm};
+pub use shared::{BaseUrlForm, HeaderForm, ModelEndpointForm, ToolServerForm, WhenForm};
 pub use validate::{
     DEFAULT_IMAGE_STANDIN, FormTarget, check_replace, from_object_errors, validate_agent,
     validate_model, validate_tool_server,

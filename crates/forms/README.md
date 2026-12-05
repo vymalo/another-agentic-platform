@@ -80,6 +80,8 @@ A folder agent has `"agent": { "kind": "folder", "files": { "instructions.md": "
 baseUrl: { "value": "https://…" } | { "secret": { secret, key } }, apiKey: { secret, key }, models }`; a tool server is `{ name, title, url,
 headers: { "Authorization": { prefix, secret: { secret, key } } }, tools, optional }`.
 
+A coder may carry `references`: `{ from: "configMap", name, key }` or `{ from: "secret", secret: { secret, key } }`. The Secret form is a pick, so it needs the permission to pick and an offered key. A tool server may also carry `when: { keywords }` and `files`. `when` loads its tools on demand, so its name must be a group name, which `aap-domain` checks. `files` shares the files its tools return. An agent's own `when`, `files` or `optional` beside a `providerRef` is YAML only.
+
 **A form mirrors the objects, including whether a field may be absent.** `description`, `audience`, `workers`, `prDraft`,
 `opencodeModel`, `maxAccessTier` (K1: `plan`, `edits`, `auto` or `bypass`, at most the deployment's `defaults.maxAccessTier`, which is `auto` when unset; absent on the wire when absent), `runPodSizeClass` (D15a: a class of `GET /v1/info`'s `runPodSizeClasses`; absent means no run pods, and the wire form of a coder without them has no key, as it was before the field) and `image` are `Option`s because the objects' fields are: a form that wrote an absent field as an empty one would
 change an object the person did not edit. The defaults of a *screen* (the audience `agent.use:<name>`, the OpenCode model "the same as
