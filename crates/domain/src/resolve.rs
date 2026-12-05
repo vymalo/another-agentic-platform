@@ -1121,6 +1121,11 @@ impl<'a> Cx<'a> {
             ));
             e.push(lit(rp::RUN_POD_IDLE_SECS, s.idle_secs.to_string()));
             e.push(lit(rp::RUN_POD_WAIT_SECS, s.wait_secs.to_string()));
+            // ADR 0052: the images a repository's own environment may name, only when the deployment allows some. The
+            // admission policy of the operator's chart reads the same value, so the coder never asks for what the policy refuses.
+            if let Some(prefixes) = s.repository_images.variable() {
+                e.push(lit(rp::RUN_POD_REPOSITORY_IMAGES, prefixes));
+            }
             // The coder's local git commands that carry no credential run in the git sandbox, never here instead.
             e.push(self.run_service(run)?.agent_env());
         }

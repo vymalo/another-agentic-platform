@@ -345,6 +345,11 @@ pub mod run_pods {
     pub const RUN_POD_IDLE_SECS: &str = "RUN_POD_IDLE_SECS";
     /// How long a run retries for a pod the cluster cannot give now.
     pub const RUN_POD_WAIT_SECS: &str = "RUN_POD_WAIT_SECS";
+    /// The image prefixes a repository's `devcontainer.json` may name for its own run pod (adam-rs ADR 0052, `use_repository_environment`),
+    /// comma-joined, each ending in `/` or `:`. Set only when the deployment names some (`runPods.repositoryImages.allowedPrefixes`),
+    /// *verified 2026-12-05*: `bin/adam-coder/src/config.rs` at `b5d1c7e` and `crates/adam-coder/src/config.rs` on `main` read it, and the
+    /// coder chart at `b5d1c7e` renders it after `RUN_POD_WAIT_SECS` from the same value that its admission policy reads.
+    pub const RUN_POD_REPOSITORY_IMAGES: &str = "RUN_POD_REPOSITORY_IMAGES";
 
     /// Every variable the operator sets for run pods (`WORKER_ID` is set already for pinned runs). With run pods
     /// on, `extraEnv` may name none of them. Not part of [`super::env::OPERATOR_SET`]: that would make an
@@ -358,6 +363,7 @@ pub mod run_pods {
         RUN_POD_READY_TIMEOUT_SECS,
         RUN_POD_IDLE_SECS,
         RUN_POD_WAIT_SECS,
+        RUN_POD_REPOSITORY_IMAGES,
         git_sandbox::SOCKET_ENV,
     ];
 

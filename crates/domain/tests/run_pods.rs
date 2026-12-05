@@ -104,6 +104,11 @@ fn run_pods_set_the_variables_and_mount_the_template_in_the_workers_pod() {
     assert_eq!(env("RUN_POD_IDLE_SECS"), lit("300"));
     assert_eq!(env("RUN_POD_WAIT_SECS"), lit("1020"));
     assert_eq!(
+        env("RUN_POD_REPOSITORY_IMAGES"),
+        None,
+        "no repository image prefix named, no variable"
+    );
+    assert_eq!(
         env("WORKER_ID"),
         Some(EnvValue::PodName),
         "a run pod is annotated with its worker"
@@ -805,6 +810,10 @@ fn what_a_pod_reads_rolls_it_and_what_is_applied_does_not() {
         ("the build jobs", json!({"cargoBuildJobs": 3})),
         ("the idle time", json!({"idleSecs": 60})),
         ("the wait", json!({"waitSecs": 60})),
+        (
+            "the repository image prefixes",
+            json!({"repositoryImages": {"allowedPrefixes": ["ghcr.io/acme/"]}}),
+        ),
         ("the ready timeout", json!({"readyTimeoutSecs": 60})),
         (
             "a toleration",
@@ -1150,6 +1159,61 @@ fn says(problems: &[String], part: &str) {
     assert!(
         problems.iter().any(|p| p.contains(part)),
         "no problem says {part:?} in {problems:#?}"
+    );
+}
+
+#[test]
+fn repository_image_prefixes_are_a_variable_after_the_wait_trimmed_and_once_each() {
+    let settings = settings_with(json!({"repositoryImages": {"allowedPrefixes": [
+        " ghcr.io/acme/", "registry.example:5000/team/tool:", "ghcr.io/acme/"]}}));
+    let r = must_resolve_with("coder", &Externals::default().with_run_pods(settings), on);
+    let names: Vec<&str> = r.runtime.workloads[0]
+        .container
+        .env
+        .iter()
+        .map(|e| e.name.as_str())
+        .collect();
+    let at = names
+        .iter()
+        .position(|n| *n == "RUN_POD_REPOSITORY_IMAGES")
+        .unwrap();
+    assert_eq!(
+        names[at - 1],
+        "RUN_POD_WAIT_SECS",
+        "the coder chart's place"
+    );
+    assert_eq!(names[at + 1], "GIT_SANDBOX_SOCKET");
+    let value = &r.runtime.workloads[0].container.env[at].value;
+    assert_eq!(
+        *value,
+        EnvValue::Literal("ghcr.io/acme/,registry.example:5000/team/tool:".to_owned())
+    );
+    // The front of a split coder runs no workers and gets none.
+    // And `extraEnv` may not name it.
+    assert!(aap_domain::contract::run_pods::SET.contains(&"RUN_POD_REPOSITORY_IMAGES"));
+}
+
+#[test]
+fn each_repository_image_prefix_is_checked() {
+    for bad in [
+        "ghcr.io",
+        "ghcr.io/acme",
+        "ghcr.io/*/",
+        "ghcr.io/${X}/",
+        "a b/",
+        "a'b/",
+        "",
+        "-a/",
+    ] {
+        says(
+            &refused(json!({"repositoryImages": {"allowedPrefixes": [bad]}})),
+            "repositoryImages.allowedPrefixes[0]",
+        );
+    }
+    let many: Vec<String> = (0..17).map(|i| format!("r{i}/")).collect();
+    says(
+        &refused(json!({"repositoryImages": {"allowedPrefixes": many}})),
+        "at most 16",
     );
 }
 

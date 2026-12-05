@@ -667,12 +667,13 @@ fn a_coder_with_the_models_optional_variables_and_a_tier_cap_renders_what_the_ch
     parity("coder-tiers", &project(&r.runtime, "coder"), &mut applied);
 }
 
-const RUN_POD_CASES: [(&str, Change); 5] = [
+const RUN_POD_CASES: [(&str, Change); 6] = [
     ("coder-run-pods", |_, _| {}),
     ("coder-run-pods-shared", affinity_token),
     ("coder-run-pods-split", split_shared),
     ("coder-run-pods-tuned", |_, _| {}),
     ("coder-run-pods-cache", cache),
+    ("coder-run-pods-repository-images", |_, _| {}),
 ];
 
 #[test]
@@ -716,10 +717,13 @@ fn run_pods_set_the_variables_the_chart_sets_and_the_workers_alone() {
         panic!("a split coder has two workloads");
     };
     for name in contract::run_pods::SET {
-        assert!(
-            workers.container.env.iter().any(|e| e.name == *name),
-            "{name} is not set on the workers"
-        );
+        // Set only when the deployment names image prefixes (the case `coder-run-pods-repository-images`).
+        if *name != contract::run_pods::RUN_POD_REPOSITORY_IMAGES {
+            assert!(
+                workers.container.env.iter().any(|e| e.name == *name),
+                "{name} is not set on the workers"
+            );
+        }
         assert!(
             front.container.env.iter().all(|e| e.name != *name),
             "{name} is set on the control plane, which starts no command"
@@ -989,6 +993,7 @@ fn the_goldens_say_where_they_came_from() {
         "coder-run-pods-split",
         "coder-run-pods-tuned",
         "coder-run-pods-cache",
+        "coder-run-pods-repository-images",
         "coder-cache",
         "coder-tiers",
     ] {

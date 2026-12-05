@@ -21,7 +21,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::contract::{self, run_pods as rp};
-use crate::syntax::{is_dns_label, is_dns_subdomain, is_env_name, is_quantity, quantity_nanos};
+use crate::syntax::{
+    MAX_REPOSITORY_IMAGE_PREFIX_CHARS, MAX_REPOSITORY_IMAGE_PREFIXES, is_dns_label,
+    is_dns_subdomain, is_env_name, is_quantity, is_repository_image_prefix, quantity_nanos,
+};
 
 /// What the deployment says about run pods: the operator chart's `runPods` block, its `runPodClasses`, the
 /// names of the cluster-scoped objects it made, as the `runPods` block of the operator's configuration file
@@ -80,6 +83,11 @@ pub struct RunPodSettings {
     /// pod spells them.
     #[serde(default)]
     pub extra_allowed_images: Vec<String>,
+    /// The image prefixes a repository's own `devcontainer.json` may name for the run container (adam-rs ADR 0052). Empty (the
+    /// default): the coder never offers `use_repository_environment` and the run pods use the template's image, and then the field
+    /// is not written, so no file, variable, policy or digest moves.
+    #[serde(default, skip_serializing_if = "RepositoryImageSettings::is_empty")]
+    pub repository_images: RepositoryImageSettings,
     /// What a run pod may reach: names, the egress proxy and `extraEgress`, and nothing else.
     pub network_policy: RunPodNetworkSettings,
     /// The one way out of a run pod to the internet (slice D15c; adam-rs ADR 0042).
@@ -87,6 +95,38 @@ pub struct RunPodSettings {
     /// The git sandbox of the coder's pod (slice D15d; adam-rs ADR 0041, open decision 6): the sidecar the coder's local git
     /// runs in. There is no switch that turns it off while run pods are on.
     pub git_sandbox: GitSandboxSettings,
+}
+
+/// The image prefixes a repository may name for its run pod (adam-rs ADR 0052; the coder chart's `runPods.repositoryImages`). The
+/// deployment's: an `AgentConfig` has no say in what its coder may run, because the images run in the namespace's own nodes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct RepositoryImageSettings {
+    /// At most 16 prefixes of at most 256 characters, each ending in `/` (a registry path, `ghcr.io/acme/`) or `:` (a tag,
+    /// `ghcr.io/acme/tool:`), never a bare host (`ghcr.io` would admit `ghcr.io.evil.com`), and with no `*`, `${…}` or space.
+    pub allowed_prefixes: Vec<String>,
+}
+
+impl RepositoryImageSettings {
+    /// Whether no prefix is named: repository images are off.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.allowed_prefixes.is_empty()
+    }
+
+    /// The value of `RUN_POD_REPOSITORY_IMAGES`: the prefixes trimmed and once each, in the order they were written, comma-joined
+    /// (the coder chart's `coder.runPodRepositoryImages`). `None` when there is none, and then the variable is not set.
+    #[must_use]
+    pub fn variable(&self) -> Option<String> {
+        let mut seen = BTreeSet::new();
+        let prefixes: Vec<&str> = self
+            .allowed_prefixes
+            .iter()
+            .map(|p| p.trim())
+            .filter(|p| seen.insert(*p))
+            .collect();
+        (!prefixes.is_empty()).then(|| prefixes.join(","))
+    }
 }
 
 /// One size class: the resources of the run container.
@@ -456,6 +496,7 @@ impl RunPodSettings {
             tolerations: Vec::new(),
             node_affinity: None,
             extra_allowed_images: Vec::new(),
+            repository_images: RepositoryImageSettings::default(),
             network_policy: RunPodNetworkSettings {
                 cluster_cidrs: Vec::new(),
                 blocked_cidrs: Vec::new(),
@@ -656,6 +697,20 @@ impl RunPodSettings {
             if image.trim().is_empty() || image.contains(char::is_whitespace) {
                 bad(format!(
                     "extraAllowedImages[{i}]: an image reference with no space"
+                ));
+            }
+        }
+        let prefixes = &self.repository_images.allowed_prefixes;
+        if prefixes.len() > MAX_REPOSITORY_IMAGE_PREFIXES {
+            bad(format!(
+                "repositoryImages.allowedPrefixes: {} prefixes, at most {MAX_REPOSITORY_IMAGE_PREFIXES}",
+                prefixes.len()
+            ));
+        }
+        for (i, prefix) in prefixes.iter().enumerate() {
+            if !is_repository_image_prefix(prefix.trim()) {
+                bad(format!(
+                    "repositoryImages.allowedPrefixes[{i}]: not an image prefix: end it with `/` (a registry path such as ghcr.io/acme/) or `:` (a tag such as ghcr.io/acme/tool:), of at most {MAX_REPOSITORY_IMAGE_PREFIX_CHARS} characters, and name no `*`, `${{...}}` or space: a bare host or repository name would admit a look-alike (ghcr.io would admit ghcr.io.evil.com)"
                 ));
             }
         }

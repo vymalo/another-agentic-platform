@@ -73,7 +73,7 @@ data:
     {{- end }}
     {{- if include "aap.runPods" . }}
     {{- /* networkPolicy.enabled is not a setting any more (deny by default, adam-rs ADR 0042): `true` is tolerated and not written. */}}
-    {{- $s := omit .Values.runPods "enabled" "priorityClassName" "runtimeClassName" "nodeType" }}
+    {{- $s := omit .Values.runPods "enabled" "priorityClassName" "runtimeClassName" "nodeType" "repositoryImages" }}
     {{- $s = set $s "networkPolicy" (omit .Values.runPods.networkPolicy "enabled") }}
     {{- /* K14a (AD-052): the class only when one is named, so that the file (and the digest, and every render) is what it was while empty. */}}
     {{- with .Values.runPods.runtimeClassName }}
@@ -82,6 +82,11 @@ data:
     {{- /* ANR-660 (AD-066): the node types only when one is named, so that the file (and every render) is what it was while empty. */}}
     {{- if or .Values.runPods.nodeType.labelKey .Values.runPods.nodeType.admitted }}
     {{- $s = set $s "nodeType" (pick .Values.runPods.nodeType "labelKey" "admitted") }}
+    {{- end }}
+    {{- /* ADR 0052 (adam-rs): the image prefixes only when named, so that the file (and every render) is what it was while empty. The list is the
+       trimmed one: what the coder is told and what the policy admits are the same text. */}}
+    {{- with include "aap.runPodRepositoryImages" . }}
+    {{- $s = set $s "repositoryImages" (dict "allowedPrefixes" (splitList "," .)) }}
     {{- end }}
     {{- $file := merge (dict "priorityClass" (include "aap.runPodsPriorityClass" .) "role" (include "aap.runPodsRole" .) "classes" .Values.runPodClasses) $s }}
     # Run pods (slice D15a): the size classes, the run image, the quota, the network policy, the egress proxy and the git sandbox,

@@ -353,6 +353,31 @@ pub fn when_keyword_issue(word: &str) -> Option<&'static str> {
     }
 }
 
+/// The most image prefixes a deployment may allow for repository images, and the longest one (the variable that carries them
+/// is one value of a pod's environment).
+pub const MAX_REPOSITORY_IMAGE_PREFIXES: usize = 16;
+
+/// The longest image prefix, in characters.
+pub const MAX_REPOSITORY_IMAGE_PREFIX_CHARS: usize = 256;
+
+/// Whether `prefix` (already trimmed) can be an entry of `RUN_POD_REPOSITORY_IMAGES`, by the rule of adam-rs
+/// `repository_image_prefixes` in `bin/adam-coder/src/config.rs` and of the coder chart's `_validate.tpl` (`^[A-Za-z0-9][A-Za-z0-9._/:@-]*[/:]$`;
+/// *verified 2026-12-05* at `b5d1c7e`): it ends with `/` (a registry path such as `ghcr.io/acme/`) or `:` (a tag such as
+/// `ghcr.io/acme/tool:`), so that a bare host cannot admit a look-alike (`ghcr.io` would admit `ghcr.io.evil.com`), and it holds no `*`,
+/// `${...}`, space or quote, which the admission policy writes into an expression.
+pub fn is_repository_image_prefix(prefix: &str) -> bool {
+    let mut chars = prefix.chars();
+    let (Some(first), Some(last)) = (chars.next(), prefix.chars().next_back()) else {
+        return false;
+    };
+    prefix.chars().count() <= MAX_REPOSITORY_IMAGE_PREFIX_CHARS
+        && first.is_ascii_alphanumeric()
+        && matches!(last, '/' | ':')
+        && prefix
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | ':' | '@' | '-'))
+}
+
 /// A relative path inside a folder: not empty, not absolute, no empty, `.` or `..` segment, no
 /// backslash and no NUL.
 pub fn is_relative_file_path(s: &str) -> bool {
@@ -411,6 +436,38 @@ mod tests {
         assert_eq!(when_keyword_issue(&"k".repeat(64)), None);
         assert!(when_keyword_issue("a\u{200b}b").is_some());
         assert!(when_keyword_issue("a\nb").is_some());
+    }
+
+    #[test]
+    fn repository_image_prefixes() {
+        for ok in [
+            "ghcr.io/acme/",
+            "ghcr.io/acme/tool:",
+            "registry.example:5000/team/",
+            "a/",
+        ] {
+            assert!(is_repository_image_prefix(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "/",
+            ":",
+            "ghcr.io",
+            "ghcr.io/acme",
+            "-a/",
+            "ghcr.io/acme/*",
+            "ghcr.io/${X}/",
+            "ghcr.io/a b/",
+            "ghcr.io/a'b/",
+            "ghcr.io/\u{e9}/",
+        ] {
+            assert!(!is_repository_image_prefix(bad), "{bad}");
+        }
+        assert!(is_repository_image_prefix(&format!("{}/", "a".repeat(255))));
+        assert!(!is_repository_image_prefix(&format!(
+            "{}/",
+            "a".repeat(256)
+        )));
     }
 
     #[test]

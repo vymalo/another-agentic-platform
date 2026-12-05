@@ -479,11 +479,11 @@ the CIDRs, a toleration or an egress rule, which the operator checks at start an
 {{- $quantity := `^([0-9]+\.?[0-9]*|\.[0-9]+)(Ki|Mi|Gi|Ti|Pi|Ei|n|u|m|k|M|G|T|P|E|[eE][+-]?[0-9]+)?$` -}}
 {{- $label := `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$` -}}
 {{- range $k, $v := $r -}}
-{{- if not (has $k (list "enabled" "image" "container" "cargoBuildJobs" "extraEnv" "priorityClassName" "runtimeClassName" "quota" "idleSecs" "readyTimeoutSecs" "waitSecs" "nodeSelector" "nodeType" "tolerations" "nodeAffinity" "extraAllowedImages" "networkPolicy" "egressProxy" "gitSandbox")) -}}
-{{- fail (printf "runPods.%s is not a setting: enabled, image, container, cargoBuildJobs, extraEnv, priorityClassName, runtimeClassName, quota, idleSecs, readyTimeoutSecs, waitSecs, nodeSelector, nodeType, tolerations, nodeAffinity, extraAllowedImages, networkPolicy, egressProxy or gitSandbox (the operator refuses an unknown key at start)" $k) -}}
+{{- if not (has $k (list "enabled" "image" "container" "cargoBuildJobs" "extraEnv" "priorityClassName" "runtimeClassName" "quota" "idleSecs" "readyTimeoutSecs" "waitSecs" "nodeSelector" "nodeType" "tolerations" "nodeAffinity" "extraAllowedImages" "repositoryImages" "networkPolicy" "egressProxy" "gitSandbox")) -}}
+{{- fail (printf "runPods.%s is not a setting: enabled, image, container, cargoBuildJobs, extraEnv, priorityClassName, runtimeClassName, quota, idleSecs, readyTimeoutSecs, waitSecs, nodeSelector, nodeType, tolerations, nodeAffinity, extraAllowedImages, repositoryImages, networkPolicy, egressProxy or gitSandbox (the operator refuses an unknown key at start)" $k) -}}
 {{- end -}}
 {{- end -}}
-{{- range $k := list "image" "quota" "networkPolicy" "egressProxy" "gitSandbox" "extraEnv" "nodeSelector" "nodeType" -}}
+{{- range $k := list "image" "quota" "networkPolicy" "egressProxy" "gitSandbox" "extraEnv" "nodeSelector" "nodeType" "repositoryImages" -}}
 {{- if not (kindIs "map" (get $r $k)) -}}
 {{- fail (printf "runPods.%s must be a map (the defaults of values.yaml are its keys; a null removes them all)" $k) -}}
 {{- end -}}
@@ -554,6 +554,26 @@ the CIDRs, a toleration or an egress rule, which the operator checks at start an
 {{- end -}}
 {{- if not (kindIs "slice" $r.extraAllowedImages) -}}
 {{- fail "runPods.extraAllowedImages must be a list of image references" -}}
+{{- end -}}
+{{- /* ADR 0052 (adam-rs): the image prefixes a repository's devcontainer.json may name for the run container. The coder chart's rule, word for
+   word: a prefix ends with `/` or `:` and has no `*`, `${...}`, space or quote, so a bare host cannot admit a look-alike (ghcr.io would admit
+   ghcr.io.evil.com) and no prefix can close the string the admission policy writes it into. The operator holds the same rule in the file it reads. */ -}}
+{{- range $k, $v := $r.repositoryImages -}}
+{{- if ne $k "allowedPrefixes" -}}
+{{- fail (printf "runPods.repositoryImages.%s is not a setting: allowedPrefixes" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- $repositoryPrefixes := default (list) $r.repositoryImages.allowedPrefixes -}}
+{{- if not (kindIs "slice" $repositoryPrefixes) -}}
+{{- fail (printf "runPods.repositoryImages.allowedPrefixes must be a list of image prefixes, got %q" (toString $repositoryPrefixes)) -}}
+{{- end -}}
+{{- if gt (len $repositoryPrefixes) 16 -}}
+{{- fail (printf "runPods.repositoryImages.allowedPrefixes has %d entries: at most 16" (len $repositoryPrefixes)) -}}
+{{- end -}}
+{{- range $prefix := $repositoryPrefixes -}}
+{{- if or (not (kindIs "string" $prefix)) (not (regexMatch "^[A-Za-z0-9][A-Za-z0-9._/:@-]*[/:]$" (trim (toString $prefix)))) (gt (len (trim (toString $prefix))) 256) -}}
+{{- fail (printf "runPods.repositoryImages.allowedPrefixes entry %q is not an image prefix: end it with `/` (a registry path such as ghcr.io/acme/) or `:` (a tag such as ghcr.io/acme/tool:), of at most 256 characters, and name no `*` or ${...} variable; a bare host or repository name would admit a look-alike (ghcr.io would admit ghcr.io.evil.com)" (toString $prefix)) -}}
+{{- end -}}
 {{- end -}}
 {{- if and (hasKey $r "nodeAffinity") (not (or (kindIs "invalid" $r.nodeAffinity) (kindIs "map" $r.nodeAffinity))) -}}
 {{- fail "runPods.nodeAffinity must be a map (an affinity.nodeAffinity) or empty" -}}

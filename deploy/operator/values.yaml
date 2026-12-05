@@ -145,6 +145,15 @@ runPods:
   nodeAffinity: {}
   # Images a run pod may use besides the run image and the coder's own, spelled as the pod spells them.
   extraAllowedImages: []
+  # ADR 0052 (adam-rs): the image prefixes a repository's own `devcontainer.json` may name for the run container (the coder's
+  # `use_repository_environment`). Empty by default, and then not a trace in any render: the coder never offers the tool and the run pods
+  # use the template's image. Named, the operator sets RUN_POD_REPOSITORY_IMAGES on every coder with run pods, and the admission policy lets
+  # the run container alone (never an init container) use an image that starts with one of them. Each prefix ends with `/` (a registry path,
+  # `ghcr.io/acme/`) or `:` (a tag, `ghcr.io/acme/tool:`), never a bare host (`ghcr.io` would admit `ghcr.io.evil.com`), and has no `*`, `${...}`
+  # or space; at most 16 of at most 256 characters. It is the deployment's choice for every coder of the namespace: an image a repository
+  # names runs in a pod of the coder's own network (the egress proxy only), with no Secret, and is pulled by the nodes (README "Run pods").
+  repositoryImages:
+    allowedPrefixes: []
   # What a run pod may reach, DENY BY DEFAULT (adam-rs ADR 0042, slice D15c): no ingress, and egress to DNS, to the egress proxy below on
   # its port and to `extraEgress`, and nothing else. The rule that let a run pod reach the whole internet is gone and no value brings it
   # back: `networkPolicy.enabled: false` is refused (the policy that makes the proxy the one way out is always made). The ranges below are
