@@ -137,6 +137,9 @@ fn the_models_own_settings_are_a_forms_and_survive_it() {
         auth: None,
         wire: None,
         reasoning_effort: Some(aap_api::ReasoningEffort::Low),
+        oauth: None,
+        input_modalities: None,
+        prompt_cache_key: None,
     });
     let deployment = defaults().deployment_for(AgentKind::Coder, "coder");
     let view = view_of(&form, &deployment).unwrap();
@@ -168,6 +171,9 @@ fn an_a2a_form_that_names_what_the_operator_refuses_is_still_a_form() {
         auth: None,
         wire: None,
         reasoning_effort: None,
+        oauth: None,
+        input_modalities: None,
+        prompt_cache_key: None,
     });
     form.image = Some("registry.invalid/agent:tag".to_owned());
     form.tool_servers = ["websearch".to_owned()].into();

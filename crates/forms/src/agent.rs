@@ -82,8 +82,75 @@ pub struct AgentForm {
     /// them, by convention `agent.use:<name>`; `*` admits everyone. Absent or empty: administrators only.
     #[serde(default)]
     pub audience: Option<Vec<String>>,
+    /// The most tool calls of one model turn that run at once (`harness.adam.maxParallelToolCalls`,
+    /// `MAX_PARALLEL_TOOL_CALLS`), 1 to 32. Absent: adam's own default (10), and absent on the wire when absent. Refused on an
+    /// A2A image, which is not adam.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_parallel_tool_calls: Option<i32>,
+    /// The limits of the sessions of one conversation (`harness.adam.sessions`, `SESSION_*`). Absent: adam's defaults, and
+    /// absent on the wire when absent. Refused on an A2A image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<SessionsForm>,
+    /// Push notifications (`interfaces.a2a.push`, `A2A_PUSH_*`): **present is on**. Absent: off, and absent on the wire when
+    /// absent. Refused on an A2A image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a2a_push: Option<A2aPushForm>,
+    /// The signature of the agent card (`interfaces.a2a.cardSigning`, `A2A_CARD_SIGNING_*`): **present is on**, with the
+    /// private key as a **reference** to an offered Secret key. Absent: the card is unsigned, and absent on the wire when
+    /// absent. Refused on an A2A image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a2a_card_signing: Option<CardSigningForm>,
     /// What is particular to the kind.
     pub agent: AgentKindForm,
+}
+
+/// The limits of the sessions of one conversation (`harness.adam.sessions`): each absent is adam's own default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionsForm {
+    /// The most sessions open at once (`SESSION_MAX_OPEN`), 1 to 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_open: Option<i32>,
+    /// The most rounds working at once (`SESSION_MAX_WORKING`), 1 to 32 and at most `maxOpen` (16 when it is absent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_working: Option<i32>,
+    /// The most rounds one session may have (`SESSION_MAX_ROUNDS`), 2 to 200.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rounds: Option<i32>,
+    /// Days a kept-open session may sit idle (`SESSION_IDLE_DAYS`), 1 to 365.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_days: Option<i32>,
+}
+
+/// Push notifications of the A2A server: the webhooks a client may name, and two timings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct A2aPushForm {
+    /// The webhooks a client may name (`push.allowedUrls`): URL prefixes (`https://hooks.example.com/a2a/`) or hosts
+    /// (`hooks.example.com`, `*.example.com`, `host:8443`), at least one and at most 32, `https` only, with no comma or space.
+    pub allowed_urls: Vec<String>,
+    /// How long a notification may keep failing before delivery to that webhook is abandoned (`push.giveUpAfterSecs`), 1 to
+    /// 604800. Absent: adam's own default (3600).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub give_up_after_secs: Option<i64>,
+    /// How long one request to a webhook may take (`push.requestTimeoutSecs`), 1 to 120. Absent: adam's own default (15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_timeout_secs: Option<i32>,
+}
+
+/// The signature of the agent card: where the key is, and what the signature says of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardSigningForm {
+    /// Where the private key is (a PKCS#8 PEM, ECDSA P-256 or Ed25519): **a reference** to an offered key
+    /// (`cardSigning.privateKeySecretRef`), which needs the permission `platform:secrets.pick`. Mounted read-only as a file.
+    pub key: SecretPick,
+    /// The `kid` of the signature (`cardSigning.keyId`). Absent: the key's RFC 7638 thumbprint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_id: Option<String>,
+    /// The `jku` in the signature's header (`cardSigning.jku`): the https URL where clients fetch the key set. Absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jku: Option<String>,
 }
 
 /// The model of an agent: a `ModelEndpoint` by name and one of its aliases, or one typed by hand, and
@@ -124,6 +191,31 @@ pub struct ModelChoice {
     /// model yet** — the coder's card's levels and the orchestrator's `reasoning/v1` follow (§60a).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<aap_api::ReasoningEffort>,
+    /// The sign-in of `auth: device` (`model.oauth`): the issuer, the public client and the scope. Needed by `device`, refused
+    /// with any other mode. **It holds no secret**: the code a person types is in the pod's log. Absent on the wire when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth: Option<OauthForm>,
+    /// What the model reads (`model.inputModalities`, `MODEL_INPUT_MODALITIES`): `text`, or `text` and `image`. Absent:
+    /// adam's own default (text only), and absent on the wire when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_modalities: Option<Vec<aap_api::InputModality>>,
+    /// Whether requests carry a prompt cache key derived from the conversation (`model.promptCacheKey`,
+    /// `MODEL_PROMPT_CACHE_KEY`): `off` or `conversation`. Absent: adam's own default (`off`), and absent on the wire when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_cache_key: Option<aap_api::PromptCacheKey>,
+}
+
+/// The sign-in of `model.auth: device`: an OAuth 2.0 issuer and the public client the agent signs in as. No secret.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OauthForm {
+    /// The issuer (`model.oauth.issuer`): `https`, or `http` on a loopback address.
+    pub issuer: String,
+    /// The public client's id (`model.oauth.clientId`). Not a secret.
+    pub client_id: String,
+    /// The scope asked for (`model.oauth.scope`), words joined by single spaces. Absent: adam's own default (`offline_access`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
 }
 
 /// What is particular to a kind of agent.
@@ -161,6 +253,10 @@ pub struct CoderSettings {
     /// `edits`, `auto` or `bypass`. Absent: the coder's own default (`auto`), and absent on the wire when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_access_tier: Option<aap_api::AccessTierCap>,
+    /// The coder's language-server tools (`coder.languageServers`, `LANGUAGE_SERVERS`): `true` is on, `false` off. Absent:
+    /// adam's own default (on), and absent on the wire when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language_servers: Option<bool>,
     /// The commands of a run in pods of their own (`coder.runPods.sizeClass`, slice D15): a size class of the
     /// operator's chart, offered by `GET /v1/info` (`runPodSizeClasses`). Absent: no run pods, and a GitHub App coder
     /// runs its commands next to the App's private key (the access tiers are no boundary against a command).
@@ -288,7 +384,7 @@ impl AgentForm {
     /// one needs `platform:secrets.pick` besides the write's own permission** (AD-032, §60a): the router
     /// asks [`names_a_secret`](Self::names_a_secret).
     pub fn secret_picks(&self) -> Vec<(String, &SecretPick)> {
-        match &self.agent {
+        let mut picks = match &self.agent {
             AgentKindForm::Coder(c) => {
                 let mut picks = vec![("agent.github.privateKey".to_owned(), &c.github.private_key)];
                 if let Some(ReferencesForm::Secret { secret }) = &c.references {
@@ -307,7 +403,11 @@ impl AgentForm {
                         .map(|pick| (format!("agent.env[{i}].secret"), pick))
                 })
                 .collect(),
+        };
+        if let Some(signing) = &self.a2a_card_signing {
+            picks.push(("a2aCardSigning.key".to_owned(), &signing.key));
         }
+        picks
     }
 
     /// Whether the form names a secret key.

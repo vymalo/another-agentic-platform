@@ -1,0 +1,30 @@
+# Refused: model.oauth beside the default auth (key): a sign-in with no device grant to use it.
+# expect: model.oauth goes with model.auth device, and model.auth device needs model.oauth
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentConfig
+metadata:
+  name: invalid-model-oauth-without-device
+  namespace: another-agentic-system
+spec:
+  harness:
+    type: adam-rs
+    adam:
+      binary: adam-agent
+      agent:
+        folder:
+          files:
+            instructions.md: |
+              Hello.
+  model:
+    model: m
+    baseUrl:
+      value: https://gateway.example.invalid/v1
+    apiKeySecretRef:
+      name: s
+      key: MODEL_API_KEY
+    oauth:
+      issuer: https://id.example.invalid
+      clientId: tools
+  environment:
+    image:
+      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-0391809

@@ -100,7 +100,39 @@ and read the failures.
 
 `model.wire` is `responses` or `chat` (`ModelWire`, AD-083). It is a closed enum, so the schema refuses `anthropic`. The operator writes it into adam's `adam.yaml` and never into a variable.
 
-`model.auth` is `key` (the default) or `injector` (`ModelAuth`, AD-084). An injector agent holds no key: the CRD refuses an `apiKeySecretRef` beside it, and `ModelEndpoint.apiKeySecretRef` is optional so a keyless endpoint can serve it.
+`model.auth` is `key` (the default) or `injector` (`ModelAuth`, AD-084). An injector agent holds no key: the CRD refuses an `apiKeySecretRef` beside it, and `ModelEndpoint.apiKeySecretRef` is optional so a keyless endpoint can serve it.. `device` (#72) is the third mode: no key either, and the agent signs in to an OAuth 2.0 issuer with the device grant. It needs `model.oauth` `{ issuer, clientId, scope? }` and refuses it with any other mode (CEL). **There is no secret in it**: the client is public, and the code a person types is a `WARN` line of the pod's log. The operator writes `model.auth` and `model.oauth` into `adam.yaml`, never variables, and `extraEnv` may not name `MODEL_OAUTH_*`.
+
+Other worker settings have typed fields too (#72). The bounds are adam's: a value outside them is exit 78 there. *Verified 2026-12-05* against adam-rs `main`, `docs/reference/environment/01-…` and `02-…`.
+
+| Field | Variable | Bounds |
+|---|---|---|
+| `harness.adam.maxParallelToolCalls` | `MAX_PARALLEL_TOOL_CALLS` | 1 to 32 |
+| `harness.adam.sessions.maxOpen` | `SESSION_MAX_OPEN` | 1 to 100 |
+| `harness.adam.sessions.maxWorking` | `SESSION_MAX_WORKING` | 1 to 32, at most `maxOpen` (16 when unset) |
+| `harness.adam.sessions.maxRounds` | `SESSION_MAX_ROUNDS` | 2 to 200 |
+| `harness.adam.sessions.idleDays` | `SESSION_IDLE_DAYS` | 1 to 365 |
+| `model.promptCacheKey` | `MODEL_PROMPT_CACHE_KEY` | `off` or `conversation` |
+| `model.inputModalities` | `MODEL_INPUT_MODALITIES` | `text`, or `text` and `image`; written as `text` or `text,image` |
+| `harness.adam.coder.languageServers` | `LANGUAGE_SERVERS` | a boolean, written `on` or `off`; the coder only |
+
+`MAX_PARALLEL_TOOL_CALLS` and `SESSION_*` go to every role of an agent; the others go to the workers. Each is a variable the operator sets, so `extraEnv` may not name it.
+
+## Push notifications and the signed card (#75, adam-rs ADR 0030)
+
+`AgentService.spec.interfaces.a2a` has two optional blocks. Both need `enabled: true` (CEL), and neither goes to an image that serves A2A itself.
+
+| Field | Variable | Bounds |
+|---|---|---|
+| `push.allowedUrls` | `A2A_PUSH_ALLOWED_URLS` | 1 to 32 URL prefixes or hosts, no comma or space, no plain http. **Present is on** |
+| `push.giveUpAfterSecs` | `A2A_PUSH_GIVE_UP_AFTER_SECS` | 1 to 604800 |
+| `push.requestTimeoutSecs` | `A2A_PUSH_REQUEST_TIMEOUT_SECS` | 1 to 120 |
+| `cardSigning.privateKeySecretRef` | `A2A_CARD_SIGNING_KEY_FILE` | a Secret key (PKCS#8 PEM, ECDSA P-256 or Ed25519), mounted read-only at `/var/run/secrets/card-signing/private-key.pem` |
+| `cardSigning.keyId` | `A2A_CARD_SIGNING_KEY_ID` | 1 to 512 characters, no space |
+| `cardSigning.jku` | `A2A_CARD_SIGNING_JKU` | an `https` URL, at most 512 characters |
+
+The key is a Secret key, mounted as a file. It is never a value or a variable. adam reads it at startup, so a rotated key needs a rollout. The operator sets these on the processes that serve A2A (the combined one, or the front of `split`), never on a worker of `split`.
+
+There is no field for `A2A_PUSH_ALLOW_PRIVATE` (webhooks on loopback and private addresses). adam says "development only; never on a cluster", and `extraEnv` may not set it either.
 
 ## Versions
 

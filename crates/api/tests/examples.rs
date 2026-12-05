@@ -571,6 +571,56 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "minLength",
         "mcp-server-provider-ref-name-empty",
     ),
+    // #72: the sign-in of `auth: device` and what the model reads
+    (
+        "AgentConfig",
+        "spec.model.inputModalities",
+        "maxItems",
+        "model-input-modalities-too-many",
+    ),
+    (
+        "AgentConfig",
+        "spec.model.oauth.issuer",
+        "maxLength",
+        "model-oauth-issuer-too-long",
+    ),
+    (
+        "AgentConfig",
+        "spec.model.oauth.clientId",
+        "maxLength",
+        "model-oauth-client-id-too-long",
+    ),
+    (
+        "AgentConfig",
+        "spec.model.oauth.scope",
+        "maxLength",
+        "model-oauth-scope-too-long",
+    ),
+    // #75: push notifications and the card's signature
+    (
+        "AgentService",
+        "spec.interfaces.a2a.push.allowedUrls",
+        "maxItems",
+        "a2a-push-urls-too-many",
+    ),
+    (
+        "AgentService",
+        "spec.interfaces.a2a.push.allowedUrls[]",
+        "maxLength",
+        "a2a-push-url-too-long",
+    ),
+    (
+        "AgentService",
+        "spec.interfaces.a2a.cardSigning.keyId",
+        "maxLength",
+        "a2a-card-signing-key-id-too-long",
+    ),
+    (
+        "AgentService",
+        "spec.interfaces.a2a.cardSigning.jku",
+        "maxLength",
+        "a2a-card-signing-jku-too-long",
+    ),
     // ModelEndpoint
     (
         "ModelEndpoint",

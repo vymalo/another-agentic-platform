@@ -8,10 +8,11 @@
 use std::collections::BTreeMap;
 
 use aap_api::{
-    A2a, A2aEnv, A2aInterface, Access, Adam, AgentConfig, AgentConfigSpec, AgentService,
-    AgentServiceSpec, AgentSource, Binary, Coder, ConfigMapKeyRef, DeletionPolicy, Empty,
-    Environment, Folder, Github, GithubApp, Harness, HarnessType, Image, Interfaces, McpServer,
-    Model, NameRef, ReferencesFile, Registry, RunPods, Scaling, Tools, UnsupportedInterface,
+    A2a, A2aCardSigning, A2aEnv, A2aInterface, A2aPush, Access, Adam, AgentConfig, AgentConfigSpec,
+    AgentService, AgentServiceSpec, AgentSource, Binary, Coder, ConfigMapKeyRef, DeletionPolicy,
+    Empty, Environment, Folder, Github, GithubApp, Harness, HarnessType, Image, Interfaces,
+    McpServer, Model, ModelOauth, NameRef, PushUrl, ReferencesFile, Registry, RunPods, Scaling,
+    Sessions, Tools, UnsupportedInterface,
 };
 use aap_ports::{Agent, AgentDraft, Kind, MANAGED_BY_DASHBOARD, MANAGED_BY_LABEL};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -20,8 +21,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::agent::{
-    A2aEnvForm, A2aSettings, AgentForm, AgentKind, AgentKindForm, CoderSettings, FolderSettings,
-    GithubAppForm, ModelChoice, ReferencesForm,
+    A2aEnvForm, A2aPushForm, A2aSettings, AgentForm, AgentKind, AgentKindForm, CardSigningForm,
+    CoderSettings, FolderSettings, GithubAppForm, ModelChoice, OauthForm, ReferencesForm,
+    SessionsForm,
 };
 use crate::defaults::{CoderDeployment, Deployment};
 use crate::represent::{Loaded, Representation, Unrepresentable, differences, dropped};
@@ -64,6 +66,15 @@ pub(crate) fn json<T: Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
+fn sessions_of(form: &AgentForm) -> Option<Sessions> {
+    form.sessions.as_ref().map(|s| Sessions {
+        max_open: s.max_open,
+        max_working: s.max_working,
+        max_rounds: s.max_rounds,
+        idle_days: s.idle_days,
+    })
+}
+
 fn meta(name: &str, namespace: &str) -> ObjectMeta {
     ObjectMeta {
         name: Some(name.to_owned()),
@@ -95,6 +106,16 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                 enabled: true,
                 bearer_tokens_secret_ref: deployment.a2a_bearer.clone(),
                 public_url: None,
+                push: form.a2a_push.as_ref().map(|p| A2aPush {
+                    allowed_urls: p.allowed_urls.iter().cloned().map(PushUrl).collect(),
+                    give_up_after_secs: p.give_up_after_secs,
+                    request_timeout_secs: p.request_timeout_secs,
+                }),
+                card_signing: form.a2a_card_signing.as_ref().map(|c| A2aCardSigning {
+                    private_key_secret_ref: c.key.to_ref(),
+                    key_id: c.key_id.clone(),
+                    jku: c.jku.clone(),
+                }),
             },
             responses: UnsupportedInterface::default(),
             mcp: UnsupportedInterface::default(),
@@ -136,6 +157,7 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                     git_author: deployment.coder.git_author.clone(),
                     create_repo_owners: c.create_repo_owners.clone(),
                     opencode_model: c.opencode_model.clone(),
+                    language_servers: c.language_servers,
                     max_access_tier: c.max_access_tier,
                     run_pods: c.run_pod_size_class.as_ref().map(|size_class| RunPods {
                         size_class: size_class.clone(),
@@ -163,6 +185,8 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                         token: None,
                     },
                 }),
+                max_parallel_tool_calls: form.max_parallel_tool_calls,
+                sessions: sessions_of(form),
             }),
             a2a: None,
         },
@@ -178,6 +202,8 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                     embedded: None,
                 },
                 coder: None,
+                max_parallel_tool_calls: form.max_parallel_tool_calls,
+                sessions: sessions_of(form),
             }),
             a2a: None,
         },
@@ -222,6 +248,13 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
             wire: m.wire,
             context_window: m.context_window,
             reasoning_effort: m.reasoning_effort,
+            oauth: m.oauth.as_ref().map(|o| ModelOauth {
+                issuer: o.issuer.clone(),
+                client_id: o.client_id.clone(),
+                scope: o.scope.clone(),
+            }),
+            input_modalities: m.input_modalities.clone(),
+            prompt_cache_key: m.prompt_cache_key,
         }),
         tools: Tools {
             github_mcp: deployment.github_mcp.clone(),
@@ -384,6 +417,7 @@ fn extract(
                     workers: coder.and_then(|c| c.workers),
                     pr_draft: coder.and_then(|c| c.pr_draft),
                     opencode_model: coder.and_then(|c| c.opencode_model.clone()),
+                    language_servers: coder.and_then(|c| c.language_servers),
                     max_access_tier: coder.and_then(|c| c.max_access_tier),
                     run_pod_size_class: coder
                         .and_then(|c| c.run_pods.as_ref())
@@ -431,41 +465,70 @@ fn extract(
             })
         }
     };
-    let form = AgentForm {
-        name: name.to_owned(),
-        title: service.registry.title.clone().unwrap_or_default(),
-        description: service.description.clone(),
-        tags: service.registry.tags.clone(),
-        owner: service.owner.clone(),
-        account: service.account.clone(),
-        suspend: service.suspend,
-        model: config.model.as_ref().map(|m| ModelChoice {
-            endpoint: m
-                .endpoint_ref
+    let form =
+        AgentForm {
+            name: name.to_owned(),
+            title: service.registry.title.clone().unwrap_or_default(),
+            description: service.description.clone(),
+            tags: service.registry.tags.clone(),
+            owner: service.owner.clone(),
+            account: service.account.clone(),
+            suspend: service.suspend,
+            model: config.model.as_ref().map(|m| ModelChoice {
+                endpoint: m
+                    .endpoint_ref
+                    .as_ref()
+                    .map(|r| r.name.clone())
+                    .unwrap_or_default(),
+                model: m.model.clone(),
+                extra_body: m
+                    .extra_body
+                    .as_ref()
+                    .map(|b| b.iter().map(|(k, v)| (k.clone(), v.clone())).collect()),
+                echo_reasoning: m.echo_reasoning,
+                auth: m.auth,
+                wire: m.wire,
+                context_window: m.context_window,
+                reasoning_effort: m.reasoning_effort,
+                oauth: m.oauth.as_ref().map(|o| OauthForm {
+                    issuer: o.issuer.clone(),
+                    client_id: o.client_id.clone(),
+                    scope: o.scope.clone(),
+                }),
+                input_modalities: m.input_modalities.clone(),
+                prompt_cache_key: m.prompt_cache_key,
+            }),
+            tool_servers: config.tools.mcp_servers.keys().cloned().collect(),
+            allow_insecure_http: config.tools.allow_insecure_http,
+            image: config
+                .environment
+                .image
                 .as_ref()
-                .map(|r| r.name.clone())
-                .unwrap_or_default(),
-            model: m.model.clone(),
-            extra_body: m
-                .extra_body
-                .as_ref()
-                .map(|b| b.iter().map(|(k, v)| (k.clone(), v.clone())).collect()),
-            echo_reasoning: m.echo_reasoning,
-            auth: m.auth,
-            wire: m.wire,
-            context_window: m.context_window,
-            reasoning_effort: m.reasoning_effort,
-        }),
-        tool_servers: config.tools.mcp_servers.keys().cloned().collect(),
-        allow_insecure_http: config.tools.allow_insecure_http,
-        image: config
-            .environment
-            .image
-            .as_ref()
-            .map(|i| i.reference.clone()),
-        audience: service.access.audience.clone(),
-        agent: kind,
-    };
+                .map(|i| i.reference.clone()),
+            audience: service.access.audience.clone(),
+            max_parallel_tool_calls: adam.and_then(|a| a.max_parallel_tool_calls),
+            sessions: adam
+                .and_then(|a| a.sessions.as_ref())
+                .map(|s| SessionsForm {
+                    max_open: s.max_open,
+                    max_working: s.max_working,
+                    max_rounds: s.max_rounds,
+                    idle_days: s.idle_days,
+                }),
+            a2a_push: service.interfaces.a2a.push.as_ref().map(|p| A2aPushForm {
+                allowed_urls: p.allowed_urls.iter().map(|u| u.0.clone()).collect(),
+                give_up_after_secs: p.give_up_after_secs,
+                request_timeout_secs: p.request_timeout_secs,
+            }),
+            a2a_card_signing: service.interfaces.a2a.card_signing.as_ref().map(|c| {
+                CardSigningForm {
+                    key: SecretPick::from_ref(&c.private_key_secret_ref),
+                    key_id: c.key_id.clone(),
+                    jku: c.jku.clone(),
+                }
+            }),
+            agent: kind,
+        };
     let deployment = Deployment {
         store: service.store.clone(),
         a2a_bearer: service.interfaces.a2a.bearer_tokens_secret_ref.clone(),

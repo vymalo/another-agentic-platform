@@ -1,0 +1,25 @@
+# Refused: model.auth device needs model.oauth (the issuer and the public client to sign in as); there is no key either.
+# expect: model.oauth goes with model.auth device, and model.auth device needs model.oauth
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentConfig
+metadata:
+  name: invalid-model-device-without-oauth
+  namespace: another-agentic-system
+spec:
+  harness:
+    type: adam-rs
+    adam:
+      binary: adam-agent
+      agent:
+        folder:
+          files:
+            instructions.md: |
+              Hello.
+  model:
+    model: m
+    auth: device
+    baseUrl:
+      value: https://gateway.example.invalid/v1
+  environment:
+    image:
+      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-0391809

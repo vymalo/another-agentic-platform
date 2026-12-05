@@ -1,0 +1,25 @@
+# Refused: push is set and A2A is not enabled: push settles how the A2A server behaves.
+# expect: interfaces.a2a.push and interfaces.a2a.cardSigning need interfaces.a2a.enabled: they settle how the A2A server behaves
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentService
+metadata:
+  name: invalid-a2a-push-while-disabled
+  namespace: another-agentic-system
+spec:
+  configRef:
+    name: chat
+  interfaces:
+    a2a:
+      enabled: false
+      push:
+        allowedUrls: [hooks.example.invalid]
+  scaling:
+    topology: combined
+    workers: 1
+  store:
+    postgres:
+      secretRef:
+        name: db
+        key: uri
+  access:
+    audience: ["*"]

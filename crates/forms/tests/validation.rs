@@ -127,10 +127,15 @@ fn what_the_dashboard_accepts_the_operator_resolves() {
                 .model
                 .iter()
                 .map(|m| {
+                    // `device` holds no key, so its endpoint holds none either.
+                    let mut endpoint = model_form(&m.endpoint);
+                    if m.auth == Some(aap_api::ModelAuth::Device) {
+                        endpoint.api_key = None;
+                    }
                     stored(
                         Kind::ModelEndpoint,
                         &m.endpoint,
-                        model_form(&m.endpoint).draft().spec,
+                        endpoint.draft().spec,
                         true,
                     )
                 })
@@ -195,6 +200,9 @@ proptest! {
                 auth: None,
                 wire: None,
                 reasoning_effort: None,
+                oauth: None,
+                input_modalities: None,
+                prompt_cache_key: None,
             }),
             3 => form.audience = Some(vec!["a b".to_owned()]),
             4 => form.image = Some("has space".to_owned()),
@@ -597,6 +605,9 @@ fn each_rule_of_the_a2a_screen_names_its_field() {
                     auth: None,
                     wire: None,
                     reasoning_effort: None,
+                    oauth: None,
+                    input_modalities: None,
+                    prompt_cache_key: None,
                 })
             }),
         ),
@@ -1720,6 +1731,139 @@ folder:
         dep.volumes.is_empty() && dep.github_mcp.is_none() && dep.coder.git_author.is_none(),
         "a folder agent gets no coder part"
     );
+}
+
+// ------------------------------------------------------------ the worker settings (#72)
+
+#[test]
+fn the_worker_settings_are_accepted_and_each_error_names_its_form_field() {
+    let mut form = coder_form("coder");
+    form.max_parallel_tool_calls = Some(8);
+    form.sessions = Some(aap_forms::SessionsForm {
+        max_open: Some(10),
+        max_working: Some(4),
+        max_rounds: Some(20),
+        idle_days: Some(7),
+    });
+    coder_settings(&mut form).language_servers = Some(false);
+    model_mut(&mut form).prompt_cache_key = Some(aap_api::PromptCacheKey::Conversation);
+    model_mut(&mut form).input_modalities = Some(vec![
+        aap_api::InputModality::Text,
+        aap_api::InputModality::Image,
+    ]);
+    assert!(check(&form).is_ok(), "{:?}", check(&form).err());
+
+    form.max_parallel_tool_calls = Some(33);
+    form.sessions.as_mut().unwrap().max_working = Some(11);
+    model_mut(&mut form).input_modalities = Some(vec![aap_api::InputModality::Image]);
+    let got = fields(check(&form));
+    for field in [
+        "maxParallelToolCalls",
+        "sessions.maxWorking",
+        "model.inputModalities",
+    ] {
+        assert!(got.contains(&field.to_owned()), "{field} among {got:?}");
+    }
+    form.sessions.as_mut().unwrap().idle_days = Some(0);
+    let got = fields(check(&form));
+    assert!(got.contains(&"sessions.idleDays".to_owned()), "{got:?}");
+}
+
+#[test]
+fn a_device_sign_in_is_refused_where_the_endpoint_holds_a_key_and_where_it_is_incomplete() {
+    let mut form = coder_form("coder");
+    // the sample endpoint has a key: `device` holds none
+    model_mut(&mut form).auth = Some(aap_api::ModelAuth::Device);
+    model_mut(&mut form).oauth = Some(aap_forms::OauthForm {
+        issuer: "http://id.example.com".to_owned(),
+        client_id: "tools".to_owned(),
+        scope: None,
+    });
+    let got = fields(check(&form));
+    assert!(got.contains(&"model.oauth.issuer".to_owned()), "{got:?}");
+    // an oauth with no device mode
+    model_mut(&mut form).auth = None;
+    model_mut(&mut form).oauth = Some(aap_forms::OauthForm {
+        issuer: "https://id.example.com".to_owned(),
+        client_id: "tools".to_owned(),
+        scope: None,
+    });
+    assert!(fields(check(&form)).contains(&"model.oauth".to_owned()));
+}
+
+#[test]
+fn an_a2a_image_takes_none_of_adams_worker_settings() {
+    let mut form = a2a_form("image");
+    form.max_parallel_tool_calls = Some(4);
+    form.sessions = Some(aap_forms::SessionsForm::default());
+    let got = fields(check(&form));
+    assert!(got.contains(&"maxParallelToolCalls".to_owned()), "{got:?}");
+    assert!(got.contains(&"sessions".to_owned()), "{got:?}");
+}
+
+// ---------------------------------------------------- push and the signed card (#75)
+
+fn push_form() -> aap_forms::A2aPushForm {
+    aap_forms::A2aPushForm {
+        allowed_urls: vec!["https://hooks.example.com/a2a/".to_owned()],
+        give_up_after_secs: Some(3600),
+        request_timeout_secs: Some(15),
+    }
+}
+
+#[test]
+fn push_and_a_signed_card_are_accepted_and_the_key_is_a_pick_that_must_be_offered() {
+    let mut form = coder_form("coder");
+    form.a2a_push = Some(push_form());
+    assert!(check(&form).is_ok(), "{:?}", check(&form).err());
+    // the key is a reference: it needs the permission to pick, and must be offered
+    form.a2a_card_signing = Some(aap_forms::CardSigningForm {
+        key: SecretPick::new("github-app", "private-key.pem"),
+        key_id: Some("k1".to_owned()),
+        jku: Some("https://coder.example.com/.well-known/jwks.json".to_owned()),
+    });
+    assert!(form.names_a_secret());
+    assert!(
+        form.secret_picks()
+            .iter()
+            .any(|(field, _)| field == "a2aCardSigning.key")
+    );
+    assert!(check(&form).is_ok(), "{:?}", check(&form).err());
+    form.a2a_card_signing.as_mut().unwrap().key = SecretPick::new("not-offered", "private-key.pem");
+    assert_eq!(fields(check(&form)), ["a2aCardSigning.key"]);
+}
+
+#[test]
+fn each_error_of_push_and_the_signature_names_its_form_field() {
+    let mut form = coder_form("coder");
+    form.a2a_push = Some(aap_forms::A2aPushForm {
+        allowed_urls: vec!["http://hooks.example.com/".to_owned()],
+        give_up_after_secs: Some(0),
+        request_timeout_secs: Some(121),
+    });
+    form.a2a_card_signing = Some(aap_forms::CardSigningForm {
+        key: SecretPick::new("github-app", "private-key.pem"),
+        key_id: Some("has space".to_owned()),
+        jku: Some("http://x.example.com/".to_owned()),
+    });
+    let got = fields(check(&form));
+    for field in [
+        "a2aPush.allowedUrls[0]",
+        "a2aPush.giveUpAfterSecs",
+        "a2aPush.requestTimeoutSecs",
+        "a2aCardSigning.keyId",
+        "a2aCardSigning.jku",
+    ] {
+        assert!(got.contains(&field.to_owned()), "{field} among {got:?}");
+    }
+}
+
+#[test]
+fn an_a2a_image_takes_neither_push_nor_a_signature() {
+    let mut form = a2a_form("image");
+    form.a2a_push = Some(push_form());
+    let got = fields(check(&form));
+    assert!(got.iter().any(|f| f.starts_with("a2aPush")), "{got:?}");
 }
 
 #[test]

@@ -276,8 +276,9 @@ impl<'a> Cx<'a> {
     }
 
     /// The text of `adam.yaml` (AD-083), or `None` when the config sets nothing the operator owns as a key of it.
-    /// Today those are `model.auth` and `model.wire`. Every value is from a closed set, so nothing here needs quoting, and there is no
-    /// secret: a secret key of the file would have to be a `${VAR}` reference to a variable the operator already sets.
+    /// Today those are `model.auth`, `model.wire` and, with `auth: device`, `model.oauth` (issuer, public client, scope: free text, written as
+    /// quoted strings). There is no secret: a secret key of the file would have to be a `${VAR}` reference to a variable the operator
+    /// already sets.
     fn adam_yaml(&self) -> Option<String> {
         let model = self.config.spec.model.as_ref()?;
         let mut keys = String::new();
@@ -286,6 +287,20 @@ impl<'a> Cx<'a> {
         }
         if let Some(wire) = model.wire {
             keys.push_str(&format!("  wire: {}\n", wire.as_str()));
+        }
+        // The sign-in of `auth: device`: free text, so each value is a JSON string, which is a YAML double-quoted
+        // scalar too. A public client and an issuer: nothing here is a secret.
+        if let Some(oauth) = &model.oauth {
+            let quoted = |text: &str| serde_json::to_string(text).unwrap_or_default();
+            keys.push_str("  oauth:\n");
+            keys.push_str(&format!("    issuer: {}\n", quoted(oauth.issuer.trim())));
+            keys.push_str(&format!(
+                "    client_id: {}\n",
+                quoted(oauth.client_id.trim())
+            ));
+            if let Some(scope) = &oauth.scope {
+                keys.push_str(&format!("    scope: {}\n", quoted(scope.trim())));
+            }
         }
         if keys.is_empty() {
             return None;
@@ -808,6 +823,28 @@ impl<'a> Cx<'a> {
             }
         }
 
+        // The card's signing key: one file of a Secret, read-only, in the processes that serve A2A (never a worker of `split`),
+        // as the chart mounts it (`coder.a2aCardSigningDir`). The Secret is the namespace's own: the operator reads none.
+        if role != Role::Worker
+            && let Some(signing) = &self.service.spec.interfaces.a2a.card_signing
+        {
+            let key = &signing.private_key_secret_ref;
+            volumes.push(VolumeSpec {
+                name: contract::CARD_SIGNING_VOLUME.to_owned(),
+                source: VolumeSource::SecretFile {
+                    secret: SecretRef::new(&key.name, &key.key),
+                    file: contract::CARD_SIGNING_KEY_FILE.to_owned(),
+                    mode: contract::KEY_MODE,
+                },
+            });
+            mounts.push(Mount {
+                volume: contract::CARD_SIGNING_VOLUME.to_owned(),
+                path: contract::CARD_SIGNING_DIR.to_owned(),
+                read_only: true,
+                sub_path: None,
+            });
+        }
+
         let env = self.env(role, database)?;
         let stable_identity = volumes.iter().any(|v| {
             matches!(&v.source, VolumeSource::Persistent(p) if p.sharing == Sharing::PerReplica)
@@ -1016,6 +1053,53 @@ impl<'a> Cx<'a> {
         if adam.agent.folder.is_some() {
             e.push(lit(env::ADAM_AGENT_DIR, contract::AGENT_DIR));
         }
+        // The bounds of a person's `start.config` and of the sessions of a conversation are read by every role (a control
+        // plane holds a start to them, a worker's tools enforce them), so every process of the agent gets them, the same.
+        if let Some(n) = adam.max_parallel_tool_calls {
+            e.push(lit(env::MAX_PARALLEL_TOOL_CALLS, n.to_string()));
+        }
+        if let Some(sessions) = &adam.sessions {
+            for (name, value) in [
+                (env::SESSION_MAX_OPEN, sessions.max_open),
+                (env::SESSION_MAX_WORKING, sessions.max_working),
+                (env::SESSION_MAX_ROUNDS, sessions.max_rounds),
+                (env::SESSION_IDLE_DAYS, sessions.idle_days),
+            ] {
+                if let Some(n) = value {
+                    e.push(lit(name, n.to_string()));
+                }
+            }
+        }
+        // The A2A server's own settings (adam-rs ADR 0030): the processes that serve A2A, which is every one but a worker of `split`.
+        if serves_a2a {
+            let a2a = &self.service.spec.interfaces.a2a;
+            if let Some(push) = &a2a.push {
+                let urls: Vec<&str> = push.allowed_urls.iter().map(|u| u.0.trim()).collect();
+                e.push(lit(env::A2A_PUSH_ALLOWED_URLS, urls.join(",")));
+                if let Some(n) = push.give_up_after_secs {
+                    e.push(lit(env::A2A_PUSH_GIVE_UP_AFTER_SECS, n.to_string()));
+                }
+                if let Some(n) = push.request_timeout_secs {
+                    e.push(lit(env::A2A_PUSH_REQUEST_TIMEOUT_SECS, n.to_string()));
+                }
+            }
+            if let Some(signing) = &a2a.card_signing {
+                e.push(lit(
+                    env::A2A_CARD_SIGNING_KEY_FILE,
+                    format!(
+                        "{}/{}",
+                        contract::CARD_SIGNING_DIR,
+                        contract::CARD_SIGNING_KEY_FILE
+                    ),
+                ));
+                if let Some(id) = &signing.key_id {
+                    e.push(lit(env::A2A_CARD_SIGNING_KEY_ID, id.trim()));
+                }
+                if let Some(jku) = &signing.jku {
+                    e.push(lit(env::A2A_CARD_SIGNING_JKU, jku.trim()));
+                }
+            }
+        }
 
         if runs_workers {
             // `validate` refused a config with no model, and a model with no address: an endpointRef
@@ -1064,6 +1148,21 @@ impl<'a> Cx<'a> {
             }
             if let Some(window) = model.context_window {
                 e.push(lit(env::MODEL_CONTEXT_WINDOW, window.to_string()));
+            }
+            if let Some(key) = model.prompt_cache_key {
+                e.push(lit(env::MODEL_PROMPT_CACHE_KEY, key.as_str()));
+            }
+            // A set, written the way adam documents it (`text` or `text,image`): the order a person typed does not roll the pods.
+            if let Some(modalities) = &model.input_modalities {
+                let mut words: Vec<&str> = modalities.iter().map(|m| m.as_str()).collect();
+                words.sort_unstable_by_key(|w| *w != "text");
+                words.dedup();
+                e.push(lit(env::MODEL_INPUT_MODALITIES, words.join(",")));
+            }
+            if self.is_coder
+                && let Some(on) = self.coder.and_then(|c| c.language_servers)
+            {
+                e.push(lit(env::LANGUAGE_SERVERS, if on { "on" } else { "off" }));
             }
             if let Some(c) = self.coder {
                 for (name, value) in [

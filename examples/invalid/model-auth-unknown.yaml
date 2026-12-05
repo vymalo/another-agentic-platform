@@ -1,5 +1,5 @@
-# Refused: model.auth is not one of key and injector (a closed enum: `device` is not built here).
-# expect: spec.model.auth: Unsupported value: "device": supported values: "key", "injector"
+# Refused: model.auth is not one of key, injector and device (a closed enum: `leaf` needs a leaf source the platform does not give).
+# expect: spec.model.auth: Unsupported value: "leaf": supported values: "key", "injector", "device"
 apiVersion: agents.vymalo.com/v1alpha1
 kind: AgentConfig
 metadata:
@@ -17,7 +17,7 @@ spec:
               Hello.
   model:
     model: m
-    auth: device
+    auth: leaf
     baseUrl:
       value: https://gateway.example.invalid/v1
     apiKeySecretRef:

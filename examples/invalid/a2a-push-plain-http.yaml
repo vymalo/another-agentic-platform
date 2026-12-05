@@ -1,0 +1,28 @@
+# Refused: push.allowedUrls names a plain http webhook: push webhooks are https (http is for a loopback webhook in development, which the platform does not offer).
+# expect: push.allowedUrls: plain http is refused (push webhooks are https; http is for a loopback webhook in development only)
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentService
+metadata:
+  name: invalid-a2a-push-plain-http
+  namespace: another-agentic-system
+spec:
+  configRef:
+    name: chat
+  interfaces:
+    a2a:
+      enabled: true
+      bearerTokensSecretRef:
+        name: tokens
+        key: A2A_BEARER_TOKENS
+      push:
+        allowedUrls: [http://hooks.example.invalid/a2a/]
+  scaling:
+    topology: combined
+    workers: 1
+  store:
+    postgres:
+      secretRef:
+        name: db
+        key: uri
+  access:
+    audience: ["*"]

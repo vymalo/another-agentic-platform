@@ -190,6 +190,28 @@ fn check_agent(
             }
         }
     }
+    // The settings of adam (#72) and of its A2A server (#75): an A2A image is not adam, and the platform sets none of them for it.
+    if matches!(form.agent, AgentKindForm::A2a(_)) {
+        for (field, set) in [
+            (
+                "maxParallelToolCalls",
+                form.max_parallel_tool_calls.is_some(),
+            ),
+            ("sessions", form.sessions.is_some()),
+            ("a2aPush", form.a2a_push.is_some()),
+            ("a2aCardSigning", form.a2a_card_signing.is_some()),
+        ] {
+            if set {
+                e.add(
+                    field,
+                    "an A2A image is not adam: it serves A2A itself, and the platform sets none of adam's variables for it",
+                );
+            }
+        }
+    }
+    if let Some(signing) = &form.a2a_card_signing {
+        check_pick(&mut e, "a2aCardSigning.key", &signing.key, offered);
+    }
     for name in &form.tool_servers {
         let field = format!("toolServers[{name}]");
         if !has_text(name) {
@@ -503,10 +525,33 @@ fn service_field(path: &str) -> String {
             "deployment.a2aBearer",
         ),
         ("spec.store", "deployment.store"),
+        (
+            "spec.interfaces.a2a.push.allowedUrls",
+            "a2aPush.allowedUrls",
+        ),
+        (
+            "spec.interfaces.a2a.push.giveUpAfterSecs",
+            "a2aPush.giveUpAfterSecs",
+        ),
+        (
+            "spec.interfaces.a2a.push.requestTimeoutSecs",
+            "a2aPush.requestTimeoutSecs",
+        ),
+        ("spec.interfaces.a2a.push", "a2aPush"),
+        (
+            "spec.interfaces.a2a.cardSigning.privateKeySecretRef",
+            "a2aCardSigning.key",
+        ),
+        (
+            "spec.interfaces.a2a.cardSigning.keyId",
+            "a2aCardSigning.keyId",
+        ),
+        ("spec.interfaces.a2a.cardSigning.jku", "a2aCardSigning.jku"),
+        ("spec.interfaces.a2a.cardSigning", "a2aCardSigning"),
     ];
     for (prefix, field) in MAP {
         if let Some(rest) = under(path, prefix) {
-            return if *field == "audience" || *field == "tags" {
+            return if *field == "audience" || *field == "tags" || *field == "a2aPush.allowedUrls" {
                 format!("{field}{}", index(rest))
             } else {
                 (*field).to_owned()
@@ -542,6 +587,10 @@ fn config_field(form: &AgentForm, path: &str) -> String {
             "agent.opencodeModel",
         ),
         (
+            "spec.harness.adam.coder.languageServers",
+            "agent.languageServers",
+        ),
+        (
             "spec.harness.adam.coder.maxAccessTier",
             "agent.maxAccessTier",
         ),
@@ -571,6 +620,18 @@ fn config_field(form: &AgentForm, path: &str) -> String {
             "spec.harness.adam.coder.githubApiUrl",
             "deployment.coder.githubApiUrl",
         ),
+        (
+            "spec.harness.adam.maxParallelToolCalls",
+            "maxParallelToolCalls",
+        ),
+        ("spec.harness.adam.sessions.maxOpen", "sessions.maxOpen"),
+        (
+            "spec.harness.adam.sessions.maxWorking",
+            "sessions.maxWorking",
+        ),
+        ("spec.harness.adam.sessions.maxRounds", "sessions.maxRounds"),
+        ("spec.harness.adam.sessions.idleDays", "sessions.idleDays"),
+        ("spec.harness.adam.sessions", "sessions"),
         ("spec.harness.adam.agent.folder.files", "agent.files"),
         ("spec.harness.adam.agent.folder", "agent.files"),
         ("spec.harness.adam", "agent"),
@@ -586,6 +647,13 @@ fn config_field(form: &AgentForm, path: &str) -> String {
         ("spec.model.echoReasoning", "model.echoReasoning"),
         ("spec.model.contextWindow", "model.contextWindow"),
         ("spec.model.reasoningEffort", "model.reasoningEffort"),
+        ("spec.model.auth", "model.auth"),
+        ("spec.model.oauth.issuer", "model.oauth.issuer"),
+        ("spec.model.oauth.clientId", "model.oauth.clientId"),
+        ("spec.model.oauth.scope", "model.oauth.scope"),
+        ("spec.model.oauth", "model.oauth"),
+        ("spec.model.inputModalities", "model.inputModalities"),
+        ("spec.model.promptCacheKey", "model.promptCacheKey"),
         ("spec.model", "model"),
         ("spec.tools.githubMcp", "deployment.githubMcp"),
         ("spec.tools.allowInsecureHttp", "allowInsecureHttp"),
@@ -829,12 +897,19 @@ fn probe(
             auth: None,
             wire: None,
             reasoning_effort: None,
+            oauth: None,
+            input_modalities: None,
+            prompt_cache_key: None,
         }),
         tool_servers: tool_server.iter().map(|s| (*s).to_owned()).collect(),
         // The rule about a plain `http://` server is the agent's, and this is not an agent.
         allow_insecure_http: true,
         image: None,
         audience: None,
+        max_parallel_tool_calls: None,
+        sessions: None,
+        a2a_push: None,
+        a2a_card_signing: None,
         agent: AgentKindForm::Folder(FolderSettings {
             files: [("instructions.md".to_owned(), "probe\n".to_owned())].into(),
         }),
@@ -1109,11 +1184,18 @@ impl Defaults {
                 auth: None,
                 wire: None,
                 reasoning_effort: None,
+                oauth: None,
+                input_modalities: None,
+                prompt_cache_key: None,
             }),
             tool_servers: BTreeSet::new(),
             allow_insecure_http: false,
             image: None,
             audience: None,
+            max_parallel_tool_calls: None,
+            sessions: None,
+            a2a_push: None,
+            a2a_card_signing: None,
             agent,
         };
         let mut forms = vec![
@@ -1127,6 +1209,7 @@ impl Defaults {
                 workers: None,
                 pr_draft: None,
                 opencode_model: None,
+                language_servers: None,
                 max_access_tier: None,
                 run_pod_size_class: None,
                 references: None,

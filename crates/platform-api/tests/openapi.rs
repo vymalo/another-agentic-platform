@@ -1346,6 +1346,27 @@ const MAY_BE_ABSENT: &[&str] = &[
     "ModelChoice/wire",
     "ModelChoice/contextWindow",
     "ModelChoice/reasoningEffort",
+    // #72: the sign-in of `device`, what the model reads and its prompt cache key are absent when the object has none.
+    "ModelChoice/oauth",
+    "ModelChoice/inputModalities",
+    "ModelChoice/promptCacheKey",
+    "OauthForm/scope",
+    // #72: each limit of the sessions is adam's default when absent; so are the worker settings of a form, and the coder's language servers.
+    "SessionsForm/maxOpen",
+    "SessionsForm/maxWorking",
+    "SessionsForm/maxRounds",
+    "SessionsForm/idleDays",
+    "AgentForm/maxParallelToolCalls",
+    "AgentForm/sessions",
+    // #75: push notifications and the card's signature are off when absent; each timing, the key id and the key set are adam's default
+    // or none when absent.
+    "AgentForm/a2aPush",
+    "AgentForm/a2aCardSigning",
+    "A2aPushForm/giveUpAfterSecs",
+    "A2aPushForm/requestTimeoutSecs",
+    "CardSigningForm/keyId",
+    "CardSigningForm/jku",
+    "CoderSettings/languageServers",
     // A shared object has no status before the operator wrote one (`skip_serializing_if`).
     "ModelDetail/status",
     "ToolServerDetail/status",
@@ -1418,8 +1439,9 @@ fn every_member_of_a_closed_object_is_required_unless_it_is_on_the_list_of_membe
 }
 
 /// Component schemas that accept `{}` and `{"x":1}` **on purpose**: the custom resources' own statuses, passed through as the
-/// operator wrote them (it writes a member only when it has something to say).
-const OPEN_SCHEMAS: &[&str] = &["ConfigStatus", "ServiceStatus"];
+/// operator wrote them (it writes a member only when it has something to say); and `SessionsForm` (#72), whose four limits are each
+/// adam's own default when absent, so `{}` is a form that changes nothing.
+const OPEN_SCHEMAS: &[&str] = &["ConfigStatus", "ServiceStatus", "SessionsForm"];
 
 #[test]
 fn no_schema_accepts_anything_unless_it_is_on_the_list_of_open_schemas() {

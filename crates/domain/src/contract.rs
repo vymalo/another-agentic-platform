@@ -104,10 +104,62 @@ pub mod env {
     /// How adam authenticates to the model. The operator never sets it: `model.auth` is a key of the file (AD-084).
     pub const MODEL_AUTH: &str = "MODEL_AUTH";
 
+    /// The sign-in of `model.auth: device`: the issuer, the public client and the scope. The operator never sets them
+    /// either: `model.oauth` is a key of the file (#72). Neither is a secret.
+    pub const MODEL_OAUTH_ISSUER: &str = "MODEL_OAUTH_ISSUER";
+    /// See [`MODEL_OAUTH_ISSUER`].
+    pub const MODEL_OAUTH_CLIENT_ID: &str = "MODEL_OAUTH_CLIENT_ID";
+    /// See [`MODEL_OAUTH_ISSUER`].
+    pub const MODEL_OAUTH_SCOPE: &str = "MODEL_OAUTH_SCOPE";
+
     /// The variables the operator does not set because it renders the setting into `adam.yaml` instead (AD-083), and
     /// that `extraEnv` may not name: the environment beats the file in adam, so such a variable would silently
     /// override what the config says. Not part of [`OPERATOR_SET`], which is what the operator sets.
-    pub const FILE_OWNED: &[&str] = &[ADAM_CONFIG, MODEL_WIRE, MODEL_AUTH];
+    pub const FILE_OWNED: &[&str] = &[
+        ADAM_CONFIG,
+        MODEL_WIRE,
+        MODEL_AUTH,
+        MODEL_OAUTH_ISSUER,
+        MODEL_OAUTH_CLIENT_ID,
+        MODEL_OAUTH_SCOPE,
+    ];
+
+    /// The most tool calls of one model turn that run at once (`harness.adam.maxParallelToolCalls`).
+    pub const MAX_PARALLEL_TOOL_CALLS: &str = "MAX_PARALLEL_TOOL_CALLS";
+    /// The limits of the sessions of one conversation (`harness.adam.sessions`): every role reads them.
+    pub const SESSION_MAX_OPEN: &str = "SESSION_MAX_OPEN";
+    /// See [`SESSION_MAX_OPEN`].
+    pub const SESSION_MAX_WORKING: &str = "SESSION_MAX_WORKING";
+    /// See [`SESSION_MAX_OPEN`].
+    pub const SESSION_MAX_ROUNDS: &str = "SESSION_MAX_ROUNDS";
+    /// See [`SESSION_MAX_OPEN`].
+    pub const SESSION_IDLE_DAYS: &str = "SESSION_IDLE_DAYS";
+    /// `off` or `conversation` (`model.promptCacheKey`).
+    pub const MODEL_PROMPT_CACHE_KEY: &str = "MODEL_PROMPT_CACHE_KEY";
+    /// `text` or `text,image` (`model.inputModalities`).
+    pub const MODEL_INPUT_MODALITIES: &str = "MODEL_INPUT_MODALITIES";
+    /// `on` or `off`: the coder's language-server tools (`coder.languageServers`).
+    pub const LANGUAGE_SERVERS: &str = "LANGUAGE_SERVERS";
+    /// Push notifications (`interfaces.a2a.push`, adam-rs ADR 0030): the webhooks a client may name, comma-joined. On
+    /// when set.
+    pub const A2A_PUSH_ALLOWED_URLS: &str = "A2A_PUSH_ALLOWED_URLS";
+    /// Seconds a notification may keep failing before the webhook is abandoned.
+    pub const A2A_PUSH_GIVE_UP_AFTER_SECS: &str = "A2A_PUSH_GIVE_UP_AFTER_SECS";
+    /// Seconds one request to a webhook may take.
+    pub const A2A_PUSH_REQUEST_TIMEOUT_SECS: &str = "A2A_PUSH_REQUEST_TIMEOUT_SECS";
+    /// Webhooks on private and loopback addresses, and `http`: development only. **The operator never sets it, and
+    /// `extraEnv` may not**: a cluster must not turn the server into a way to reach its own network.
+    pub const A2A_PUSH_ALLOW_PRIVATE: &str = "A2A_PUSH_ALLOW_PRIVATE";
+    /// The card signing key's file (`interfaces.a2a.cardSigning`), mounted read-only from a Secret.
+    pub const A2A_CARD_SIGNING_KEY_FILE: &str = "A2A_CARD_SIGNING_KEY_FILE";
+    /// The signature's `kid`.
+    pub const A2A_CARD_SIGNING_KEY_ID: &str = "A2A_CARD_SIGNING_KEY_ID";
+    /// The signature's `jku`.
+    pub const A2A_CARD_SIGNING_JKU: &str = "A2A_CARD_SIGNING_JKU";
+
+    /// Variables that `extraEnv` may not name although the operator never sets them: each is a switch that makes the
+    /// agent less safe than the fields of its config say.
+    pub const NEVER: &[&str] = &[A2A_PUSH_ALLOW_PRIVATE];
 
     /// Every variable the operator can set on an agent container. `extraEnv` may name none of them,
     /// whether or not the operator sets it for this agent.
@@ -150,6 +202,20 @@ pub mod env {
         GIT_AUTHOR_EMAIL,
         ACTIVITY_LISTEN_ADDR,
         ACTIVITY_BEARER_TOKENS,
+        MAX_PARALLEL_TOOL_CALLS,
+        SESSION_MAX_OPEN,
+        SESSION_MAX_WORKING,
+        SESSION_MAX_ROUNDS,
+        SESSION_IDLE_DAYS,
+        MODEL_PROMPT_CACHE_KEY,
+        MODEL_INPUT_MODALITIES,
+        LANGUAGE_SERVERS,
+        A2A_PUSH_ALLOWED_URLS,
+        A2A_PUSH_GIVE_UP_AFTER_SECS,
+        A2A_PUSH_REQUEST_TIMEOUT_SECS,
+        A2A_CARD_SIGNING_KEY_FILE,
+        A2A_CARD_SIGNING_KEY_ID,
+        A2A_CARD_SIGNING_JKU,
     ];
 }
 
@@ -215,6 +281,16 @@ pub const GITHUB_APP_KEY_FILE: &str = "private-key.pem";
 /// The volume of the key.
 pub const GITHUB_APP_VOLUME: &str = "github-app";
 
+/// Where the agent card's signing key is mounted, as one file, read-only, in the pods that serve A2A (adam-rs
+/// `a2a.cardSigning`, ADR 0030: the chart's `coder.a2aCardSigningDir`).
+pub const CARD_SIGNING_DIR: &str = "/var/run/secrets/card-signing";
+
+/// The key's file name, and `A2A_CARD_SIGNING_KEY_FILE` is `CARD_SIGNING_DIR/CARD_SIGNING_KEY_FILE`.
+pub const CARD_SIGNING_KEY_FILE: &str = "private-key.pem";
+
+/// The volume of the card signing key (the chart's name for it).
+pub const CARD_SIGNING_VOLUME: &str = "card-signing";
+
 /// The volume the coder's workspace is. `WORKSPACE_ROOT` is where it is mounted.
 pub const WORK_VOLUME: &str = "work";
 
@@ -230,6 +306,7 @@ pub const RESERVED_VOLUMES: &[&str] = &[
     AGENT_FOLDER_VOLUME,
     EXTRA_MCP_VOLUME,
     GITHUB_APP_VOLUME,
+    CARD_SIGNING_VOLUME,
     ADAM_CONFIG_VOLUME,
     REFERENCES_VOLUME,
 ];
@@ -240,6 +317,7 @@ pub const RESERVED_MOUNTS: &[&str] = &[
     EXTRA_MCP_DIR,
     REFERENCES_DIR,
     GITHUB_APP_DIR,
+    CARD_SIGNING_DIR,
     ADAM_CONFIG_FILE,
 ];
 

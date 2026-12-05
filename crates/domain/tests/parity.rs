@@ -671,6 +671,68 @@ fn a_coder_with_the_models_optional_variables_and_a_tier_cap_renders_what_the_ch
     parity("coder-tiers", &project(&r.runtime, "coder"), &mut applied);
 }
 
+/// `cases/coder-worker-settings.yaml`: the worker settings of #72 (MAX_PARALLEL_TOOL_CALLS, SESSION_*, the prompt cache key, the input
+/// modalities, the language servers).
+fn worker_settings(_service: &mut Value, config: &mut Value) {
+    set(config, "/spec/harness/adam/maxParallelToolCalls", json!(6));
+    set(
+        config,
+        "/spec/harness/adam/sessions",
+        json!({ "maxOpen": 20, "maxWorking": 5, "maxRounds": 30, "idleDays": 14 }),
+    );
+    set(config, "/spec/model/promptCacheKey", json!("conversation"));
+    set(
+        config,
+        "/spec/model/inputModalities",
+        json!(["text", "image"]),
+    );
+    set(
+        config,
+        "/spec/harness/adam/coder/languageServers",
+        json!(false),
+    );
+}
+
+#[test]
+fn a_coder_with_the_worker_settings_renders_what_the_chart_renders() {
+    let r = must_resolve("coder", worker_settings);
+    let mut applied = Applied::default();
+    parity(
+        "coder-worker-settings",
+        &project(&r.runtime, "coder"),
+        &mut applied,
+    );
+}
+
+/// `cases/coder-a2a.yaml`: push notifications and the signed card (#75, adam-rs ADR 0030).
+fn a2a_server(service: &mut Value, _config: &mut Value) {
+    set(
+        service,
+        "/spec/interfaces/a2a/push",
+        json!({
+            "allowedUrls": ["https://hooks.example.com/a2a/", "*.example.org"],
+            "giveUpAfterSecs": 7200,
+            "requestTimeoutSecs": 30,
+        }),
+    );
+    set(
+        service,
+        "/spec/interfaces/a2a/cardSigning",
+        json!({
+            "privateKeySecretRef": { "name": "card-signing-key", "key": "private-key.pem" },
+            "keyId": "coder-2026",
+            "jku": "https://coder.example.com/.well-known/jwks.json",
+        }),
+    );
+}
+
+#[test]
+fn a_coder_with_push_and_a_signed_card_renders_what_the_chart_renders() {
+    let r = must_resolve("coder", a2a_server);
+    let mut applied = Applied::default();
+    parity("coder-a2a", &project(&r.runtime, "coder"), &mut applied);
+}
+
 const RUN_POD_CASES: [(&str, Change); 6] = [
     ("coder-run-pods", |_, _| {}),
     ("coder-run-pods-shared", affinity_token),
@@ -1000,6 +1062,8 @@ fn the_goldens_say_where_they_came_from() {
         "coder-run-pods-repository-images",
         "coder-cache",
         "coder-tiers",
+        "coder-worker-settings",
+        "coder-a2a",
     ] {
         let g = golden(case);
         let s = &g["source"];
@@ -1065,6 +1129,8 @@ fn every_variable_of_the_contract_is_covered_by_a_golden_or_a_test() {
         "coder-run-pods",
         "coder-cache",
         "coder-tiers",
+        "coder-worker-settings",
+        "coder-a2a",
     ] {
         for w in golden(case)["workloads"].as_object().unwrap().values() {
             for e in w["agent"]["env"].as_array().unwrap() {

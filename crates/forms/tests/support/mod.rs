@@ -8,10 +8,10 @@ use aap_api::{
     VolumeScope, VolumeSource,
 };
 use aap_forms::{
-    A2aEnvForm, A2aSettings, AgentForm, AgentKind, AgentKindForm, BaseUrlForm, CoderDefaults,
-    CoderDeployment, CoderSettings, Defaults, Deployment, FolderDefaults, FolderSettings,
-    GithubAppForm, HeaderForm, ModelChoice, ModelEndpointForm, OfferedKeys, Resources, SecretPick,
-    StoreDefault, ToolServerForm,
+    A2aEnvForm, A2aPushForm, A2aSettings, AgentForm, AgentKind, AgentKindForm, BaseUrlForm,
+    CardSigningForm, CoderDefaults, CoderDeployment, CoderSettings, Defaults, Deployment,
+    FolderDefaults, FolderSettings, GithubAppForm, HeaderForm, ModelChoice, ModelEndpointForm,
+    OauthForm, OfferedKeys, Resources, SecretPick, SessionsForm, StoreDefault, ToolServerForm,
 };
 use aap_ports::{
     Agent, Kind, MANAGED_BY_DASHBOARD, MANAGED_BY_LABEL, OfferedSecret, ResourceVersion, Stored,
@@ -165,11 +165,18 @@ pub fn coder_form(name: &str) -> AgentForm {
             auth: None,
             wire: None,
             reasoning_effort: None,
+            oauth: None,
+            input_modalities: None,
+            prompt_cache_key: None,
         }),
         tool_servers: ["websearch".to_owned()].into(),
         allow_insecure_http: true,
         image: None,
         audience: Some(vec![format!("agent.use:{name}")]),
+        max_parallel_tool_calls: None,
+        sessions: None,
+        a2a_push: None,
+        a2a_card_signing: None,
         agent: AgentKindForm::Coder(CoderSettings {
             github: GithubAppForm {
                 app_id: "Iv1.example".to_owned(),
@@ -180,6 +187,7 @@ pub fn coder_form(name: &str) -> AgentForm {
             workers: Some(2),
             pr_draft: Some(true),
             opencode_model: Some("coding-model".to_owned()),
+            language_servers: None,
             max_access_tier: None,
             run_pod_size_class: None,
             references: None,
@@ -205,11 +213,18 @@ pub fn folder_form(name: &str) -> AgentForm {
             auth: None,
             wire: None,
             reasoning_effort: None,
+            oauth: None,
+            input_modalities: None,
+            prompt_cache_key: None,
         }),
         tool_servers: BTreeSet::new(),
         allow_insecure_http: false,
         image: None,
         audience: Some(vec!["*".to_owned()]),
+        max_parallel_tool_calls: None,
+        sessions: None,
+        a2a_push: None,
+        a2a_card_signing: None,
         agent: AgentKindForm::Folder(FolderSettings {
             files: BTreeMap::from([
                 (
@@ -238,6 +253,10 @@ pub fn a2a_form(name: &str) -> AgentForm {
         allow_insecure_http: false,
         image: None,
         audience: Some(vec![format!("agent.use:{name}")]),
+        max_parallel_tool_calls: None,
+        sessions: None,
+        a2a_push: None,
+        a2a_card_signing: None,
         agent: AgentKindForm::A2a(A2aSettings {
             image: "registry.invalid/a2a:sha-1234567".to_owned(),
             port: aap_api::A2A_PORT,
@@ -506,6 +525,7 @@ fn arb_coder_settings() -> impl Strategy<Value = CoderSettings> {
         prop::option::of(alias()),
         prop::option::of(prop::sample::select(&TIERS[..])),
         prop::option::of(prop::sample::select(&RUN_POD_CLASSES[..]).prop_map(str::to_owned)),
+        prop::option::of(any::<bool>()),
         prop::option::of(prop_oneof![
             ("[a-z][a-z0-9-]{0,10}", "[A-Za-z0-9][A-Za-z0-9._-]{0,10}")
                 .prop_map(|(name, key)| aap_forms::ReferencesForm::ConfigMap { name, key }),
@@ -523,6 +543,7 @@ fn arb_coder_settings() -> impl Strategy<Value = CoderSettings> {
                 opencode_model,
                 max_access_tier,
                 run_pod_size_class,
+                language_servers,
                 references,
             )| {
                 let owners: Vec<String> = owners.into_iter().collect();
@@ -542,6 +563,7 @@ fn arb_coder_settings() -> impl Strategy<Value = CoderSettings> {
                     workers,
                     pr_draft,
                     opencode_model,
+                    language_servers,
                     max_access_tier,
                     run_pod_size_class,
                     references,
@@ -647,6 +669,118 @@ fn arb_reasoning_effort() -> impl Strategy<Value = aap_api::ReasoningEffort> {
     ]
 }
 
+/// The settings an adam-rs agent has beyond the model and the kind (#72, #75): the worker limits, the sign-in of `device`, what the model
+/// reads, the prompt cache key, push notifications and the card's signature. Each is `None` half of the time.
+#[derive(Clone, Debug)]
+pub struct Extras {
+    max_parallel: Option<i32>,
+    sessions: Option<SessionsForm>,
+    oauth: Option<OauthForm>,
+    modalities: Option<Vec<aap_api::InputModality>>,
+    cache_key: Option<aap_api::PromptCacheKey>,
+    push: Option<A2aPushForm>,
+    signing: Option<CardSigningForm>,
+}
+
+fn arb_extras() -> impl Strategy<Value = Extras> {
+    let sessions = prop::option::of(
+        (
+            prop::option::of(16i32..=100),
+            prop::option::of(1i32..=16),
+            prop::option::of(2i32..=200),
+            prop::option::of(1i32..=365),
+        )
+            .prop_map(
+                |(max_open, max_working, max_rounds, idle_days)| SessionsForm {
+                    max_open,
+                    max_working,
+                    max_rounds,
+                    idle_days,
+                },
+            ),
+    );
+    let oauth = prop::option::of(
+        (
+            prop_oneof![
+                Just("https://id.example.com".to_owned()),
+                "https://[a-z]{1,8}\\.example\\.org(/[a-z]{1,6})?",
+                Just("http://127.0.0.1:8080".to_owned()),
+            ],
+            "[A-Za-z0-9._-]{1,16}",
+            prop::option::of("[a-z_]{1,10}( [a-z_]{1,10}){0,2}"),
+        )
+            .prop_map(|(issuer, client_id, scope)| OauthForm {
+                issuer,
+                client_id,
+                scope,
+            }),
+    );
+    let modalities = prop::option::of(prop_oneof![
+        Just(vec![aap_api::InputModality::Text]),
+        Just(vec![
+            aap_api::InputModality::Text,
+            aap_api::InputModality::Image
+        ]),
+        Just(vec![
+            aap_api::InputModality::Image,
+            aap_api::InputModality::Text
+        ]),
+    ]);
+    let cache_key = prop::option::of(prop_oneof![
+        Just(aap_api::PromptCacheKey::Off),
+        Just(aap_api::PromptCacheKey::Conversation),
+    ]);
+    let push = prop::option::of(
+        (
+            prop::collection::vec(
+                prop_oneof![
+                    "https://[a-z]{1,8}\\.example\\.com/[a-z]{1,6}/",
+                    "[a-z]{1,8}\\.example\\.com(:[0-9]{4})?",
+                    "\\*\\.[a-z]{1,8}\\.example\\.com",
+                ],
+                1..4,
+            ),
+            prop::option::of(1i64..=604_800),
+            prop::option::of(1i32..=120),
+        )
+            .prop_map(|(allowed_urls, give_up_after_secs, request_timeout_secs)| {
+                A2aPushForm {
+                    allowed_urls,
+                    give_up_after_secs,
+                    request_timeout_secs,
+                }
+            }),
+    );
+    let signing = prop::option::of(
+        (
+            pick(),
+            prop::option::of("[A-Za-z0-9._-]{1,24}"),
+            prop::option::of("https://[a-z]{1,8}\\.example\\.com/\\.well-known/jwks\\.json"),
+        )
+            .prop_map(|(key, key_id, jku)| CardSigningForm { key, key_id, jku }),
+    );
+    (
+        prop::option::of(1i32..=32),
+        sessions,
+        oauth,
+        modalities,
+        cache_key,
+        push,
+        signing,
+    )
+        .prop_map(
+            |(max_parallel, sessions, oauth, modalities, cache_key, push, signing)| Extras {
+                max_parallel,
+                sessions,
+                oauth,
+                modalities,
+                cache_key,
+                push,
+                signing,
+            },
+        )
+}
+
 pub fn arb_agent_form() -> impl Strategy<Value = AgentForm> {
     let agent = prop_oneof![
         arb_coder_settings().prop_map(AgentKindForm::Coder),
@@ -675,6 +809,7 @@ pub fn arb_agent_form() -> impl Strategy<Value = AgentForm> {
             arb_audience(),
         ),
         agent,
+        arb_extras(),
     )
         .prop_map(
             |(
@@ -692,6 +827,7 @@ pub fn arb_agent_form() -> impl Strategy<Value = AgentForm> {
                 ),
                 (image, audience),
                 agent,
+                extras,
             )| {
                 // An A2A image gets no model and no tools from the platform (AD-054): its forms here are
                 // valid by construction, as the others are, and a form that carries them anyway is a test
@@ -710,15 +846,23 @@ pub fn arb_agent_form() -> impl Strategy<Value = AgentForm> {
                         model,
                         extra_body,
                         echo_reasoning,
-                        auth: None,
                         wire,
                         context_window,
                         reasoning_effort: None,
+                        // `device` goes with its sign-in and no other mode does: valid by construction.
+                        auth: extras.oauth.as_ref().map(|_| aap_api::ModelAuth::Device),
+                        oauth: extras.oauth,
+                        input_modalities: extras.modalities,
+                        prompt_cache_key: extras.cache_key,
                     }),
                     tool_servers: if a2a { BTreeSet::new() } else { tool_servers },
                     allow_insecure_http: !a2a && insecure,
                     image: if a2a { None } else { image },
                     audience,
+                    max_parallel_tool_calls: if a2a { None } else { extras.max_parallel },
+                    sessions: if a2a { None } else { extras.sessions },
+                    a2a_push: if a2a { None } else { extras.push },
+                    a2a_card_signing: if a2a { None } else { extras.signing },
                     agent,
                 }
             },
