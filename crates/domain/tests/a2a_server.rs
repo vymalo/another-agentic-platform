@@ -8,7 +8,7 @@ mod common;
 
 use aap_domain::contract::{self, env};
 use aap_ports::{EnvValue, VolumeSource, Workload};
-use common::{assert_issue, issues, must_resolve, set};
+use common::{assert_issue, issues, must_resolve, resolved, set};
 use serde_json::{Value, json};
 
 fn lit(w: &Workload, name: &str) -> Option<String> {
@@ -248,6 +248,28 @@ fn what_adam_refuses_is_refused_here_with_the_field() {
         });
         assert_issue(&found, &format!("push.{field}"), "a whole number from 1 to");
     }
+}
+
+#[test]
+fn a_push_url_is_measured_in_characters_not_bytes() {
+    // `é` is two bytes: 512 characters are 1,024 bytes and are within the schema's `maxLength: 512`.
+    let url = |n: usize| format!("a.example.com/{}", "é".repeat(n - "a.example.com/".len()));
+    let accepted = resolved("chat", |s, _| {
+        set(
+            s,
+            "/spec/interfaces/a2a/push",
+            json!({ "allowedUrls": [url(512)] }),
+        )
+    });
+    assert!(accepted.is_ok(), "{:?}", accepted.err());
+    let found = issues("chat", |s, _| {
+        set(
+            s,
+            "/spec/interfaces/a2a/push",
+            json!({ "allowedUrls": [url(513)] }),
+        )
+    });
+    assert_issue(&found, "push.allowedUrls[0]", "at most 512 characters");
 }
 
 #[test]

@@ -1183,7 +1183,7 @@ fn check_a2a_server(v: &mut Issues, a2a: &aap_api::A2aInterface, own_image: bool
                     .any(|c| c == ',' || c.is_whitespace() || c.is_control())
             {
                 v.add(&field, "non-empty text with no comma or space: a URL prefix such as https://hooks.example.com/a2a/, or a host such as hooks.example.com");
-            } else if text.len() > aap_api::MAX_PUSH_URL_LEN {
+            } else if text.chars().count() > aap_api::MAX_PUSH_URL_LEN {
                 v.add(
                     &field,
                     format!("at most {} characters", aap_api::MAX_PUSH_URL_LEN),
