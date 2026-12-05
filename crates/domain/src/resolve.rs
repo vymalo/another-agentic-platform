@@ -789,6 +789,28 @@ impl<'a> Cx<'a> {
             }
         }
 
+        // The card's signing key: one file of a Secret, read-only, in the processes that serve A2A (never a worker of `split`),
+        // as the chart mounts it (`coder.a2aCardSigningDir`). The Secret is the namespace's own: the operator reads none.
+        if role != Role::Worker
+            && let Some(signing) = &self.service.spec.interfaces.a2a.card_signing
+        {
+            let key = &signing.private_key_secret_ref;
+            volumes.push(VolumeSpec {
+                name: contract::CARD_SIGNING_VOLUME.to_owned(),
+                source: VolumeSource::SecretFile {
+                    secret: SecretRef::new(&key.name, &key.key),
+                    file: contract::CARD_SIGNING_KEY_FILE.to_owned(),
+                    mode: contract::KEY_MODE,
+                },
+            });
+            mounts.push(Mount {
+                volume: contract::CARD_SIGNING_VOLUME.to_owned(),
+                path: contract::CARD_SIGNING_DIR.to_owned(),
+                read_only: true,
+                sub_path: None,
+            });
+        }
+
         let env = self.env(role, database)?;
         let stable_identity = volumes.iter().any(|v| {
             matches!(&v.source, VolumeSource::Persistent(p) if p.sharing == Sharing::PerReplica)
@@ -1014,6 +1036,37 @@ impl<'a> Cx<'a> {
                 }
             }
         }
+        // The A2A server's own settings (adam-rs ADR 0030): the processes that serve A2A, which is every one but a worker of `split`.
+        if serves_a2a {
+            let a2a = &self.service.spec.interfaces.a2a;
+            if let Some(push) = &a2a.push {
+                let urls: Vec<&str> = push.allowed_urls.iter().map(|u| u.0.trim()).collect();
+                e.push(lit(env::A2A_PUSH_ALLOWED_URLS, urls.join(",")));
+                if let Some(n) = push.give_up_after_secs {
+                    e.push(lit(env::A2A_PUSH_GIVE_UP_AFTER_SECS, n.to_string()));
+                }
+                if let Some(n) = push.request_timeout_secs {
+                    e.push(lit(env::A2A_PUSH_REQUEST_TIMEOUT_SECS, n.to_string()));
+                }
+            }
+            if let Some(signing) = &a2a.card_signing {
+                e.push(lit(
+                    env::A2A_CARD_SIGNING_KEY_FILE,
+                    format!(
+                        "{}/{}",
+                        contract::CARD_SIGNING_DIR,
+                        contract::CARD_SIGNING_KEY_FILE
+                    ),
+                ));
+                if let Some(id) = &signing.key_id {
+                    e.push(lit(env::A2A_CARD_SIGNING_KEY_ID, id.trim()));
+                }
+                if let Some(jku) = &signing.jku {
+                    e.push(lit(env::A2A_CARD_SIGNING_JKU, jku.trim()));
+                }
+            }
+        }
+
         if runs_workers {
             // `validate` refused a config with no model, and a model with no address: an endpointRef
             // that was not read.

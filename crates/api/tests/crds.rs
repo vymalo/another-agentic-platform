@@ -188,6 +188,15 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "!has(self.maxWorking) || self.maxWorking <= (has(self.maxOpen) ? self.maxOpen : 16)",
         "sessions.maxWorking is at most sessions.maxOpen (16 when maxOpen is not set): adam exits 78 on a conflict",
     ),
+    // #75: push and the card's signature settle the A2A server, so they need it on; push is https only
+    (
+        "(has(self.enabled) && self.enabled) || (!has(self.push) && !has(self.cardSigning))",
+        "interfaces.a2a.push and interfaces.a2a.cardSigning need interfaces.a2a.enabled: they settle how the A2A server behaves",
+    ),
+    (
+        "self.allowedUrls.all(u, !u.startsWith('http://'))",
+        "push.allowedUrls: plain http is refused (push webhooks are https; http is for a loopback webhook in development only)",
+    ),
     // §60a, AD-029: an MCP server is a providerRef, or the inline url and headers, never both
     (
         "!has(self.providerRef) || (!has(self.url) && (!has(self.headers) || self.headers.size() == 0))",

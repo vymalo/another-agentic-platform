@@ -155,6 +155,7 @@ pub struct Interfaces {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, KubeSchema)]
 #[serde(rename_all = "camelCase")]
 #[x_kube(validation = Rule::new("(has(self.enabled) && !self.enabled) || has(self.bearerTokensSecretRef)").message("interfaces.a2a needs bearerTokensSecretRef: no token, no server"))]
+#[x_kube(validation = Rule::new("(has(self.enabled) && self.enabled) || (!has(self.push) && !has(self.cardSigning))").message("interfaces.a2a.push and interfaces.a2a.cardSigning need interfaces.a2a.enabled: they settle how the A2A server behaves"))]
 pub struct A2aInterface {
     /// Serve A2A. Without it the agent is not listed in the registry. Off when omitted, as before K1 (adam-rs's
     /// operator defaults it to on: a manifest that writes `a2a` with only a token reference must not turn a
@@ -170,6 +171,85 @@ pub struct A2aInterface {
     /// The URL clients reach the agent at (`PUBLIC_URL`). Empty: `http://<name>.<ns>.svc:8080/`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_url: Option<String>,
+
+    /// Push notifications (adam-rs ADR 0030, `A2A_PUSH_*`): a client names a webhook for a task and is told when the
+    /// task changes. **Present: on**, and `allowedUrls` is the whole policy. Absent: off, and the card says
+    /// `pushNotifications: false`. Only an adam-rs agent: an image that serves A2A itself brings its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<A2aPush>,
+
+    /// The signature of the agent card (A2A 1.0, a JWS over the canonical card, `A2A_CARD_SIGNING_*`). **Present: on.**
+    /// Absent: the card is unsigned. The key is a Secret key, never a value. Only an adam-rs agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_signing: Option<A2aCardSigning>,
+}
+
+/// The most entries of `push.allowedUrls` (a schema bound: it is one environment variable of the pod).
+pub const MAX_PUSH_URLS: u64 = 32;
+/// The longest entry of `push.allowedUrls` (a schema bound, written in [`PushUrl`]).
+pub const MAX_PUSH_URL_LEN: usize = 512;
+/// The most seconds a notification may keep failing before delivery is abandoned (`A2A_PUSH_GIVE_UP_AFTER_SECS`): seven days.
+pub const MAX_PUSH_GIVE_UP_SECS: i64 = 604_800;
+/// The most seconds one request to a webhook may take (`A2A_PUSH_REQUEST_TIMEOUT_SECS`).
+pub const MAX_PUSH_REQUEST_SECS: i32 = 120;
+/// The longest `cardSigning.keyId` and `cardSigning.jku` (a schema bound).
+pub const MAX_CARD_SIGNING_TEXT: u64 = 512;
+
+/// Push notifications of the A2A server. The webhooks' credentials are the clients': the server holds them in its
+/// database as the clients gave them, and this object holds none.
+///
+/// There is no field for `A2A_PUSH_ALLOW_PRIVATE` (webhooks on loopback, private and link-local addresses, and `http`):
+/// adam says "development only; never on a cluster", and the operator never sets it (`extraEnv` may not either).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
+#[serde(rename_all = "camelCase")]
+#[x_kube(validation = Rule::new("self.allowedUrls.all(u, !u.startsWith('http://'))").message("push.allowedUrls: plain http is refused (push webhooks are https; http is for a loopback webhook in development only)"))]
+pub struct A2aPush {
+    /// The webhooks a client may name: URL prefixes (`https://hooks.example.com/a2a/`) or hosts (`hooks.example.com`,
+    /// `*.example.com`, `hooks.example.com:8443`), comma-free and space-free (`A2A_PUSH_ALLOWED_URLS`). A client's
+    /// webhook that matches none, is not `https` or resolves to a private address is refused. At least one: an empty
+    /// list is "off", which is `push` left out.
+    #[schemars(length(min = 1, max = MAX_PUSH_URLS))]
+    pub allowed_urls: Vec<PushUrl>,
+
+    /// How long one notification may keep failing before delivery to that webhook is abandoned and the reason recorded
+    /// (`A2A_PUSH_GIVE_UP_AFTER_SECS`), 1 to 604800. Unset: adam's own default (3600).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 604_800), extend("format" = "int64"))]
+    pub give_up_after_secs: Option<i64>,
+
+    /// How long one request to a webhook may take (`A2A_PUSH_REQUEST_TIMEOUT_SECS`), 1 to 120. Unset: adam's own
+    /// default (15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 120))]
+    pub request_timeout_secs: Option<i32>,
+}
+
+/// One entry of `push.allowedUrls`: 1 to 512 characters with no comma and no white space, as the variable joins the
+/// entries with commas.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+#[schemars(extend("minLength" = 1, "maxLength" = 512, "pattern" = r"^[^,\s]+$"))]
+pub struct PushUrl(pub String);
+
+/// The signature of the agent card. The private key is a PKCS#8 PEM, ECDSA P-256 or Ed25519, that the operator mounts
+/// **read-only as one file** (never a variable) in the pods that serve A2A; the server reads it at startup, so a
+/// rotated key needs a restart (`kubectl rollout restart`), and publishes the public key at `/.well-known/jwks.json`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct A2aCardSigning {
+    /// The Secret key that holds the private key (a PKCS#8 PEM file), in the namespace of the service.
+    pub private_key_secret_ref: SecretKeyRef,
+
+    /// The `kid` of the signature (`A2A_CARD_SIGNING_KEY_ID`). Unset: the key's RFC 7638 thumbprint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = MAX_CARD_SIGNING_TEXT), regex(pattern = r"^[!-~]+$"))]
+    pub key_id: Option<String>,
+
+    /// The `jku` in the signature's header (`A2A_CARD_SIGNING_JKU`): the https URL where clients fetch the key set, for
+    /// example `https://agents.example.com/.well-known/jwks.json`. Unset: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = MAX_CARD_SIGNING_TEXT), regex(pattern = r"^https://[!-~]+$"))]
+    pub jku: Option<String>,
 }
 
 /// A surface the v0 operator does not serve.

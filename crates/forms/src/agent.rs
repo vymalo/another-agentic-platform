@@ -91,6 +91,15 @@ pub struct AgentForm {
     /// absent on the wire when absent. Refused on an A2A image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sessions: Option<SessionsForm>,
+    /// Push notifications (`interfaces.a2a.push`, `A2A_PUSH_*`): **present is on**. Absent: off, and absent on the wire when
+    /// absent. Refused on an A2A image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a2a_push: Option<A2aPushForm>,
+    /// The signature of the agent card (`interfaces.a2a.cardSigning`, `A2A_CARD_SIGNING_*`): **present is on**, with the
+    /// private key as a **reference** to an offered Secret key. Absent: the card is unsigned, and absent on the wire when
+    /// absent. Refused on an A2A image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a2a_card_signing: Option<CardSigningForm>,
     /// What is particular to the kind.
     pub agent: AgentKindForm,
 }
@@ -111,6 +120,37 @@ pub struct SessionsForm {
     /// Days a kept-open session may sit idle (`SESSION_IDLE_DAYS`), 1 to 365.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_days: Option<i32>,
+}
+
+/// Push notifications of the A2A server: the webhooks a client may name, and two timings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct A2aPushForm {
+    /// The webhooks a client may name (`push.allowedUrls`): URL prefixes (`https://hooks.example.com/a2a/`) or hosts
+    /// (`hooks.example.com`, `*.example.com`, `host:8443`), at least one and at most 32, `https` only, with no comma or space.
+    pub allowed_urls: Vec<String>,
+    /// How long a notification may keep failing before delivery to that webhook is abandoned (`push.giveUpAfterSecs`), 1 to
+    /// 604800. Absent: adam's own default (3600).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub give_up_after_secs: Option<i64>,
+    /// How long one request to a webhook may take (`push.requestTimeoutSecs`), 1 to 120. Absent: adam's own default (15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_timeout_secs: Option<i32>,
+}
+
+/// The signature of the agent card: where the key is, and what the signature says of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardSigningForm {
+    /// Where the private key is (a PKCS#8 PEM, ECDSA P-256 or Ed25519): **a reference** to an offered key
+    /// (`cardSigning.privateKeySecretRef`), which needs the permission `platform:secrets.pick`. Mounted read-only as a file.
+    pub key: SecretPick,
+    /// The `kid` of the signature (`cardSigning.keyId`). Absent: the key's RFC 7638 thumbprint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_id: Option<String>,
+    /// The `jku` in the signature's header (`cardSigning.jku`): the https URL where clients fetch the key set. Absent: none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jku: Option<String>,
 }
 
 /// The model of an agent: a `ModelEndpoint` by name and one of its aliases, or one typed by hand, and
@@ -317,7 +357,7 @@ impl AgentForm {
     /// one needs `platform:secrets.pick` besides the write's own permission** (AD-032, §60a): the router
     /// asks [`names_a_secret`](Self::names_a_secret).
     pub fn secret_picks(&self) -> Vec<(String, &SecretPick)> {
-        match &self.agent {
+        let mut picks = match &self.agent {
             AgentKindForm::Coder(c) => {
                 vec![("agent.github.privateKey".to_owned(), &c.github.private_key)]
             }
@@ -332,7 +372,11 @@ impl AgentForm {
                         .map(|pick| (format!("agent.env[{i}].secret"), pick))
                 })
                 .collect(),
+        };
+        if let Some(signing) = &self.a2a_card_signing {
+            picks.push(("a2aCardSigning.key".to_owned(), &signing.key));
         }
+        picks
     }
 
     /// Whether the form names a secret key.

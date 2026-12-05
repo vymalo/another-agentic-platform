@@ -506,6 +506,7 @@ fn check_service(v: &mut Issues, svc: &AgentService, cfg: &AgentConfig) {
             format!("{:?}: {why}", shown_url(url)),
         );
     }
+    check_a2a_server(v, a2a, plan::a2a(cfg).is_some());
     if svc.spec.interfaces.responses.enabled || svc.spec.interfaces.mcp.enabled {
         v.add(
             format!("{me} spec.interfaces"),
@@ -1081,6 +1082,113 @@ fn check_input_modalities(v: &mut Issues, model: &aap_api::Model) {
     }
 }
 
+/// `interfaces.a2a.push` and `interfaces.a2a.cardSigning` (adam-rs ADR 0030; the chart's `_validate.tpl` rules, *verified
+/// 2026-12-05*): the webhooks' allow-list, the bounds, and a signing key that is a Secret key. An image that serves A2A itself
+/// gets neither: the operator invents no variable for it.
+fn check_a2a_server(v: &mut Issues, a2a: &aap_api::A2aInterface, own_image: bool) {
+    let at = "AgentService spec.interfaces.a2a";
+    if own_image && (a2a.push.is_some() || a2a.card_signing.is_some()) {
+        v.add(
+            format!("{at}.{}", if a2a.push.is_some() { "push" } else { "cardSigning" }),
+            "an a2a image serves A2A itself and gets only the variables of its own config (spec.harness.a2a.env): the platform sets none of adam's",
+        );
+    }
+    if !a2a.enabled && (a2a.push.is_some() || a2a.card_signing.is_some()) {
+        v.add(
+            format!("{at}.enabled"),
+            "push and cardSigning settle how the A2A server behaves, and A2A is off",
+        );
+    }
+    if let Some(push) = &a2a.push {
+        if push.allowed_urls.is_empty() {
+            v.add(
+                format!("{at}.push.allowedUrls"),
+                "an empty list is push off: leave `push` out, or name the webhooks a client may use",
+            );
+        }
+        if push.allowed_urls.len() as u64 > aap_api::MAX_PUSH_URLS {
+            v.add(
+                format!("{at}.push.allowedUrls"),
+                format!(
+                    "{} entries: at most {} (a schema bound)",
+                    push.allowed_urls.len(),
+                    aap_api::MAX_PUSH_URLS
+                ),
+            );
+        }
+        let mut seen = BTreeSet::new();
+        for (i, url) in push.allowed_urls.iter().enumerate() {
+            let field = format!("{at}.push.allowedUrls[{i}]");
+            let text = url.0.as_str();
+            if text.trim().is_empty()
+                || text
+                    .chars()
+                    .any(|c| c == ',' || c.is_whitespace() || c.is_control())
+            {
+                v.add(&field, "non-empty text with no comma or space: a URL prefix such as https://hooks.example.com/a2a/, or a host such as hooks.example.com");
+            } else if text.len() > aap_api::MAX_PUSH_URL_LEN {
+                v.add(
+                    &field,
+                    format!("at most {} characters", aap_api::MAX_PUSH_URL_LEN),
+                );
+            } else if text.to_ascii_lowercase().starts_with("http://") {
+                v.add(&field, "plain http is refused: push webhooks are https (http is for a loopback webhook in development, which the platform does not offer)");
+            } else if !seen.insert(text.to_ascii_lowercase()) {
+                v.add(&field, "is in the list twice");
+            }
+        }
+        for (field, value, high) in [
+            (
+                "giveUpAfterSecs",
+                push.give_up_after_secs,
+                aap_api::MAX_PUSH_GIVE_UP_SECS,
+            ),
+            (
+                "requestTimeoutSecs",
+                push.request_timeout_secs.map(i64::from),
+                i64::from(aap_api::MAX_PUSH_REQUEST_SECS),
+            ),
+        ] {
+            if let Some(n) = value
+                && !(1..=high).contains(&n)
+            {
+                v.add(
+                    format!("{at}.push.{field}"),
+                    format!("{n}: a whole number from 1 to {high} (adam exits 78 on anything else), or leave it out"),
+                );
+            }
+        }
+    }
+    if let Some(signing) = &a2a.card_signing {
+        secret_ref(
+            v,
+            &format!("{at}.cardSigning.privateKeySecretRef"),
+            &signing.private_key_secret_ref,
+        );
+        if let Some(id) = &signing.key_id
+            && (id.is_empty()
+                || id.chars().count() > aap_api::MAX_CARD_SIGNING_TEXT as usize
+                || !id.chars().all(|c| c.is_ascii_graphic()))
+        {
+            v.add(
+                format!("{at}.cardSigning.keyId"),
+                format!("1 to {} visible characters, no space, or leave it out (the key's thumbprint is used)", aap_api::MAX_CARD_SIGNING_TEXT),
+            );
+        }
+        if let Some(jku) = &signing.jku {
+            let ok = jku.chars().count() <= aap_api::MAX_CARD_SIGNING_TEXT as usize
+                && jku.to_ascii_lowercase().starts_with("https://")
+                && parse_http_url(jku, false).is_ok();
+            if !ok {
+                v.add(
+                    format!("{at}.cardSigning.jku"),
+                    format!("{:?}: an https URL with a host and no user name or password, at most {} characters, where clients fetch the key set", shown_url(jku), aap_api::MAX_CARD_SIGNING_TEXT),
+                );
+            }
+        }
+    }
+}
+
 /// `extraEnv`: names the operator does not set.
 fn check_extra_env(v: &mut Issues, cfg: &AgentConfig) {
     let me = "AgentConfig";
@@ -1095,6 +1203,11 @@ fn check_extra_env(v: &mut Issues, cfg: &AgentConfig) {
             v.add(
                 format!("{me} spec.extraEnv.{name}"),
                 "the operator writes this setting into adam's configuration file, /etc/adam/adam.yaml (AD-083): use the field that becomes it (`model.wire` for MODEL_WIRE, `model.oauth` for MODEL_OAUTH_*); a variable would beat the file",
+            );
+        } else if env::NEVER.contains(&name.as_str()) {
+            v.add(
+                format!("{me} spec.extraEnv.{name}"),
+                "the operator never sets this variable and an agent may not: it is for development, and on a cluster it would let the server reach the cluster's own network",
             );
         } else if env::OPERATOR_SET.contains(&name.as_str()) || header_names.contains(name.as_str())
         {

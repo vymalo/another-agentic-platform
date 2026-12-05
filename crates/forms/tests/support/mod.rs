@@ -8,10 +8,10 @@ use aap_api::{
     VolumeScope, VolumeSource,
 };
 use aap_forms::{
-    A2aEnvForm, A2aSettings, AgentForm, AgentKind, AgentKindForm, BaseUrlForm, CoderDefaults,
-    CoderDeployment, CoderSettings, Defaults, Deployment, FolderDefaults, FolderSettings,
-    GithubAppForm, HeaderForm, ModelChoice, ModelEndpointForm, OauthForm, OfferedKeys, Resources,
-    SecretPick, SessionsForm, StoreDefault, ToolServerForm,
+    A2aEnvForm, A2aPushForm, A2aSettings, AgentForm, AgentKind, AgentKindForm, BaseUrlForm,
+    CardSigningForm, CoderDefaults, CoderDeployment, CoderSettings, Defaults, Deployment,
+    FolderDefaults, FolderSettings, GithubAppForm, HeaderForm, ModelChoice, ModelEndpointForm,
+    OauthForm, OfferedKeys, Resources, SecretPick, SessionsForm, StoreDefault, ToolServerForm,
 };
 use aap_ports::{
     Agent, Kind, MANAGED_BY_DASHBOARD, MANAGED_BY_LABEL, OfferedSecret, ResourceVersion, Stored,
@@ -175,6 +175,8 @@ pub fn coder_form(name: &str) -> AgentForm {
         audience: Some(vec![format!("agent.use:{name}")]),
         max_parallel_tool_calls: None,
         sessions: None,
+        a2a_push: None,
+        a2a_card_signing: None,
         agent: AgentKindForm::Coder(CoderSettings {
             github: GithubAppForm {
                 app_id: "Iv1.example".to_owned(),
@@ -220,6 +222,8 @@ pub fn folder_form(name: &str) -> AgentForm {
         audience: Some(vec!["*".to_owned()]),
         max_parallel_tool_calls: None,
         sessions: None,
+        a2a_push: None,
+        a2a_card_signing: None,
         agent: AgentKindForm::Folder(FolderSettings {
             files: BTreeMap::from([
                 (
@@ -250,6 +254,8 @@ pub fn a2a_form(name: &str) -> AgentForm {
         audience: Some(vec![format!("agent.use:{name}")]),
         max_parallel_tool_calls: None,
         sessions: None,
+        a2a_push: None,
+        a2a_card_signing: None,
         agent: AgentKindForm::A2a(A2aSettings {
             image: "registry.invalid/a2a:sha-1234567".to_owned(),
             port: aap_api::A2A_PORT,
@@ -653,8 +659,8 @@ fn arb_reasoning_effort() -> impl Strategy<Value = aap_api::ReasoningEffort> {
     ]
 }
 
-/// The settings an adam-rs agent has beyond the model and the kind (#72): the worker limits, the sign-in of `device`, what the model
-/// reads, the prompt cache key, Each is `None` half of the time.
+/// The settings an adam-rs agent has beyond the model and the kind (#72, #75): the worker limits, the sign-in of `device`, what the model
+/// reads, the prompt cache key, push notifications and the card's signature. Each is `None` half of the time.
 #[derive(Clone, Debug)]
 pub struct Extras {
     max_parallel: Option<i32>,
@@ -662,6 +668,8 @@ pub struct Extras {
     oauth: Option<OauthForm>,
     modalities: Option<Vec<aap_api::InputModality>>,
     cache_key: Option<aap_api::PromptCacheKey>,
+    push: Option<A2aPushForm>,
+    signing: Option<CardSigningForm>,
 }
 
 fn arb_extras() -> impl Strategy<Value = Extras> {
@@ -712,20 +720,53 @@ fn arb_extras() -> impl Strategy<Value = Extras> {
         Just(aap_api::PromptCacheKey::Off),
         Just(aap_api::PromptCacheKey::Conversation),
     ]);
+    let push = prop::option::of(
+        (
+            prop::collection::vec(
+                prop_oneof![
+                    "https://[a-z]{1,8}\\.example\\.com/[a-z]{1,6}/",
+                    "[a-z]{1,8}\\.example\\.com(:[0-9]{4})?",
+                    "\\*\\.[a-z]{1,8}\\.example\\.com",
+                ],
+                1..4,
+            ),
+            prop::option::of(1i64..=604_800),
+            prop::option::of(1i32..=120),
+        )
+            .prop_map(|(allowed_urls, give_up_after_secs, request_timeout_secs)| {
+                A2aPushForm {
+                    allowed_urls,
+                    give_up_after_secs,
+                    request_timeout_secs,
+                }
+            }),
+    );
+    let signing = prop::option::of(
+        (
+            pick(),
+            prop::option::of("[A-Za-z0-9._-]{1,24}"),
+            prop::option::of("https://[a-z]{1,8}\\.example\\.com/\\.well-known/jwks\\.json"),
+        )
+            .prop_map(|(key, key_id, jku)| CardSigningForm { key, key_id, jku }),
+    );
     (
         prop::option::of(1i32..=32),
         sessions,
         oauth,
         modalities,
         cache_key,
+        push,
+        signing,
     )
         .prop_map(
-            |(max_parallel, sessions, oauth, modalities, cache_key)| Extras {
+            |(max_parallel, sessions, oauth, modalities, cache_key, push, signing)| Extras {
                 max_parallel,
                 sessions,
                 oauth,
                 modalities,
                 cache_key,
+                push,
+                signing,
             },
         )
 }
@@ -810,6 +851,8 @@ pub fn arb_agent_form() -> impl Strategy<Value = AgentForm> {
                     audience,
                     max_parallel_tool_calls: if a2a { None } else { extras.max_parallel },
                     sessions: if a2a { None } else { extras.sessions },
+                    a2a_push: if a2a { None } else { extras.push },
+                    a2a_card_signing: if a2a { None } else { extras.signing },
                     agent,
                 }
             },

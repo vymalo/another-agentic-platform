@@ -188,7 +188,7 @@ fn check_agent(
             }
         }
     }
-    // The settings of adam (#72): an A2A image is not adam, and the platform sets none of them for it.
+    // The settings of adam (#72) and of its A2A server (#75): an A2A image is not adam, and the platform sets none of them for it.
     if matches!(form.agent, AgentKindForm::A2a(_)) {
         for (field, set) in [
             (
@@ -196,6 +196,8 @@ fn check_agent(
                 form.max_parallel_tool_calls.is_some(),
             ),
             ("sessions", form.sessions.is_some()),
+            ("a2aPush", form.a2a_push.is_some()),
+            ("a2aCardSigning", form.a2a_card_signing.is_some()),
         ] {
             if set {
                 e.add(
@@ -204,6 +206,9 @@ fn check_agent(
                 );
             }
         }
+    }
+    if let Some(signing) = &form.a2a_card_signing {
+        check_pick(&mut e, "a2aCardSigning.key", &signing.key, offered);
     }
     for name in &form.tool_servers {
         let field = format!("toolServers[{name}]");
@@ -498,10 +503,33 @@ fn service_field(path: &str) -> String {
             "deployment.a2aBearer",
         ),
         ("spec.store", "deployment.store"),
+        (
+            "spec.interfaces.a2a.push.allowedUrls",
+            "a2aPush.allowedUrls",
+        ),
+        (
+            "spec.interfaces.a2a.push.giveUpAfterSecs",
+            "a2aPush.giveUpAfterSecs",
+        ),
+        (
+            "spec.interfaces.a2a.push.requestTimeoutSecs",
+            "a2aPush.requestTimeoutSecs",
+        ),
+        ("spec.interfaces.a2a.push", "a2aPush"),
+        (
+            "spec.interfaces.a2a.cardSigning.privateKeySecretRef",
+            "a2aCardSigning.key",
+        ),
+        (
+            "spec.interfaces.a2a.cardSigning.keyId",
+            "a2aCardSigning.keyId",
+        ),
+        ("spec.interfaces.a2a.cardSigning.jku", "a2aCardSigning.jku"),
+        ("spec.interfaces.a2a.cardSigning", "a2aCardSigning"),
     ];
     for (prefix, field) in MAP {
         if let Some(rest) = under(path, prefix) {
-            return if *field == "audience" || *field == "tags" {
+            return if *field == "audience" || *field == "tags" || *field == "a2aPush.allowedUrls" {
                 format!("{field}{}", index(rest))
             } else {
                 (*field).to_owned()
@@ -840,6 +868,8 @@ fn probe(
         audience: None,
         max_parallel_tool_calls: None,
         sessions: None,
+        a2a_push: None,
+        a2a_card_signing: None,
         agent: AgentKindForm::Folder(FolderSettings {
             files: [("instructions.md".to_owned(), "probe\n".to_owned())].into(),
         }),
@@ -1124,6 +1154,8 @@ impl Defaults {
             audience: None,
             max_parallel_tool_calls: None,
             sessions: None,
+            a2a_push: None,
+            a2a_card_signing: None,
             agent,
         };
         let mut forms = vec![

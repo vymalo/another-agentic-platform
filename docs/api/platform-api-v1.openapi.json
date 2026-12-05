@@ -759,6 +759,39 @@
         ],
         "type": "object"
       },
+      "A2aPushForm": {
+        "additionalProperties": false,
+        "properties": {
+          "allowedUrls": {
+            "description": "The webhooks a client may name (A2A_PUSH_ALLOWED_URLS): https URL prefixes or hosts (`hooks.example.com`, `*.example.com`, `host:8443`), no comma or space, no plain http.",
+            "items": {
+              "maxLength": 512,
+              "minLength": 1,
+              "pattern": "^[^,\\s]+$",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "type": "array"
+          },
+          "giveUpAfterSecs": {
+            "description": "A2A_PUSH_GIVE_UP_AFTER_SECS. Absent: adam's default (3600).",
+            "maximum": 604800,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "requestTimeoutSecs": {
+            "description": "A2A_PUSH_REQUEST_TIMEOUT_SECS. Absent: adam's default (15).",
+            "maximum": 120,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "allowedUrls"
+        ],
+        "type": "object"
+      },
       "A2aSettings": {
         "additionalProperties": false,
         "properties": {
@@ -1054,6 +1087,22 @@
       "AgentForm": {
         "additionalProperties": false,
         "properties": {
+          "a2aCardSigning": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CardSigningForm"
+              }
+            ],
+            "description": "The signature of the agent card (A2A_CARD_SIGNING_*): present is on. Absent: the card is unsigned. Refused on an A2A image."
+          },
+          "a2aPush": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/A2aPushForm"
+              }
+            ],
+            "description": "Push notifications of the A2A server (A2A_PUSH_*): present is on. Absent: off. There is no field for webhooks on private addresses: adam's A2A_PUSH_ALLOW_PRIVATE is development only. Refused on an A2A image."
+          },
           "account": {
             "description": "The account the agent's own pods' minutes are for (`spec.account`, AD-073): the person's opaque id from the identity provider (the `sub`, trimmed and lower-cased), 1 to 128 bytes of `[A-Za-z0-9._:/-]`; an `@` is never one, so an e-mail is not an account (422 on `account`). null or absent: for a caller that holds `platform:agents.own`, nobody's (a shared agent); for any other caller, the stored one is kept. Only a caller that holds platform:agents.own may name or change it: for any other caller an absent account keeps the stored one (a replace carries it over), the stored value sent back is accepted, a different value is 403 naming that permission, and a save that changes `owner` clears it.",
             "type": [
@@ -1297,6 +1346,36 @@
         "required": [
           "deployment",
           "form"
+        ],
+        "type": "object"
+      },
+      "CardSigningForm": {
+        "additionalProperties": false,
+        "properties": {
+          "jku": {
+            "description": "The `jku` of the signature (A2A_CARD_SIGNING_JKU): the https URL where clients fetch the key set. Absent: none.",
+            "maxLength": 512,
+            "minLength": 1,
+            "pattern": "^https://[!-~]+$",
+            "type": "string"
+          },
+          "key": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SecretPick"
+              }
+            ],
+            "description": "The private key (PKCS#8 PEM, ECDSA P-256 or Ed25519) as a reference to an offered Secret key: naming one needs platform:secrets.pick. Mounted read-only as a file, never a variable."
+          },
+          "keyId": {
+            "description": "The `kid` of the signature (A2A_CARD_SIGNING_KEY_ID). Absent: the key's RFC 7638 thumbprint.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
         ],
         "type": "object"
       },

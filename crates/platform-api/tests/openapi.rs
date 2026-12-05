@@ -1358,6 +1358,14 @@ const MAY_BE_ABSENT: &[&str] = &[
     "SessionsForm/idleDays",
     "AgentForm/maxParallelToolCalls",
     "AgentForm/sessions",
+    // #75: push notifications and the card's signature are off when absent; each timing, the key id and the key set are adam's default
+    // or none when absent.
+    "AgentForm/a2aPush",
+    "AgentForm/a2aCardSigning",
+    "A2aPushForm/giveUpAfterSecs",
+    "A2aPushForm/requestTimeoutSecs",
+    "CardSigningForm/keyId",
+    "CardSigningForm/jku",
     "CoderSettings/languageServers",
     // A shared object has no status before the operator wrote one (`skip_serializing_if`).
     "ModelDetail/status",

@@ -115,6 +115,23 @@ Other worker settings have typed fields too (#72). The bounds are adam's: a valu
 
 `MAX_PARALLEL_TOOL_CALLS` and `SESSION_*` go to every role of an agent; the others go to the workers. Each is a variable the operator sets, so `extraEnv` may not name it.
 
+## Push notifications and the signed card (#75, adam-rs ADR 0030)
+
+`AgentService.spec.interfaces.a2a` has two optional blocks. Both need `enabled: true` (CEL), and neither goes to an image that serves A2A itself.
+
+| Field | Variable | Bounds |
+|---|---|---|
+| `push.allowedUrls` | `A2A_PUSH_ALLOWED_URLS` | 1 to 32 URL prefixes or hosts, no comma or space, no plain http. **Present is on** |
+| `push.giveUpAfterSecs` | `A2A_PUSH_GIVE_UP_AFTER_SECS` | 1 to 604800 |
+| `push.requestTimeoutSecs` | `A2A_PUSH_REQUEST_TIMEOUT_SECS` | 1 to 120 |
+| `cardSigning.privateKeySecretRef` | `A2A_CARD_SIGNING_KEY_FILE` | a Secret key (PKCS#8 PEM, ECDSA P-256 or Ed25519), mounted read-only at `/var/run/secrets/card-signing/private-key.pem` |
+| `cardSigning.keyId` | `A2A_CARD_SIGNING_KEY_ID` | 1 to 512 characters, no space |
+| `cardSigning.jku` | `A2A_CARD_SIGNING_JKU` | an `https` URL, at most 512 characters |
+
+The key is a Secret key, mounted as a file. It is never a value or a variable. adam reads it at startup, so a rotated key needs a rollout. The operator sets these on the processes that serve A2A (the combined one, or the front of `split`), never on a worker of `split`.
+
+There is no field for `A2A_PUSH_ALLOW_PRIVATE` (webhooks on loopback and private addresses). adam says "development only; never on a cluster", and `extraEnv` may not set it either.
+
 ## Versions
 
 `kube` 4.0.0 (`derive`; the lock pins it, `cargo update` would take 4.2.0), `k8s-openapi` 0.28.0

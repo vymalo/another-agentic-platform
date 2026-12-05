@@ -439,6 +439,17 @@ fn schemas() -> Value {
             "maxRounds": { "type": "integer", "minimum": 2, "maximum": 200, "description": "SESSION_MAX_ROUNDS: rounds one session may have." },
             "idleDays": { "type": "integer", "minimum": 1, "maximum": 365, "description": "SESSION_IDLE_DAYS: days a kept-open session may sit idle." },
         }), &["maxOpen", "maxWorking", "maxRounds", "idleDays"]),
+        "A2aPushForm": object(json!({
+            "allowedUrls": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^[^,\\s]+$" },
+                             "description": "The webhooks a client may name (A2A_PUSH_ALLOWED_URLS): https URL prefixes or hosts (`hooks.example.com`, `*.example.com`, `host:8443`), no comma or space, no plain http." },
+            "giveUpAfterSecs": { "type": "integer", "minimum": 1, "maximum": 604800, "description": "A2A_PUSH_GIVE_UP_AFTER_SECS. Absent: adam's default (3600)." },
+            "requestTimeoutSecs": { "type": "integer", "minimum": 1, "maximum": 120, "description": "A2A_PUSH_REQUEST_TIMEOUT_SECS. Absent: adam's default (15)." },
+        }), &["giveUpAfterSecs", "requestTimeoutSecs"]),
+        "CardSigningForm": object(json!({
+            "key": { "allOf": [schema("SecretPick")], "description": "The private key (PKCS#8 PEM, ECDSA P-256 or Ed25519) as a reference to an offered Secret key: naming one needs platform:secrets.pick. Mounted read-only as a file, never a variable." },
+            "keyId": { "type": "string", "minLength": 1, "maxLength": 512, "description": "The `kid` of the signature (A2A_CARD_SIGNING_KEY_ID). Absent: the key's RFC 7638 thumbprint." },
+            "jku": { "type": "string", "minLength": 1, "maxLength": 512, "pattern": "^https://[!-~]+$", "description": "The `jku` of the signature (A2A_CARD_SIGNING_JKU): the https URL where clients fetch the key set. Absent: none." },
+        }), &["keyId", "jku"]),
         "GithubApp": object(json!({
             "appId": { "type": "string" },
             "privateKey": schema("SecretPick"),
@@ -494,8 +505,10 @@ fn schemas() -> Value {
                           "description": "Who may use the agent: the values of a person's roles claim that admit them, by convention `agent.use:<name>`; `[\"*\"]` admits everyone and is only allowed alone. 1 to 64 visible ASCII characters each, at most 32. null and `[]` are the same: administrators only." },
             "maxParallelToolCalls": { "type": "integer", "minimum": 1, "maximum": 32, "description": "The most tool calls of one model turn that run at once (MAX_PARALLEL_TOOL_CALLS). Absent: adam's default (10). Refused on an A2A image (422)." },
             "sessions": { "allOf": [schema("SessionsForm")], "description": "The limits of the sessions of one conversation (SESSION_*). Absent: adam's defaults. Refused on an A2A image." },
+            "a2aPush": { "allOf": [schema("A2aPushForm")], "description": "Push notifications of the A2A server (A2A_PUSH_*): present is on. Absent: off. There is no field for webhooks on private addresses: adam's A2A_PUSH_ALLOW_PRIVATE is development only. Refused on an A2A image." },
+            "a2aCardSigning": { "allOf": [schema("CardSigningForm")], "description": "The signature of the agent card (A2A_CARD_SIGNING_*): present is on. Absent: the card is unsigned. Refused on an A2A image." },
             "agent": { "oneOf": [schema("CoderSettings"), schema("FolderSettings"), schema("A2aSettings")], "description": "What is particular to the kind, discriminated by `kind`." },
-        }), &["description", "owner", "account", "tags", "suspend", "model", "toolServers", "allowInsecureHttp", "image", "audience", "maxParallelToolCalls", "sessions"]),
+        }), &["description", "owner", "account", "tags", "suspend", "model", "toolServers", "allowInsecureHttp", "image", "audience", "maxParallelToolCalls", "sessions", "a2aPush", "a2aCardSigning"]),
         "ModelEndpointForm": object(json!({
             "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "Fixed after the create." },
             "title": { "type": "string", "minLength": 1, "maxLength": 128 },

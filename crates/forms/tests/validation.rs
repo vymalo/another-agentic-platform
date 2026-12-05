@@ -1800,3 +1800,68 @@ fn an_a2a_image_takes_none_of_adams_worker_settings() {
     assert!(got.contains(&"maxParallelToolCalls".to_owned()), "{got:?}");
     assert!(got.contains(&"sessions".to_owned()), "{got:?}");
 }
+
+// ---------------------------------------------------- push and the signed card (#75)
+
+fn push_form() -> aap_forms::A2aPushForm {
+    aap_forms::A2aPushForm {
+        allowed_urls: vec!["https://hooks.example.com/a2a/".to_owned()],
+        give_up_after_secs: Some(3600),
+        request_timeout_secs: Some(15),
+    }
+}
+
+#[test]
+fn push_and_a_signed_card_are_accepted_and_the_key_is_a_pick_that_must_be_offered() {
+    let mut form = coder_form("coder");
+    form.a2a_push = Some(push_form());
+    assert!(check(&form).is_ok(), "{:?}", check(&form).err());
+    // the key is a reference: it needs the permission to pick, and must be offered
+    form.a2a_card_signing = Some(aap_forms::CardSigningForm {
+        key: SecretPick::new("github-app", "private-key.pem"),
+        key_id: Some("k1".to_owned()),
+        jku: Some("https://coder.example.com/.well-known/jwks.json".to_owned()),
+    });
+    assert!(form.names_a_secret());
+    assert!(
+        form.secret_picks()
+            .iter()
+            .any(|(field, _)| field == "a2aCardSigning.key")
+    );
+    assert!(check(&form).is_ok(), "{:?}", check(&form).err());
+    form.a2a_card_signing.as_mut().unwrap().key = SecretPick::new("not-offered", "private-key.pem");
+    assert_eq!(fields(check(&form)), ["a2aCardSigning.key"]);
+}
+
+#[test]
+fn each_error_of_push_and_the_signature_names_its_form_field() {
+    let mut form = coder_form("coder");
+    form.a2a_push = Some(aap_forms::A2aPushForm {
+        allowed_urls: vec!["http://hooks.example.com/".to_owned()],
+        give_up_after_secs: Some(0),
+        request_timeout_secs: Some(121),
+    });
+    form.a2a_card_signing = Some(aap_forms::CardSigningForm {
+        key: SecretPick::new("github-app", "private-key.pem"),
+        key_id: Some("has space".to_owned()),
+        jku: Some("http://x.example.com/".to_owned()),
+    });
+    let got = fields(check(&form));
+    for field in [
+        "a2aPush.allowedUrls[0]",
+        "a2aPush.giveUpAfterSecs",
+        "a2aPush.requestTimeoutSecs",
+        "a2aCardSigning.keyId",
+        "a2aCardSigning.jku",
+    ] {
+        assert!(got.contains(&field.to_owned()), "{field} among {got:?}");
+    }
+}
+
+#[test]
+fn an_a2a_image_takes_neither_push_nor_a_signature() {
+    let mut form = a2a_form("image");
+    form.a2a_push = Some(push_form());
+    let got = fields(check(&form));
+    assert!(got.iter().any(|f| f.starts_with("a2aPush")), "{got:?}");
+}

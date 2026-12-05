@@ -1167,6 +1167,46 @@ spec:
                         - key
                         - name
                         type: object
+                      cardSigning:
+                        description: |-
+                          The signature of the agent card (A2A 1.0, a JWS over the canonical card, `A2A_CARD_SIGNING_*`). **Present: on.**
+                          Absent: the card is unsigned. The key is a Secret key, never a value. Only an adam-rs agent.
+                        nullable: true
+                        properties:
+                          jku:
+                            description: |-
+                              The `jku` in the signature's header (`A2A_CARD_SIGNING_JKU`): the https URL where clients fetch the key set, for
+                              example `https://agents.example.com/.well-known/jwks.json`. Unset: none.
+                            maxLength: 512
+                            minLength: 1
+                            nullable: true
+                            pattern: ^https://[!-~]+$
+                            type: string
+                          keyId:
+                            description: 'The `kid` of the signature (`A2A_CARD_SIGNING_KEY_ID`). Unset: the key''s RFC 7638 thumbprint.'
+                            maxLength: 512
+                            minLength: 1
+                            nullable: true
+                            pattern: ^[!-~]+$
+                            type: string
+                          privateKeySecretRef:
+                            description: The Secret key that holds the private key (a PKCS#8 PEM file), in the namespace of the service.
+                            properties:
+                              key:
+                                description: Key inside the Secret.
+                                minLength: 1
+                                type: string
+                              name:
+                                description: Name of the Secret.
+                                minLength: 1
+                                type: string
+                            required:
+                            - key
+                            - name
+                            type: object
+                        required:
+                        - privateKeySecretRef
+                        type: object
                       enabled:
                         default: false
                         description: |-
@@ -1178,10 +1218,60 @@ spec:
                         description: 'The URL clients reach the agent at (`PUBLIC_URL`). Empty: `http://<name>.<ns>.svc:8080/`.'
                         nullable: true
                         type: string
+                      push:
+                        description: |-
+                          Push notifications (adam-rs ADR 0030, `A2A_PUSH_*`): a client names a webhook for a task and is told when the
+                          task changes. **Present: on**, and `allowedUrls` is the whole policy. Absent: off, and the card says
+                          `pushNotifications: false`. Only an adam-rs agent: an image that serves A2A itself brings its own.
+                        nullable: true
+                        properties:
+                          allowedUrls:
+                            description: |-
+                              The webhooks a client may name: URL prefixes (`https://hooks.example.com/a2a/`) or hosts (`hooks.example.com`,
+                              `*.example.com`, `hooks.example.com:8443`), comma-free and space-free (`A2A_PUSH_ALLOWED_URLS`). A client's
+                              webhook that matches none, is not `https` or resolves to a private address is refused. At least one: an empty
+                              list is "off", which is `push` left out.
+                            items:
+                              description: |-
+                                One entry of `push.allowedUrls`: 1 to 512 characters with no comma and no white space, as the variable joins the
+                                entries with commas.
+                              maxLength: 512
+                              minLength: 1
+                              pattern: ^[^,\s]+$
+                              type: string
+                            maxItems: 32
+                            minItems: 1
+                            type: array
+                          giveUpAfterSecs:
+                            description: |-
+                              How long one notification may keep failing before delivery to that webhook is abandoned and the reason recorded
+                              (`A2A_PUSH_GIVE_UP_AFTER_SECS`), 1 to 604800. Unset: adam's own default (3600).
+                            format: int64
+                            maximum: 604800.0
+                            minimum: 1.0
+                            nullable: true
+                            type: integer
+                          requestTimeoutSecs:
+                            description: |-
+                              How long one request to a webhook may take (`A2A_PUSH_REQUEST_TIMEOUT_SECS`), 1 to 120. Unset: adam's own
+                              default (15).
+                            format: int32
+                            maximum: 120.0
+                            minimum: 1.0
+                            nullable: true
+                            type: integer
+                        required:
+                        - allowedUrls
+                        type: object
+                        x-kubernetes-validations:
+                        - message: 'push.allowedUrls: plain http is refused (push webhooks are https; http is for a loopback webhook in development only)'
+                          rule: self.allowedUrls.all(u, !u.startsWith('http://'))
                     type: object
                     x-kubernetes-validations:
                     - message: 'interfaces.a2a needs bearerTokensSecretRef: no token, no server'
                       rule: (has(self.enabled) && !self.enabled) || has(self.bearerTokensSecretRef)
+                    - message: 'interfaces.a2a.push and interfaces.a2a.cardSigning need interfaces.a2a.enabled: they settle how the A2A server behaves'
+                      rule: (has(self.enabled) && self.enabled) || (!has(self.push) && !has(self.cardSigning))
                   mcp:
                     default:
                       enabled: false

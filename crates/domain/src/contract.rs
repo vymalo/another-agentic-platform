@@ -136,6 +136,26 @@ pub mod env {
     pub const MODEL_INPUT_MODALITIES: &str = "MODEL_INPUT_MODALITIES";
     /// `on` or `off`: the coder's language-server tools (`coder.languageServers`).
     pub const LANGUAGE_SERVERS: &str = "LANGUAGE_SERVERS";
+    /// Push notifications (`interfaces.a2a.push`, adam-rs ADR 0030): the webhooks a client may name, comma-joined. On
+    /// when set.
+    pub const A2A_PUSH_ALLOWED_URLS: &str = "A2A_PUSH_ALLOWED_URLS";
+    /// Seconds a notification may keep failing before the webhook is abandoned.
+    pub const A2A_PUSH_GIVE_UP_AFTER_SECS: &str = "A2A_PUSH_GIVE_UP_AFTER_SECS";
+    /// Seconds one request to a webhook may take.
+    pub const A2A_PUSH_REQUEST_TIMEOUT_SECS: &str = "A2A_PUSH_REQUEST_TIMEOUT_SECS";
+    /// Webhooks on private and loopback addresses, and `http`: development only. **The operator never sets it, and
+    /// `extraEnv` may not**: a cluster must not turn the server into a way to reach its own network.
+    pub const A2A_PUSH_ALLOW_PRIVATE: &str = "A2A_PUSH_ALLOW_PRIVATE";
+    /// The card signing key's file (`interfaces.a2a.cardSigning`), mounted read-only from a Secret.
+    pub const A2A_CARD_SIGNING_KEY_FILE: &str = "A2A_CARD_SIGNING_KEY_FILE";
+    /// The signature's `kid`.
+    pub const A2A_CARD_SIGNING_KEY_ID: &str = "A2A_CARD_SIGNING_KEY_ID";
+    /// The signature's `jku`.
+    pub const A2A_CARD_SIGNING_JKU: &str = "A2A_CARD_SIGNING_JKU";
+
+    /// Variables that `extraEnv` may not name although the operator never sets them: each is a switch that makes the
+    /// agent less safe than the fields of its config say.
+    pub const NEVER: &[&str] = &[A2A_PUSH_ALLOW_PRIVATE];
 
     /// Every variable the operator can set on an agent container. `extraEnv` may name none of them,
     /// whether or not the operator sets it for this agent.
@@ -185,6 +205,12 @@ pub mod env {
         MODEL_PROMPT_CACHE_KEY,
         MODEL_INPUT_MODALITIES,
         LANGUAGE_SERVERS,
+        A2A_PUSH_ALLOWED_URLS,
+        A2A_PUSH_GIVE_UP_AFTER_SECS,
+        A2A_PUSH_REQUEST_TIMEOUT_SECS,
+        A2A_CARD_SIGNING_KEY_FILE,
+        A2A_CARD_SIGNING_KEY_ID,
+        A2A_CARD_SIGNING_JKU,
     ];
 }
 
@@ -243,6 +269,16 @@ pub const GITHUB_APP_KEY_FILE: &str = "private-key.pem";
 /// The volume of the key.
 pub const GITHUB_APP_VOLUME: &str = "github-app";
 
+/// Where the agent card's signing key is mounted, as one file, read-only, in the pods that serve A2A (adam-rs
+/// `a2a.cardSigning`, ADR 0030: the chart's `coder.a2aCardSigningDir`).
+pub const CARD_SIGNING_DIR: &str = "/var/run/secrets/card-signing";
+
+/// The key's file name, and `A2A_CARD_SIGNING_KEY_FILE` is `CARD_SIGNING_DIR/CARD_SIGNING_KEY_FILE`.
+pub const CARD_SIGNING_KEY_FILE: &str = "private-key.pem";
+
+/// The volume of the card signing key (the chart's name for it).
+pub const CARD_SIGNING_VOLUME: &str = "card-signing";
+
 /// The volume the coder's workspace is. `WORKSPACE_ROOT` is where it is mounted.
 pub const WORK_VOLUME: &str = "work";
 
@@ -258,11 +294,18 @@ pub const RESERVED_VOLUMES: &[&str] = &[
     AGENT_FOLDER_VOLUME,
     EXTRA_MCP_VOLUME,
     GITHUB_APP_VOLUME,
+    CARD_SIGNING_VOLUME,
     ADAM_CONFIG_VOLUME,
 ];
 
 /// Mount paths the operator uses itself.
-pub const RESERVED_MOUNTS: &[&str] = &[AGENT_DIR, EXTRA_MCP_DIR, GITHUB_APP_DIR, ADAM_CONFIG_FILE];
+pub const RESERVED_MOUNTS: &[&str] = &[
+    AGENT_DIR,
+    EXTRA_MCP_DIR,
+    GITHUB_APP_DIR,
+    CARD_SIGNING_DIR,
+    ADAM_CONFIG_FILE,
+];
 
 /// The permission bits of mounted ConfigMap files: readable by the runtime user whatever `fsGroup`.
 pub const FILES_MODE: u32 = 0o444;
