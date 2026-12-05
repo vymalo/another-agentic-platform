@@ -465,7 +465,19 @@ fn schemas() -> Value {
             "languageServers": { "type": "boolean", "description": "The coder's language-server tools (LANGUAGE_SERVERS): true is on, false off. Absent: adam's default (on)." },
             "maxAccessTier": { "type": "string", "enum": ["plan", "edits", "auto", "bypass"] },
             "runPodSizeClass": { "type": "string", "description": "One of Info.runPodSizeClasses." },
-        }), &["createRepoOwners", "workers", "prDraft", "opencodeModel", "languageServers", "maxAccessTier", "runPodSizeClass"]),
+            "references": { "oneOf": [schema("ReferencesConfigMap"), schema("ReferencesSecret")],
+                            "description": "Where the file of references is: repositories the coder may read beside the one a run works on and never write (`ADAM_REFERENCES_FILE`), discriminated by `from`. The file is `{\"references\": [{\"name\", \"url\", \"branch\"?, \"description\"}]}`; the coder refuses it at start when it is not that, and a change of its content needs a restart of the pods. Absent: only the agent's own references." },
+        }), &["createRepoOwners", "workers", "prDraft", "opencodeModel", "languageServers", "maxAccessTier", "runPodSizeClass", "references"]),
+        "ReferencesConfigMap": object(json!({
+            "from": { "const": "configMap" },
+            "name": { "type": "string", "minLength": 1, "description": "A ConfigMap of the agent's namespace." },
+            "key": { "type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[A-Za-z0-9._-]+$",
+                     "description": "The key in it, which is the file's name in the pod: not `.`, `..` or a name that starts with `..`." },
+        }), &[]),
+        "ReferencesSecret": object(json!({
+            "from": { "const": "secret" },
+            "secret": schema("SecretPick"),
+        }), &[]),
         "FolderSettings": object(json!({
             "kind": { "const": "folder" },
             "files": { "type": "object", "additionalProperties": { "type": "string" },
@@ -534,7 +546,14 @@ fn schemas() -> Value {
                          "description": "Request headers by header name (an HTTP token), at most 32." },
             "tools": { "type": "array", "maxItems": 32, "items": { "type": "string" } },
             "optional": { "type": "boolean" },
-        }), &["headers", "tools", "optional"]),
+            "when": { "oneOf": [schema("WhenForm"), { "type": "null" }],
+                      "description": "Load the server on demand (adam-rs ADR 0066): its tools are offered only to a run whose task mentions a keyword, and the model loads them otherwise. The name is then the tools' group name: lower-case letters and digits with single `_`, at most 40 characters (422 on `name` otherwise). null: loaded for every run." },
+            "files": { "type": "boolean", "description": "Share the images, audio clips and blobs its tools return with the person as files of the run, instead of describing them to the model." },
+        }), &["headers", "tools", "optional", "when", "files"]),
+        "WhenForm": object(json!({
+            "keywords": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+                          "description": "Any one of these words in the task (ignoring case) loads the server's tools. Each is trimmed and holds no control character." },
+        }), &[]),
         "SharedStatus": {
             "description": "What the operator observed of a model or a tool server (§60a, K2). Never a secret, a header value or a URL's credentials.",
             "type": "object",

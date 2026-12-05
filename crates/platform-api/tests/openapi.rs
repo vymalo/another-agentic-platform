@@ -1395,6 +1395,7 @@ const MAY_BE_ABSENT: &[&str] = &[
     "CoderSettings/opencodeModel",
     "CoderSettings/maxAccessTier",
     "CoderSettings/runPodSizeClass",
+    "CoderSettings/references",
     "ModelEndpointForm/apiKey",
     "ModelEndpointForm/models",
     "ModelEndpointForm/reasoning",
@@ -1402,6 +1403,8 @@ const MAY_BE_ABSENT: &[&str] = &[
     "ToolServerForm/headers",
     "ToolServerForm/tools",
     "ToolServerForm/optional",
+    "ToolServerForm/when",
+    "ToolServerForm/files",
     // The deployment's own sections: a member with no value is `null` or may be left out by the configuration file.
     "Defaults/security/runAsUser",
     "Defaults/security/runAsGroup",

@@ -8,7 +8,7 @@ use kube::{CustomResource, KubeSchema};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::common::{Empty, NameRef, SecretKeyRef};
+use crate::common::{ConfigMapKeyRef, Empty, NameRef, SecretKeyRef};
 use crate::model_endpoint::ReasoningEffort;
 use crate::status::AgentConfigStatus;
 
@@ -348,6 +348,30 @@ pub struct Coder {
     /// `ConfigInvalid`, saying so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_pods: Option<RunPods>,
+
+    /// Repositories the coder may **read** beside the one a run works on, and never write (adam-rs `references:` of the agent's
+    /// files, and `ADAM_REFERENCES_FILE`): a key of a ConfigMap or a Secret of the same namespace that holds
+    /// `{"references": [{"name", "url", "branch"?, "description"}]}`. The operator mounts the key read-only in the pods that run
+    /// workers and sets `ADAM_REFERENCES_FILE` to it; adam adds the references to the agent's own, and refuses at start
+    /// (exit 78) a name both declare, an address its workspace policy refuses and a file that is not references. A Secret is for a
+    /// file whose addresses carry a credential. Absent: only the agent's own references. The operator reads neither object, so
+    /// an edit of it is not a rollout: restart the pods.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub references: Option<ReferencesFile>,
+}
+
+/// Where the coder's read-only references file is: a key of a ConfigMap, or of a Secret, never both.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
+#[serde(rename_all = "camelCase")]
+#[x_kube(validation = Rule::new("has(self.configMapKeyRef) != has(self.secretKeyRef)").message("exactly one of references.configMapKeyRef and references.secretKeyRef"))]
+pub struct ReferencesFile {
+    /// A key of a ConfigMap of the same namespace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_map_key_ref: Option<ConfigMapKeyRef>,
+
+    /// A key of a Secret of the same namespace. The Secret is mounted into the coder's container as a file, never read by the operator.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_key_ref: Option<SecretKeyRef>,
 }
 
 /// Run pods for the coder (`coder.runPods`). The only field is the size of a pod; everything else
@@ -811,6 +835,30 @@ pub struct McpServer {
     /// `optional` of its own, and the server is optional when either says so.
     #[serde(default)]
     pub optional: bool,
+
+    /// Load the server on demand: its tools are offered only to a run whose task mentions one of the
+    /// keywords, and the model loads them otherwise with the loader tool `load__group__<server>`
+    /// (adam-rs ADR 0066). The server's name becomes the group's name, so it is lowercase letters and
+    /// digits with single `_`, at most 40 characters (checked by the reconciler). Absent: loaded for every
+    /// run. Beside a `providerRef` this one wins when set, else the provider's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<McpWhen>,
+
+    /// Share the images, audio clips and blobs the server's tools return with the person as files of the
+    /// run, instead of describing them to the model (`files: true` of adam-rs `mcp.json`). Beside a
+    /// `providerRef` the provider has a `files` of its own, and the files are shared when either says so.
+    #[serde(default)]
+    pub files: bool,
+}
+
+/// When an MCP server's tools are loaded (`when` of adam-rs `mcp.json`): the words of a task that load them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct McpWhen {
+    /// The words, any one of which in the run's task (ignoring case) loads the server's tools: 1 to 16,
+    /// each 1 to 64 characters with no control character (checked by the reconciler).
+    #[schemars(length(min = 1, max = 16), inner(length(min = 1, max = 64)))]
+    pub keywords: Vec<String>,
 }
 
 /// A header whose value is a Secret key.

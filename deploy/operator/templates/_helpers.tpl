@@ -148,5 +148,23 @@ checked or given a right.
 {{- if not (default "" .Values.runPods.priorityClassName | toString | trim) -}}true{{- end -}}
 {{- end -}}
 
+{{/* ADR 0052 (adam-rs): the image prefixes a repository's own devcontainer.json may name for a run pod's run container, trimmed, once each, in the order
+   written, comma-joined (the coder chart's coder.runPodRepositoryImages). Empty: repository images are off and nothing of it renders. The operator's
+   settings file carries the list and sets RUN_POD_REPOSITORY_IMAGES from it, and the admission policy below admits the run container alone under it. */}}
+{{- define "aap.runPodRepositoryImages" -}}
+{{- $prefixes := list -}}
+{{- /* A value that is no map or no list is refused by aap.validate with its name: here it is "none", so that no template fails on it first. */ -}}
+{{- $listed := list -}}
+{{- if and (kindIs "map" .Values.runPods) (kindIs "map" .Values.runPods.repositoryImages) -}}
+{{- $listed = default (list) .Values.runPods.repositoryImages.allowedPrefixes -}}
+{{- end -}}
+{{- if kindIs "slice" $listed -}}
+{{- range $listed -}}
+{{- $prefixes = append $prefixes (trim (toString .)) -}}
+{{- end -}}
+{{- end -}}
+{{- join "," ($prefixes | uniq) -}}
+{{- end -}}
+
 {{/* The label the admission policy's binding selects the parameters of a service by (the operator puts it on the ConfigMap it makes). */}}
 {{- define "aap.runPodsPolicyLabel" -}}agents.vymalo.com/run-pods-policy{{- end -}}

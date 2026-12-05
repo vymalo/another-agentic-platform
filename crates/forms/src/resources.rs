@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 
 use aap_api::{
     A2a, A2aCardSigning, A2aEnv, A2aInterface, A2aPush, Access, Adam, AgentConfig, AgentConfigSpec,
-    AgentService, AgentServiceSpec, AgentSource, Binary, Coder, DeletionPolicy, Empty, Environment,
-    Folder, Github, GithubApp, Harness, HarnessType, Image, Interfaces, McpServer, Model,
-    ModelOauth, NameRef, PushUrl, Registry, RunPods, Scaling, Sessions, Tools,
-    UnsupportedInterface,
+    AgentService, AgentServiceSpec, AgentSource, Binary, Coder, ConfigMapKeyRef, DeletionPolicy,
+    Empty, Environment, Folder, Github, GithubApp, Harness, HarnessType, Image, Interfaces,
+    McpServer, Model, ModelOauth, NameRef, PushUrl, ReferencesFile, Registry, RunPods, Scaling,
+    Sessions, Tools, UnsupportedInterface,
 };
 use aap_ports::{Agent, AgentDraft, Kind, MANAGED_BY_DASHBOARD, MANAGED_BY_LABEL};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -22,7 +22,8 @@ use serde_json::Value;
 
 use crate::agent::{
     A2aEnvForm, A2aPushForm, A2aSettings, AgentForm, AgentKind, AgentKindForm, CardSigningForm,
-    CoderSettings, FolderSettings, GithubAppForm, ModelChoice, OauthForm, SessionsForm,
+    CoderSettings, FolderSettings, GithubAppForm, ModelChoice, OauthForm, ReferencesForm,
+    SessionsForm,
 };
 use crate::defaults::{CoderDeployment, Deployment};
 use crate::represent::{Loaded, Representation, Unrepresentable, differences, dropped};
@@ -161,6 +162,19 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                     run_pods: c.run_pod_size_class.as_ref().map(|size_class| RunPods {
                         size_class: size_class.clone(),
                     }),
+                    references: c.references.as_ref().map(|r| match r {
+                        ReferencesForm::ConfigMap { name, key } => ReferencesFile {
+                            config_map_key_ref: Some(ConfigMapKeyRef {
+                                name: name.clone(),
+                                key: key.clone(),
+                            }),
+                            secret_key_ref: None,
+                        },
+                        ReferencesForm::Secret { secret } => ReferencesFile {
+                            config_map_key_ref: None,
+                            secret_key_ref: Some(secret.to_ref()),
+                        },
+                    }),
                     github: Github {
                         app: Some(GithubApp {
                             id: c.github.app_id.clone(),
@@ -255,6 +269,8 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                             url: None,
                             headers: BTreeMap::new(),
                             optional: false,
+                            when: None,
+                            files: false,
                         },
                     )
                 })
@@ -406,6 +422,21 @@ fn extract(
                     run_pod_size_class: coder
                         .and_then(|c| c.run_pods.as_ref())
                         .map(|r| r.size_class.clone()),
+                    // A file that names both, or neither, is not one a form can say: the form holds the first it finds and the
+                    // comparison of `load_agent` reports the difference.
+                    references: coder.and_then(|c| c.references.as_ref()).and_then(|r| {
+                        r.config_map_key_ref
+                            .as_ref()
+                            .map(|c| ReferencesForm::ConfigMap {
+                                name: c.name.clone(),
+                                key: c.key.clone(),
+                            })
+                            .or_else(|| {
+                                r.secret_key_ref.as_ref().map(|s| ReferencesForm::Secret {
+                                    secret: SecretPick::from_ref(s),
+                                })
+                            })
+                    }),
                 })
             }
             Binary::AdamAgent => AgentKindForm::Folder(FolderSettings {

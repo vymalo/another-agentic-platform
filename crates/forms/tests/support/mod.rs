@@ -190,6 +190,7 @@ pub fn coder_form(name: &str) -> AgentForm {
             language_servers: None,
             max_access_tier: None,
             run_pod_size_class: None,
+            references: None,
         }),
     }
 }
@@ -308,6 +309,8 @@ pub fn tool_form(name: &str) -> ToolServerForm {
         )]),
         tools: Vec::new(),
         optional: true,
+        when: None,
+        files: false,
     }
 }
 
@@ -523,6 +526,11 @@ fn arb_coder_settings() -> impl Strategy<Value = CoderSettings> {
         prop::option::of(prop::sample::select(&TIERS[..])),
         prop::option::of(prop::sample::select(&RUN_POD_CLASSES[..]).prop_map(str::to_owned)),
         prop::option::of(any::<bool>()),
+        prop::option::of(prop_oneof![
+            ("[a-z][a-z0-9-]{0,10}", "[A-Za-z0-9][A-Za-z0-9._-]{0,10}")
+                .prop_map(|(name, key)| aap_forms::ReferencesForm::ConfigMap { name, key }),
+            pick().prop_map(|secret| aap_forms::ReferencesForm::Secret { secret }),
+        ]),
     )
         .prop_map(
             |(
@@ -536,6 +544,7 @@ fn arb_coder_settings() -> impl Strategy<Value = CoderSettings> {
                 max_access_tier,
                 run_pod_size_class,
                 language_servers,
+                references,
             )| {
                 let owners: Vec<String> = owners.into_iter().collect();
                 let create_repo_owners = owners
@@ -557,6 +566,7 @@ fn arb_coder_settings() -> impl Strategy<Value = CoderSettings> {
                     language_servers,
                     max_access_tier,
                     run_pod_size_class,
+                    references,
                 }
             },
         )
@@ -1064,15 +1074,19 @@ pub fn arb_tool_form() -> impl Strategy<Value = ToolServerForm> {
         ),
         prop::collection::vec("[a-z][a-z0-9_-]{0,10}", 0..4),
         any::<bool>(),
+        prop::option::of(prop::collection::vec("[a-z]{1,8}", 1..4)),
+        any::<bool>(),
     )
         .prop_map(
-            |(name, title, url, headers, tools, optional)| ToolServerForm {
+            |(name, title, url, headers, tools, optional, when, files)| ToolServerForm {
                 name,
                 title,
                 url,
                 headers,
                 tools,
                 optional,
+                when: when.map(|keywords| aap_forms::WhenForm { keywords }),
+                files,
             },
         )
 }

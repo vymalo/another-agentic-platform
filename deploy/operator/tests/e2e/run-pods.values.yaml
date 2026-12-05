@@ -24,3 +24,9 @@ runPods:
   nodeType:
     labelKey: aap-e2e/node-type
     admitted: [e2e]
+  # ADR 0052 (adam-rs): a repository may name an image under this prefix for its run pod. The coder gets RUN_POD_REPOSITORY_IMAGES from it (the
+  # script checks the variable on the pod's template), and run-pods-admission.sh asks the real policy its repository-image cases: the run container
+  # alone is admitted under the prefix, an init container, another container and a look-alike host are not.
+  repositoryImages:
+    allowedPrefixes:
+      - ghcr.io/vymalo/another-agentic-images/

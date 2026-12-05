@@ -297,6 +297,31 @@ fn apply_orders_tool_servers_before_the_agents_that_name_them() {
 }
 
 #[test]
+fn apply_sends_a_tool_server_that_loads_on_demand_and_shares_files() {
+    // parity gap #73: `when` and `files` of adam's `mcp.json` are fields of the ToolProvider, a form says them, and
+    // a second apply of the same file writes nothing. The group-name rule of a name with a hyphen is the forms' test.
+    let api = Api::start("apply-when");
+    let mut doc = tool_doc("docs");
+    set(
+        &mut doc,
+        "/spec/mcp/when",
+        json!({ "keywords": ["docs", "manual"] }),
+    );
+    set(&mut doc, "/spec/mcp/files", json!(true));
+    let path = file(&api.dir, "tool.yaml", &[doc]);
+    let f = path.to_str().unwrap();
+    let first = api.ctl(&["apply", "-f", f], Some(TOKEN));
+    assert_eq!(first.code, 0, "{}", first.stderr);
+    assert_eq!(first.stdout, "tool-server/docs created\n");
+    let second = api.ctl(&["apply", "-f", f], Some(TOKEN));
+    assert_eq!(second.stdout, "tool-server/docs unchanged\n");
+    let body = api_body(&api, Collection::ToolServers, Some("docs"));
+    let form = &body["representation"]["form"];
+    assert_eq!(form["when"], json!({ "keywords": ["docs", "manual"] }));
+    assert_eq!(form["files"], true);
+}
+
+#[test]
 fn apply_replaces() {
     let api = Api::start("apply-replace");
     let mut docs = agent_docs("chat", "Chat");

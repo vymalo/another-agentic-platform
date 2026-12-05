@@ -66,6 +66,7 @@ spec:
       sidecar: true
     mcpServers:
       websearch:
+        files: false
         headers: {}
         optional: false
         providerRef:

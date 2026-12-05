@@ -13,9 +13,10 @@ use crate::contract::{self, env};
 use crate::externals::Externals;
 use crate::refs::{Materialized, Origins, materialize};
 use crate::syntax::{
-    is_adam_server_name, is_adam_tool_name, is_dns_label, is_dns_subdomain, is_env_name,
-    is_http_token, is_mount_path, is_plain_http_remote, is_relative_file_path, is_size,
-    parse_http_url, paths_overlap, shown_url,
+    MAX_WHEN_KEYWORDS, is_adam_group_name, is_adam_server_name, is_adam_tool_name, is_config_key,
+    is_dns_label, is_dns_subdomain, is_env_name, is_http_token, is_mount_path,
+    is_plain_http_remote, is_relative_file_path, is_size, parse_http_url, paths_overlap, shown_url,
+    when_keyword_issue,
 };
 use crate::{convert, plan};
 
@@ -399,6 +400,9 @@ pub fn validate_provider(provider: &aap_api::ToolProvider) -> Result<(), Vec<Con
             }
         }
     }
+    if let Some(when) = &mcp.when {
+        check_when(&mut v, &format!("{at}.mcp.when"), when);
+    }
     for (i, tool) in mcp.tools.iter().enumerate() {
         if !is_adam_tool_name(name, tool) {
             v.add(
@@ -408,6 +412,59 @@ pub fn validate_provider(provider: &aap_api::ToolProvider) -> Result<(), Vec<Con
         }
     }
     if v.0.is_empty() { Ok(()) } else { Err(v.0) }
+}
+
+/// The references file of the coder: exactly one of a ConfigMap key and a Secret key, each named by a DNS subdomain and a key that is a
+/// file name. A secret is a reference and never a value (AD-024).
+fn check_references(v: &mut Issues, at: &str, references: &aap_api::ReferencesFile) {
+    let (kind, name, key) = match (&references.config_map_key_ref, &references.secret_key_ref) {
+        (Some(c), None) => ("configMapKeyRef", &c.name, &c.key),
+        (None, Some(s)) => ("secretKeyRef", &s.name, &s.key),
+        _ => {
+            v.add(
+                at,
+                "exactly one of configMapKeyRef and secretKeyRef names the file of references",
+            );
+            return;
+        }
+    };
+    let name_at = format!("{at}.{kind}.name");
+    if name.trim().is_empty() {
+        v.add(&name_at, "the name is empty");
+    } else if let Some(issue) = name_issue(&name_at, name) {
+        v.0.push(issue);
+    }
+    if !is_config_key(key) {
+        v.add(
+            format!("{at}.{kind}.key"),
+            "the key is the name of the file in the pod: 1 to 253 letters, digits, `-`, `_` and `.`, and not `.`, `..` or a name that starts with `..`",
+        );
+    }
+}
+
+/// The keywords of a `when`, by the rule of adam-rs `when_of`: 1 to 16, each a word adam can match (trimmed, not empty, at
+/// most 64 characters, no control or format character). A keyword is never quoted: it may be anything a person typed.
+fn check_when(v: &mut Issues, at: &str, when: &aap_api::McpWhen) {
+    if when.keywords.is_empty() {
+        v.add(
+            format!("{at}.keywords"),
+            "no keyword, so the server would never load: leave `when` out to load it for every run",
+        );
+    }
+    if when.keywords.len() > MAX_WHEN_KEYWORDS {
+        v.add(
+            format!("{at}.keywords"),
+            format!(
+                "{} keywords: at most {MAX_WHEN_KEYWORDS}",
+                when.keywords.len()
+            ),
+        );
+    }
+    for (i, word) in when.keywords.iter().enumerate() {
+        if let Some(issue) = when_keyword_issue(word) {
+            v.add(format!("{at}.keywords[{i}]"), issue);
+        }
+    }
 }
 
 /// The issue for `name`, written in `field`, when it cannot be the name of an object: not a DNS-1123
@@ -1371,6 +1428,12 @@ fn check_coder(v: &mut Issues, cfg: &AgentConfig, coder: &aap_api::Coder) {
         check_run_pods(v, cfg, asked);
     }
 
+    // The references file (adam-rs `ADAM_REFERENCES_FILE`): one key of a ConfigMap or a Secret, mounted as a file named by the key, so the
+    // key is a file name and the object a name. The content is adam's to refuse at start (exit 78), and is never read here.
+    if let Some(references) = &coder.references {
+        check_references(v, &format!("{me} {base}.references"), references);
+    }
+
     let github = &coder.github;
     match (&github.app, &github.token) {
         (Some(app), None) => {
@@ -1553,6 +1616,21 @@ fn check_tools(v: &mut Issues, cfg: &AgentConfig, origins: &Origins) {
                 &at,
                 "the server's name is letters, digits, `-` and `_`, at most 64 characters, with no `__` and not ending in `_`: the model sees its tools as <name>__<tool>, and adam-rs refuses the file of a server named otherwise (the pod would restart for ever)",
             );
+        }
+        // `when` (adam-rs ADR 0066): the server's name becomes its group's name, and adam refuses a `when` server whose
+        // name is not one (it never renames, because a rename would change the names of its tools).
+        if let Some(when) = &server.when {
+            let when_at = match origin {
+                Some(o) if o.when_is_providers => format!("{content}.when"),
+                _ => format!("{at}.when"),
+            };
+            check_when(v, &when_at, when);
+            if !is_adam_group_name(id) {
+                v.add(
+                    &when_at,
+                    format!("the server's name becomes its group's name, so a server with a `when` is named with lower-case letters and digits, single `_` between them, and at most 40 characters; {id:?} is not: rename the server in spec.tools.mcpServers (its tools are then named <name>__<tool>)"),
+                );
+            }
         }
         match (&server.provider_ref, &server.url) {
             // A reference `materialize` could not read: it said so. Here it only has to name something.

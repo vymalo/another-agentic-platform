@@ -1398,3 +1398,138 @@ fn a_server_name_adam_would_refuse_is_refused_here() {
         );
     }
 }
+
+// ------------------------------------------------------------------ an MCP server loaded on demand (`when`)
+
+fn provider_object(name: &str, mcp: Value) -> aap_api::ToolProvider {
+    serde_json::from_value(json!({
+        "apiVersion": "agents.vymalo.com/v1alpha1", "kind": "ToolProvider",
+        "metadata": {"name": name, "namespace": "another-agentic-system"},
+        "spec": {"title": "Search", "mcp": mcp},
+    }))
+    .unwrap()
+}
+
+#[test]
+fn a_when_server_is_named_as_a_group_and_its_keywords_are_words() {
+    let with = |id: &str, when: Value| {
+        issues("chat", |_, c| {
+            set(
+                c,
+                "/spec/tools/mcpServers",
+                json!({ id: {"url": "https://search.example.invalid/mcp", "when": when}}),
+            );
+        })
+    };
+    // The name becomes the group's name (adam-rs ADR 0066): a hyphen, an upper-case letter or `__` is refused, and the
+    // issue says which name and what to do.
+    for bad in ["web-search", "WebSearch", "web__search", "_web"] {
+        assert_issue(
+            &with(bad, json!({"keywords": ["web"]})),
+            &format!("mcpServers[{bad}].when"),
+            "becomes its group's name",
+        );
+    }
+    let long = "a".repeat(41);
+    assert_issue(
+        &with(&long, json!({"keywords": ["web"]})),
+        "when",
+        "at most 40 characters",
+    );
+    // The keywords: none, too many, an empty word, a long word, a control character.
+    let found = with("web_search", json!({"keywords": []}));
+    assert_issue(&found, "mcpServers[web_search].when.keywords", "never load");
+    let found = with(
+        "web_search",
+        json!({"keywords": (0..17).map(|i| format!("w{i}")).collect::<Vec<_>>()}),
+    );
+    assert_issue(&found, "when.keywords", "17 keywords: at most 16");
+    let found = with(
+        "web_search",
+        json!({"keywords": ["ok", "  ", &"k".repeat(65), "a\u{200b}b"]}),
+    );
+    assert_issue(&found, "when.keywords[1]", "is empty");
+    assert_issue(&found, "when.keywords[2]", "longer than 64");
+    assert_issue(&found, "when.keywords[3]", "control or format character");
+    assert_eq!(found.len(), 3, "{found:?}");
+}
+
+#[test]
+fn a_when_server_with_a_group_name_is_accepted_and_a_keyword_is_never_echoed() {
+    // `web_search`, digits and single underscores are a group name; an accepted `when` has no issue at all.
+    must_resolve("chat", |_, c| {
+        set(
+            c,
+            "/spec/tools/mcpServers",
+            json!({"web_search2": {"url": "https://search.example.invalid/mcp",
+                                    "when": {"keywords": ["web", " Search "]}}}),
+        );
+    });
+    let found = issues("chat", |_, c| {
+        set(
+            c,
+            "/spec/tools/mcpServers",
+            json!({"web_search": {"url": "https://search.example.invalid/mcp",
+                                   "when": {"keywords": ["s3cr3t-word\u{0007}"]}}}),
+        );
+    });
+    assert!(
+        found.iter().all(|i| !i.message.contains("s3cr3t-word")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_providers_when_is_judged_on_its_own_and_on_the_name_the_agent_gives_it() {
+    // On its own: the keywords.
+    let provider = provider_object(
+        "search",
+        json!({"url": "https://search.example.invalid/mcp", "when": {"keywords": [" "]}}),
+    );
+    let found = aap_domain::validate_provider(&provider).unwrap_err();
+    assert_issue(
+        &found,
+        "ToolProvider search spec.mcp.when.keywords[0]",
+        "is empty",
+    );
+    // Through an agent that names it under a name that is not a group name: the issue is about the provider's `when`,
+    // where the keywords are, and its message says which name to change (the agent's key for the server).
+    let provider = provider_object(
+        "search",
+        json!({"url": "https://search.example.invalid/mcp", "when": {"keywords": ["web"]}}),
+    );
+    let ext = Externals::default().with_tool_provider(provider);
+    let found = issues_with_externals(&ext, "web-search");
+    assert_issue(
+        &found,
+        "ToolProvider search spec.mcp.when",
+        "rename the server",
+    );
+    // The agent's own `when` beside the reference wins, so the issue is the agent's.
+    let found = issues_with_own_when(&ext);
+    assert_issue(
+        &found,
+        "AgentConfig spec.tools.mcpServers[web-search].when",
+        "rename the server",
+    );
+}
+
+fn issues_with_externals(ext: &Externals, key: &str) -> Vec<ConfigIssue> {
+    common::issues_with("chat", ext, |_, c| {
+        set(
+            c,
+            "/spec/tools/mcpServers",
+            json!({ key: {"providerRef": {"name": "search"}}}),
+        );
+    })
+}
+
+fn issues_with_own_when(ext: &Externals) -> Vec<ConfigIssue> {
+    common::issues_with("chat", ext, |_, c| {
+        set(
+            c,
+            "/spec/tools/mcpServers",
+            json!({"web-search": {"providerRef": {"name": "search"}, "when": {"keywords": ["docs"]}}}),
+        );
+    })
+}

@@ -1419,6 +1419,17 @@
               "null"
             ]
           },
+          "references": {
+            "description": "Where the file of references is: repositories the coder may read beside the one a run works on and never write (`ADAM_REFERENCES_FILE`), discriminated by `from`. The file is `{\"references\": [{\"name\", \"url\", \"branch\"?, \"description\"}]}`; the coder refuses it at start when it is not that, and a change of its content needs a restart of the pods. Absent: only the agent's own references.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReferencesConfigMap"
+              },
+              {
+                "$ref": "#/components/schemas/ReferencesSecret"
+              }
+            ]
+          },
           "runPodSizeClass": {
             "description": "One of Info.runPodSizeClasses.",
             "type": "string"
@@ -2484,6 +2495,48 @@
         ],
         "type": "object"
       },
+      "ReferencesConfigMap": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "const": "configMap"
+          },
+          "key": {
+            "description": "The key in it, which is the file's name in the pod: not `.`, `..` or a name that starts with `..`.",
+            "maxLength": 253,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "type": "string"
+          },
+          "name": {
+            "description": "A ConfigMap of the agent's namespace.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "key",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ReferencesSecret": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "const": "secret"
+          },
+          "secret": {
+            "$ref": "#/components/schemas/SecretPick"
+          }
+        },
+        "required": [
+          "from",
+          "secret"
+        ],
+        "type": "object"
+      },
       "SecretKeys": {
         "additionalProperties": false,
         "properties": {
@@ -2731,6 +2784,10 @@
       "ToolServerForm": {
         "additionalProperties": false,
         "properties": {
+          "files": {
+            "description": "Share the images, audio clips and blobs its tools return with the person as files of the run, instead of describing them to the model.",
+            "type": "boolean"
+          },
           "headers": {
             "additionalProperties": {
               "$ref": "#/components/schemas/HeaderForm"
@@ -2764,6 +2821,17 @@
           },
           "url": {
             "type": "string"
+          },
+          "when": {
+            "description": "Load the server on demand (adam-rs ADR 0066): its tools are offered only to a run whose task mentions a keyword, and the model loads them otherwise. The name is then the tools' group name: lower-case letters and digits with single `_`, at most 40 characters (422 on `name` otherwise). null: loaded for every run.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WhenForm"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2811,6 +2879,26 @@
           "object",
           "path",
           "reason"
+        ],
+        "type": "object"
+      },
+      "WhenForm": {
+        "additionalProperties": false,
+        "properties": {
+          "keywords": {
+            "description": "Any one of these words in the task (ignoring case) loads the server's tools. Each is trimmed and holds no control character.",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "keywords"
         ],
         "type": "object"
       }

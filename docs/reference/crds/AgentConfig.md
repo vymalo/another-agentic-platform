@@ -22,7 +22,7 @@ The fields of `spec`; the rows under a field are on the page linked after the ta
 | <code>spec.tools</code> | object | no | <code>{"allowInsecureHttp":false,"mcpServers":{}}</code> | — | The tools the agent may use. |
 
 - [`spec.environment`](AgentConfig/spec-environment.md#specenvironment)
-- [`spec.harness`](AgentConfig/spec-environment.md#specharness)
+- [`spec.harness`](AgentConfig/spec-harness.md#specharness)
 - [`spec.model`](AgentConfig/spec-model.md#specmodel)
 - [`spec.security`](AgentConfig/spec-model.md#specsecurity)
 - [`spec.tools`](AgentConfig/spec-model.md#spectools)

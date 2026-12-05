@@ -1384,3 +1384,87 @@ fn a_keyless_endpoint_serves_an_injector_agent_and_only_one() {
         "{found:#?}"
     );
 }
+
+// ------------------------------------------------------------------ files and when
+
+#[test]
+fn a_server_shares_files_when_the_agent_or_the_provider_says_so() {
+    for (agent, provider_says) in [(false, false), (false, true), (true, false), (true, true)] {
+        let wants = agent || provider_says;
+        let externals = Externals::default().with_tool_provider(provider(
+            "search",
+            json!({"url": "https://search.example.invalid/mcp", "files": provider_says}),
+        ));
+        let r = must_resolve_with("chat", &externals, |_, c| {
+            set(
+                c,
+                "/spec/tools/mcpServers",
+                json!({"search": {"providerRef": {"name": "search"}, "files": agent}}),
+            );
+        });
+        let file = mcp_file(&r);
+        assert_eq!(
+            file["mcpServers"]["search"].get("files"),
+            wants.then_some(&json!(true)),
+            "agent {agent}, provider {provider_says}: {file}"
+        );
+        let inline = must_resolve("chat", |_, c| {
+            set(
+                c,
+                "/spec/tools/mcpServers",
+                json!({"search": {"url": "https://search.example.invalid/mcp", "files": wants}}),
+            );
+        });
+        assert_eq!(r, inline, "agent {agent}, provider {provider_says}");
+    }
+}
+
+#[test]
+fn a_servers_when_is_the_agents_own_else_the_providers_and_is_written_as_adam_reads_it() {
+    let provider_when = json!({"keywords": ["web", "internet"]});
+    let externals = Externals::default().with_tool_provider(provider(
+        "search",
+        json!({"url": "https://search.example.invalid/mcp", "when": provider_when}),
+    ));
+    let via = |server: Value| {
+        must_resolve_with("chat", &externals, |_, c| {
+            set(c, "/spec/tools/mcpServers", json!({ "search": server }));
+        })
+    };
+    // The provider's, when the agent's entry says none.
+    let r = via(json!({"providerRef": {"name": "search"}}));
+    assert_eq!(
+        mcp_file(&r)["mcpServers"]["search"]["when"],
+        json!({"keywords": ["web", "internet"]})
+    );
+    // The agent's wins, and the keywords are trimmed and keep their order.
+    let r =
+        via(json!({"providerRef": {"name": "search"}, "when": {"keywords": [" docs ", "api"]}}));
+    assert_eq!(
+        mcp_file(&r)["mcpServers"]["search"]["when"],
+        json!({"keywords": ["docs", "api"]})
+    );
+    // It is what the inline server with that `when` is, digest included.
+    let inline = must_resolve("chat", |_, c| {
+        set(
+            c,
+            "/spec/tools/mcpServers",
+            json!({"search": {"url": "https://search.example.invalid/mcp",
+                               "when": {"keywords": ["docs", "api"]}}}),
+        );
+    });
+    assert_eq!(r, inline);
+    // And without either, neither key is in the file: the file, and the digest, are what they were.
+    let plain = must_resolve("chat", |_, c| {
+        set(
+            c,
+            "/spec/tools/mcpServers",
+            json!({"search": {"url": "https://search.example.invalid/mcp"}}),
+        );
+    });
+    let server = &mcp_file(&plain)["mcpServers"]["search"];
+    assert!(
+        server.get("when").is_none() && server.get("files").is_none(),
+        "{server}"
+    );
+}

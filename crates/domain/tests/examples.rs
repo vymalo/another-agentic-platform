@@ -1599,3 +1599,127 @@ fn extra_env_may_not_carry_the_mode_either() {
         "configuration file, /etc/adam/adam.yaml",
     );
 }
+
+// ------------------------------------------------------------------ the coder's references file (#76)
+
+const REFERENCES: &str = "/spec/harness/adam/coder/references";
+
+#[test]
+fn a_references_file_in_a_config_map_is_mounted_read_only_and_named_by_the_variable() {
+    let r = must_resolve("coder", |_, c| {
+        set(
+            c,
+            REFERENCES,
+            json!({"configMapKeyRef": {"name": "coder-references", "key": "references.json"}}),
+        );
+    });
+    let w = workload(&r.runtime, "coder");
+    assert_eq!(
+        env_of(w, env::ADAM_REFERENCES_FILE),
+        Some(&EnvValue::Literal(
+            "/etc/adam/references/references.json".to_owned()
+        ))
+    );
+    let volume = w.volumes.iter().find(|v| v.name == "references").unwrap();
+    assert_eq!(
+        volume.source,
+        VolumeSource::ExternalFile {
+            name: "coder-references".to_owned(),
+            key: "references.json".to_owned(),
+            file: "references.json".to_owned(),
+            mode: 0o444,
+        }
+    );
+    let mount = w
+        .container
+        .mounts
+        .iter()
+        .find(|m| m.volume == "references")
+        .unwrap();
+    assert_eq!(
+        (mount.path.as_str(), mount.read_only, &mount.sub_path),
+        ("/etc/adam/references", true, &None)
+    );
+    // Nothing is a secret: no variable carries the file, and the digest moves with the reference, not with the content.
+    let without = must_resolve("coder", no_change);
+    assert_ne!(r.digest, without.digest);
+}
+
+#[test]
+fn a_references_file_in_a_secret_is_a_key_mounted_as_a_file_never_a_value() {
+    let r = must_resolve("coder", |_, c| {
+        set(
+            c,
+            REFERENCES,
+            json!({"secretKeyRef": {"name": "coder-references", "key": "refs.json"}}),
+        );
+    });
+    let w = workload(&r.runtime, "coder");
+    assert_eq!(
+        env_of(w, env::ADAM_REFERENCES_FILE),
+        Some(&EnvValue::Literal(
+            "/etc/adam/references/refs.json".to_owned()
+        ))
+    );
+    let volume = w.volumes.iter().find(|v| v.name == "references").unwrap();
+    assert!(matches!(
+        &volume.source,
+        VolumeSource::SecretFile { secret, file, mode: 0o440 }
+            if secret.name == "coder-references" && secret.key == "refs.json" && file == "refs.json"
+    ));
+    assert!(
+        w.container.env.iter().all(|e| e.name != "refs.json"
+            && !matches!(&e.value, EnvValue::Secret(s) if s.name == "coder-references")),
+        "the key is a file and never a variable"
+    );
+}
+
+#[test]
+fn no_references_means_no_volume_no_mount_no_variable() {
+    let r = must_resolve("coder", no_change);
+    let w = workload(&r.runtime, "coder");
+    unset(w, env::ADAM_REFERENCES_FILE);
+    assert!(w.volumes.iter().all(|v| v.name != "references"));
+    assert!(w.container.mounts.iter().all(|m| m.volume != "references"));
+}
+
+#[test]
+fn a_references_file_is_one_key_of_one_object_named_as_a_file() {
+    let both = issues("coder", |_, c| {
+        set(
+            c,
+            REFERENCES,
+            json!({"configMapKeyRef": {"name": "a", "key": "k"}, "secretKeyRef": {"name": "a", "key": "k"}}),
+        );
+    });
+    assert_issue(&both, "coder.references", "exactly one of");
+    let neither = issues("coder", |_, c| set(c, REFERENCES, json!({})));
+    assert_issue(&neither, "coder.references", "exactly one of");
+    for key in ["a/b", "..", ".", "..x", "a b", ""] {
+        let found = issues("coder", |_, c| {
+            set(
+                c,
+                REFERENCES,
+                json!({"configMapKeyRef": {"name": "refs", "key": key}}),
+            );
+        });
+        assert_issue(&found, "references.configMapKeyRef.key", "name of the file");
+    }
+    let found = issues("coder", |_, c| {
+        set(
+            c,
+            REFERENCES,
+            json!({"secretKeyRef": {"name": "Not A Name", "key": "k"}}),
+        );
+    });
+    assert_issue(&found, "references.secretKeyRef.name", "");
+    // `extraEnv` may not name the variable the operator sets for it.
+    let found = issues("coder", |_, c| {
+        set(c, "/spec/extraEnv", json!({"ADAM_REFERENCES_FILE": "/x"}));
+    });
+    assert_issue(
+        &found,
+        "extraEnv.ADAM_REFERENCES_FILE",
+        "the operator sets this variable",
+    );
+}

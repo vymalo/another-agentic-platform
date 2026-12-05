@@ -54,7 +54,9 @@ helm upgrade --install aap-operator deploy/operator --namespace aap-system -f va
 
 The upgrade changes the operator's configuration file, so it **rolls the operator pods**.
 
-The values not shown (the run image, the idle and ready timeouts, node placement, `nodeType`) keep their defaults. They are in the chart's [Run pods](../../../deploy/operator/docs/run-pods.md#run-pods) section and in [`values.yaml`](../../../deploy/operator/values.yaml). The run image is pinned by tag and digest, and `latest` is refused.
+The values not shown (the run image, the idle and ready timeouts, node placement, `nodeType`, `repositoryImages`) keep their defaults. They are in the chart's [Run pods](../../../deploy/operator/docs/run-pods.md#run-pods) section and in [`values.yaml`](../../../deploy/operator/values.yaml). The run image is pinned by tag and digest, and `latest` is refused.
+
+`runPods.repositoryImages.allowedPrefixes` lets a repository's own `devcontainer.json` name the image of its run pod. It is empty by default. Name prefixes such as `ghcr.io/acme/`, and quote them. The coder then offers `use_repository_environment`, and the admission policy admits the run container alone under a prefix.
 
 An agent then asks for them by naming a class. This is a **fragment** of an `AgentConfig`, not a whole one: a coder also needs `binary: adam-coder`, `agent.embedded`, its model, its GitHub settings and the rest. The agent also needs a work volume, and an image from the right adam-rs revision (below). The repository proves `sha-b5d1c7e` in [`run-pods.yaml`](../../../deploy/operator/tests/e2e/run-pods.yaml); read the digest from that file, not from this page.
 

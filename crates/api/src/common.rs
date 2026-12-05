@@ -17,6 +17,17 @@ pub struct SecretKeyRef {
     pub key: String,
 }
 
+/// A reference to one key of a ConfigMap of the same namespace. Not a secret: a ConfigMap holds none (AD-024).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConfigMapKeyRef {
+    /// Name of the ConfigMap.
+    #[schemars(length(min = 1))]
+    pub name: String,
+    /// Key inside the ConfigMap.
+    #[schemars(length(min = 1))]
+    pub key: String,
+}
+
 /// A reference to an object of the same namespace, by name.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct NameRef {
