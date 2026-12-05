@@ -182,6 +182,7 @@ pub fn coder_form(name: &str) -> AgentForm {
             opencode_model: Some("coding-model".to_owned()),
             max_access_tier: None,
             run_pod_size_class: None,
+            references: None,
         }),
     }
 }
@@ -505,6 +506,11 @@ fn arb_coder_settings() -> impl Strategy<Value = CoderSettings> {
         prop::option::of(alias()),
         prop::option::of(prop::sample::select(&TIERS[..])),
         prop::option::of(prop::sample::select(&RUN_POD_CLASSES[..]).prop_map(str::to_owned)),
+        prop::option::of(prop_oneof![
+            ("[a-z][a-z0-9-]{0,10}", "[A-Za-z0-9][A-Za-z0-9._-]{0,10}")
+                .prop_map(|(name, key)| aap_forms::ReferencesForm::ConfigMap { name, key }),
+            pick().prop_map(|secret| aap_forms::ReferencesForm::Secret { secret }),
+        ]),
     )
         .prop_map(
             |(
@@ -517,6 +523,7 @@ fn arb_coder_settings() -> impl Strategy<Value = CoderSettings> {
                 opencode_model,
                 max_access_tier,
                 run_pod_size_class,
+                references,
             )| {
                 let owners: Vec<String> = owners.into_iter().collect();
                 let create_repo_owners = owners
@@ -537,6 +544,7 @@ fn arb_coder_settings() -> impl Strategy<Value = CoderSettings> {
                     opencode_model,
                     max_access_tier,
                     run_pod_size_class,
+                    references,
                 }
             },
         )

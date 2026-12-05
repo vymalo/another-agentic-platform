@@ -1187,6 +1187,24 @@ impl Cx<'_> {
                     optional: None,
                 });
             }
+            VolumeSource::ExternalFile {
+                name,
+                key,
+                file,
+                mode,
+            } => {
+                // One key of the user's ConfigMap as one file, read-only by the mount.
+                volume.config_map = Some(core::ConfigMapVolumeSource {
+                    name: name.clone(),
+                    default_mode: Some(file_mode(*mode)?),
+                    items: Some(vec![core::KeyToPath {
+                        key: key.clone(),
+                        path: file.clone(),
+                        mode: None,
+                    }]),
+                    optional: None,
+                });
+            }
             VolumeSource::ExistingClaim { name } => {
                 // The user's claim, mounted as it is: no owner reference, so deleting the service
                 // never deletes it.

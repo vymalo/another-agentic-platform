@@ -167,6 +167,33 @@ pub struct CoderSettings {
     /// Absent on the wire when absent, so a form with no run pods is the wire form it was before the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_pod_size_class: Option<String>,
+    /// Repositories the coder may read and never write (`coder.references`, `ADAM_REFERENCES_FILE`): where the file of references is,
+    /// a key of a ConfigMap or an offered key of a Secret. Absent: only the agent's own references, and absent on the wire when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub references: Option<ReferencesForm>,
+}
+
+/// Where a coder's file of references is: exactly one of a ConfigMap key and a Secret key, so that a form cannot say both. The file is
+/// `{"references": [{"name", "url", "branch"?, "description"}]}`; its content is adam's to check when the coder starts, and the form
+/// never holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "from", rename_all = "camelCase")]
+pub enum ReferencesForm {
+    /// A key of a ConfigMap of the namespace (`references.configMapKeyRef`). Not a secret: a ConfigMap holds none.
+    #[serde(rename_all = "camelCase")]
+    ConfigMap {
+        /// The ConfigMap's name.
+        name: String,
+        /// The key in it, which is the file's name in the pod.
+        key: String,
+    },
+    /// An offered key of a Secret (`references.secretKeyRef`), for a file whose addresses carry a credential: **a reference** to an
+    /// offered key, which needs the permission `platform:secrets.pick`.
+    #[serde(rename_all = "camelCase")]
+    Secret {
+        /// The Secret key.
+        secret: SecretPick,
+    },
 }
 
 /// The GitHub App of a coder: its id, its private key as an offered secret key, and the owners it acts on.
@@ -263,7 +290,11 @@ impl AgentForm {
     pub fn secret_picks(&self) -> Vec<(String, &SecretPick)> {
         match &self.agent {
             AgentKindForm::Coder(c) => {
-                vec![("agent.github.privateKey".to_owned(), &c.github.private_key)]
+                let mut picks = vec![("agent.github.privateKey".to_owned(), &c.github.private_key)];
+                if let Some(ReferencesForm::Secret { secret }) = &c.references {
+                    picks.push(("agent.references.secret".to_owned(), secret));
+                }
+                picks
             }
             AgentKindForm::Folder(_) => Vec::new(),
             AgentKindForm::A2a(a) => a

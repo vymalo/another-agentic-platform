@@ -8,7 +8,7 @@ use kube::{CustomResource, KubeSchema};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::common::{Empty, NameRef, SecretKeyRef};
+use crate::common::{ConfigMapKeyRef, Empty, NameRef, SecretKeyRef};
 use crate::model_endpoint::ReasoningEffort;
 use crate::status::AgentConfigStatus;
 
@@ -299,6 +299,30 @@ pub struct Coder {
     /// `ConfigInvalid`, saying so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_pods: Option<RunPods>,
+
+    /// Repositories the coder may **read** beside the one a run works on, and never write (adam-rs `references:` of the agent's
+    /// files, and `ADAM_REFERENCES_FILE`): a key of a ConfigMap or a Secret of the same namespace that holds
+    /// `{"references": [{"name", "url", "branch"?, "description"}]}`. The operator mounts the key read-only in the pods that run
+    /// workers and sets `ADAM_REFERENCES_FILE` to it; adam adds the references to the agent's own, and refuses at start
+    /// (exit 78) a name both declare, an address its workspace policy refuses and a file that is not references. A Secret is for a
+    /// file whose addresses carry a credential. Absent: only the agent's own references. The operator reads neither object, so
+    /// an edit of it is not a rollout: restart the pods.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub references: Option<ReferencesFile>,
+}
+
+/// Where the coder's read-only references file is: a key of a ConfigMap, or of a Secret, never both.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
+#[serde(rename_all = "camelCase")]
+#[x_kube(validation = Rule::new("has(self.configMapKeyRef) != has(self.secretKeyRef)").message("exactly one of references.configMapKeyRef and references.secretKeyRef"))]
+pub struct ReferencesFile {
+    /// A key of a ConfigMap of the same namespace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_map_key_ref: Option<ConfigMapKeyRef>,
+
+    /// A key of a Secret of the same namespace. The Secret is mounted into the coder's container as a file, never read by the operator.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_key_ref: Option<SecretKeyRef>,
 }
 
 /// Run pods for the coder (`coder.runPods`). The only field is the size of a pod; everything else

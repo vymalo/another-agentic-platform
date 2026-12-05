@@ -47,6 +47,12 @@ alone). (Earlier, *verified 2026-10-27*: between `3f714d0` and `7598255` the thr
 with them by the six proxy variables, the run pods' network policy and `runPods.egressProxy`; *verified 2026-10-26*: between `0391809` and `3f714d0` the
 three first cases differed by the two keys the projection gained (`serviceAccount`, `automountServiceAccountToken` of each pod) and the revision.)
 
+## What no golden holds (parity issues #73, #74, #76)
+
+- **`when` and `files` of an extra MCP server (#73).** The coder chart renders two fixed servers, `mcp.websearch` and `mcp.context7`. It has no key for either field, at the pin or on `main`. `tests/references.rs` and `tests/validate.rs` hold them against adam's `mcp.json` schema (*verified 2026-12-05*).
+- **`ADAM_REFERENCES_FILE` (#76).** The binary reads it at the pin. The chart renders it only from adam-rs [#283](https://github.com/vymalo/another-adam-rs/issues/283) on (`config.references`). The operator names a ConfigMap or Secret key of the deployment's instead, so a golden would say another thing. `tests/examples.rs` holds it. Moving the pin past that change is its own commit.
+- **The pin.** adam-rs `main` has moved far past `b5d1c7e`: settings are keys of `adam.yaml` (ADR 0099), and `adam-coder` is a profile of `adam-agent` (ADR 0109). The operator's contract is still the pin's env, plus `adam.yaml` for `model.auth` and `model.wire` (AD-083). These three changes add env variables only, and adam reads the environment over the file.
+
 ## K1: the cache and the tiers
 
 Slice K1 (2026-11-14) ported adam-rs's `model.extraBody`, `model.echoReasoning`, `model.contextWindow`, `coder.maxAccessTier` and

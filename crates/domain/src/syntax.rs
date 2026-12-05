@@ -378,6 +378,18 @@ pub fn is_repository_image_prefix(prefix: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | ':' | '@' | '-'))
 }
 
+/// Whether `key` can be a key of a ConfigMap or a Secret that is mounted as a file named by it: 1 to 253 letters, digits, `-`, `_` and
+/// `.`, and not `.`, `..` or a name that starts with `..` (the rule of the API server for the keys of a ConfigMap's `data`, and of a
+/// Secret's).
+pub fn is_config_key(key: &str) -> bool {
+    (1..=253).contains(&key.len())
+        && key
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+        && key != "."
+        && !key.starts_with("..")
+}
+
 /// A relative path inside a folder: not empty, not absolute, no empty, `.` or `..` segment, no
 /// backslash and no NUL.
 pub fn is_relative_file_path(s: &str) -> bool {
@@ -468,6 +480,22 @@ mod tests {
             "{}/",
             "a".repeat(256)
         )));
+    }
+
+    #[test]
+    fn config_keys() {
+        for ok in [
+            "references.json",
+            "a",
+            "A_b-1",
+            ".hidden",
+            "x".repeat(253).as_str(),
+        ] {
+            assert!(is_config_key(ok), "{ok}");
+        }
+        for bad in ["", ".", "..", "..a", "a/b", "a b", "x".repeat(254).as_str()] {
+            assert!(!is_config_key(bad), "{bad}");
+        }
     }
 
     #[test]

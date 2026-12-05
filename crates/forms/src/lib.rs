@@ -31,7 +31,7 @@ mod yaml;
 
 pub use agent::{
     A2aEnvForm, A2aSettings, AgentForm, AgentKind, AgentKindForm, CoderSettings, FolderSettings,
-    GithubAppForm, ModelChoice,
+    GithubAppForm, ModelChoice, ReferencesForm,
 };
 pub use defaults::{
     A2aDefaults, CoderDefaults, CoderDeployment, Defaults, Deployment, FolderDefaults,

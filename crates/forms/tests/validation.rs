@@ -1774,3 +1774,61 @@ fn a_tool_server_that_loads_on_demand_names_the_field_of_each_mistake() {
         "{errors:?}"
     );
 }
+
+#[test]
+fn a_coders_references_file_is_a_config_map_key_or_an_offered_secret_key() {
+    use aap_forms::ReferencesForm;
+    let with = |r: ReferencesForm| {
+        let mut form = coder_form("coder");
+        coder_settings(&mut form).references = Some(r);
+        form
+    };
+    let config_map = |name: &str, key: &str| ReferencesForm::ConfigMap {
+        name: name.to_owned(),
+        key: key.to_owned(),
+    };
+    // Accepted: the objects name exactly one of them, and the form is a form again when read back.
+    let ok = check(&with(config_map("coder-references", "references.json"))).unwrap();
+    let spec = serde_json::to_value(&ok.config.spec).unwrap();
+    assert_eq!(
+        spec["harness"]["adam"]["coder"]["references"],
+        serde_json::json!({"configMapKeyRef": {"name": "coder-references", "key": "references.json"}})
+    );
+    let secret = ReferencesForm::Secret {
+        secret: SecretPick::new("agent-tools", "SEARCH_MCP_TOKEN"),
+    };
+    let form = with(secret.clone());
+    assert!(check(&form).is_ok());
+    // A Secret key is a pick: it needs the permission to pick, and must be an offered key.
+    assert!(form.names_a_secret());
+    assert!(
+        form.secret_picks()
+            .iter()
+            .any(|(field, _)| field == "agent.references.secret")
+    );
+    assert!(
+        !with(config_map("a", "b"))
+            .secret_picks()
+            .iter()
+            .any(|(f, _)| f.contains("references"))
+    );
+    let not_offered = with(ReferencesForm::Secret {
+        secret: SecretPick::new("other", "KEY"),
+    });
+    assert_eq!(
+        field_names(check(&not_offered)),
+        ["agent.references.secret"]
+    );
+    // The ConfigMap's name and key are fields of their own.
+    assert_eq!(
+        field_names(check(&with(config_map("", "references.json")))),
+        ["agent.references.name"]
+    );
+    for key in ["", "a/b", "..", "..x", "a b"] {
+        assert_eq!(
+            field_names(check(&with(config_map("refs", key)))),
+            ["agent.references.key"],
+            "{key:?}"
+        );
+    }
+}

@@ -753,6 +753,40 @@ impl<'a> Cx<'a> {
                 volumes.extend(service.volumes());
                 mounts.extend(service.agent_mounts());
             }
+            // The coder's references file: one key as one file, read-only, named by the key (adam adds it to the agent's own
+            // `references:` and reads it at start, so a change of its content is a restart, not a rollout).
+            if let Some(refs) = self.coder.and_then(|c| c.references.as_ref()) {
+                let source = match (&refs.config_map_key_ref, &refs.secret_key_ref) {
+                    (Some(c), None) => VolumeSource::ExternalFile {
+                        name: c.name.clone(),
+                        key: c.key.clone(),
+                        file: c.key.clone(),
+                        mode: contract::FILES_MODE,
+                    },
+                    (None, Some(s)) => VolumeSource::SecretFile {
+                        secret: SecretRef::new(&s.name, &s.key),
+                        file: s.key.clone(),
+                        mode: contract::KEY_MODE,
+                    },
+                    // `validate` refused a references file that is neither or both.
+                    _ => {
+                        return Err(refused(
+                            "AgentConfig spec.harness.adam.coder.references",
+                            "exactly one of configMapKeyRef and secretKeyRef",
+                        ));
+                    }
+                };
+                volumes.push(VolumeSpec {
+                    name: contract::REFERENCES_VOLUME.to_owned(),
+                    source,
+                });
+                mounts.push(Mount {
+                    volume: contract::REFERENCES_VOLUME.to_owned(),
+                    path: contract::REFERENCES_DIR.to_owned(),
+                    read_only: true,
+                    sub_path: None,
+                });
+            }
             if let Some(app) = self.github_app() {
                 volumes.push(VolumeSpec {
                     name: contract::GITHUB_APP_VOLUME.to_owned(),
@@ -1100,6 +1134,20 @@ impl<'a> Cx<'a> {
                 if let Some(a) = &c.git_author {
                     e.push(lit(env::GIT_AUTHOR_NAME, &a.name));
                     e.push(lit(env::GIT_AUTHOR_EMAIL, &a.email));
+                }
+                if let Some(refs) = &c.references {
+                    // The file is the key, in the directory the volume is mounted at; `validate` held the key to a file name.
+                    let key = refs
+                        .config_map_key_ref
+                        .as_ref()
+                        .map(|r| &r.key)
+                        .or(refs.secret_key_ref.as_ref().map(|r| &r.key));
+                    if let Some(key) = key {
+                        e.push(lit(
+                            env::ADAM_REFERENCES_FILE,
+                            format!("{}/{key}", contract::REFERENCES_DIR),
+                        ));
+                    }
                 }
             }
         }

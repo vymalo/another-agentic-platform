@@ -16,7 +16,9 @@ use aap_domain::{ConfigIssue, Externals, RunPodSettings, name_issue};
 use aap_ports::{FieldError, Kind};
 use url::Url;
 
-use crate::agent::{A2aEnvForm, A2aSettings, AgentForm, AgentKindForm, ModelChoice};
+use crate::agent::{
+    A2aEnvForm, A2aSettings, AgentForm, AgentKindForm, ModelChoice, ReferencesForm,
+};
 use crate::defaults::{Defaults, Deployment, StoreDefault};
 use crate::error::{Errors, FormError};
 use crate::image::{ImagePolicy, is_host};
@@ -272,6 +274,26 @@ fn check_agent(
             if c.opencode_model.as_deref().is_some_and(|m| !has_text(m)) {
                 e.add("agent.opencodeModel", "name a model alias, or leave it out");
             }
+            match &c.references {
+                Some(ReferencesForm::ConfigMap { name, key }) => {
+                    if !has_text(name) {
+                        e.add(
+                            "agent.references.name",
+                            "name a ConfigMap of this namespace",
+                        );
+                    }
+                    if !is_secret_key_name(key) {
+                        e.add(
+                            "agent.references.key",
+                            "is the name of the file in the pod: 1 to 253 letters, digits, `-`, `_` and `.`, not `.` or `..`, not starting with `..`",
+                        );
+                    }
+                }
+                Some(ReferencesForm::Secret { secret }) => {
+                    check_pick(&mut e, "agent.references.secret", secret, offered);
+                }
+                None => {}
+            }
             if let Some(class) = c.run_pod_size_class.as_deref()
                 && !is_size_class(class)
             {
@@ -524,6 +546,19 @@ fn config_field(form: &AgentForm, path: &str) -> String {
             "agent.maxAccessTier",
         ),
         ("spec.harness.adam.coder.runPods", "agent.runPodSizeClass"),
+        (
+            "spec.harness.adam.coder.references.configMapKeyRef.name",
+            "agent.references.name",
+        ),
+        (
+            "spec.harness.adam.coder.references.configMapKeyRef.key",
+            "agent.references.key",
+        ),
+        (
+            "spec.harness.adam.coder.references.secretKeyRef",
+            "agent.references.secret",
+        ),
+        ("spec.harness.adam.coder.references", "agent.references"),
         (
             "spec.harness.adam.coder.gitAuthor",
             "deployment.coder.gitAuthor",
@@ -1094,6 +1129,7 @@ impl Defaults {
                 opencode_model: None,
                 max_access_tier: None,
                 run_pod_size_class: None,
+                references: None,
             })),
             sample(AgentKindForm::Folder(FolderSettings {
                 files: [("instructions.md".to_owned(), "sample\n".to_owned())].into(),

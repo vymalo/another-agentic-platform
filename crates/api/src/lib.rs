@@ -16,7 +16,7 @@ mod tool_provider;
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use kube::core::CustomResourceExt;
 
-pub use common::{Empty, NameRef, SecretKeyRef};
+pub use common::{ConfigMapKeyRef, Empty, NameRef, SecretKeyRef};
 pub use config::*;
 pub use model_endpoint::*;
 pub use service::*;

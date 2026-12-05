@@ -141,6 +141,16 @@ impl RuntimeSpec {
                             ));
                         }
                     }
+                    VolumeSource::ExternalFile {
+                        name, key, file, ..
+                    } => {
+                        if name.is_empty() || key.is_empty() || file.is_empty() {
+                            return bad(format!(
+                                "workload {}: volume {} has an empty file reference",
+                                w.name, v.name
+                            ));
+                        }
+                    }
                     VolumeSource::ExistingClaim { name } => {
                         if name.is_empty() {
                             return bad(format!(
@@ -721,6 +731,18 @@ pub enum VolumeSource {
         /// Its name.
         name: String,
         /// The permission bits of the files.
+        mode: u32,
+    },
+    /// One key of a file set that someone else owns (on Kubernetes: a key of a ConfigMap the user made), mounted as one file. The
+    /// operator cannot read it, so a change of its content is not a rollout. The ConfigMap counterpart of [`VolumeSource::SecretFile`].
+    ExternalFile {
+        /// The file set's name.
+        name: String,
+        /// The key in it.
+        key: String,
+        /// The file's name in the mount.
+        file: String,
+        /// The permission bits of the file.
         mode: u32,
     },
     /// A claim someone else owns (on Kubernetes: a PersistentVolumeClaim the user made), mounted as it

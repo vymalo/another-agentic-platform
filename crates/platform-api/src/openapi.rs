@@ -436,7 +436,19 @@ fn schemas() -> Value {
             "opencodeModel": nullable(&["string"]),
             "maxAccessTier": { "type": "string", "enum": ["plan", "edits", "auto", "bypass"] },
             "runPodSizeClass": { "type": "string", "description": "One of Info.runPodSizeClasses." },
-        }), &["createRepoOwners", "workers", "prDraft", "opencodeModel", "maxAccessTier", "runPodSizeClass"]),
+            "references": { "oneOf": [schema("ReferencesConfigMap"), schema("ReferencesSecret")],
+                            "description": "Where the file of references is: repositories the coder may read beside the one a run works on and never write (`ADAM_REFERENCES_FILE`), discriminated by `from`. The file is `{\"references\": [{\"name\", \"url\", \"branch\"?, \"description\"}]}`; the coder refuses it at start when it is not that, and a change of its content needs a restart of the pods. Absent: only the agent's own references." },
+        }), &["createRepoOwners", "workers", "prDraft", "opencodeModel", "maxAccessTier", "runPodSizeClass", "references"]),
+        "ReferencesConfigMap": object(json!({
+            "from": { "const": "configMap" },
+            "name": { "type": "string", "minLength": 1, "description": "A ConfigMap of the agent's namespace." },
+            "key": { "type": "string", "minLength": 1, "maxLength": 253, "pattern": "^[A-Za-z0-9._-]+$",
+                     "description": "The key in it, which is the file's name in the pod: not `.`, `..` or a name that starts with `..`." },
+        }), &[]),
+        "ReferencesSecret": object(json!({
+            "from": { "const": "secret" },
+            "secret": schema("SecretPick"),
+        }), &[]),
         "FolderSettings": object(json!({
             "kind": { "const": "folder" },
             "files": { "type": "object", "additionalProperties": { "type": "string" },

@@ -75,6 +75,13 @@ Part of the schema of [AgentConfig](../AgentConfig.md).
 | <code>spec.harness.adam.coder.maxCheckCycles</code> | integer | no | — | format <code>int32</code>; minimum <code>0</code> | `MAX_CHECK_CYCLES`. |
 | <code>spec.harness.adam.coder.opencodeModel</code> | string | no | — | — | `OPENCODE_MODEL`. |
 | <code>spec.harness.adam.coder.prDraft</code> | boolean | no | — | — | `PR_DRAFT`. |
+| <code>spec.harness.adam.coder.references</code> | object | no | — | rule: exactly one of references.configMapKeyRef and references.secretKeyRef | Repositories the coder may **read** beside the one a run works on, and never write (adam-rs `references:` of the agent's files, and `ADAM_REFERENCES_FILE`): a key of a ConfigMap or a Secret of the same namespace that holds `{"references": [{"name", "url", "br… |
+| <code>spec.harness.adam.coder.references.configMapKeyRef</code> | object | no | — | — | A key of a ConfigMap of the same namespace. |
+| <code>spec.harness.adam.coder.references.configMapKeyRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the ConfigMap. |
+| <code>spec.harness.adam.coder.references.configMapKeyRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the ConfigMap. |
+| <code>spec.harness.adam.coder.references.secretKeyRef</code> | object | no | — | — | A key of a Secret of the same namespace. The Secret is mounted into the coder's container as a file, never read by the operator. |
+| <code>spec.harness.adam.coder.references.secretKeyRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the Secret. |
+| <code>spec.harness.adam.coder.references.secretKeyRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the Secret. |
 | <code>spec.harness.adam.coder.runPods</code> | object | no | — | — | Run pods (D15, adam-rs ADR 0019 and 0041): the commands of a run, `run_command`, `run_checks` and OpenCode, run in a pod of their own, which sees only its own run and none of the coder's secrets, and not in the coder's container, where they could read the Git… |
 | <code>spec.harness.adam.coder.runPods.sizeClass</code> | string | no | <code>"standard"</code> | minLength <code>1</code> | A class of the operator chart's `runPodClasses`, by name (`standard`: 250m CPU and 512Mi of memory requested, 2Gi of memory at most). It is the resources of the run container. A name the operator does not have is `ConfigInvalid`, saying which it has. |
 | <code>spec.harness.adam.coder.workers</code> | integer | no | — | format <code>int32</code>; minimum <code>1</code> | Runs advanced at once, per process (`WORKERS`). |

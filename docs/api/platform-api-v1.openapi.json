@@ -1322,6 +1322,17 @@
               "null"
             ]
           },
+          "references": {
+            "description": "Where the file of references is: repositories the coder may read beside the one a run works on and never write (`ADAM_REFERENCES_FILE`), discriminated by `from`. The file is `{\"references\": [{\"name\", \"url\", \"branch\"?, \"description\"}]}`; the coder refuses it at start when it is not that, and a change of its content needs a restart of the pods. Absent: only the agent's own references.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReferencesConfigMap"
+              },
+              {
+                "$ref": "#/components/schemas/ReferencesSecret"
+              }
+            ]
+          },
           "runPodSizeClass": {
             "description": "One of Info.runPodSizeClasses.",
             "type": "string"
@@ -2312,6 +2323,48 @@
           "title",
           "status",
           "detail"
+        ],
+        "type": "object"
+      },
+      "ReferencesConfigMap": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "const": "configMap"
+          },
+          "key": {
+            "description": "The key in it, which is the file's name in the pod: not `.`, `..` or a name that starts with `..`.",
+            "maxLength": 253,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9._-]+$",
+            "type": "string"
+          },
+          "name": {
+            "description": "A ConfigMap of the agent's namespace.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "key",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ReferencesSecret": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "const": "secret"
+          },
+          "secret": {
+            "$ref": "#/components/schemas/SecretPick"
+          }
+        },
+        "required": [
+          "from",
+          "secret"
         ],
         "type": "object"
       },

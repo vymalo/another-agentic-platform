@@ -101,6 +101,11 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "has(self.app) != has(self.token)",
         "exactly one of github.app and github.token",
     ),
+    // exactly one of references.configMapKeyRef and references.secretKeyRef (#76)
+    (
+        "has(self.configMapKeyRef) != has(self.secretKeyRef)",
+        "exactly one of references.configMapKeyRef and references.secretKeyRef",
+    ),
     // exactly one of app.installationId and app.owners
     (
         "has(self.installationId) != has(self.owners)",

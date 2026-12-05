@@ -430,6 +430,53 @@ spec:
                             description: '`PR_DRAFT`.'
                             nullable: true
                             type: boolean
+                          references:
+                            description: |-
+                              Repositories the coder may **read** beside the one a run works on, and never write (adam-rs `references:` of the agent's
+                              files, and `ADAM_REFERENCES_FILE`): a key of a ConfigMap or a Secret of the same namespace that holds
+                              `{"references": [{"name", "url", "branch"?, "description"}]}`. The operator mounts the key read-only in the pods that run
+                              workers and sets `ADAM_REFERENCES_FILE` to it; adam adds the references to the agent's own, and refuses at start
+                              (exit 78) a name both declare, an address its workspace policy refuses and a file that is not references. A Secret is for a
+                              file whose addresses carry a credential. Absent: only the agent's own references. The operator reads neither object, so
+                              an edit of it is not a rollout: restart the pods.
+                            nullable: true
+                            properties:
+                              configMapKeyRef:
+                                description: A key of a ConfigMap of the same namespace.
+                                nullable: true
+                                properties:
+                                  key:
+                                    description: Key inside the ConfigMap.
+                                    minLength: 1
+                                    type: string
+                                  name:
+                                    description: Name of the ConfigMap.
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - key
+                                - name
+                                type: object
+                              secretKeyRef:
+                                description: A key of a Secret of the same namespace. The Secret is mounted into the coder's container as a file, never read by the operator.
+                                nullable: true
+                                properties:
+                                  key:
+                                    description: Key inside the Secret.
+                                    minLength: 1
+                                    type: string
+                                  name:
+                                    description: Name of the Secret.
+                                    minLength: 1
+                                    type: string
+                                required:
+                                - key
+                                - name
+                                type: object
+                            type: object
+                            x-kubernetes-validations:
+                            - message: exactly one of references.configMapKeyRef and references.secretKeyRef
+                              rule: has(self.configMapKeyRef) != has(self.secretKeyRef)
                           runPods:
                             description: |-
                               Run pods (D15, adam-rs ADR 0019 and 0041): the commands of a run, `run_command`, `run_checks` and

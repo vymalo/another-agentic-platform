@@ -1374,6 +1374,7 @@ const MAY_BE_ABSENT: &[&str] = &[
     "CoderSettings/opencodeModel",
     "CoderSettings/maxAccessTier",
     "CoderSettings/runPodSizeClass",
+    "CoderSettings/references",
     "ModelEndpointForm/apiKey",
     "ModelEndpointForm/models",
     "ModelEndpointForm/reasoning",

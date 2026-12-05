@@ -55,6 +55,10 @@ pub mod env {
     pub const MCP_ALLOW_INSECURE: &str = "MCP_ALLOW_INSECURE";
     /// The file of extra MCP servers.
     pub const ADAM_EXTRA_MCP_FILE: &str = "ADAM_EXTRA_MCP_FILE";
+    /// The file of references the coder reads and never writes (adam-rs `crates/adam-coder`, *verified 2026-12-05*: `ADAM_REFERENCES_FILE`
+    /// is read by `bin/adam-coder` at `b5d1c7e`, the revision of the parity goldens, and on `main`; the coder chart renders it only from
+    /// `main` on, as `config.references`, so no golden holds it).
+    pub const ADAM_REFERENCES_FILE: &str = "ADAM_REFERENCES_FILE";
     /// The agent folder (`adam-agent`).
     pub const ADAM_AGENT_DIR: &str = "ADAM_AGENT_DIR";
     /// Where the GitHub MCP sidecar is.
@@ -129,6 +133,7 @@ pub mod env {
         MCP_ALLOW_STDIO,
         MCP_ALLOW_INSECURE,
         ADAM_EXTRA_MCP_FILE,
+        ADAM_REFERENCES_FILE,
         ADAM_AGENT_DIR,
         GITHUB_MCP_URL,
         ALLOWED_REPO_HOSTS,
@@ -194,6 +199,13 @@ pub const ADAM_CONFIG_FILE_NAME: &str = "adam.yaml";
 /// The volume of the file.
 pub const ADAM_CONFIG_VOLUME: &str = "adam-config";
 
+/// Where the coder's references file is mounted: one key of a ConfigMap or a Secret as one file, named by the key.
+/// `ADAM_REFERENCES_FILE` is this directory and the key.
+pub const REFERENCES_DIR: &str = "/etc/adam/references";
+
+/// The volume of the references file.
+pub const REFERENCES_VOLUME: &str = "references";
+
 /// Where the GitHub App key is mounted, as one file.
 pub const GITHUB_APP_DIR: &str = "/var/run/secrets/github-app";
 
@@ -219,10 +231,17 @@ pub const RESERVED_VOLUMES: &[&str] = &[
     EXTRA_MCP_VOLUME,
     GITHUB_APP_VOLUME,
     ADAM_CONFIG_VOLUME,
+    REFERENCES_VOLUME,
 ];
 
 /// Mount paths the operator uses itself.
-pub const RESERVED_MOUNTS: &[&str] = &[AGENT_DIR, EXTRA_MCP_DIR, GITHUB_APP_DIR, ADAM_CONFIG_FILE];
+pub const RESERVED_MOUNTS: &[&str] = &[
+    AGENT_DIR,
+    EXTRA_MCP_DIR,
+    REFERENCES_DIR,
+    GITHUB_APP_DIR,
+    ADAM_CONFIG_FILE,
+];
 
 /// The permission bits of mounted ConfigMap files: readable by the runtime user whatever `fsGroup`.
 pub const FILES_MODE: u32 = 0o444;
