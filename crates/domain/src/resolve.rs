@@ -1221,6 +1221,18 @@ impl<'a> Cx<'a> {
             if s.optional {
                 server.insert("optional".to_owned(), json!(true));
             }
+            // `files: true` and `when` are adam extensions of `mcp.json` (adam-rs `McpServer`, *verified 2026-12-05*
+            // on `origin/main`, and `crates/adam-agent-fs/src/schema/mcp.rs` is the same at `b5d1c7e`, the
+            // revision of the parity goldens). Written only when set, so the file, and the digest, of a server
+            // that uses neither is what it was. The keywords keep the order they were written in: it is adam's list.
+            if s.files {
+                server.insert("files".to_owned(), json!(true));
+            }
+            if let Some(when) = &s.when {
+                let words: Vec<String> =
+                    when.keywords.iter().map(|k| k.trim().to_owned()).collect();
+                server.insert("when".to_owned(), json!({ "keywords": words }));
+            }
             servers.insert(id.clone(), serde_json::Value::Object(server));
         }
         Ok(json!({ "mcpServers": servers }))

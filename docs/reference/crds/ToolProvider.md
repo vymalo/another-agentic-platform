@@ -13,6 +13,7 @@ The object is `agents.vymalo.com/v1alpha1`, namespaced, kind `ToolProvider`, plu
 | Field | Type | Required | Default | Bounds | Description |
 |---|---|---|---|---|---|
 | <code>spec.mcp</code> | object | yes | — | — | The remote MCP server. The only kind of provider in v0 (§32 lists more). |
+| <code>spec.mcp.files</code> | boolean | no | <code>false</code> | — | Share the files its tools return with the person (`files: true` of adam-rs `mcp.json`) instead of describing them to the model. Shared when this or the agent's own `files` says so. |
 | <code>spec.mcp.headers</code> | map of object | no | <code>{}</code> | maxProperties <code>32</code> | Request headers, by header name, at most 32. Each value is a Secret key. |
 | <code>spec.mcp.headers{}</code> | object | no | — | — | A header whose value is a Secret key. |
 | <code>spec.mcp.headers{}.prefix</code> | string | no | — | — | Plain text put in front of the secret, e.g. `Bearer `. |
@@ -22,6 +23,8 @@ The object is `agents.vymalo.com/v1alpha1`, namespaced, kind `ToolProvider`, plu
 | <code>spec.mcp.optional</code> | boolean | no | <code>false</code> | — | The agent starts without it when it is unreachable. |
 | <code>spec.mcp.tools</code> | array of string | no | <code>[]</code> | maxItems <code>32</code> | The tools of the server the agent may call, at most 32. Empty: every tool of the server. The operator writes it as the server's `tools` in the MCP file, which adam-rs reads as an allow-list; an entry adam cannot name for the model (letters, digits, `-` and `_… |
 | <code>spec.mcp.url</code> | string | yes | — | minLength <code>1</code>; maxLength <code>2048</code> | Its `http` or `https` URL, 1 to 2048 characters. The operator checks it as an inline server's: no user name, password or `${…}` in it, which would put a secret in a log. |
+| <code>spec.mcp.when</code> | object | no | — | — | Load the server on demand (`when` of adam-rs `mcp.json`, ADR 0066): its tools are offered only to a run whose task mentions a keyword, and the model loads them otherwise. The server's name in the agent's `mcpServers` becomes the group's name (lowercase letter… |
+| <code>spec.mcp.when.keywords</code> | array of string | yes | — | minItems <code>1</code>; maxItems <code>16</code> | The words, any one of which in the run's task (ignoring case) loads the server's tools: 1 to 16, each 1 to 64 characters with no control character (checked by the reconciler). |
 | <code>spec.title</code> | string | yes | — | minLength <code>1</code>; maxLength <code>128</code> | What the dashboard shows. 1 to 128 characters. |
 
 ::: in-depth The status the operator writes

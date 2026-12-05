@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use aap_api::{
-    BaseUrl, McpHeader, ModelEndpoint, ModelEndpointSpec, ProviderMcp, ToolProvider,
+    BaseUrl, McpHeader, McpWhen, ModelEndpoint, ModelEndpointSpec, ProviderMcp, ToolProvider,
     ToolProviderSpec,
 };
 use aap_ports::{Kind, SharedDraft, Stored};
@@ -227,6 +227,24 @@ pub struct ToolServerForm {
     /// The agent starts without it when it is unreachable. The screen offers it on.
     #[serde(default)]
     pub optional: bool,
+    /// Load the server on demand (`mcp.when`, adam-rs ADR 0066): its tools are offered only to a run whose task
+    /// mentions one of the keywords, and the model loads them otherwise. The server's name is its group's name,
+    /// so it is then lower-case letters and digits with single `_`, at most 40 characters. Absent: loaded for every
+    /// run, and absent on the wire when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<WhenForm>,
+    /// Share the files its tools return (images, audio, blobs) with the person as files of the run, instead of
+    /// describing them to the model (`mcp.files`).
+    #[serde(default)]
+    pub files: bool,
+}
+
+/// When a tool server's tools are loaded: the words of a task that load them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WhenForm {
+    /// The words, any one of which in the task (ignoring case) loads the tools: 1 to 16, each 1 to 64 characters.
+    pub keywords: Vec<String>,
 }
 
 impl fmt::Debug for ToolServerForm {
@@ -238,6 +256,8 @@ impl fmt::Debug for ToolServerForm {
             .field("headers", &self.headers)
             .field("tools", &self.tools)
             .field("optional", &self.optional)
+            .field("when", &self.when)
+            .field("files", &self.files)
             .finish()
     }
 }
@@ -271,6 +291,10 @@ impl ToolServerForm {
                     .collect(),
                 tools: self.tools.clone(),
                 optional: self.optional,
+                when: self.when.as_ref().map(|w| McpWhen {
+                    keywords: w.keywords.clone(),
+                }),
+                files: self.files,
             },
         }
     }
@@ -327,6 +351,10 @@ impl ToolServerForm {
                 .collect(),
             tools: spec.mcp.tools.clone(),
             optional: spec.mcp.optional,
+            when: spec.mcp.when.as_ref().map(|w| WhenForm {
+                keywords: w.keywords.clone(),
+            }),
+            files: spec.mcp.files,
         };
         differences(
             Kind::ToolProvider,

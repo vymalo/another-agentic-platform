@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use kube::{CustomResource, KubeSchema};
 use serde::{Deserialize, Serialize};
 
-use crate::config::McpHeader;
+use crate::config::{McpHeader, McpWhen};
 use crate::status::SharedStatus;
 
 /// Where some tools come from: one remote MCP server. An `AgentConfig` names it with
@@ -68,4 +68,16 @@ pub struct ProviderMcp {
     /// The agent starts without it when it is unreachable.
     #[serde(default)]
     pub optional: bool,
+
+    /// Load the server on demand (`when` of adam-rs `mcp.json`, ADR 0066): its tools are offered only to a
+    /// run whose task mentions a keyword, and the model loads them otherwise. The server's name in the
+    /// agent's `mcpServers` becomes the group's name (lowercase letters, digits and single `_`, at most 40
+    /// characters). An agent's own `when` beside the `providerRef` wins. Absent: loaded for every run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<McpWhen>,
+
+    /// Share the files its tools return with the person (`files: true` of adam-rs `mcp.json`) instead of
+    /// describing them to the model. Shared when this or the agent's own `files` says so.
+    #[serde(default)]
+    pub files: bool,
 }

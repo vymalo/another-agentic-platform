@@ -88,6 +88,8 @@ replicas); a `split` one has the workers (`<svc>`, role `Worker`) and the front 
   the sha256 of its content) mounted read-only at `/etc/adam/agent`; a `configMapRef` is mounted as it is
   (`ExternalFiles`). The extra MCP servers are the file set `<svc>-mcp` (`mcp.json`, `${VAR}` references
   only) mounted at `/etc/adam/extra-mcp`, with `ADAM_EXTRA_MCP_FILE`.
+* **Keys of an MCP entry.** An entry may carry `optional`, `files: true` and `when: {keywords}`. With `files` adam shares the files its tools return. With `when` adam loads the tools on demand. The server's name is then a group name: lower-case letters and digits, single `_`, at most 40 characters. The operator writes a key only when set, so the file and the digest of a server that uses none do not move.
+  The keys are adam-rs `mcp.json`'s (*verified 2026-12-05* in `crates/adam-agent-fs/src/schema/mcp.rs`, equal at `b5d1c7e`). The coder chart renders neither, so no parity golden holds them: `tests/references.rs` and `tests/validate.rs` do.
 * **The sidecar** `github-mcp`: `tini -- github-mcp-server http --read-only --toolsets
   context,repos,issues,pull_requests --listen-host 127.0.0.1 --port <port>`, an `exec` startup probe on
   loopback, its own small resources, `GITHUB_HOST` only when `host` is set; on workers only.

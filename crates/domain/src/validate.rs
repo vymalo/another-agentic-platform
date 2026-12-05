@@ -13,9 +13,9 @@ use crate::contract::{self, env};
 use crate::externals::Externals;
 use crate::refs::{Materialized, Origins, materialize};
 use crate::syntax::{
-    is_adam_server_name, is_adam_tool_name, is_dns_label, is_dns_subdomain, is_env_name,
-    is_http_token, is_mount_path, is_plain_http_remote, is_relative_file_path, is_size,
-    parse_http_url, paths_overlap, shown_url,
+    MAX_WHEN_KEYWORDS, is_adam_group_name, is_adam_server_name, is_adam_tool_name, is_dns_label,
+    is_dns_subdomain, is_env_name, is_http_token, is_mount_path, is_plain_http_remote,
+    is_relative_file_path, is_size, parse_http_url, paths_overlap, shown_url, when_keyword_issue,
 };
 use crate::{convert, plan};
 
@@ -399,6 +399,9 @@ pub fn validate_provider(provider: &aap_api::ToolProvider) -> Result<(), Vec<Con
             }
         }
     }
+    if let Some(when) = &mcp.when {
+        check_when(&mut v, &format!("{at}.mcp.when"), when);
+    }
     for (i, tool) in mcp.tools.iter().enumerate() {
         if !is_adam_tool_name(name, tool) {
             v.add(
@@ -408,6 +411,31 @@ pub fn validate_provider(provider: &aap_api::ToolProvider) -> Result<(), Vec<Con
         }
     }
     if v.0.is_empty() { Ok(()) } else { Err(v.0) }
+}
+
+/// The keywords of a `when`, by the rule of adam-rs `when_of`: 1 to 16, each a word adam can match (trimmed, not empty, at
+/// most 64 characters, no control or format character). A keyword is never quoted: it may be anything a person typed.
+fn check_when(v: &mut Issues, at: &str, when: &aap_api::McpWhen) {
+    if when.keywords.is_empty() {
+        v.add(
+            format!("{at}.keywords"),
+            "no keyword, so the server would never load: leave `when` out to load it for every run",
+        );
+    }
+    if when.keywords.len() > MAX_WHEN_KEYWORDS {
+        v.add(
+            format!("{at}.keywords"),
+            format!(
+                "{} keywords: at most {MAX_WHEN_KEYWORDS}",
+                when.keywords.len()
+            ),
+        );
+    }
+    for (i, word) in when.keywords.iter().enumerate() {
+        if let Some(issue) = when_keyword_issue(word) {
+            v.add(format!("{at}.keywords[{i}]"), issue);
+        }
+    }
 }
 
 /// The issue for `name`, written in `field`, when it cannot be the name of an object: not a DNS-1123
@@ -1293,6 +1321,21 @@ fn check_tools(v: &mut Issues, cfg: &AgentConfig, origins: &Origins) {
                 &at,
                 "the server's name is letters, digits, `-` and `_`, at most 64 characters, with no `__` and not ending in `_`: the model sees its tools as <name>__<tool>, and adam-rs refuses the file of a server named otherwise (the pod would restart for ever)",
             );
+        }
+        // `when` (adam-rs ADR 0066): the server's name becomes its group's name, and adam refuses a `when` server whose
+        // name is not one (it never renames, because a rename would change the names of its tools).
+        if let Some(when) = &server.when {
+            let when_at = match origin {
+                Some(o) if o.when_is_providers => format!("{content}.when"),
+                _ => format!("{at}.when"),
+            };
+            check_when(v, &when_at, when);
+            if !is_adam_group_name(id) {
+                v.add(
+                    &when_at,
+                    format!("the server's name becomes its group's name, so a server with a `when` is named with lower-case letters and digits, single `_` between them, and at most 40 characters; {id:?} is not: rename the server in spec.tools.mcpServers (its tools are then named <name>__<tool>)"),
+                );
+            }
         }
         match (&server.provider_ref, &server.url) {
             // A reference `materialize` could not read: it said so. Here it only has to name something.

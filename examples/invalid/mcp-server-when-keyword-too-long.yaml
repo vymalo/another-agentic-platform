@@ -1,0 +1,34 @@
+# Refused: a keyword of an MCP server's when has 65 characters; at most 64 (a bound of the schema, not a CEL rule).
+# expect: Too long: may not be more than 64 bytes
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentConfig
+metadata:
+  name: invalid-mcp-server-when-keyword-too-long
+  namespace: another-agentic-system
+spec:
+  harness:
+    type: adam-rs
+    adam:
+      binary: adam-agent
+      agent:
+        folder:
+          files:
+            instructions.md: |
+              Hello.
+  model:
+    model: m
+    baseUrl:
+      value: https://gateway.example.invalid/v1
+    apiKeySecretRef:
+      name: s
+      key: MODEL_API_KEY
+  tools:
+    mcpServers:
+      web_search:
+        url: https://search.example.invalid/mcp
+        when:
+          keywords:
+            - kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+  environment:
+    image:
+      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-0391809

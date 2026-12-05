@@ -37,6 +37,9 @@ pub(crate) struct ProviderOrigin {
     pub provider: String,
     /// Its `mcp.tools`, as written. Empty: every tool.
     pub tools: Vec<String>,
+    /// The server's `when` is the provider's own (the agent's entry set none): an issue about its keywords is the
+    /// provider's to fix.
+    pub when_is_providers: bool,
 }
 
 /// A config with its references read, and what could not be.
@@ -151,12 +154,18 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
                     // "false", and a rule that lets the agent's entry override the provider's would
                     // make the provider's `optional: true` unreachable from a plain `providerRef`.
                     s.optional = server.optional || mcp.optional;
+                    // `files` is read as `optional` is (a bool the agent cannot unset beside a provider that
+                    // sets it). `when` is an `Option`: the agent's own wins when it is set, else the provider's,
+                    // because the words that load a server belong to what the agent does.
+                    s.files = server.files || mcp.files;
+                    s.when = server.when.clone().or_else(|| mcp.when.clone());
                 }
                 origins.servers.insert(
                     id.clone(),
                     ProviderOrigin {
                         provider: r.name.clone(),
                         tools: mcp.tools.clone(),
+                        when_is_providers: server.when.is_none() && mcp.when.is_some(),
                     },
                 );
             }

@@ -1,0 +1,14 @@
+# Refused: a keyword of a ToolProvider's mcp.when has 65 characters; at most 64 (a bound of the schema, not a CEL rule).
+# expect: Too long: may not be more than 64 bytes
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolProvider
+metadata:
+  name: invalid-provider-when-keyword-too-long
+  namespace: another-agentic-system
+spec:
+  title: Web search
+  mcp:
+    url: http://another-agentic-websearch.another-agentic-system.svc:8080/mcp
+    when:
+      keywords:
+        - kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk

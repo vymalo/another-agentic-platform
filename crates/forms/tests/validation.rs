@@ -1721,3 +1721,56 @@ folder:
         "a folder agent gets no coder part"
     );
 }
+
+#[test]
+fn a_tool_server_that_loads_on_demand_names_the_field_of_each_mistake() {
+    use aap_forms::WhenForm;
+    let with = |name: &str, keywords: Vec<&str>| {
+        let mut form = tool_form(name);
+        form.when = Some(WhenForm {
+            keywords: keywords.into_iter().map(str::to_owned).collect(),
+        });
+        form.files = true;
+        form
+    };
+    // `websearch` is a group name; it is accepted with its keywords and `files`.
+    assert!(
+        validate_tool_server(&with("websearch", vec!["web", "search"]), NS, &offered()).is_ok()
+    );
+    // The name becomes the group's name: a hyphen is refused, on the field `when`, and the message says what to do.
+    let errors =
+        validate_tool_server(&with("web-search", vec!["web"]), NS, &offered()).unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.field == "when" && e.message.contains("rename the server")),
+        "{errors:?}"
+    );
+    // The keywords: none, an empty one, one too long, too many.
+    for (keywords, field) in [
+        (vec![], "when.keywords"),
+        (vec!["ok", " "], "when.keywords[1]"),
+        (vec!["ok", &"k".repeat(65)], "when.keywords[1]"),
+    ] {
+        let got = field_names(validate_tool_server(
+            &with("websearch", keywords),
+            NS,
+            &offered(),
+        ));
+        assert!(got.iter().any(|f| f == field), "{field}: {got:?}");
+    }
+    let many: Vec<String> = (0..17).map(|i| format!("w{i}")).collect();
+    let got = field_names(validate_tool_server(
+        &with("websearch", many.iter().map(String::as_str).collect()),
+        NS,
+        &offered(),
+    ));
+    assert!(got.iter().any(|f| f == "when.keywords"), "{got:?}");
+    // A keyword is never echoed in a message.
+    let errors = validate_tool_server(&with("websearch", vec!["a\u{200b}s3cr3t"]), NS, &offered())
+        .unwrap_err();
+    assert!(
+        errors.iter().all(|e| !e.message.contains("s3cr3t")),
+        "{errors:?}"
+    );
+}

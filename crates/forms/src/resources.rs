@@ -223,6 +223,8 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                             url: None,
                             headers: BTreeMap::new(),
                             optional: false,
+                            when: None,
+                            files: false,
                         },
                     )
                 })

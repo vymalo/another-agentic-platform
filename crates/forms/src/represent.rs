@@ -118,7 +118,7 @@ fn hint(kind: Kind, path: &str) -> Option<&'static str> {
         (
             Kind::AgentConfig,
             "spec.tools.mcpServers",
-            "a form names ToolProviders (AD-029); an inline server, or a server's own `optional`, is not one",
+            "a form names ToolProviders (AD-029); an inline server, or a server's own `optional`, `when` or `files`, is not one",
         ),
         (
             Kind::AgentConfig,

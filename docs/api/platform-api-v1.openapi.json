@@ -2531,6 +2531,10 @@
       "ToolServerForm": {
         "additionalProperties": false,
         "properties": {
+          "files": {
+            "description": "Share the images, audio clips and blobs its tools return with the person as files of the run, instead of describing them to the model.",
+            "type": "boolean"
+          },
           "headers": {
             "additionalProperties": {
               "$ref": "#/components/schemas/HeaderForm"
@@ -2564,6 +2568,17 @@
           },
           "url": {
             "type": "string"
+          },
+          "when": {
+            "description": "Load the server on demand (adam-rs ADR 0066): its tools are offered only to a run whose task mentions a keyword, and the model loads them otherwise. The name is then the tools' group name: lower-case letters and digits with single `_`, at most 40 characters (422 on `name` otherwise). null: loaded for every run.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WhenForm"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2611,6 +2626,26 @@
           "object",
           "path",
           "reason"
+        ],
+        "type": "object"
+      },
+      "WhenForm": {
+        "additionalProperties": false,
+        "properties": {
+          "keywords": {
+            "description": "Any one of these words in the task (ignoring case) loads the server's tools. Each is trimmed and holds no control character.",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "keywords"
         ],
         "type": "object"
       }

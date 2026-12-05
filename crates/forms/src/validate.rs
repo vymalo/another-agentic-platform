@@ -636,8 +636,13 @@ fn tool_field(path: &str) -> String {
     if let Some(rest) = under(path, "spec.mcp.tools") {
         return format!("tools{}", index(rest));
     }
+    if let Some(rest) = under(path, "spec.mcp.when.keywords") {
+        return format!("when.keywords{}", index(rest));
+    }
     for (prefix, field) in [
         ("spec.mcp.optional", "optional"),
+        ("spec.mcp.when", "when"),
+        ("spec.mcp.files", "files"),
         ("spec.mcp.headers", "headers"),
         ("spec.title", "title"),
     ] {
