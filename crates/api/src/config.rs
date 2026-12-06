@@ -935,6 +935,33 @@ pub struct Environment {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(range(min = 0))]
     pub termination_grace_period_seconds: Option<i64>,
+
+    /// Projected service-account tokens for an audience of the deployment's PKI (AD-063): the identity the agent presents to the
+    /// issuer that gives it a leaf (adam-rs ADR 0109, `LEAF_SOURCE=issuer`). Each is one file, `token`, in the directory it is mounted at,
+    /// in the agent container alone. The pod runs as a ServiceAccount named like the AgentConfig, which **you create** (the operator makes
+    /// one only for run pods): the issuer maps that account to the agent's identity. None: the pod holds no token.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audience_tokens: Vec<AudienceToken>,
+}
+
+/// A projected service-account token (§8): the credential of the agent's own account, for one audience that is not the API server's.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AudienceToken {
+    /// The volume's name: a DNS label, unique among the volumes and tokens of the config.
+    #[schemars(length(min = 1))]
+    pub name: String,
+
+    /// The audience the token is projected for: the issuer's, never the API server's.
+    #[schemars(length(min = 1))]
+    pub audience: String,
+
+    /// Its lifetime in seconds, 600 to 86400. The kubelet renews it while the pod runs.
+    pub expiration_seconds: u32,
+
+    /// The directory the token's file `token` is mounted in. An absolute path.
+    #[schemars(length(min = 1))]
+    pub mount_path: String,
 }
 
 /// The package cache of the agent's pods: npm's, pnpm's and cargo's caches, which the image keeps under

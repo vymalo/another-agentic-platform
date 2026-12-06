@@ -287,6 +287,7 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
             resources: deployment.resources.clone(),
             volumes: deployment.volumes.clone(),
             termination_grace_period_seconds: None,
+            audience_tokens: Vec::new(),
         },
         security: deployment.security.clone(),
         extra_env: BTreeMap::new(),

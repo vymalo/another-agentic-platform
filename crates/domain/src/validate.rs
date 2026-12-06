@@ -1966,4 +1966,57 @@ fn check_environment(v: &mut Issues, cfg: &AgentConfig) {
             );
         }
     }
+    for tok in &e.audience_tokens {
+        let at = format!("{me} spec.environment.audienceTokens[{}]", tok.name);
+        if !is_dns_label(&tok.name) {
+            v.add(&at, "a token's name is a DNS label");
+        } else if contract::RESERVED_VOLUMES.contains(&tok.name.as_str()) {
+            v.add(&at, "the operator uses this volume name itself");
+        }
+        if !names.insert(tok.name.as_str()) {
+            v.add(&at, "two volumes or tokens have this name");
+        }
+        if tok.audience.is_empty()
+            || tok.audience.trim() != tok.audience
+            || tok.audience.len() > 256
+        {
+            v.add(
+                format!("{at}.audience"),
+                "an audience with no white space at its ends, at most 256 bytes",
+            );
+        }
+        if !(aap_ports::AUDIENCE_TOKEN_MIN_SECS..=aap_ports::AUDIENCE_TOKEN_MAX_SECS)
+            .contains(&tok.expiration_seconds)
+        {
+            v.add(
+                format!("{at}.expirationSeconds"),
+                format!("600 to 86400, got {}", tok.expiration_seconds),
+            );
+        }
+        if !is_mount_path(&tok.mount_path) {
+            v.add(
+                format!("{at}.mountPath"),
+                "an absolute path with no empty, `.` or `..` segment",
+            );
+        } else {
+            let cache_dir = cache_on.then_some(contract::CACHE_DIR);
+            for reserved in contract::RESERVED_MOUNTS.iter().copied().chain(cache_dir) {
+                if paths_overlap(&tok.mount_path, reserved) {
+                    v.add(
+                        format!("{at}.mountPath"),
+                        format!("overlaps {reserved}, which the operator mounts itself"),
+                    );
+                }
+            }
+            for other in &mounts {
+                if paths_overlap(&tok.mount_path, other) {
+                    v.add(
+                        format!("{at}.mountPath"),
+                        format!("overlaps the mount {other} of another volume"),
+                    );
+                }
+            }
+            mounts.push(&tok.mount_path);
+        }
+    }
 }
