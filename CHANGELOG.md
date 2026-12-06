@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.7.0](https://github.com/vymalo/another-agentic-platform/compare/v0.6.1...v0.7.0) (2026-12-06)
+
+
+### Features
+
+* **api:** secretEnv on AgentConfig, variables whose value is a Secret key ([#288](https://github.com/vymalo/another-agentic-platform/issues/288)) ([259a518](https://github.com/vymalo/another-agentic-platform/commit/259a518207d1f00a360764f268f8aa3aa304c1e9))
+* **api:** typed worker settings, device sign-in, A2A push and the signed card (parity [#72](https://github.com/vymalo/another-agentic-platform/issues/72) [#75](https://github.com/vymalo/another-agentic-platform/issues/75)) ([#285](https://github.com/vymalo/another-agentic-platform/issues/285)) ([e473a57](https://github.com/vymalo/another-agentic-platform/commit/e473a579e67082cdd5ab3c3864da75dc1b7d21cd))
+* MCP when and files, repository image prefixes, and the references file (parity [#73](https://github.com/vymalo/another-agentic-platform/issues/73) [#74](https://github.com/vymalo/another-agentic-platform/issues/74) [#76](https://github.com/vymalo/another-agentic-platform/issues/76)) ([#284](https://github.com/vymalo/another-agentic-platform/issues/284)) ([d41f245](https://github.com/vymalo/another-agentic-platform/commit/d41f245d91c39dbbf64cc339c0ae7e05aa4869e5))
+
+
+### Bug Fixes
+
+* **tests:** the repository-image render checks read the policy and settings as rendered ([#287](https://github.com/vymalo/another-agentic-platform/issues/287)) ([aa7db8c](https://github.com/vymalo/another-agentic-platform/commit/aa7db8c1fe28debfd39880d03de09ed446ef366b))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-adbe088 ([9d82af2](https://github.com/vymalo/another-agentic-platform/commit/9d82af22ed91e5504eac93d0bf28b6dd6e627089))
+
 ## [0.6.1](https://github.com/vymalo/another-agentic-platform/compare/v0.6.0...v0.6.1) (2026-12-03)
 
 
