@@ -1560,7 +1560,7 @@ check "no repository image prefix named: not a trace of repositoryImages in the 
 render -f "$here/runpods.values.yaml" --set 'runPods.repositoryImages.allowedPrefixes={ghcr.io/acme/, registry.example:5000/team/tool:,ghcr.io/acme/}'
 repository_images_on() {
   # The settings carry the prefixes trimmed and once each, in the order written (the operator sets RUN_POD_REPOSITORY_IMAGES from them).
-  dhas ConfigMap aap-operator '^      repositoryImages:$' '^        allowedPrefixes:$' '^        - ghcr.io/acme/$' '^        - registry.example:5000/team/tool:$' \
+  dhas ConfigMap aap-operator '^      repositoryImages:$' '^        allowedPrefixes:$' '^        - ghcr.io/acme/$' "^        - '?registry\.example:5000/team/tool:'?$" \
     && [ "$(doc ConfigMap aap-operator | grep -c '^        - ghcr.io/acme/$')" -eq 1 ] \
     && doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -qF "variables.containers.all(c, c.image in params.data.images.split(" \
     && doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -qF ") || (c.name == 'run' && (c.image.startsWith('ghcr.io/acme/') || c.image.startsWith('registry.example:5000/team/tool:'))))" \
@@ -1569,18 +1569,21 @@ repository_images_on() {
 }
 check "repository image prefixes named: the settings carry them once each, and the images rule admits the run container alone under them, the other rules and their count unmoved" repository_images_on
 repository_images_rule_keeps_its_place() {
-  # The coder chart's fourth rule stays the fourth (the parity test compares the rules one by one): the rule before it is the priority class and the one
-  # after it is the claims.
-  doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep '^    - expression:' | sed -n 4p | grep -qF 'c.image.startsWith' \
-    && doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep '^    - expression:' | sed -n 5p | grep -qF 'claimName'
+  # The images rule keeps its place (the parity test compares the rules one by one): with no RuntimeClass and no node type, it is the third, after
+  # the labels and the priority class, and the claims rule follows it.
+  doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep '^    - expression:' | sed -n 2p | grep -qF 'priorityClassName' \
+    && doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep '^    - expression:' | sed -n 3p | grep -qF 'c.image.startsWith' \
+    && doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep '^    - expression:' | sed -n 4p | grep -qF 'claimName'
 }
-check "repository image prefixes named: the images rule is still the fourth rule of the policy, so the first nine are the coder chart's in the coder chart's order" repository_images_rule_keeps_its_place
+check "repository image prefixes named: the images rule keeps its place, after the priority class and before the claims" repository_images_rule_keeps_its_place
 repository_images_exact_list_stays() {
   # The exact list is still what an init container needs: the prefixes are an `||` after it, and no rule admits by prefix alone.
   doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -F 'c.image.startsWith' | grep -qF 'c.image in params.data.images.split(' \
-    && [ "$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -c 'startsWith')" -eq 2 ]
+    && [ "$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -c 'startsWith')" -eq 1 ] \
+    && [ "$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -c 'ghcr.io/acme/')" -eq 2 ]
 }
 check "repository image prefixes named: the exact list stays the first alternative, and the rule's message is the only other place that names the prefixes" repository_images_exact_list_stays
+# shellcheck disable=SC2016 # 'ghcr.io/${X}/' is a refused prefix written literally, not an expansion
 for bad in 'ghcr.io' 'ghcr.io/acme' 'ghcr.io/acme/*' 'ghcr.io/${X}/' 'ghcr.io/a b/' "ghcr.io/a'b/" '/' ':' '-a/'; do
   check "refused: the repository image prefix '$bad'" refused "is not an image prefix" --set runPods.enabled=true --set-string "runPods.repositoryImages.allowedPrefixes[0]=$bad"
 done
