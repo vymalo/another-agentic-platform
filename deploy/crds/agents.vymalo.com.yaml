@@ -40,7 +40,6 @@ spec:
                 description: The image, resources and volumes of the agent's pods.
                 properties:
                   audienceTokens:
-                    default: []
                     description: |-
                       Projected service-account tokens for an audience of the deployment's PKI (AD-063): the identity the agent presents to the
                       issuer that gives it a leaf (adam-rs ADR 0109, `LEAF_SOURCE=issuer`). Each is one file, `token`, in the directory it is mounted at,
