@@ -798,6 +798,23 @@ impl<'a> Cx<'a> {
                 });
             }
         }
+        // The projected tokens of the agent's own account, for an audience of the deployment's PKI (AD-063): one file each, in the
+        // agent container alone, in every role that runs the agent process.
+        for t in &spec.environment.audience_tokens {
+            volumes.push(VolumeSpec {
+                name: t.name.clone(),
+                source: VolumeSource::AudienceToken(aap_ports::AudienceToken {
+                    audience: t.audience.clone(),
+                    expiration_secs: t.expiration_seconds,
+                }),
+            });
+            mounts.push(Mount {
+                volume: t.name.clone(),
+                path: t.mount_path.clone(),
+                read_only: true,
+                sub_path: None,
+            });
+        }
         if let Some(f) = folder {
             volumes.push(f.clone());
             mounts.push(Mount {
@@ -1072,7 +1089,9 @@ impl<'a> Cx<'a> {
             },
             min_available: front_replicas.then_some(contract::front::MIN_AVAILABLE),
             // Only the workers make run pods; they hold the token of the account that may.
-            service_account: (runs_workers && self.run.is_some()).then(|| self.name.to_owned()),
+            service_account: ((runs_workers && self.run.is_some())
+                || !spec.environment.audience_tokens.is_empty())
+            .then(|| self.name.to_owned()),
             runtime_class_name: self.agent_runtime_class.clone(),
         })
     }
