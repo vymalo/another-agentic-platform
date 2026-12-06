@@ -235,6 +235,16 @@ fn what_a_pod_runs_rolls_the_pods() {
             Box::new(|_, c| set(c, "/spec/extraEnv/NEW", json!("1"))),
         ),
         (
+            "secretEnv",
+            Box::new(|_, c| {
+                set(
+                    c,
+                    "/spec/secretEnv",
+                    json!([{"name": "NEW", "secretRef": {"name": "s", "key": "k"}}]),
+                )
+            }),
+        ),
+        (
             "the model",
             Box::new(|_, c| set(c, "/spec/model/model", json!("other"))),
         ),

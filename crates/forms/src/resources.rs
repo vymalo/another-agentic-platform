@@ -286,6 +286,7 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
         },
         security: deployment.security.clone(),
         extra_env: BTreeMap::new(),
+        secret_env: Vec::new(),
     };
 
     let mut service = AgentService::new(&form.name, service_spec);

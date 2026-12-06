@@ -425,6 +425,60 @@ fn extra_env_is_literal_and_comes_with_the_rest() {
 }
 
 #[test]
+fn secret_env_is_a_reference_to_a_secret_key_and_never_a_value() {
+    let r = must_resolve("chat", |_, c| {
+        set(
+            c,
+            "/spec/secretEnv",
+            json!([{"name": "VERIFY_REDIS_URL", "secretRef": {"name": "chat-verify-redis", "key": "url"}}]),
+        )
+    });
+    let w = workload(&r.runtime, "chat");
+    let s = secret(w, "VERIFY_REDIS_URL");
+    assert_eq!(s.name, "chat-verify-redis");
+    assert_eq!(s.key, "url");
+}
+
+#[test]
+fn secret_env_may_not_name_what_the_operator_owns_or_repeat_a_name() {
+    for (name, found) in [
+        ("MODEL_WIRE", "configuration file"),
+        ("DATABASE_URL", "operator sets"),
+        ("A2A_PUSH_ALLOW_PRIVATE", "never sets"),
+        ("not a name", "not a variable name"),
+    ] {
+        let issue = issues("chat", |_, c| {
+            set(
+                c,
+                "/spec/secretEnv",
+                json!([{"name": name, "secretRef": {"name": "s", "key": "k"}}]),
+            )
+        });
+        assert_issue(&issue, &format!("spec.secretEnv.{name}"), found);
+    }
+    let twice = issues("chat", |_, c| {
+        set(
+            c,
+            "/spec/secretEnv",
+            json!([
+                {"name": "FOO", "secretRef": {"name": "s", "key": "k"}},
+                {"name": "FOO", "secretRef": {"name": "s", "key": "j"}}
+            ]),
+        )
+    });
+    assert_issue(&twice, "spec.secretEnv.FOO", "more than once");
+    let both = issues("chat", |_, c| {
+        set(c, "/spec/extraEnv/FOO", json!("x"));
+        set(
+            c,
+            "/spec/secretEnv",
+            json!([{"name": "FOO", "secretRef": {"name": "s", "key": "k"}}]),
+        )
+    });
+    assert_issue(&both, "spec.secretEnv.FOO", "extraEnv");
+}
+
+#[test]
 fn two_headers_of_one_secret_key_are_one_variable() {
     let r = must_resolve("coder", |_, c| {
         set(
