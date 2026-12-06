@@ -323,3 +323,43 @@ fn adams_rules_for_a_profile_are_the_endpoints() {
         assert_issue(&found, field, message);
     }
 }
+
+#[test]
+fn model_aliases_file_is_the_agents_own_variable_until_the_operator_writes_a_profile() {
+    // No wire on the endpoint (or no endpoint): the operator writes no file, so the agent's own file is its own to name.
+    let r = must_resolve("chat", |_, c| {
+        set(
+            c,
+            "/spec/extraEnv/MODEL_ALIASES_FILE",
+            json!("/etc/adam/agent/model-profiles.json"),
+        )
+    });
+    let w = &workload(&r, "chat").container;
+    let named: Vec<_> = w
+        .env
+        .iter()
+        .filter(|e| e.name == env::MODEL_ALIASES_FILE)
+        .collect();
+    assert_eq!(named.len(), 1, "{named:?}");
+    assert!(
+        matches!(&named[0].value, EnvValue::Literal(v) if v == "/etc/adam/agent/model-profiles.json"),
+        "{named:?}"
+    );
+    // With a wire the operator owns it, and a second writer is refused.
+    let ext = externals(
+        json!({ "chat-model": { "efforts": ["high", "low", "none"], "wire": "reasoning_effort" } }),
+    );
+    let found = issues_with("chat", &ext, |_, c| {
+        by_endpoint(c);
+        set(
+            c,
+            "/spec/extraEnv/MODEL_ALIASES_FILE",
+            json!("/etc/adam/agent/model-profiles.json"),
+        );
+    });
+    assert_issue(
+        &found,
+        "spec.extraEnv.MODEL_ALIASES_FILE",
+        "the operator sets this variable itself",
+    );
+}
