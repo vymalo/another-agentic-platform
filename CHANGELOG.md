@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.2](https://github.com/vymalo/another-agentic-platform/compare/v0.9.1...v0.9.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **build:** Cargo.lock holds the workspace version ([#298](https://github.com/vymalo/another-agentic-platform/issues/298)) ([d2339be](https://github.com/vymalo/another-agentic-platform/commit/d2339be57006548befa3d23eae6f996b3f6e2b0a))
+
 ## [0.9.1](https://github.com/vymalo/another-agentic-platform/compare/v0.9.0...v0.9.1) (2026-12-06)
 
 
