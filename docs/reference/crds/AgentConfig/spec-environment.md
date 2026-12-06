@@ -7,8 +7,8 @@ Part of the schema of [AgentConfig](../AgentConfig.md).
 | Field | Type | Required | Default | Bounds | Description |
 |---|---|---|---|---|---|
 | <code>spec.environment.audienceTokens</code> | array of object | no | — | — | Projected service-account tokens for an audience of the deployment's PKI (AD-063): the identity the agent presents to the issuer that gives it a leaf (adam-rs ADR 0109, `LEAF_SOURCE=issuer`). Each is one file, `token`, in the directory it is mounted at, in th… |
-| <code>spec.environment.audienceTokens[].audience</code> | string | yes | — | minLength <code>1</code> | The audience the token is projected for: the issuer's, never the API server's. |
-| <code>spec.environment.audienceTokens[].expirationSeconds</code> | integer | yes | — | format <code>uint32</code>; minimum <code>0</code> | Its lifetime in seconds, 600 to 86400. The kubelet renews it while the pod runs. |
+| <code>spec.environment.audienceTokens[].audience</code> | string | yes | — | minLength <code>1</code>; maxLength <code>256</code>; matches <code>^[^ \\t\\n\\x0b\\f\\r]([\\s\\S]*[^ \\t\\n\\x0b\\f\\r])?$</code> | The audience the token is projected for: the issuer's, never the API server's. At most 256 bytes, with no white space at either end. |
+| <code>spec.environment.audienceTokens[].expirationSeconds</code> | integer | yes | — | format <code>uint32</code>; minimum <code>600</code>; maximum <code>86400</code> | Its lifetime in seconds, 600 to 86400. The kubelet renews it while the pod runs. |
 | <code>spec.environment.audienceTokens[].mountPath</code> | string | yes | — | minLength <code>1</code> | The directory the token's file `token` is mounted in. An absolute path. |
 | <code>spec.environment.audienceTokens[].name</code> | string | yes | — | minLength <code>1</code> | The volume's name: a DNS label, unique among the volumes and tokens of the config. |
 | <code>spec.environment.cache</code> | object | no | — | — | The shared package cache: a claim you manage, mounted at `/cache` in every pod that runs toolchains (adam-rs ADR 0040). Unset: `/cache` is a directory of the container. |

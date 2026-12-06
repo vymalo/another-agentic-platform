@@ -1,0 +1,25 @@
+# Refused: an audience token lives 86401 seconds; the schema's bound is 600 to 86400 (the platform's validator refuses it too).
+# expect: Invalid value: 86401: spec.environment.audienceTokens[0].expirationSeconds in body should be less than or equal to 86400
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentConfig
+metadata:
+  name: invalid-token-projected-seconds-too-high
+  namespace: another-agentic-system
+spec:
+  harness:
+    type: adam-rs
+    adam:
+      binary: adam-agent
+      agent:
+        folder:
+          files:
+            instructions.md: |
+              Hello.
+  environment:
+    image:
+      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-0391809
+    audienceTokens:
+      - name: issuer
+        audience: another-idp
+        expirationSeconds: 86401
+        mountPath: /var/run/secrets/another/issuer
