@@ -121,16 +121,12 @@ Other worker settings have typed fields too (#72). The bounds are adam's: a valu
 
 | Field | Variable | Bounds |
 |---|---|---|
-| `harness.adam.maxAccessTier` | `MAX_ACCESS_TIER` | `plan`, `edits`, `auto` or `bypass`; **an agent folder only** (CEL: the coder has `coder.maxAccessTier`); every role; never above the operator's ceiling; written when set or when the ceiling is below `auto` |
-| `harness.adam.uploadsInlineMaxBytes` | `UPLOADS_INLINE_MAX_BYTES` | 1 to 268435456 (256 MiB); both binaries, every role. The folder's own `limits.max_inline_upload_bytes` wins |
+| `harness.adam.maxAccessTier` | `MAX_ACCESS_TIER` | `plan`, `edits`, `auto`, `bypass`; agent folders only (the coder has `coder.maxAccessTier`); every role; never above the operator's ceiling |
+| `harness.adam.uploadsInlineMaxBytes` | `UPLOADS_INLINE_MAX_BYTES` | 1 to 268435456; both binaries, every role |
 
-*Verified 2026-12-05.* At the pinned revision `b5d1c7e`, `adam-agent` reads `UPLOADS_INLINE_MAX_BYTES`. It does not read `MAX_ACCESS_TIER` and does not fail on it: an unknown variable is not read. Adam-rs#274 (pull request 819, open) makes the chat profile read it, with `auto` as the default. Until the image has it, the tier of a folder agent is not enforced.
+*Verified 2026-12-05.* At the pin `b5d1c7e`, `adam-agent` reads the uploads variable and ignores `MAX_ACCESS_TIER`. Adam-rs#274 (pull request 819) adds it. Until the image has it, the tier of a folder agent is not enforced.
 
-`ModelEndpoint.spec.reasoning.<alias>` is the model's **profile**. It has `efforts` (the levels) and `wire` (`reasoning_effort`, `reasoning_object` or `thinking_budget`; adam's `reasoningWire`). The `thinking_budget` wire also has `budgets`: at least 1 token for every level but `none`.
-
-With a `wire`, the operator writes `{"profiles": {"<model>": {...}}}` into a content-named ConfigMap. The profile holds `reasoningEfforts`, `reasoningWire`, `reasoningBudgets` and `reasoningEffort` (the agent's `model.reasoningEffort`). The file is mounted at `/etc/adam/model-profiles.json` (`subPath`) in the pods that run workers, and `MODEL_ALIASES_FILE` names it. The adam-rs chart does the same for `config.modelProfiles`.
-
-The rules are adam's. A wire needs a level. `thinking_budget` has no `none` level and needs a budget for each other level. Budgets need that wire. An agent's `model.reasoningEffort` needs the endpoint to declare the level and a wire. An inline model has no profile. The folder's own `reasoning_effort` and `model_preset` win over the profile's level.
+`ModelEndpoint.spec.reasoning.<alias>` is the model's profile: `efforts`, `wire` (`reasoning_effort`, `reasoning_object`, `thinking_budget`) and, for `thinking_budget`, `budgets` (at least 1 token per level but `none`). With a `wire`, the operator writes adam's `{"profiles": {"<model>": {...}}}` file with the agent's `model.reasoningEffort`. It mounts the file at `/etc/adam/model-profiles.json` in worker pods and sets `MODEL_ALIASES_FILE`. Adam's rules apply, and the agent's level needs a wire on the endpoint.
 
 ## Push notifications and the signed card (#75, adam-rs ADR 0030)
 
