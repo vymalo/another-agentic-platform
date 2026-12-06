@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/vymalo/another-agentic-platform/compare/v0.9.0...v0.9.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **api:** the committed CRDs are what crdgen writes ([#296](https://github.com/vymalo/another-agentic-platform/issues/296)) ([abb7fd8](https://github.com/vymalo/another-agentic-platform/commit/abb7fd860657f45ac329e82775ac2c36db1efe3a))
+
 ## [0.9.0](https://github.com/vymalo/another-agentic-platform/compare/v0.8.1...v0.9.0) (2026-12-06)
 
 
