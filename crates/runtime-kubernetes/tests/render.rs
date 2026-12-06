@@ -268,6 +268,49 @@ fn kinds(docs: &[Value]) -> Vec<String> {
         .collect()
 }
 
+fn chat_workers(workers: u64) -> (RuntimeId, RuntimeSpec) {
+    let r = resolved("chat", |s, _| {
+        set(s, "/spec/scaling/workers", json!(workers))
+    });
+    (r.id, r.runtime)
+}
+
+#[test]
+fn a_deployment_of_two_replicas_is_spread_over_the_nodes_and_has_a_budget() {
+    let docs = rendered(&chat_workers(2)).documents();
+    let deploy = find(&docs, "Deployment", "chat");
+    assert_eq!(deploy["spec"]["replicas"], 2);
+    let spread = &deploy["spec"]["template"]["spec"]["topologySpreadConstraints"];
+    assert_eq!(spread.as_array().unwrap().len(), 1, "{spread}");
+    assert_eq!(spread[0]["maxSkew"], 1);
+    assert_eq!(spread[0]["topologyKey"], "kubernetes.io/hostname");
+    // Hard: two pods never share a node while another is free.
+    assert_eq!(spread[0]["whenUnsatisfiable"], "DoNotSchedule");
+    // It counts the pods of this workload and no others.
+    assert_eq!(spread[0]["labelSelector"], deploy["spec"]["selector"]);
+    let budget = find(&docs, "PodDisruptionBudget", "chat");
+    assert_eq!(budget["spec"]["minAvailable"], 1);
+    assert_eq!(budget["spec"]["selector"], deploy["spec"]["selector"]);
+}
+
+#[test]
+fn a_deployment_of_one_replica_has_no_spread_and_no_budget() {
+    let docs = rendered(&chat_workers(1)).documents();
+    let deploy = find(&docs, "Deployment", "chat");
+    assert!(
+        deploy["spec"]["template"]["spec"]
+            .get("topologySpreadConstraints")
+            .is_none()
+    );
+    assert!(
+        !kinds(&docs)
+            .iter()
+            .any(|k| k.contains("PodDisruptionBudget")),
+        "{:?}",
+        kinds(&docs)
+    );
+}
+
 #[test]
 fn the_coder_is_a_stateful_set_with_a_claim_per_replica() {
     let spec = coder();
