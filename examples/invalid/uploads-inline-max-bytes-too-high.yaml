@@ -1,0 +1,25 @@
+# Refused: harness.adam.uploadsInlineMaxBytes is 268435457; at most 256 MiB (a bound of the schema).
+# expect: Invalid value: 268435457: spec.harness.adam.uploadsInlineMaxBytes in body should be less than or equal to 268435456
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentConfig
+metadata:
+  name: invalid-uploads-inline-max-bytes-too-high
+  namespace: another-agentic-system
+spec:
+  harness:
+    type: adam-rs
+    adam:
+      binary: adam-agent
+      agent:
+        folder:
+          files:
+            instructions.md: |
+              Hello.
+      uploadsInlineMaxBytes: 268435457
+  model:
+    model: m
+    baseUrl:
+      value: https://gateway.example.invalid/v1
+  environment:
+    image:
+      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-0391809

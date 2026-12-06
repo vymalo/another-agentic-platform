@@ -117,6 +117,17 @@ Other worker settings have typed fields too (#72). The bounds are adam's: a valu
 
 `MAX_PARALLEL_TOOL_CALLS` and `SESSION_*` go to every role of an agent; the others go to the workers. Each is a variable the operator sets, so `extraEnv` may not name it.
 
+## Access tier of a folder agent, the uploads limit and model profiles (adam-rs#274, ADR 0063)
+
+| Field | Variable | Bounds |
+|---|---|---|
+| `harness.adam.maxAccessTier` | `MAX_ACCESS_TIER` | `plan`, `edits`, `auto`, `bypass`; agent folders only (the coder has `coder.maxAccessTier`); every role; never above the operator's ceiling |
+| `harness.adam.uploadsInlineMaxBytes` | `UPLOADS_INLINE_MAX_BYTES` | 1 to 268435456; both binaries, every role |
+
+*Verified 2026-12-05.* At the pin `b5d1c7e`, `adam-agent` reads the uploads variable and ignores `MAX_ACCESS_TIER`. Adam-rs#274 (pull request 819) adds it. Until the image has it, the tier of a folder agent is not enforced.
+
+`ModelEndpoint.spec.reasoning.<alias>` is the model's profile: `efforts`, `wire` (`reasoning_effort`, `reasoning_object`, `thinking_budget`) and, for `thinking_budget`, `budgets` (at least 1 token per level but `none`). With a `wire`, the operator writes adam's `{"profiles": {"<model>": {...}}}` file with the agent's `model.reasoningEffort`. It mounts the file at `/etc/adam/model-profiles.json` in worker pods and sets `MODEL_ALIASES_FILE`. Adam's rules apply, and the agent's level needs a wire on the endpoint.
+
 ## Push notifications and the signed card (#75, adam-rs ADR 0030)
 
 `AgentService.spec.interfaces.a2a` has two optional blocks. Both need `enabled: true` (CEL), and neither goes to an image that serves A2A itself.

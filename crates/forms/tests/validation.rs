@@ -1976,3 +1976,89 @@ fn a_coders_references_file_is_a_config_map_key_or_an_offered_secret_key() {
         );
     }
 }
+
+// ------------------------------------- the folder's tier, the uploads limit and a model profile
+
+#[test]
+fn a_folder_agent_takes_a_tier_and_an_uploads_limit_and_each_error_names_its_form_field() {
+    let mut form = folder_form("chat");
+    form.uploads_inline_max_bytes = Some(1_048_576);
+    match &mut form.agent {
+        AgentKindForm::Folder(f) => f.max_access_tier = Some(aap_api::AccessTierCap::Plan),
+        _ => unreachable!(),
+    }
+    let resources = check(&form).expect("valid");
+    let adam = resources.config.spec.harness.adam.as_ref().unwrap();
+    assert_eq!(adam.max_access_tier, Some(aap_api::AccessTierCap::Plan));
+    assert_eq!(adam.uploads_inline_max_bytes, Some(1_048_576));
+
+    for bad in [0_i64, 268_435_457] {
+        form.uploads_inline_max_bytes = Some(bad);
+        let got = fields(check(&form));
+        assert!(
+            got.contains(&"uploadsInlineMaxBytes".to_owned()),
+            "{bad}: {got:?}"
+        );
+    }
+}
+
+#[test]
+fn an_a2a_image_takes_no_uploads_limit() {
+    let mut form = a2a_form("image");
+    form.uploads_inline_max_bytes = Some(1024);
+    let got = fields(check(&form));
+    assert!(got.contains(&"uploadsInlineMaxBytes".to_owned()), "{got:?}");
+}
+
+#[test]
+fn a_model_profile_is_a_wire_and_its_errors_name_the_alias() {
+    let mut form = model_form("gateway");
+    form.reasoning.insert(
+        "coding-model".to_owned(),
+        vec![
+            aap_api::ReasoningEffort::Low,
+            aap_api::ReasoningEffort::High,
+        ],
+    );
+    form.reasoning_wires.insert(
+        "coding-model".to_owned(),
+        aap_api::ReasoningWire::ThinkingBudget,
+    );
+    form.reasoning_budgets.insert(
+        "coding-model".to_owned(),
+        [
+            (aap_api::ReasoningEffort::Low, 1024),
+            (aap_api::ReasoningEffort::High, 8192),
+        ]
+        .into(),
+    );
+    let object = validate_model(&form, NS, &offered()).expect("valid");
+    let entry = &object.spec.reasoning["coding-model"];
+    assert_eq!(entry.wire, Some(aap_api::ReasoningWire::ThinkingBudget));
+    assert_eq!(entry.budgets.len(), 2);
+
+    // a level with no budget, a wire for an alias with no entry, budgets on another wire
+    form.reasoning_budgets
+        .get_mut("coding-model")
+        .unwrap()
+        .remove(&aap_api::ReasoningEffort::High);
+    let got = field_names(validate_model(&form, NS, &offered()));
+    assert!(
+        got.contains(&"reasoningBudgets[coding-model]".to_owned()),
+        "{got:?}"
+    );
+    form.reasoning_wires
+        .insert("ghost".to_owned(), aap_api::ReasoningWire::ReasoningEffort);
+    let got = field_names(validate_model(&form, NS, &offered()));
+    assert!(got.contains(&"reasoningWires[ghost]".to_owned()), "{got:?}");
+    form.reasoning_wires.remove("ghost");
+    form.reasoning_wires.insert(
+        "coding-model".to_owned(),
+        aap_api::ReasoningWire::ReasoningEffort,
+    );
+    let got = field_names(validate_model(&form, NS, &offered()));
+    assert!(
+        got.contains(&"reasoningBudgets[coding-model]".to_owned()),
+        "{got:?}"
+    );
+}

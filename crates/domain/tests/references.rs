@@ -169,8 +169,17 @@ fn a_provider_reference_gives_what_the_inline_server_gives() {
 fn a_whole_config_by_reference_equals_the_inline_one() {
     // The model and the servers together, on the example that has both and the default image taken
     // from the operator: the config of `coder-me` against the same content written inline.
-    let externals = shared_objects("coder-me").with_default_image(DEFAULT_IMAGE);
-    let by_reference = must_resolve_with("coder-me", &externals, no_change);
+    let mut externals = shared_objects("coder-me").with_default_image(DEFAULT_IMAGE);
+    // The one thing a reference gives that the inline form cannot is the model's **profile** (a `wire` on the endpoint, adam-rs
+    // ADR 0063): it is a file and a variable of the pod, tested in `uploads_tiers_profiles.rs`. Without a wire the two are equal.
+    for endpoint in externals.model_endpoints.values_mut() {
+        for entry in endpoint.spec.reasoning.values_mut() {
+            entry.wire = None;
+        }
+    }
+    let by_reference = must_resolve_with("coder-me", &externals, |_, c| {
+        remove(c, "/spec/model/reasoningEffort")
+    });
 
     let inline = must_resolve_with("coder-me", &Externals::default(), |_, c| {
         set(
@@ -702,6 +711,8 @@ fn a_name_with_dots_is_a_name() {
                 aap_api::ReasoningEffort::None,
                 aap_api::ReasoningEffort::Low,
             ],
+            wire: Some(aap_api::ReasoningWire::ReasoningEffort),
+            ..Default::default()
         },
     );
     externals = externals.with_model_endpoint(gateway);

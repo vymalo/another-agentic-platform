@@ -1,4 +1,4 @@
-# AgentConfig: `spec.model`, `spec.security`, `spec.tools`
+# AgentConfig: `spec.model`, `spec.secretEnv`, `spec.security`, `spec.tools`
 
 Part of the schema of [AgentConfig](../AgentConfig.md).
 
@@ -29,6 +29,15 @@ Part of the schema of [AgentConfig](../AgentConfig.md).
 | <code>spec.model.promptCacheKey</code> | string | no | — | one of <code>"off"</code>, <code>"conversation"</code> | Whether a request carries a prompt cache key (`MODEL_PROMPT_CACHE_KEY`). |
 | <code>spec.model.reasoningEffort</code> | string | no | — | one of <code>"none"</code>, <code>"minimal"</code>, <code>"low"</code>, <code>"medium"</code>, <code>"high"</code>, <code>"xhigh"</code>, <code>"max"</code> | A reasoning effort a gateway accepts (ADR 0063): the vocabulary of a model profile's `reasoningEfforts`, the seven levels the gateway's probe observed. **`none` is a level of its own**: some models reason unless it is sent, and for the others "off" is the abs… |
 | <code>spec.model.wire</code> | string | no | — | one of <code>"responses"</code>, <code>"chat"</code> | The wire protocol of the model gateway: the closed set adam builds in (adam-rs `MODEL_WIRE`, the file key `model.wire`, default `responses`). The source read is in AD-083. |
+
+## `spec.secretEnv`
+
+| Field | Type | Required | Default | Bounds | Description |
+|---|---|---|---|---|---|
+| <code>spec.secretEnv[].name</code> | string | yes | — | minLength <code>1</code> | The variable's name. |
+| <code>spec.secretEnv[].secretRef</code> | object | yes | — | — | The Secret key that holds the value. |
+| <code>spec.secretEnv[].secretRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the Secret. |
+| <code>spec.secretEnv[].secretRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the Secret. |
 
 ## `spec.security`
 

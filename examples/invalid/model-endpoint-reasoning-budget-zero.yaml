@@ -1,0 +1,17 @@
+# Refused: a thinking budget of 0 tokens; at least 1 (a bound of the schema).
+# expect: Invalid value: 0: spec.reasoning.m.budgets.low in body should be greater than or equal to 1
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ModelEndpoint
+metadata:
+  name: invalid-model-endpoint-reasoning-budget-zero
+  namespace: another-agentic-system
+spec:
+  title: Gateway
+  baseUrl:
+    value: https://gateway.example.invalid/v1
+  reasoning:
+    m:
+      efforts: [low]
+      wire: thinking_budget
+      budgets:
+        low: 0

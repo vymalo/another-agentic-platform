@@ -1211,6 +1211,13 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "uploadsInlineMaxBytes": {
+            "description": "The largest file the agent sends inline (UPLOADS_INLINE_MAX_BYTES, uploads/v1), in bytes: a larger one asks for an upload slot. Absent: adam's default (10 MiB). Refused on an A2A image (422).",
+            "format": "int64",
+            "maximum": 268435456,
+            "minimum": 1,
+            "type": "integer"
           }
         },
         "required": [
@@ -1797,6 +1804,16 @@
           },
           "kind": {
             "const": "folder"
+          },
+          "maxAccessTier": {
+            "description": "The highest access tier a person may pick for a message (MAX_ACCESS_TIER, access-tier/v1). Absent: auto. Above the ceiling of the operator (Info.defaults.maxAccessTier) is refused (422).",
+            "enum": [
+              "plan",
+              "edits",
+              "auto",
+              "bypass"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -2225,6 +2242,32 @@
               "type": "array"
             },
             "description": "The reasoning levels each alias accepts (spec.reasoning.<alias>.efforts, ADR 0063). An alias with no entry takes no reasoning setting.",
+            "maxProperties": 32,
+            "type": "object"
+          },
+          "reasoningBudgets": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "format": "int32",
+                "minimum": 1,
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            "description": "The token budget of each level but none of an alias on the thinking_budget wire (spec.reasoning.<alias>.budgets): every level has one, and no other wire has any.",
+            "maxProperties": 32,
+            "type": "object"
+          },
+          "reasoningWires": {
+            "additionalProperties": {
+              "enum": [
+                "reasoning_effort",
+                "reasoning_object",
+                "thinking_budget"
+              ],
+              "type": "string"
+            },
+            "description": "How a level of an alias is sent (spec.reasoning.<alias>.wire). With it the alias is a model profile the operator writes into MODEL_ALIASES_FILE for the agents that use it; an agent's model.reasoningEffort needs it. The alias needs an entry in reasoning with at least one level.",
             "maxProperties": 32,
             "type": "object"
           },

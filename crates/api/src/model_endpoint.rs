@@ -56,9 +56,9 @@ pub struct ModelEndpointSpec {
 
     /// The reasoning levels each alias accepts (`spec.reasoning.<alias>.efforts`), at most 32 aliases
     /// (ADR 0063; the owner's ruling: the levels live on the endpoint, the agent picks among them). An
-    /// alias with no entry, or with an empty list, takes no reasoning setting. The wire (the
-    /// `reasoning_effort` member, a `reasoning` object, a thinking budget) belongs to the model's
-    /// profile in adam's `MODEL_ALIASES_FILE`: the platform only names the levels.
+    /// alias with no entry, or with an empty list, takes no reasoning setting. An entry that also names
+    /// the `wire` (the shape a gateway takes a level in) is the model's **profile**: the operator writes it
+    /// into the file adam reads (`MODEL_ALIASES_FILE`, `profiles.<alias>`), for an agent that uses the alias.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(extend("maxProperties" = 32))]
     pub reasoning: BTreeMap<String, ModelReasoning>,
@@ -115,9 +115,36 @@ impl ReasoningEffort {
     }
 }
 
-/// The reasoning levels one model alias of the endpoint accepts, and nothing else (ADR 0063): an
-/// agent's `model.reasoningEffort` must be one of them, and an alias with no entry (or an empty list)
-/// takes no reasoning setting.
+/// How a reasoning level reaches the model (adam-rs ADR 0063, decision 2): the closed set of shapes a gateway was
+/// observed to take. The words are the ones adam's profile file reads (`reasoningWire`).
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasoningWire {
+    /// `{"reasoning_effort": "<level>"}`: the only wire verified on the deployment's gateway.
+    ReasoningEffort,
+    /// `{"reasoning": {"effort": "<level>"}}`.
+    ReasoningObject,
+    /// `{"thinking": {"type": "enabled", "budget_tokens": <n>}}`: needs `budgets`, and has no `none` level.
+    ThinkingBudget,
+}
+
+impl ReasoningWire {
+    /// The word in the profile file.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ReasoningEffort => "reasoning_effort",
+            Self::ReasoningObject => "reasoning_object",
+            Self::ThinkingBudget => "thinking_budget",
+        }
+    }
+}
+
+/// The reasoning levels one model alias of the endpoint accepts (ADR 0063): an agent's `model.reasoningEffort`
+/// must be one of them, and an alias with no entry (or an empty list) takes no reasoning setting. With a `wire`
+/// the entry is the model's profile, which the operator gives the agent's pods (`MODEL_ALIASES_FILE`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelReasoning {
@@ -125,4 +152,25 @@ pub struct ModelReasoning {
     #[serde(default)]
     #[schemars(length(max = 7))]
     pub efforts: Vec<ReasoningEffort>,
+
+    /// How a level is sent (`reasoningWire` of adam's profile). Needs at least one level, and an agent's
+    /// `model.reasoningEffort` needs it: without a wire the platform cannot write the profile adam requires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wire: Option<ReasoningWire>,
+
+    /// The token budget of **every** level but `none`, for the `thinking_budget` wire and no other
+    /// (`reasoningBudgets`), each at least 1.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub budgets: BTreeMap<ReasoningEffort, ReasoningBudget>,
 }
+
+/// A thinking budget, in tokens.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(transparent)]
+pub struct ReasoningBudget(
+    /// At least 1.
+    #[schemars(range(min = 1))]
+    pub i32,
+);

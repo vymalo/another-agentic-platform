@@ -391,7 +391,8 @@ fn the_wire_form_of_a_model_endpoint_and_a_tool_server() {
             "baseUrl":{"secret":{"secret":"agent-models","key":"GATEWAY_BASE_URL"}},
             "apiKey":{"secret":"agent-models","key":"GATEWAY_API_KEY"},
             "models":["coding-model","chat-model"],
-            "reasoning":{"coding-model":["none","low"]}}"#,
+            "reasoning":{"coding-model":["none","low"]},
+            "reasoningWires":{"coding-model":"reasoning_effort"}}"#,
     ))
     .unwrap();
     assert_eq!(model, model_form("gateway"));
@@ -524,4 +525,20 @@ fn the_defaults_are_in_no_form() {
         );
     }
     let _ = d;
+}
+
+#[test]
+fn a_model_endpoint_with_a_profile_round_trips() {
+    let mut form = model_form("gateway");
+    form.reasoning_wires.insert(
+        "coding-model".to_owned(),
+        aap_api::ReasoningWire::ThinkingBudget,
+    );
+    form.reasoning_budgets.insert(
+        "coding-model".to_owned(),
+        [(aap_api::ReasoningEffort::Low, 2048)].into(),
+    );
+    let stored = stored(Kind::ModelEndpoint, &form.name, form.draft().spec, true);
+    let loaded = ModelEndpointForm::load(&stored);
+    assert_eq!(loaded.form(), Some(&form));
 }

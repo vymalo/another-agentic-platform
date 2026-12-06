@@ -179,13 +179,24 @@ fn check_deployment_limits(
         }
     }
     check_activity(v, service, cfg, externals);
-    if let Some(asked) = plan::adam(cfg)
-        .and_then(|a| a.coder.as_ref())
-        .and_then(|c| c.max_access_tier)
-        && asked > externals.max_access_tier
-    {
+    // The tier of a coder (`coder.maxAccessTier`) or of an agent folder (`maxAccessTier`): neither may be above the ceiling.
+    let adam = plan::adam(cfg);
+    for (asked, field) in [
+        (
+            adam.and_then(|a| a.coder.as_ref())
+                .and_then(|c| c.max_access_tier),
+            "spec.harness.adam.coder.maxAccessTier",
+        ),
+        (
+            adam.and_then(|a| a.max_access_tier),
+            "spec.harness.adam.maxAccessTier",
+        ),
+    ] {
+        let Some(asked) = asked.filter(|a| *a > externals.max_access_tier) else {
+            continue;
+        };
         v.add(
-            format!("{me} spec.harness.adam.coder.maxAccessTier"),
+            format!("{me} {field}"),
             format!(
                 "{:?} is above the ceiling of this operator, {:?} (its `maxAccessTier`, the file key `defaults.maxAccessTier`): ask for that tier or a lower one",
                 asked.as_str(),
@@ -343,7 +354,8 @@ pub fn validate_endpoint(endpoint: &aap_api::ModelEndpoint) -> Result<(), Vec<Co
         secret_ref(&mut v, &format!("{at}.apiKeySecretRef"), key);
     }
     // ADR 0063: the levels each alias accepts, each once; the map's size is the schema's bound (32).
-    for (alias, levels) in &spec.reasoning {
+    for (alias, entry) in &spec.reasoning {
+        let levels = entry;
         if alias.trim().is_empty() {
             v.add(format!("{at}.reasoning"), "an alias is empty");
         }
@@ -356,8 +368,64 @@ pub fn validate_endpoint(endpoint: &aap_api::ModelEndpoint) -> Result<(), Vec<Co
                 );
             }
         }
+        check_wire(&mut v, &format!("{at}.reasoning[{alias}]"), entry);
     }
     if v.0.is_empty() { Ok(()) } else { Err(v.0) }
+}
+
+/// The rules of adam's model profile for the wire of one alias (adam-rs `adam-model` `profiles.rs`, `validate`, *verified 2026-12-05*
+/// at `b5d1c7e` and `main`): a wire needs a level and a level needs a wire to be written as a profile; the `thinking_budget`
+/// wire has no `none` level and needs a budget for every other level and for no other; budgets belong to that wire.
+fn check_wire(v: &mut Issues, at: &str, r: &aap_api::ModelReasoning) {
+    use aap_api::{ReasoningEffort, ReasoningWire};
+    if r.wire.is_some() && r.efforts.is_empty() {
+        v.add(
+            format!("{at}.wire"),
+            "a wire needs at least one level in efforts: an alias with no level takes no reasoning setting",
+        );
+    }
+    for (level, tokens) in &r.budgets {
+        if tokens.0 < 1 {
+            v.add(
+                format!("{at}.budgets"),
+                format!("the budget of {} must be at least 1 token", level.as_str()),
+            );
+        }
+    }
+    match r.wire {
+        Some(ReasoningWire::ThinkingBudget) => {
+            if r.efforts.contains(&ReasoningEffort::None) {
+                v.add(
+                    format!("{at}.efforts"),
+                    "none is not available with the thinking_budget wire, which has no disabled form: leave it out or use another wire",
+                );
+            }
+            for level in r.efforts.iter().filter(|l| **l != ReasoningEffort::None) {
+                if !r.budgets.contains_key(level) {
+                    v.add(
+                        format!("{at}.budgets"),
+                        format!("{} is a level but has no budget", level.as_str()),
+                    );
+                }
+            }
+            for level in r.budgets.keys() {
+                if !r.efforts.contains(level) {
+                    v.add(
+                        format!("{at}.budgets"),
+                        format!("{} is not one of the levels", level.as_str()),
+                    );
+                }
+            }
+        }
+        _ => {
+            if !r.budgets.is_empty() {
+                v.add(
+                    format!("{at}.budgets"),
+                    "budgets need the thinking_budget wire",
+                );
+            }
+        }
+    }
 }
 
 /// Judge a `ToolProvider` on its own, by the rules an inline MCP server meets inside an `AgentConfig` (K2, §60a): the
@@ -733,6 +801,12 @@ fn check_adam(v: &mut Issues, cfg: &AgentConfig, adam: &aap_api::Adam) {
                     "binary adam-coder needs agent.embedded and the coder block, and no folder",
                 );
             }
+            if adam.max_access_tier.is_some() {
+                v.add(
+                    format!("{me} spec.harness.adam.maxAccessTier"),
+                    "maxAccessTier is for an agent folder; the coder has coder.maxAccessTier",
+                );
+            }
         }
         Binary::AdamAgent => {
             if adam.agent.folder.is_none() || adam.agent.embedded.is_some() || coder.is_some() {
@@ -757,6 +831,16 @@ fn check_adam(v: &mut Issues, cfg: &AgentConfig, adam: &aap_api::Adam) {
 /// CRD says the same, and adam would exit 78 on a value outside them, so a pod that cannot start is refused here, naming the field.
 fn check_worker_settings(v: &mut Issues, adam: &aap_api::Adam) {
     let at = "AgentConfig spec.harness.adam";
+    if let Some(n) = adam.uploads_inline_max_bytes
+        && !(1..=268_435_456).contains(&n)
+    {
+        v.add(
+            format!("{at}.uploadsInlineMaxBytes"),
+            format!(
+                "{n}: a whole number of bytes from 1 to 268435456 (256 MiB; adam exits 78 on anything else), or leave it out"
+            ),
+        );
+    }
     if let Some(n) = adam.max_parallel_tool_calls
         && !(1..=32).contains(&n)
     {
@@ -939,6 +1023,22 @@ fn check_reasoning(v: &mut Issues, cfg: &AgentConfig, origins: &Origins, externa
         .get(&model.model)
         .map(|r| r.efforts.as_slice())
         .unwrap_or(&[]);
+    if efforts.contains(&level)
+        && endpoint
+            .spec
+            .reasoning
+            .get(&model.model)
+            .and_then(|r| r.wire)
+            .is_none()
+    {
+        v.add(
+            format!("{me} spec.model.reasoningEffort"),
+            format!(
+                "ModelEndpoint {} declares the levels of the model {} but no wire (spec.reasoning[{}].wire): the platform cannot write the model profile adam needs to send a level",
+                name, model.model, model.model
+            ),
+        );
+    }
     if !efforts.contains(&level) {
         let declared = if efforts.is_empty() {
             "none".to_owned()

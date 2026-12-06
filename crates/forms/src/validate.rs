@@ -200,6 +200,10 @@ fn check_agent(
             ("sessions", form.sessions.is_some()),
             ("a2aPush", form.a2a_push.is_some()),
             ("a2aCardSigning", form.a2a_card_signing.is_some()),
+            (
+                "uploadsInlineMaxBytes",
+                form.uploads_inline_max_bytes.is_some(),
+            ),
         ] {
             if set {
                 e.add(
@@ -624,6 +628,11 @@ fn config_field(form: &AgentForm, path: &str) -> String {
             "spec.harness.adam.maxParallelToolCalls",
             "maxParallelToolCalls",
         ),
+        (
+            "spec.harness.adam.uploadsInlineMaxBytes",
+            "uploadsInlineMaxBytes",
+        ),
+        ("spec.harness.adam.maxAccessTier", "agent.maxAccessTier"),
         ("spec.harness.adam.sessions.maxOpen", "sessions.maxOpen"),
         (
             "spec.harness.adam.sessions.maxWorking",
@@ -701,7 +710,15 @@ fn model_field(path: &str) -> String {
     if let Some(rest) = path.strip_prefix("spec.reasoning[")
         && let Some(end) = rest.find(']')
     {
-        return format!("reasoning[{}]", &rest[..end]);
+        let alias = &rest[..end];
+        let field = if rest[end..].starts_with("].wire") {
+            "reasoningWires"
+        } else if rest[end..].starts_with("].budgets") {
+            "reasoningBudgets"
+        } else {
+            "reasoning"
+        };
+        return format!("{field}[{alias}]");
     }
     for (prefix, field) in [
         ("spec.baseUrl.value", "baseUrl.value"),
@@ -910,8 +927,10 @@ fn probe(
         sessions: None,
         a2a_push: None,
         a2a_card_signing: None,
+        uploads_inline_max_bytes: None,
         agent: AgentKindForm::Folder(FolderSettings {
             files: [("instructions.md".to_owned(), "probe\n".to_owned())].into(),
+            max_access_tier: None,
         }),
     };
     let r = to_resources(&form, &probe_deployment(), namespace);
@@ -1003,12 +1022,30 @@ pub fn validate_model(
         }
     }
 
+    // A wire or a budget belongs to an alias of `reasoning`.
+    for alias in form.reasoning_wires.keys() {
+        if !form.reasoning.contains_key(alias) {
+            e.add(
+                format!("reasoningWires[{alias}]"),
+                "an alias with a wire needs an entry in reasoning",
+            );
+        }
+    }
+    for alias in form.reasoning_budgets.keys() {
+        if !form.reasoning.contains_key(alias) {
+            e.add(
+                format!("reasoningBudgets[{alias}]"),
+                "an alias with budgets needs an entry in reasoning",
+            );
+        }
+    }
+
     let object = form.to_resource(namespace);
     let (service, config) = probe(namespace, &form.name, None);
     let externals = Externals::default()
         .with_default_image(DEFAULT_IMAGE_STANDIN)
         .with_model_endpoint(object.clone());
-    let issues: Vec<ConfigIssue> = aap_domain::validate(&service, &config, &externals)
+    let mut issues: Vec<ConfigIssue> = aap_domain::validate(&service, &config, &externals)
         .err()
         .unwrap_or_default()
         .into_iter()
@@ -1017,6 +1054,14 @@ pub fn validate_model(
                 .starts_with(&format!("ModelEndpoint {} ", form.name))
         })
         .collect();
+    // The object's own rules, which the operator holds it to too: the profile of a model (a wire, its budgets, ADR 0063).
+    if let Err(own) = aap_domain::validate_endpoint(&object) {
+        for issue in own {
+            if !issues.contains(&issue) {
+                issues.push(issue);
+            }
+        }
+    }
     let errors = merge(e, from_issues(FormTarget::Model, &issues));
     if errors.is_empty() {
         Ok(object)
@@ -1196,6 +1241,7 @@ impl Defaults {
             sessions: None,
             a2a_push: None,
             a2a_card_signing: None,
+            uploads_inline_max_bytes: None,
             agent,
         };
         let mut forms = vec![
@@ -1216,6 +1262,7 @@ impl Defaults {
             })),
             sample(AgentKindForm::Folder(FolderSettings {
                 files: [("instructions.md".to_owned(), "sample\n".to_owned())].into(),
+                max_access_tier: None,
             })),
         ];
         // An A2A image (K11b): its own image, no model, and the two ways to give it a variable.

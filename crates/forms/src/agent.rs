@@ -100,6 +100,11 @@ pub struct AgentForm {
     /// absent. Refused on an A2A image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub a2a_card_signing: Option<CardSigningForm>,
+    /// The largest file the agent sends inline (`harness.adam.uploadsInlineMaxBytes`, `UPLOADS_INLINE_MAX_BYTES`, `uploads/v1`),
+    /// 1 to 268435456 bytes (256 MiB); a larger one asks for an upload slot. Absent: adam's own default (10 MiB), and absent on
+    /// the wire when absent. Refused on an A2A image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uploads_inline_max_bytes: Option<i64>,
     /// What is particular to the kind.
     pub agent: AgentKindForm,
 }
@@ -314,6 +319,10 @@ pub struct FolderSettings {
     /// more files by relative path (`skills/…`); no `mcp.json` (the tools come from the Tool servers
     /// screen); at most 1 MiB in all.
     pub files: BTreeMap<String, String>,
+    /// The highest access tier a person may pick for a message (`harness.adam.maxAccessTier`, `MAX_ACCESS_TIER`,
+    /// `access-tier/v1`): `plan`, `edits`, `auto` or `bypass`. Absent: `auto`, and absent on the wire when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_access_tier: Option<aap_api::AccessTierCap>,
 }
 
 /// What an image that serves A2A itself has of its own (§60a, *A2A image*; AD-054, K11b): the image, where

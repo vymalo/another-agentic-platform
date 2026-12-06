@@ -187,6 +187,8 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                 }),
                 max_parallel_tool_calls: form.max_parallel_tool_calls,
                 sessions: sessions_of(form),
+                max_access_tier: None,
+                uploads_inline_max_bytes: form.uploads_inline_max_bytes,
             }),
             a2a: None,
         },
@@ -204,6 +206,8 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                 coder: None,
                 max_parallel_tool_calls: form.max_parallel_tool_calls,
                 sessions: sessions_of(form),
+                max_access_tier: f.max_access_tier,
+                uploads_inline_max_bytes: form.uploads_inline_max_bytes,
             }),
             a2a: None,
         },
@@ -445,6 +449,7 @@ fn extract(
                     .and_then(|a| a.agent.folder.as_ref())
                     .and_then(|f| f.files.clone())
                     .unwrap_or_default(),
+                max_access_tier: adam.and_then(|a| a.max_access_tier),
             }),
         },
         HarnessType::A2a => {
@@ -508,6 +513,7 @@ fn extract(
                 .map(|i| i.reference.clone()),
             audience: service.access.audience.clone(),
             max_parallel_tool_calls: adam.and_then(|a| a.max_parallel_tool_calls),
+            uploads_inline_max_bytes: adam.and_then(|a| a.uploads_inline_max_bytes),
             sessions: adam
                 .and_then(|a| a.sessions.as_ref())
                 .map(|s| SessionsForm {

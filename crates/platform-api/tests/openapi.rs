@@ -1362,6 +1362,11 @@ const MAY_BE_ABSENT: &[&str] = &[
     // or none when absent.
     "AgentForm/a2aPush",
     "AgentForm/a2aCardSigning",
+    // The uploads limit, the folder's tier ceiling and a model profile's wire and budgets are adam's own default or none when absent.
+    "AgentForm/uploadsInlineMaxBytes",
+    "FolderSettings/maxAccessTier",
+    "ModelEndpointForm/reasoningWires",
+    "ModelEndpointForm/reasoningBudgets",
     "A2aPushForm/giveUpAfterSecs",
     "A2aPushForm/requestTimeoutSecs",
     "CardSigningForm/keyId",
