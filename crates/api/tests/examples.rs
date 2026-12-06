@@ -474,6 +474,13 @@ fn collect_messages(v: &Value, out: &mut Vec<String>) {
 /// `(kind, path, keyword, example)`. The path starts at the object: `[]` is an item of a list and
 /// `{}` the value of a map. The example is a file of `examples/invalid`, without `.yaml`.
 const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
+    // audienceTokens: the bounds the platform's validator already enforces
+    (
+        "AgentConfig",
+        "spec.environment.audienceTokens[].audience",
+        "maxLength",
+        "token-projected-audience-too-long",
+    ),
     // access.audience (AD-028)
     (
         "AgentService",

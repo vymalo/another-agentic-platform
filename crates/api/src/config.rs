@@ -952,11 +952,16 @@ pub struct AudienceToken {
     #[schemars(length(min = 1))]
     pub name: String,
 
-    /// The audience the token is projected for: the issuer's, never the API server's.
-    #[schemars(length(min = 1))]
+    /// The audience the token is projected for: the issuer's, never the API server's. At most 256 bytes, with no white space
+    /// at either end.
+    #[schemars(
+        length(min = 1, max = 256),
+        regex(pattern = r"^[^ \t\n\x0b\f\r]([\s\S]*[^ \t\n\x0b\f\r])?$")
+    )]
     pub audience: String,
 
     /// Its lifetime in seconds, 600 to 86400. The kubelet renews it while the pod runs.
+    #[schemars(range(min = 600, max = 86_400))]
     pub expiration_seconds: u32,
 
     /// The directory the token's file `token` is mounted in. An absolute path.
