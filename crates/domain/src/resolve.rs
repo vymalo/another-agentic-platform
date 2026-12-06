@@ -230,7 +230,7 @@ struct Cx<'a> {
 /// entry's (lowest first, as adam sorts them), the wire and the budgets are the entry's, and `reasoningEffort` is the level the
 /// agent picked (`model.reasoningEffort`), which `validate` held to one of the levels. The shape is the chart's
 /// (`config.modelProfiles`): `{"profiles": {"<model id>": {...}}}`, JSON.
-fn model_profiles(
+pub(crate) fn model_profiles(
     config: &AgentConfig,
     origins: &Origins,
     externals: &Externals,

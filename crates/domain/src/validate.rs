@@ -86,7 +86,9 @@ pub(crate) fn check_all(
     let mut v = Issues(Vec::new());
     check_service(&mut v, service, &read.config);
     v.0.extend(read.issues.iter().cloned());
-    check_config(&mut v, &read.config, &read.origins);
+    let profiles_owned =
+        crate::resolve::model_profiles(&read.config, &read.origins, externals).is_some();
+    check_config(&mut v, &read.config, &read.origins, profiles_owned);
     check_reasoning(&mut v, &read.config, &read.origins, externals);
     check_run_pods_offered(&mut v, &read.config, externals);
     check_deployment_limits(&mut v, service, &read.config, externals);
@@ -285,7 +287,7 @@ fn check_run_pods_offered(v: &mut Issues, cfg: &AgentConfig, externals: &Externa
 /// Every issue found, in the order [`validate`] reports the config's.
 pub fn validate_config(config: &AgentConfig) -> Result<(), Vec<ConfigIssue>> {
     let mut v = Issues(Vec::new());
-    check_config(&mut v, config, &Origins::default());
+    check_config(&mut v, config, &Origins::default(), false);
     if v.0.is_empty() { Ok(()) } else { Err(v.0) }
 }
 
@@ -739,7 +741,9 @@ fn check_service(v: &mut Issues, svc: &AgentService, cfg: &AgentConfig) {
     }
 }
 
-fn check_config(v: &mut Issues, cfg: &AgentConfig, origins: &Origins) {
+/// `profiles_owned`: the operator writes the model's profile file itself (the `ModelEndpoint` gives the model a wire), so
+/// `MODEL_ALIASES_FILE` is its variable; with no such profile the name is the agent's, as it was before the operator wrote one.
+fn check_config(v: &mut Issues, cfg: &AgentConfig, origins: &Origins, profiles_owned: bool) {
     let me = "AgentConfig";
     let spec = &cfg.spec;
 
@@ -786,7 +790,7 @@ fn check_config(v: &mut Issues, cfg: &AgentConfig, origins: &Origins) {
     check_model(v, cfg, origins);
     check_tools(v, cfg, origins);
     check_environment(v, cfg);
-    check_extra_env(v, cfg);
+    check_extra_env(v, cfg, profiles_owned);
 }
 
 /// The rules of the adam-rs block that need the config alone.
@@ -1353,7 +1357,7 @@ fn check_a2a_server(v: &mut Issues, a2a: &aap_api::A2aInterface, own_image: bool
 }
 
 /// `extraEnv` and `secretEnv`: names the operator does not set.
-fn check_extra_env(v: &mut Issues, cfg: &AgentConfig) {
+fn check_extra_env(v: &mut Issues, cfg: &AgentConfig, profiles_owned: bool) {
     let me = "AgentConfig";
     let header_names: BTreeSet<&str> = plan::header_vars(&cfg.spec.tools).keys().copied().collect();
     let names = cfg
@@ -1383,7 +1387,10 @@ fn check_extra_env(v: &mut Issues, cfg: &AgentConfig) {
                 format!("{me} spec.{field}.{name}"),
                 "the operator never sets this variable and an agent may not: it is for development, and on a cluster it would let the server reach the cluster's own network",
             );
-        } else if env::OPERATOR_SET.contains(&name) || header_names.contains(name) {
+        } else if (env::OPERATOR_SET.contains(&name)
+            && (profiles_owned || name != env::MODEL_ALIASES_FILE))
+            || header_names.contains(name)
+        {
             v.add(
                 format!("{me} spec.{field}.{name}"),
                 "the operator sets this variable itself: use the field that becomes it (extraEnv and secretEnv are for names the operator does not own)",
