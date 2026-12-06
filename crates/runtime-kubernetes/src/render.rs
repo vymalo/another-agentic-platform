@@ -5,7 +5,7 @@
 //! |---|---|
 //! | `StatefulSet` `<workload>` | the workload has a stable identity (`Workload::stable_identity`) |
 //! | `Deployment` `<workload>` | it has not |
-//! | `PodDisruptionBudget` `<workload>` | `Workload::min_available` is set |
+//! | `PodDisruptionBudget` `<workload>` | `Workload::min_available` is set, or the workload is a `Deployment` of more than one replica (`minAvailable: 1`) |
 //! | `Service` `<service>` | always, selecting `Network::selects` (or `Network::route_to` while it is set) |
 //! | `Service` `<service>-direct` | `Network::direct` (the activator forwards to it while the deployment fronts the agent) |
 //! | `NetworkPolicy` `<service>` | `Network::allow_from` is not empty |
@@ -313,7 +313,10 @@ pub fn render(id: &RuntimeId, spec: &RuntimeSpec) -> Result<Rendered, Error> {
             }
             claims.insert(name, claim);
         }
-        if let Some(min) = w.min_available {
+        if let Some(min) = w
+            .min_available
+            .or_else(|| spread_across_nodes(w).then_some(1))
+        {
             disruption_budgets.push(cx.disruption_budget(w, min)?);
         }
         workloads.push((w.role, object));
@@ -329,6 +332,13 @@ pub fn render(id: &RuntimeId, spec: &RuntimeSpec) -> Result<Rendered, Error> {
         policy_first: spec.network.activity.is_some() || spec.network.activator.is_some(),
         run_pods: spec.run_pods.as_ref().map(|r| cx.run_pods(r)).transpose()?,
     })
+}
+
+/// A `Deployment` of more than one replica: its pods are spread over the nodes (one per node at most while a node is free)
+/// and a budget keeps one up through a drain, so one node going away never takes the agent down. A `StatefulSet` is left
+/// alone: its pods have their own claims, which pin them to a node.
+fn spread_across_nodes(w: &Workload) -> bool {
+    !w.stable_identity && w.replicas > 1
 }
 
 fn invalid(what: impl Into<String>) -> Error {
@@ -1067,6 +1077,16 @@ impl Cx<'_> {
                     .transpose()?,
                 containers: vec![container(&w.container)?],
                 volumes: (!volumes.is_empty()).then_some(volumes),
+                // Hard: a pod that cannot go on another node waits, rather than two pods sharing the node that fails.
+                topology_spread_constraints: spread_across_nodes(w).then(|| {
+                    vec![core::TopologySpreadConstraint {
+                        max_skew: 1,
+                        topology_key: "kubernetes.io/hostname".to_owned(),
+                        when_unsatisfiable: "DoNotSchedule".to_owned(),
+                        label_selector: Some(selector.clone()),
+                        ..core::TopologySpreadConstraint::default()
+                    }]
+                }),
                 ..core::PodSpec::default()
             }),
         };
