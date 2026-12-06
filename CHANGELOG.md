@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.1](https://github.com/vymalo/another-agentic-platform/compare/v0.8.0...v0.8.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **domain:** leave MODEL_ALIASES_FILE to the agent when the operator writes no profile file ([#292](https://github.com/vymalo/another-agentic-platform/issues/292)) ([3175294](https://github.com/vymalo/another-agentic-platform/commit/3175294f60cc919d97f04e58b5f3a43cba5d992f))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-6c24c63 ([bccf66d](https://github.com/vymalo/another-agentic-platform/commit/bccf66d013e07abe3a6db290a2def5ac85f54a93))
+
 ## [0.8.0](https://github.com/vymalo/another-agentic-platform/compare/v0.7.0...v0.8.0) (2026-12-06)
 
 
