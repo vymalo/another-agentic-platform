@@ -799,6 +799,38 @@ spec:
                   rule: (has(self.auth) && self.auth == 'device') == has(self.oauth)
                 - message: model.inputModalities includes text
                   rule: '!has(self.inputModalities) || self.inputModalities.exists(m, m == ''text'')'
+              secretEnv:
+                description: |-
+                  Environment variables whose value is a key of a Secret of the same namespace, copied into the pod spec as a
+                  `secretKeyRef` (AD-024): the value is never in the resource. The same names `extraEnv` may not take are refused, and a
+                  name may not also be in `extraEnv` or repeat.
+                items:
+                  description: One environment variable of an agent whose value is a key of a Secret.
+                  properties:
+                    name:
+                      description: The variable's name.
+                      minLength: 1
+                      type: string
+                    secretRef:
+                      description: The Secret key that holds the value.
+                      properties:
+                        key:
+                          description: Key inside the Secret.
+                          minLength: 1
+                          type: string
+                        name:
+                          description: Name of the Secret.
+                          minLength: 1
+                          type: string
+                      required:
+                      - key
+                      - name
+                      type: object
+                  required:
+                  - name
+                  - secretRef
+                  type: object
+                type: array
               security:
                 default: {}
                 description: The pod's security context. Everything else of it is fixed by the operator.

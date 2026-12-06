@@ -904,6 +904,12 @@ fn check_a2a(v: &mut Issues, cfg: &AgentConfig, a2a: &aap_api::A2a) {
             "an a2a image gets no extraEnv: spec.harness.a2a.env is the one way to set a variable",
         );
     }
+    if !cfg.spec.secret_env.is_empty() {
+        v.add(
+            format!("{me} spec.secretEnv"),
+            "an a2a image gets no secretEnv: spec.harness.a2a.env is the one way to set a variable",
+        );
+    }
 }
 
 /// `model.reasoningEffort` (ADR 0063): the level must be one the named `ModelEndpoint` declares for the
@@ -1246,31 +1252,55 @@ fn check_a2a_server(v: &mut Issues, a2a: &aap_api::A2aInterface, own_image: bool
     }
 }
 
-/// `extraEnv`: names the operator does not set.
+/// `extraEnv` and `secretEnv`: names the operator does not set.
 fn check_extra_env(v: &mut Issues, cfg: &AgentConfig) {
     let me = "AgentConfig";
     let header_names: BTreeSet<&str> = plan::header_vars(&cfg.spec.tools).keys().copied().collect();
-    for name in cfg.spec.extra_env.keys() {
+    let names = cfg
+        .spec
+        .extra_env
+        .keys()
+        .map(|n| ("extraEnv", n.as_str()))
+        .chain(
+            cfg.spec
+                .secret_env
+                .iter()
+                .map(|s| ("secretEnv", s.name.as_str())),
+        );
+    for (field, name) in names {
         if !is_env_name(name) {
             v.add(
-                format!("{me} spec.extraEnv.{name}"),
+                format!("{me} spec.{field}.{name}"),
                 "not a variable name ([A-Za-z_][A-Za-z0-9_]*)",
             );
-        } else if env::FILE_OWNED.contains(&name.as_str()) {
+        } else if env::FILE_OWNED.contains(&name) {
             v.add(
-                format!("{me} spec.extraEnv.{name}"),
+                format!("{me} spec.{field}.{name}"),
                 "the operator writes this setting into adam's configuration file, /etc/adam/adam.yaml (AD-083): use the field that becomes it (`model.wire` for MODEL_WIRE, `model.oauth` for MODEL_OAUTH_*); a variable would beat the file",
             );
-        } else if env::NEVER.contains(&name.as_str()) {
+        } else if env::NEVER.contains(&name) {
             v.add(
-                format!("{me} spec.extraEnv.{name}"),
+                format!("{me} spec.{field}.{name}"),
                 "the operator never sets this variable and an agent may not: it is for development, and on a cluster it would let the server reach the cluster's own network",
             );
-        } else if env::OPERATOR_SET.contains(&name.as_str()) || header_names.contains(name.as_str())
-        {
+        } else if env::OPERATOR_SET.contains(&name) || header_names.contains(name) {
             v.add(
-                format!("{me} spec.extraEnv.{name}"),
-                "the operator sets this variable itself: use the field that becomes it (extraEnv is for names the operator does not own)",
+                format!("{me} spec.{field}.{name}"),
+                "the operator sets this variable itself: use the field that becomes it (extraEnv and secretEnv are for names the operator does not own)",
+            );
+        }
+    }
+    let mut seen = BTreeSet::new();
+    for s in &cfg.spec.secret_env {
+        if cfg.spec.extra_env.contains_key(&s.name) {
+            v.add(
+                format!("{me} spec.secretEnv.{}", s.name),
+                "also in extraEnv: a variable has one source",
+            );
+        } else if !seen.insert(s.name.as_str()) {
+            v.add(
+                format!("{me} spec.secretEnv.{}", s.name),
+                "named more than once",
             );
         }
     }

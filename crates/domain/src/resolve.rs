@@ -1280,6 +1280,12 @@ impl<'a> Cx<'a> {
         for (name, value) in &spec.extra_env {
             e.push(lit(name, value));
         }
+        for var in &spec.secret_env {
+            e.push(EnvVar::secret(
+                &var.name,
+                SecretRef::new(&var.secret_ref.name, &var.secret_ref.key),
+            ));
+        }
         e.push(EnvVar::secret(env::DATABASE_URL, database.clone()));
         if runs_workers {
             // `validate` refused a model with no key unless the agent is an injector's: an endpointRef that was not

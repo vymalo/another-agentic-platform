@@ -68,6 +68,24 @@ pub struct AgentConfigSpec {
     /// Literal environment variables. Names only the adam binaries do not own; never a secret.
     #[serde(default)]
     pub extra_env: BTreeMap<String, String>,
+
+    /// Environment variables whose value is a key of a Secret of the same namespace, copied into the pod spec as a
+    /// `secretKeyRef` (AD-024): the value is never in the resource. The same names `extraEnv` may not take are refused, and a
+    /// name may not also be in `extraEnv` or repeat.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secret_env: Vec<SecretEnv>,
+}
+
+/// One environment variable of an agent whose value is a key of a Secret.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretEnv {
+    /// The variable's name.
+    #[schemars(length(min = 1))]
+    pub name: String,
+
+    /// The Secret key that holds the value.
+    pub secret_ref: SecretKeyRef,
 }
 
 // ---------------------------------------------------------------- harness
