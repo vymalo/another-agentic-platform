@@ -498,3 +498,19 @@ fn an_a2a_written_without_enabled_stays_disabled_and_the_default_agrees() {
     let empty: aap_api::A2aInterface = serde_json::from_value(serde_json::json!({})).unwrap();
     assert!(!empty.enabled);
 }
+
+#[test]
+fn an_audience_token_is_bounded_by_the_schema_as_the_validator_bounds_it() {
+    // What `validate` refuses (`audienceTokens`), so the API server refuses it at admission too.
+    let schema = schema_of(&AgentConfig::crd());
+    let token = property(&schema, &["spec", "environment", "audienceTokens"]);
+    let item = &token["items"]["properties"];
+    assert_eq!(item["expirationSeconds"]["minimum"], 600.0);
+    assert_eq!(item["expirationSeconds"]["maximum"], 86400.0);
+    assert_eq!(item["audience"]["minLength"], 1);
+    assert_eq!(item["audience"]["maxLength"], 256);
+    let pattern = item["audience"]["pattern"].as_str().expect("a pattern");
+    // No white space at either end, any inside: the first and last character are not white space.
+    assert!(pattern.starts_with("^[^ \\t\\n"), "{pattern}");
+    assert!(pattern.ends_with(")?$"), "{pattern}");
+}

@@ -49,13 +49,18 @@ spec:
                       description: 'A projected service-account token (§8): the credential of the agent''s own account, for one audience that is not the API server''s.'
                       properties:
                         audience:
-                          description: 'The audience the token is projected for: the issuer''s, never the API server''s.'
+                          description: |-
+                            The audience the token is projected for: the issuer's, never the API server's. At most 256 bytes, with no white space
+                            at either end.
+                          maxLength: 256
                           minLength: 1
+                          pattern: ^[^ \t\n\x0b\f\r]([\s\S]*[^ \t\n\x0b\f\r])?$
                           type: string
                         expirationSeconds:
                           description: Its lifetime in seconds, 600 to 86400. The kubelet renews it while the pod runs.
                           format: uint32
-                          minimum: 0.0
+                          maximum: 86400.0
+                          minimum: 600.0
                           type: integer
                         mountPath:
                           description: The directory the token's file `token` is mounted in. An absolute path.
