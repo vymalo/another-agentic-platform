@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/vymalo/another-agentic-platform/compare/v0.8.1...v0.9.0) (2026-12-06)
+
+
+### Features
+
+* **api:** audienceTokens, the projected token of the agent's own account for an audience of the PKI ([#294](https://github.com/vymalo/another-agentic-platform/issues/294)) ([a4bfcfc](https://github.com/vymalo/another-agentic-platform/commit/a4bfcfc67b7b17d94687b80dd9434c0c04e2e169))
+
 ## [0.8.1](https://github.com/vymalo/another-agentic-platform/compare/v0.8.0...v0.8.1) (2026-12-06)
 
 
