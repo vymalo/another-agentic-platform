@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0](https://github.com/vymalo/another-agentic-platform/compare/v0.7.0...v0.8.0) (2026-12-06)
+
+
+### Features
+
+* **api:** folder-agent access tier, upload limit and model profiles from a ModelEndpoint ([#289](https://github.com/vymalo/another-agentic-platform/issues/289)) ([7dd7689](https://github.com/vymalo/another-agentic-platform/commit/7dd76890facc6060127cbce7e8129ba60ed39eda))
+* **runtime-kubernetes:** spread a Deployment of more than one replica over the nodes and give it a PodDisruptionBudget ([#291](https://github.com/vymalo/another-agentic-platform/issues/291)) ([9db5745](https://github.com/vymalo/another-agentic-platform/commit/9db574504b7e0c3bc9aef18de8cceacf0fa9b020))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-7dd7689 ([59ea145](https://github.com/vymalo/another-agentic-platform/commit/59ea145f5ec8580a4ae398e5f40911264d4124c9))
+
 ## [0.7.0](https://github.com/vymalo/another-agentic-platform/compare/v0.6.1...v0.7.0) (2026-12-06)
 
 
