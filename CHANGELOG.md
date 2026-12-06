@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.3](https://github.com/vymalo/another-agentic-platform/compare/v0.9.2...v0.9.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **docs:** regenerate the AgentConfig CRD pages ([#300](https://github.com/vymalo/another-agentic-platform/issues/300)) ([8a43531](https://github.com/vymalo/another-agentic-platform/commit/8a435316ff1532184ba95bd31cd432e321ed2f99))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-910cbf9 ([994ee4e](https://github.com/vymalo/another-agentic-platform/commit/994ee4ef7aff6b6a6095d27165b8ebe0b9b56f90))
+
 ## [0.9.2](https://github.com/vymalo/another-agentic-platform/compare/v0.9.1...v0.9.2) (2026-12-06)
 
 
