@@ -9,7 +9,7 @@ repository.
 | [01-introduction-and-goals.md](01-introduction-and-goals.md) | Introduction and goals | Explanation | 2026-12-03, commit `cb0a61f` |
 | [03-context-and-scope.md](03-context-and-scope.md) | Context and scope | Reference | 2026-12-03, commit `cb0a61f` |
 | [05-building-block-view.md](05-building-block-view.md) | Building block view | Reference | 2026-12-03, commit `cb0a61f` |
-| [09-architecture-decisions.md](09-architecture-decisions.md) | Architecture decisions: the titles of the `AD-NNN` decisions | Reference | 2026-12-03, commit `cb0a61f` |
+| [09-architecture-decisions.md](09-architecture-decisions.md) | Architecture decisions: the titles of the `AD-NNN` decisions | Reference | 2026-12-07, commit `f8c49e6` (AD-086 added) |
 | [12-glossary.md](12-glossary.md) | Glossary | Reference | 2026-12-03, commit `cb0a61f` |
 | [10-control-plane-and-crds.md](README.md) | Not an arc42 section: the permissions of the Platform API | Reference | Held equal to `aap_api::permission` by `crates/api/tests/permission.rs` |
 
