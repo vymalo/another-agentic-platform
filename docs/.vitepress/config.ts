@@ -92,7 +92,7 @@ const sidebar = [
               tagLinkPrefix: "/reference/openapi/tags/",
             }).generateSidebarGroups(),
           },
-          ...pages("api", ["api-catalog.md", "usage-ingest-v1.md"]),
+          ...pages("api", ["api-catalog.md", "usage-ingest-v1.md", "wire.md"]),
         ],
       },
       {
