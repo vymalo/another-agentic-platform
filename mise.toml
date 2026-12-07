@@ -18,4 +18,4 @@ kind = "0.33.0"
 # The `kubectl_version:` of those steps, and KUBECTL_VERSION of gvisor-k3d.yml.
 kubectl = "1.37.2"
 # setup-node's `node-version` in docs.yml and docs-site.yml: CI names only the major.
-node = "24"
+node = "26"
