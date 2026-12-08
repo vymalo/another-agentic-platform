@@ -125,9 +125,7 @@ this repository holds:
 
 ## Good first issues
 
-| Issue | Size | What it takes |
-|---|---|---|
-| [Move GitHub Actions off Node 20](https://github.com/vymalo/another-agentic-platform/issues/37) | S | Update the `actions/*` majors |
+No good first issue is open in this repository today.
 
 ## Decisions waiting on the owner
 

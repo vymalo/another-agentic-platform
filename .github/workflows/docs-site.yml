@@ -40,7 +40,7 @@ jobs:
         run: npm --prefix docs run build
       - name: Check every internal link and fragment of the built site
         run: npm --prefix docs run check-links
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: docs/.vitepress/dist
 
