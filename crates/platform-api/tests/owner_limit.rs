@@ -171,3 +171,15 @@ async fn the_admin_route_counts_an_agent_given_to_an_owner() {
         .await;
     assert!(r.is_problem("owner-limit"), "{}", r.text());
 }
+
+#[tokio::test]
+async fn the_shipped_defaults_have_no_limit() {
+    // The example configuration's defaults (tests/common) set no `maxAgentsPerOwner`: a deployment that says nothing has no limit.
+    assert_eq!(defaults().max_agents_per_owner, None);
+    let (api, _) = api_with(None).await;
+    let orch = api.token("orchestrator", OWN);
+    for i in 0..12 {
+        let r = make(&api, &orch, "alice", &format!("a{i}"), None).await;
+        assert_eq!(r.code(), 201, "{}", r.text());
+    }
+}
