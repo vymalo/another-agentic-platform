@@ -1630,12 +1630,59 @@
           "folder": {
             "additionalProperties": false,
             "properties": {
+              "extraEnv": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Literal variables every folder agent gets; never a secret.",
+                "type": "object"
+              },
+              "files": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Files added at the top of every folder agent's folder, each named `.…`; public material only.",
+                "type": "object"
+              },
               "resources": {
                 "description": "Kubernetes resource requirements.",
                 "type": [
                   "object",
                   "null"
                 ]
+              },
+              "secretEnv": {
+                "description": "Variables every folder agent reads from a Secret key: the reference only.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "secretRef": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "key": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "name"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "secretRef"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
               }
             },
             "required": [],

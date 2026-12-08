@@ -129,6 +129,19 @@ defaults:
       requests:
         cpu: 100m
         memory: 256Mi
+    # What every folder agent gets so that it answers the deployment's own callers, which no form sets. All three are
+    # empty when absent. `extraEnv` holds literal variables, never a secret. `secretEnv` names a Secret key per variable.
+    # `files` are added at the top of the folder, each name starting with `.`, public material only (at most 64 KiB).
+    # extraEnv:
+    #   A2A_BINDINGS: signed
+    #   IDENTITY_MODE: stamp
+    #   MCP_CA_FILE: /etc/adam/agent/.mcp-ca.pem
+    # secretEnv:
+    #   - name: VERIFY_REDIS_URL
+    #     secretRef: { name: verify-redis, key: url }
+    # files:
+    #   .mcp-ca.pem: |
+    #     -----BEGIN CERTIFICATE-----
   # An image that serves A2A itself (K11b) gets the same, and nothing else: the platform gives it no model and no tools.
   a2a:
     resources:

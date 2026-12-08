@@ -125,6 +125,7 @@ pub fn defaults() -> Defaults {
         },
         folder: FolderDefaults {
             resources: Some(requests("100m", "256Mi")),
+            ..FolderDefaults::default()
         },
         a2a: aap_forms::A2aDefaults {
             resources: Some(requests("100m", "256Mi")),
@@ -986,6 +987,28 @@ pub fn arb_deployment(kind: AgentKind) -> impl Strategy<Value = Deployment> {
             .boxed(),
         AgentKind::Folder | AgentKind::A2a => Just(CoderDeployment::default()).boxed(),
     };
+    // A folder agent's deployment part also holds the folder defaults' variables and files; the other kinds' never do.
+    let folder_part = match kind {
+        AgentKind::Folder => (
+            prop::collection::btree_map("[A-Z][A-Z_]{0,8}", "[a-z0-9]{0,8}", 0..3),
+            prop::collection::btree_map("S[A-Z_]{0,8}", (ident(), "[a-z]{1,6}"), 0..2),
+            prop::collection::btree_map("\\.[a-z]{1,8}\\.pem", "[A-Za-z0-9\\n]{0,32}", 0..2),
+        )
+            .prop_map(|(extra_env, secret, folder_files)| {
+                let secret_env = secret
+                    .into_iter()
+                    .map(|(name, (secret, key))| aap_api::SecretEnv {
+                        name,
+                        secret_ref: SecretKeyRef { name: secret, key },
+                    })
+                    .collect::<Vec<_>>();
+                (extra_env, secret_env, folder_files)
+            })
+            .boxed(),
+        AgentKind::Coder | AgentKind::A2a => {
+            Just((BTreeMap::new(), Vec::new(), BTreeMap::new())).boxed()
+        }
+    };
     (
         arb_store(),
         prop::option::of(
@@ -1003,6 +1026,7 @@ pub fn arb_deployment(kind: AgentKind) -> impl Strategy<Value = Deployment> {
             }),
         ),
         coder,
+        folder_part,
     )
         .prop_map(
             move |(
@@ -1014,6 +1038,7 @@ pub fn arb_deployment(kind: AgentKind) -> impl Strategy<Value = Deployment> {
                 volumes,
                 github_mcp,
                 coder,
+                (extra_env, secret_env, folder_files),
             )| {
                 // An A2A image gets no work volume and no tools from the platform (AD-054): its deployment
                 // part holds neither.
@@ -1035,6 +1060,9 @@ pub fn arb_deployment(kind: AgentKind) -> impl Strategy<Value = Deployment> {
                     volumes,
                     github_mcp,
                     coder,
+                    extra_env,
+                    secret_env,
+                    folder_files,
                 }
             },
         )
