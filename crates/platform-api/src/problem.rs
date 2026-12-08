@@ -363,6 +363,22 @@ impl Problem {
         )
     }
 
+    /// `409` `owner-limit`: the save would give `owner` one agent more than `limit`, the lower of the deployment's
+    /// `maxAgentsPerOwner` and the request's `Owner-Agent-Limit`. `limit` and `agentCount` are members, so that a client
+    /// can say both. The owner is not quoted: the client named it.
+    pub fn owner_limit(limit: u32, count: usize) -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "owner-limit",
+            "Too many agents for this owner",
+            format!(
+                "this owner has {count} agents and may have at most {limit}: delete one before making another"
+            ),
+        )
+        .with("limit", json!(limit))
+        .with("agentCount", json!(count))
+    }
+
     // ------------------------------------------------------------------ the store
 
     /// The problem for an answer of the objects port. `target` is the form the write came from, so that a

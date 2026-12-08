@@ -140,6 +140,10 @@ defaults:
   # a registry host (and port, when it has one) and does not bound repositories: ghcr.io admits every image on ghcr.io, so
   # name only registries whose images you trust. A tag or a digest is always required.
   allowedImageRegistries: [ghcr.io]
+  # The most agents one owner (`spec.owner`) may have. Absent: no limit. A save that would give an owner one more is a 409
+  # `owner-limit`; an agent being deleted is not counted. A request may lower it with the header `Owner-Agent-Limit` (the
+  # orchestrator sends the person's own), never raise it. At least 1.
+  # maxAgentsPerOwner: 10
 
 # The log. `filter` is a `tracing` filter, `info` when absent; it is what `RUST_LOG` used to be, and the binary reads no
 # variable of that name (ANR-970). `format` is `json` (one object per line, no colour; the default) or `text`.

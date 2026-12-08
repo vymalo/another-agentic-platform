@@ -57,6 +57,12 @@ GitOps included (a create is not asked: the port answers `already-exists` if the
 read, so the answers come in the order a person can act on: *not yours* (`managed-by-gitops`), *being deleted*, *stale* (`412`), *YAML only*,
 and only then the form's own errors (`422`).
 
+**The owner's limit.** An agent write that gives an owner (`spec.owner`) an agent it did not have, a create or a replace that changes
+`owner` on either route, first counts that owner's agents (not those being deleted). At the limit it is `409 owner-limit` with
+`limit` and `agentCount`, and nothing is written. The limit is the deployment's `defaults.maxAgentsPerOwner` (absent: none), lowered by
+the request's header `Owner-Agent-Limit` (a whole number of at least 1; another value is a `400`), never raised by it. The count and
+the write are two requests: two saves for one owner at the same instant can both pass.
+
 ## Preconditions
 
 The token of an agent is `Agent::etag()`: the kind, name and `resourceVersion` of both objects. On the wire it is a **strong** entity-tag, the

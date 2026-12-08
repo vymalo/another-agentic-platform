@@ -15,6 +15,7 @@ The chart gives no default for these, and refuses to render without them:
 | The claim that holds the permissions | `api.config.oidc.rolesClaim` |
 | The registries an agent may pin its own image from | `api.config.defaults.allowedImageRegistries`, **required**, at least one |
 | Who may reach the API | `api.networkPolicy.from`, while the policy is on |
+| The most agents one owner may have (optional) | `api.config.defaults.maxAgentsPerOwner`, at least 1; absent is no limit. Over it, a save is a 409 `owner-limit` |
 
 No secret value is configured. The API reads the issuer's public keys, and the two secrets it handles are references: `defaults.a2aBearer` names a Secret key, and the store's connection string is a Secret key too. The API mounts no Secret.
 

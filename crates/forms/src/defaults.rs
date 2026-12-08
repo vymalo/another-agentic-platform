@@ -82,6 +82,13 @@ pub struct Defaults {
     /// when unset. (There is no cache list: `environment.cache` is no field of any form, so a form cannot name a claim.)
     #[serde(default)]
     pub max_access_tier: aap_api::AccessTierCap,
+
+    /// The most agents one owner may have (`spec.owner`), counted when a save makes an agent for that owner or gives one to
+    /// them, on either route. An agent being deleted is not counted, so a delete frees its place at once. **Absent: no
+    /// limit.** A request may ask for a lower limit with the header `Owner-Agent-Limit` (the orchestrator sends the
+    /// person's own, which depends on their plan), never a higher one. At least 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_agents_per_owner: Option<u32>,
 }
 
 fn default_offer_label() -> String {
