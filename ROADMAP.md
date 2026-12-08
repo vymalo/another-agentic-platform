@@ -79,7 +79,7 @@ repository image prefixes and `ADAM_REFERENCES_FILE`
 | Sleep and wake | The operator stores sleep and wakes by annotation or schedule; it puts an adam agent to sleep only once a coder image has the activity listener, and no real cluster has run it | ANR-1030b, ANR-1067, ANR-1200 |
 | The workload-certificate listener | 26 socket tests; no kind end-to-end and no real PKI | ANR-1011 |
 | Pod-minute metering | Built behind a flag, off by default; tested on a test logs collector, not a real one | ANR-673, ANR-1103 |
-| Run pods' egress proxy and git sandbox | Need a coder image that has `adam-egress` and `adam-git-sandbox`; the operator's default agent image lacks them: documented, not refused (the guides disagree on whether the pin of 2026-11-27 has them) | no card yet |
+| Run pods' egress proxy and git sandbox | Need a coder image that has `adam-egress` and `adam-git-sandbox`; the operator's default agent image (`sha-b5d1c7e`) has both, checked 2026-12-08 in the adam-rs `docker/coder/Dockerfile` at that commit and in the published image's config; an image pinned by hand may lack them: documented, not refused | no card yet |
 | The coder pin and the default agent image | The operator's default agent image is `sha-b5d1c7e` of the coder, an adam-rs commit of 2026-11-27 (`deploy/operator/values.yaml`); it moves by hand | no card yet |
 | CloudNativePG | The store job runs a preview release, `1.31.0-rc1`, until a GA 1.31. *Verified 2026-12-08*, CloudNativePG's supported-releases page on `main`: 1.31.x is "No, preview (RC)", due about Dec 2026; a `v1.31.0-rc2` tag exists and a `v1.31.0` tag does not | ANR-1081 |
 | Reading a deployed platform from sys | The registry is read in plat's kind CI by an older sys pin; no deployed platform | [sys#344](https://github.com/vymalo/another-agentic-system/issues/344) |
@@ -141,9 +141,8 @@ No good first issue is open in this repository today.
 
 ## Decisions waiting on the owner
 
-Anyone may comment on these in the issue or the pull request. The owner decides. Decisions are `AD-NNN` entries in
-[`docs/architecture/11-decisions.md`](https://github.com/vymalo/another-agentic-platform/blob/75e2429/docs/architecture/11-decisions.md)
-as it was on 2026-12-03.
+Anyone may comment on these in the issue or the pull request. The owner decides. Decisions are `AD-NNN` entries. Their titles are listed in
+[`docs/architecture/09-architecture-decisions.md`](docs/architecture/09-architecture-decisions.md).
 
 - [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) (M1): gVisor for run pods: run pods only at
   first, required when set, BuildKit and Podman refused with it until proven (plat P-040).

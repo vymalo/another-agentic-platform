@@ -190,7 +190,7 @@ runPods:
   # refused (run pods are not root, so there is no apt).
   # THE AGENT'S IMAGE MUST CONTAIN `adam-egress` (adam-rs `ff10395` or later, #134): with an older one the proxy's pod cannot start, and
   # a run pod, under a policy that denies the rest, reaches nothing. The operator cannot tell (an image is a tag with no order) and does
-  # not refuse: README "The egress proxy of run pods". `defaultAgentImage` above is older than that.
+  # not refuse: README "The egress proxy of run pods". `defaultAgentImage` above has it.
   egressProxy:
     # Pods of the proxy, per agent. With more than one, a PodDisruptionBudget keeps one up through a drain.
     replicas: 2
@@ -243,7 +243,7 @@ runPods:
   # switch to turn it off: it is on with `runPods.enabled`, which is the mode where a run's commands leave the coder's container too.
   # THE AGENT'S IMAGE MUST CONTAIN `adam-git-sandbox` (adam-rs `05cda7f` or later, #136): with an older one the sidecar cannot start, and
   # neither can the coder's pod (its startup probe, an `adam-git --version` through the socket, never passes). The operator cannot tell (an
-  # image is a tag with no order) and does not refuse: README "The git sandbox of the coder's pod". `defaultAgentImage` above is older.
+  # image is a tag with no order) and does not refuse: README "The git sandbox of the coder's pod". `defaultAgentImage` above has it.
   gitSandbox:
     # Its own, not the coder's: the git that used to run in the coder's memory runs here, and a program a filter starts is stopped by this
     # limit and not by the node's. A memory limit is required.
