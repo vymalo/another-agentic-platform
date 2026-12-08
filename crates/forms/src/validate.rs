@@ -336,6 +336,11 @@ fn check_agent(
                         format!("agent.files[{path}]"),
                         "is not part of the folder: the tools of an agent come from the Tool servers screen",
                     );
+                } else if crate::defaults::is_deployment_file(path) {
+                    e.add(
+                        format!("agent.files[{path}]"),
+                        "is the deployment's: a file at the top of the folder whose name starts with `.` comes from the folder defaults",
+                    );
                 }
             }
         }
@@ -670,6 +675,8 @@ fn config_field(form: &AgentForm, path: &str) -> String {
         ("spec.environment.resources", "deployment.resources"),
         ("spec.environment.volumes", "deployment.volumes"),
         ("spec.security", "deployment.security"),
+        ("spec.extraEnv", "deployment.extraEnv"),
+        ("spec.secretEnv", "deployment.secretEnv"),
     ];
     // `spec.tools` as a whole: an A2A image is refused any tools (AD-054), and which of the form's fields
     // is the one to change is what the form holds.
@@ -959,6 +966,9 @@ fn probe_deployment() -> Deployment {
         volumes: Vec::new(),
         github_mcp: None,
         coder: crate::defaults::CoderDeployment::default(),
+        extra_env: std::collections::BTreeMap::new(),
+        secret_env: Vec::new(),
+        folder_files: std::collections::BTreeMap::new(),
     }
 }
 
@@ -1209,6 +1219,7 @@ impl Defaults {
                 "maxAgentsPerOwner is at least 1: absent is no limit, and 0 would refuse every owned agent".to_owned(),
             );
         }
+        problems.extend(self.folder.problems());
         if let StoreDefault::SecretRef(p) = &self.store
             && !p.name.contains("{name}")
         {

@@ -258,12 +258,24 @@ fn secretish_members_are_references(doc: &Value, at: &str, bad: &mut Vec<String>
                 let here = format!("{at}.{k}");
                 // `installationId` and the like are not secretish; `bearerTokensSecretRef` is a reference.
                 if is_secretish(k) {
+                    let is_ref = |r: &serde_json::Map<String, Value>| {
+                        r.len() == 2
+                            && r.get("name").is_some_and(Value::is_string)
+                            && r.get("key").is_some_and(Value::is_string)
+                    };
                     let reference = match v {
-                        Value::Object(r) => {
-                            r.len() == 2
-                                && r.get("name").is_some_and(Value::is_string)
-                                && r.get("key").is_some_and(Value::is_string)
-                        }
+                        Value::Object(r) => is_ref(r),
+                        // `secretEnv` (the folder defaults'): a list of a variable's name and its `secretRef`, and
+                        // nothing else; the recursion below checks that each `secretRef` is a reference.
+                        Value::Array(items) if k == "secretEnv" => items.iter().all(|item| {
+                            item.as_object().is_some_and(|o| {
+                                o.len() == 2
+                                    && o.get("name").is_some_and(Value::is_string)
+                                    && o.get("secretRef")
+                                        .and_then(Value::as_object)
+                                        .is_some_and(is_ref)
+                            })
+                        }),
                         _ => false,
                     };
                     // `secretRef` inside a header or a base URL is a reference too (the object holds it).

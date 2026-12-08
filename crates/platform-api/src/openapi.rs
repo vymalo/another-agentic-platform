@@ -352,7 +352,12 @@ fn schemas() -> Value {
                 "workVolume": { "type": ["object", "null"], "description": "A Kubernetes volume as the CRD says it." },
                 "resources": { "type": ["object", "null"], "description": "Kubernetes resource requirements." },
             }), &["gitAuthor", "allowedRepoHosts", "githubApiUrl", "githubMcp", "workVolume", "resources"]),
-            "folder": object(json!({ "resources": { "type": ["object", "null"], "description": "Kubernetes resource requirements." } }), &["resources"]),
+            "folder": object(json!({
+                "resources": { "type": ["object", "null"], "description": "Kubernetes resource requirements." },
+                "extraEnv": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Literal variables every folder agent gets; never a secret." },
+                "secretEnv": { "type": "array", "items": object(json!({ "name": { "type": "string" }, "secretRef": object(json!({ "name": { "type": "string" }, "key": { "type": "string" } }), &[]) }), &[]), "description": "Variables every folder agent reads from a Secret key: the reference only." },
+                "files": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Files added at the top of every folder agent's folder, each named `.…`; public material only." },
+            }), &["resources", "extraEnv", "secretEnv", "files"]),
             "a2a": object(json!({ "resources": { "type": ["object", "null"], "description": "Kubernetes resource requirements of an image that serves A2A itself (K11b)." } }), &["resources"]),
             "allowedImageRegistries": { "type": ["array", "null"], "items": { "type": "string" },
                                         "description": "The registries an agent's own image may come from (an image needs a tag or digest and one of these); null: none is configured, and a form that names an image is refused." },

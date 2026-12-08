@@ -25,7 +25,7 @@ use crate::agent::{
     CoderSettings, FolderSettings, GithubAppForm, ModelChoice, OauthForm, ReferencesForm,
     SessionsForm,
 };
-use crate::defaults::{CoderDeployment, Deployment};
+use crate::defaults::{CoderDeployment, Deployment, is_deployment_file};
 use crate::represent::{Loaded, Representation, Unrepresentable, differences, dropped};
 use crate::secret::SecretPick;
 
@@ -198,7 +198,15 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                 binary: Binary::AdamAgent,
                 agent: AgentSource {
                     folder: Some(Folder {
-                        files: Some(f.files.clone()),
+                        // The form's files and the deployment's (`.mcp-ca.pem`); a form never holds a path of the
+                        // deployment's (validation refuses it), so neither hides the other.
+                        files: Some(
+                            f.files
+                                .iter()
+                                .chain(&deployment.folder_files)
+                                .map(|(path, content)| (path.clone(), content.clone()))
+                                .collect(),
+                        ),
                         config_map_ref: None,
                     }),
                     embedded: None,
@@ -290,8 +298,8 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
             audience_tokens: Vec::new(),
         },
         security: deployment.security.clone(),
-        extra_env: BTreeMap::new(),
-        secret_env: Vec::new(),
+        extra_env: deployment.extra_env.clone(),
+        secret_env: deployment.secret_env.clone(),
     };
 
     let mut service = AgentService::new(&form.name, service_spec);
@@ -404,6 +412,8 @@ fn extract(
 ) -> Option<(AgentForm, Deployment)> {
     let adam = config.harness.adam.as_ref();
     let coder = adam.and_then(|a| a.coder.as_ref());
+    // A folder agent's variables and deployment files, which are its deployment's part; `None` for the other kinds.
+    let mut folder_part = None;
     let kind = match config.harness.kind {
         HarnessType::AdamRs => match adam?.binary {
             Binary::AdamCoder => {
@@ -445,13 +455,22 @@ fn extract(
                     }),
                 })
             }
-            Binary::AdamAgent => AgentKindForm::Folder(FolderSettings {
-                files: adam
+            Binary::AdamAgent => {
+                let mut files = adam
                     .and_then(|a| a.agent.folder.as_ref())
                     .and_then(|f| f.files.clone())
-                    .unwrap_or_default(),
-                max_access_tier: adam.and_then(|a| a.max_access_tier),
-            }),
+                    .unwrap_or_default();
+                // The deployment's files (`.mcp-ca.pem`) are not the form's: they go to the deployment's part.
+                let (theirs, form_files): (BTreeMap<_, _>, BTreeMap<_, _>) =
+                    std::mem::take(&mut files)
+                        .into_iter()
+                        .partition(|(path, _)| is_deployment_file(path));
+                folder_part = Some((config.extra_env.clone(), config.secret_env.clone(), theirs));
+                AgentKindForm::Folder(FolderSettings {
+                    files: form_files,
+                    max_access_tier: adam.and_then(|a| a.max_access_tier),
+                })
+            }
         },
         HarnessType::A2a => {
             let a2a = config.harness.a2a.as_ref()?;
@@ -550,6 +569,18 @@ fn extract(
             allowed_repo_hosts: c.allowed_repo_hosts.clone(),
             github_api_url: c.github_api_url.clone(),
         }),
+        extra_env: BTreeMap::new(),
+        secret_env: Vec::new(),
+        folder_files: BTreeMap::new(),
+    };
+    let deployment = match folder_part {
+        Some((extra_env, secret_env, folder_files)) => Deployment {
+            extra_env,
+            secret_env,
+            folder_files,
+            ..deployment
+        },
+        None => deployment,
     };
     Some((form, deployment))
 }

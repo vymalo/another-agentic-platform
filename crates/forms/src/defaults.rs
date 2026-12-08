@@ -15,7 +15,11 @@
 //!   `deployment_for` again. The store is the case that decides this: an agent whose ledger moved to
 //!   another database because an unrelated field was saved would lose its runs.
 
-use aap_api::{Cnpg, GitAuthor, GithubMcp, PostgresStore, SecretKeyRef, Security, Store, Volume};
+use std::collections::BTreeMap;
+
+use aap_api::{
+    Cnpg, GitAuthor, GithubMcp, PostgresStore, SecretEnv, SecretKeyRef, Security, Store, Volume,
+};
 use k8s_openapi::api::core::v1::ResourceRequirements;
 use k8s_openapi::api::networking::v1::NetworkPolicyPeer;
 use serde::{Deserialize, Serialize};
@@ -180,12 +184,83 @@ pub struct CoderDefaults {
 }
 
 /// The defaults of a folder agent (`adam-agent`).
+///
+/// Besides the resources, they hold what every folder agent of the deployment needs to serve the deployment's own
+/// callers, which no form sets: literal variables (`extraEnv`), variables read from a Secret key (`secretEnv`), and
+/// files added to the folder (`files`). A deployment that serves its folder agents on a signed wire sets that wire's
+/// settings here, so an agent made from a form (by a person, through the orchestrator) answers like the deployment's
+/// own. **All empty by default**: a deployment that sets none gets the folder agent it got before.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FolderDefaults {
     /// CPU and memory of the agent container.
     #[serde(default)]
     pub resources: Option<ResourceRequirements>,
+    /// Literal variables of the agent container (`AgentConfig.spec.extraEnv`). Never a secret: the value is in the
+    /// object. A name the operator owns is refused by the operator's own check when an agent is saved.
+    #[serde(default)]
+    pub extra_env: BTreeMap<String, String>,
+    /// Variables whose value is a key of a Secret of the agents' namespace (`AgentConfig.spec.secretEnv`). Only the
+    /// reference is here, never the value. A name may not also be in `extraEnv`.
+    #[serde(default)]
+    pub secret_env: Vec<SecretEnv>,
+    /// Files added to every folder agent's folder: **each at the top of the folder, its name starting with `.`**
+    /// (`.mcp-ca.pem`), so adam does not read it as part of the agent and no form can hold the same path. For public
+    /// material only (a CA certificate), never a key: the folder is a ConfigMap. At most 64 KiB in all.
+    #[serde(default)]
+    pub files: BTreeMap<String, String>,
+}
+
+/// The most bytes the folder defaults' files may hold, paths and contents together.
+pub const FOLDER_DEFAULT_FILES_MAX_BYTES: usize = 64 * 1024;
+
+/// Whether `path` is a file of the deployment's part of a folder: at the top of the folder (no `/`), its name
+/// starting with `.` and not `.` or `..` alone. A form may not hold one; reading an agent puts it in the deployment's
+/// part.
+pub fn is_deployment_file(path: &str) -> bool {
+    path.starts_with('.') && path != "." && path != ".." && !path.contains('/')
+}
+
+impl FolderDefaults {
+    /// The mistakes of these defaults, each as one sentence. Empty when they are sound.
+    pub fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut size = 0usize;
+        for (path, content) in &self.files {
+            size += path.len() + content.len();
+            if !is_deployment_file(path) {
+                out.push(format!(
+                    "defaults.folder.files[{path}]: a file of the defaults is at the top of the folder and its name starts with `.`"
+                ));
+            }
+        }
+        if size > FOLDER_DEFAULT_FILES_MAX_BYTES {
+            out.push(format!(
+                "defaults.folder.files: {size} bytes, more than {FOLDER_DEFAULT_FILES_MAX_BYTES}"
+            ));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for e in &self.secret_env {
+            if self.extra_env.contains_key(&e.name) {
+                out.push(format!(
+                    "defaults.folder.secretEnv[{}]: also in extraEnv; a variable has one source",
+                    e.name
+                ));
+            } else if !seen.insert(e.name.as_str()) {
+                out.push(format!(
+                    "defaults.folder.secretEnv[{}]: named more than once",
+                    e.name
+                ));
+            }
+            if e.secret_ref.name.is_empty() || e.secret_ref.key.is_empty() {
+                out.push(format!(
+                    "defaults.folder.secretEnv[{}]: names a Secret and a key",
+                    e.name
+                ));
+            }
+        }
+        out
+    }
 }
 
 /// The defaults of an image that serves A2A itself (`harness.type: a2a`, AD-054, K11b): its own image, so
@@ -235,6 +310,9 @@ impl Defaults {
             volumes: Vec::new(),
             github_mcp: None,
             coder: CoderDeployment::default(),
+            extra_env: BTreeMap::new(),
+            secret_env: Vec::new(),
+            folder_files: BTreeMap::new(),
         };
         match kind {
             AgentKind::Coder => {
@@ -249,7 +327,11 @@ impl Defaults {
                 };
             }
             AgentKind::Folder => {
-                deployment.resources.clone_from(&self.folder.resources);
+                let f = &self.folder;
+                deployment.resources.clone_from(&f.resources);
+                deployment.extra_env.clone_from(&f.extra_env);
+                deployment.secret_env.clone_from(&f.secret_env);
+                deployment.folder_files.clone_from(&f.files);
             }
             AgentKind::A2a => {
                 deployment.resources.clone_from(&self.a2a.resources);
@@ -283,6 +365,17 @@ pub struct Deployment {
     pub github_mcp: Option<GithubMcp>,
     /// The coder's block: what is not the form's.
     pub coder: CoderDeployment,
+    /// `AgentConfig.spec.extraEnv` of a folder agent (the folder defaults'). Always empty for the other kinds: their
+    /// literal variables are in no form and no deployment part.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra_env: BTreeMap<String, String>,
+    /// `AgentConfig.spec.secretEnv` of a folder agent (the folder defaults'). Always empty for the other kinds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secret_env: Vec<SecretEnv>,
+    /// The files of a folder agent's folder that are the deployment's, not the form's: those at the top of the folder
+    /// whose name starts with `.` ([`is_deployment_file`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub folder_files: BTreeMap<String, String>,
 }
 
 /// The coder-only part of a [`Deployment`].
