@@ -15,8 +15,8 @@ The milestones M1 to M11 and their epics are in another-agentic-system, which th
 On 2026-11-14 the owner set three goals that run beside the launch milestones. This repository's is the platform at a
 "kagent-grade minimum". Its plan is
 [§59c](https://github.com/vymalo/another-agentic-platform/blob/75e2429/docs/architecture/10-control-plane-and-crds.md#59c-operator-increments-kagent-grade-minimum),
-16 increments. *Checked 2026-11-21:* 13 of 16 are merged to `main`, 81 %. The share is a count, not a measure of
-effort. All of it is proven on tests and mocks, none on a live model or a real cluster.
+16 increments. *Checked 2026-12-08:* 13 of 16 are merged to `main`, 81 %, as on 2026-11-21. No commit on `main`
+since then (`git log`, 2026-11-21 to 2026-12-08) is a K-increment. The share is a count, not a measure of effort. All of it is proven on tests and mocks, none on a live model or a real cluster.
 
 **Merged:**
 
@@ -41,15 +41,27 @@ is about 80%: a generated OpenAPI document and the `aapctl` client.
 
 ## What is missing, incomplete and long
 
-*Read on 2026-11-28 from `main`.* The sources were
+*Read on 2026-12-08 from `main`.* The sources were
 §59c,
 [§60a](https://github.com/vymalo/another-agentic-platform/blob/75e2429/docs/architecture/10-control-plane-and-crds.md#60a-admin-dashboard-v0)
-and the [status log](https://github.com/vymalo/another-agentic-platform/blob/75e2429/.agents/docs/status.md). Open
-issues that day: 7. A row says what proves it, or what has never run.
+and the [status log](https://github.com/vymalo/another-agentic-platform/blob/75e2429/.agents/docs/status.md), as
+they were at `75e2429`. The revamp of 2026-12-03 moved them out of `main`. The log, issues and tags of `main` are
+the other sources.
+Open issues that day: 1, [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54). A row says what
+proves it, or what has never run.
 
 **Built and proven.** 13 of the 16 increments of §59c, each on a fake API server, a bare kube-apiserver or kind in
 CI. They are the operator, the Platform API, `aapctl`, tool discovery, several namespaces and two replicas with a leader. Also
-traces, metrics, the tool catalogue and a bring-your-own A2A image. The status log has the evidence per slice.
+traces, metrics, the tool catalogue and a bring-your-own A2A image. The status log has the evidence per slice. Since 2026-12-05 the CRDs also carry the typed fields the adam-rs chart
+has. They are worker settings, device sign-in, A2A push and the signed card
+([plat#72](https://github.com/vymalo/another-agentic-platform/issues/72),
+[#75](https://github.com/vymalo/another-agentic-platform/issues/75), closed by
+[#285](https://github.com/vymalo/another-agentic-platform/pull/285)). They also carry MCP `when` and `files`,
+repository image prefixes and `ADAM_REFERENCES_FILE`
+([#73](https://github.com/vymalo/another-agentic-platform/issues/73),
+[#74](https://github.com/vymalo/another-agentic-platform/issues/74),
+[#76](https://github.com/vymalo/another-agentic-platform/issues/76), closed by
+[#284](https://github.com/vymalo/another-agentic-platform/pull/284)). Both pull requests merged on 2026-12-05.
 
 | Missing: not started | What it is | Card |
 |---|---|---|
@@ -57,9 +69,8 @@ traces, metrics, the tool catalogue and a bring-your-own A2A image. The status l
 | The first real agent on a real cluster, and the dashboard on it | On hold: there is no cluster to prove it on (K13, D14) | [sys#344](https://github.com/vymalo/another-agentic-system/issues/344) |
 | The agents' own pods under gVisor | Planned after run pods (K14c, K14d) | [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) |
 | A revocation list for workload certificates | The workload-certificate decision asks for one; it is not built | ANR-1011 |
-| The drain controller of release channels | The CRD shape is in an open pull request; the controller that computes `status.revisions` is not started | [plat#198](https://github.com/vymalo/another-agentic-platform/pull/198), ANR-965 |
+| The drain controller of release channels | The CRD shape is merged (R1, [plat#198](https://github.com/vymalo/another-agentic-platform/pull/198), commit `f8638a9`, 2026-11-28). The controller that computes `status.revisions` is not started: `crates/controller/src/service.rs` copies the previous value until R4 | ANR-965 |
 | The activator's binary, image, chart and Kubernetes adapters | The library exists; nothing wakes a real agent. Nothing writes the wake annotation | ANR-1068 |
-| Typed fields the adam-rs chart has and the CRDs do not | Worker settings, MCP `when` and `files`, a repository's own image, A2A push and signed cards, `ADAM_REFERENCES_FILE` | [plat#72](https://github.com/vymalo/another-agentic-platform/issues/72) to [#76](https://github.com/vymalo/another-agentic-platform/issues/76) |
 
 | Incomplete: started, or built but unproven | What proves it, or what has never run | Card |
 |---|---|---|
@@ -68,20 +79,21 @@ traces, metrics, the tool catalogue and a bring-your-own A2A image. The status l
 | Sleep and wake | The operator stores sleep and wakes by annotation or schedule; it puts an adam agent to sleep only once a coder image has the activity listener, and no real cluster has run it | ANR-1030b, ANR-1067, ANR-1200 |
 | The workload-certificate listener | 26 socket tests; no kind end-to-end and no real PKI | ANR-1011 |
 | Pod-minute metering | Built behind a flag, off by default; tested on a test logs collector, not a real one | ANR-673, ANR-1103 |
-| Run pods' egress proxy and git sandbox | Need a coder image that has `adam-egress` and `adam-git-sandbox`; the operator's default agent image lacks them: documented, not refused | no card yet |
-| The coder pin and the default agent image | The operator's default agent image is of 2026-10-05 | no card yet |
-| CloudNativePG | The store job runs a preview release, `1.31.0-rc1`, until a GA 1.31 | ANR-1081 |
+| Run pods' egress proxy and git sandbox | Need a coder image that has `adam-egress` and `adam-git-sandbox`; the operator's default agent image lacks them: documented, not refused (the guides disagree on whether the pin of 2026-11-27 has them) | no card yet |
+| The coder pin and the default agent image | The operator's default agent image is `sha-b5d1c7e` of the coder, an adam-rs commit of 2026-11-27 (`deploy/operator/values.yaml`); it moves by hand | no card yet |
+| CloudNativePG | The store job runs a preview release, `1.31.0-rc1`, until a GA 1.31. *Verified 2026-12-08*, CloudNativePG's supported-releases page on `main`: 1.31.x is "No, preview (RC)", due about Dec 2026; a `v1.31.0-rc2` tag exists and a `v1.31.0` tag does not | ANR-1081 |
 | Reading a deployed platform from sys | The registry is read in plat's kind CI by an older sys pin; no deployed platform | [sys#344](https://github.com/vymalo/another-agentic-system/issues/344) |
 
 | Needs more time | Why it is big | Card |
 |---|---|---|
 | A real cluster for K13, K14 and the chain | An unknown: a cluster with gVisor on real nodes and a real issuer; the owner's | [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) |
-| Release channels and rolling upgrades | Four slices (R1 to R4) over the CRDs, the controller and runs in flight | ANR-965 |
+| Release channels and rolling upgrades | Four slices (R1 to R4) over the CRDs, the controller and runs in flight; R1 is merged | ANR-965 |
 | Scale to zero end to end | Needs the activator, the coder's listener (adam), a writer of the wake annotation and a real cluster | ANR-1068, ANR-1200 |
 | The dashboard's remaining slices | Design only apart from those built; depends on a real issuer (D14) | §60a |
 
-**Releases.** v0.2.0 was released on 2026-11-27. Since then, v0.3.0 to v0.6.0 were tagged, the last on 2026-12-01
-(read from the tags on 2026-12-03).
+**Releases.** v0.2.0 was released on 2026-11-27. Since then v0.3.0 to v0.9.2 were tagged and released, the latest,
+v0.9.2, on 2026-12-06 (read from the releases on 2026-12-08). The release-please pull request
+[#301](https://github.com/vymalo/another-agentic-platform/pull/301) is open and collects the next one.
 
 ## Where this repository's work sits in the releases
 
@@ -89,7 +101,7 @@ traces, metrics, the tool catalogue and a bring-your-own A2A image. The status l
 on the person's computer). R3 follows: agents in the cloud, safe for many people. This repository's musts are all in R3:
 
 - **The first real agent on a real cluster (K13)**, and the operator's default agent image moved to a current coder
-  (today's is of 2026-10-05). Done when the coder answers through the Platform API on a real cluster.
+  (today's is `sha-b5d1c7e`, of 2026-11-27). Done when the coder answers through the Platform API on a real cluster.
 - **gVisor (K14b to K14d)**, part of M1: run pods start under gVisor where the cluster offers a sandboxed runtime.
   A run pod outside it is refused ([plat#54](https://github.com/vymalo/another-agentic-platform/issues/54)).
 - **A repository's own environment is a run pod of its image, and Podman is gone** (with adam;
@@ -117,11 +129,11 @@ this repository holds:
 
 ## Next
 
-1. Release channels R1 ([plat#198](https://github.com/vymalo/another-agentic-platform/pull/198)). It merged after this
-   page's reading date, as commit `f8638a9`.
+1. Release channels R2 to R4, the drain controller among them (ANR-965). R1
+   ([plat#198](https://github.com/vymalo/another-agentic-platform/pull/198), commit `f8638a9`) is merged.
 2. Get a real cluster, and prove on it: the chain, gVisor on a real node
    ([plat#54](https://github.com/vymalo/another-agentic-platform/issues/54)).
-3. Then scale to zero end to end (ANR-1068, ANR-1200) and release channels R2 to R4.
+3. Then scale to zero end to end (ANR-1068, ANR-1200).
 
 ## Good first issues
 
