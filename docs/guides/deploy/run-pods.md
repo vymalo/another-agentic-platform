@@ -10,7 +10,7 @@ Install the operator first: [Install the CRDs and the operator](install.md).
 
 - **Kubernetes 1.37 or later**, which is the platform's floor (AD-067) and the chart's own `kubeVersion` (`>=1.37.0-0`). The guard is a `ValidatingAdmissionPolicy`, which is GA from 1.30. It uses `params` in a match condition, which is proven on v1.35.8 (the record is in [the agent page](../../../.agents/docs/guides/deploy/run-pods.md)); that it works on 1.37 is **unverified until CI has run `run-pods-e2e` on v1.37.0** ([What a person must know](../../../deploy/operator/docs/run-pods-what-a-person-must-know.md#what-a-person-must-know)).
 - **A CNI that enforces `NetworkPolicy`.** The run pods' network is deny by default, and a policy is only as real as the plugin behind it. On a cluster whose CNI does not enforce it, you get the proxy and no deny.
-- **A coder image that carries `adam-egress` and `adam-git-sandbox`.** See the next two sections. The chart's `defaultAgentImage` has neither. [The layout page](../../../.agents/docs/reference/layout/deploy.md) and the chart say so.
+- **A coder image that carries `adam-egress` and `adam-git-sandbox`.** See the next two sections. The chart's `defaultAgentImage` (`sha-b5d1c7e`) has both. An image you pin yourself must have them.
 - **With the Platform API on:** `api.config.defaults.coder.workVolume`, because run pods mount the coder's work volume. The chart refuses the render without it. The snippet is in the next section.
 
 ## The values
