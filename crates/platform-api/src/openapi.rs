@@ -971,7 +971,7 @@ fn describe(id: RouteId) -> Op {
         RouteId::PutAgent => Op {
             id: "putAgent",
             summary: "Create or replace an agent",
-            description: "`If-None-Match: *` creates (201); `If-Match: <ETag read>` replaces (200). Both objects are written, or neither. A body that names a secret key needs `platform:secrets.pick` as well.",
+            description: "`If-None-Match: *` creates (201); `If-Match: <ETag read>` replaces (200). Both objects are written, or neither. A body that names a secret key needs `platform:secrets.pick` as well. A save that gives an owner (`owner`) an agent it did not have, a create or a change of `owner`, is 409 `owner-limit` when that owner already has as many agents as the limit (`maxAgentsPerOwner`, lowered by the header `Owner-Agent-Limit`), as on `PUT /v1/owners/{owner}/agents/{name}`.",
             name: true,
             request: Some(("AgentForm", example_folder_form())),
             ok: vec![
