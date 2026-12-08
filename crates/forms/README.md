@@ -142,4 +142,4 @@ architecture:
 - Tests
 
 
-The model endpoint form has `reasoning_wires` (alias to wire) and `reasoning_budgets` (alias to level to tokens) beside `reasoning`. `FolderSettings` has `max_access_tier`. `AgentForm` has `uploads_inline_max_bytes`, which an A2A image refuses. The `aap-api` README has the rules.
+The model endpoint form has `reasoning_wires` (alias to wire) and `reasoning_budgets` (alias to level to tokens) beside `reasoning`. `FolderSettings` has `max_access_tier`. `Defaults` has `max_agents_per_owner` (`maxAgentsPerOwner`, at least 1, absent is no limit), which the Platform API enforces and `Defaults::check` refuses at 0. `AgentForm` has `uploads_inline_max_bytes`, which an A2A image refuses. The `aap-api` README has the rules.

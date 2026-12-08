@@ -1204,6 +1204,11 @@ impl Defaults {
                 ));
             }
         }
+        if self.max_agents_per_owner == Some(0) {
+            problems.push(
+                "maxAgentsPerOwner is at least 1: absent is no limit, and 0 would refuse every owned agent".to_owned(),
+            );
+        }
         if let StoreDefault::SecretRef(p) = &self.store
             && !p.name.contains("{name}")
         {

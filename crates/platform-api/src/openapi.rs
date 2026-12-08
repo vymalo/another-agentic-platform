@@ -62,7 +62,7 @@ fn object(properties: Value, optional: &[&str]) -> Value {
 /// Every problem the API answers: `type` slug, HTTP status, what it means. **The one table**: the `type` enum of `Problem`, the
 /// `x-problem-types` of each response, and the table in the document's description are made from it, and a test holds every
 /// real answer to it.
-const PROBLEMS: [(&str, u16, &str); 23] = [
+const PROBLEMS: [(&str, u16, &str); 24] = [
     (
         "invalid-request",
         400,
@@ -103,6 +103,11 @@ const PROBLEMS: [(&str, u16, &str); 23] = [
         "already-exists",
         409,
         "A create (`If-None-Match: *`) of a name that exists.",
+    ),
+    (
+        "owner-limit",
+        409,
+        "The save would give the owner (`spec.owner`) more agents than the limit: the deployment's `maxAgentsPerOwner`, lowered by the request's `Owner-Agent-Limit`. `limit` and `agentCount` say both. Delete one of the owner's agents first.",
     ),
     (
         "managed-by-gitops",
@@ -675,10 +680,11 @@ fn problem_responses_raw() -> Value {
             none.clone(),
             json!({ "not-found": problem(404, "not-found", "Not found", "there is no agent named x", &none) })),
         "Problem409": entry(
-            "The object is there and the request cannot be applied to it: it exists (a create), it is GitOps's, it is being deleted, agents still name it, another manager owns a field, a form would lose fields it cannot say, or the change would break the agents that name it. Read again; the slug says which.",
+            "The object is there and the request cannot be applied to it: it exists (a create), the owner has as many agents as the limit, it is GitOps's, it is being deleted, agents still name it, another manager owns a field, a form would lose fields it cannot say, or the change would break the agents that name it. Read again; the slug says which.",
             none.clone(),
             json!({
                 "already-exists": problem(409, "already-exists", "Already exists", "AgentService x already exists", &none),
+                "owner-limit": problem(409, "owner-limit", "Too many agents for this owner", "this owner has 2 agents and may have at most 2: delete one before making another", &json!({ "limit": 2, "agentCount": 2 })),
                 "referenced": problem(409, "referenced", "Still in use", "ModelEndpoint gateway is still used by 2 agents", &json!({ "agentCount": 2, "agents": ["chat", "coder"] })),
                 "yaml-only": problem(409, "yaml-only", "No form can save this object", "this object has fields no form says, so saving a form would lose them: change it as YAML",
                                      &json!({ "reasons": [{ "object": "AgentConfig", "path": "spec.model.extraBody", "reason": "a form cannot say it" }] })),
@@ -965,7 +971,7 @@ fn describe(id: RouteId) -> Op {
         RouteId::PutAgent => Op {
             id: "putAgent",
             summary: "Create or replace an agent",
-            description: "`If-None-Match: *` creates (201); `If-Match: <ETag read>` replaces (200). Both objects are written, or neither. A body that names a secret key needs `platform:secrets.pick` as well.",
+            description: "`If-None-Match: *` creates (201); `If-Match: <ETag read>` replaces (200). Both objects are written, or neither. A body that names a secret key needs `platform:secrets.pick` as well. A save that gives an owner (`owner`) an agent it did not have, a create or a change of `owner`, is 409 `owner-limit` when that owner already has as many agents as the limit (`maxAgentsPerOwner`, lowered by the header `Owner-Agent-Limit`), as on `PUT /v1/owners/{owner}/agents/{name}`.",
             name: true,
             request: Some(("AgentForm", example_folder_form())),
             ok: vec![
@@ -1039,7 +1045,7 @@ fn describe(id: RouteId) -> Op {
         RouteId::PutOwnerAgent => Op {
             id: "putOwnerAgent",
             summary: "Create or replace an agent of an owner",
-            description: "As `PUT /v1/agents/{name}`, and the agent belongs to the owner in the path: `owner` in the form is that owner or absent (another value is 422 on `owner`). A replace, which is also how the agent is suspended (`suspend`) or resumed, of an agent that is not that owner's is 404 `not-found`. A body that names a secret key needs `platform:secrets.pick` as well.",
+            description: "As `PUT /v1/agents/{name}`, and the agent belongs to the owner in the path: `owner` in the form is that owner or absent (another value is 422 on `owner`). A replace, which is also how the agent is suspended (`suspend`) or resumed, of an agent that is not that owner's is 404 `not-found`. A body that names a secret key needs `platform:secrets.pick` as well. A save that gives the owner an agent (a create) is refused with 409 `owner-limit` when the owner already has as many agents as the limit: the deployment's `maxAgentsPerOwner`, or the lower whole number of at least 1 in the header `Owner-Agent-Limit` (the orchestrator sends the person's own). Agents being deleted are not counted.",
             name: true,
             request: Some(("AgentForm", example_folder_form())),
             ok: vec![

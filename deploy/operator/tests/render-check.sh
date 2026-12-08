@@ -888,6 +888,13 @@ check "api on with no peer that may reach it is refused (nothing to default it t
 check "the least a deployment must say (an issuer, an audience, a roles claim, a registry, who reaches the API) is enough to render" \
   renders_ok --set api.enabled=true --set api.config.oidc.issuer=https://keycloak.example.com/realms/x --set 'api.config.oidc.audiences[0]=x' \
     --set api.config.oidc.rolesClaim=roles --set 'api.config.defaults.allowedImageRegistries[0]=ghcr.io' --set 'api.networkPolicy.from[0].podSelector.matchLabels.a=b'
+# The owner's limit (defaults.maxAgentsPerOwner): the chart sets none, so a deployment of this chart has no limit until it says one.
+render -f "$here/api.values.yaml"
+check "api on: the default configuration has no maxAgentsPerOwner (no limit of agents per owner)" lacks 'maxAgentsPerOwner'
+render -f "$here/api.values.yaml" --set api.config.defaults.maxAgentsPerOwner=10
+check "api on: a deployment's maxAgentsPerOwner is written as given" has 'maxAgentsPerOwner: 10'
+check "a maxAgentsPerOwner of 0 is refused" refused_api 'maxAgentsPerOwner is a whole number of at least 1' --set api.config.defaults.maxAgentsPerOwner=0
+check "a maxAgentsPerOwner that is not a number is refused" refused_api 'maxAgentsPerOwner is a whole number of at least 1' --set-string api.config.defaults.maxAgentsPerOwner=ten
 check "an issuer that is not an http(s) URL is refused" refused_api 'api.config.oidc.issuer is required' --set api.config.oidc.issuer=keycloak.example.com
 check "an issuer with credentials is refused" refused_api 'api.config.oidc.issuer is required' --set api.config.oidc.issuer=https://u:p@keycloak.example.com/realms/x
 check "no audience is refused" refused_api 'api.config.oidc.audiences is required' --set api.config.oidc.audiences=null

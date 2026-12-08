@@ -654,6 +654,8 @@ api:
       # name a folder agent's image, and that pod is handed the model endpoint's API key and the A2A bearer. An entry is a registry host and
       # does NOT bound repositories (`ghcr.io` admits every image on ghcr.io): name only registries whose images you trust.
       allowedImageRegistries: []
+      # maxAgentsPerOwner: the most agents one owner (`spec.owner`) may have, at least 1; absent is no limit. A request may lower it
+      # with the header `Owner-Agent-Limit` (the orchestrator sends the person's own), never raise it. Over it: 409 `owner-limit`.
 
   serviceAccount:
     create: true

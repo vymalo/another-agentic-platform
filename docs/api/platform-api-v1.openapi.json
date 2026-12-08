@@ -341,6 +341,16 @@
                   "type": "urn:vymalo:agents:problem:already-exists"
                 }
               },
+              "owner-limit": {
+                "value": {
+                  "agentCount": 2,
+                  "detail": "this owner has 2 agents and may have at most 2: delete one before making another",
+                  "limit": 2,
+                  "status": 409,
+                  "title": "Too many agents for this owner",
+                  "type": "urn:vymalo:agents:problem:owner-limit"
+                }
+              },
               "referenced": {
                 "value": {
                   "agentCount": 2,
@@ -384,6 +394,16 @@
                   "type": "urn:vymalo:agents:problem:already-exists"
                 }
               },
+              "owner-limit": {
+                "value": {
+                  "agentCount": 2,
+                  "detail": "this owner has 2 agents and may have at most 2: delete one before making another",
+                  "limit": 2,
+                  "status": 409,
+                  "title": "Too many agents for this owner",
+                  "type": "urn:vymalo:agents:problem:owner-limit"
+                }
+              },
               "referenced": {
                 "value": {
                   "agentCount": 2,
@@ -418,10 +438,11 @@
             }
           }
         },
-        "description": "The object is there and the request cannot be applied to it: it exists (a create), it is GitOps's, it is being deleted, agents still name it, another manager owns a field, a form would lose fields it cannot say, or the change would break the agents that name it. Read again; the slug says which.",
+        "description": "The object is there and the request cannot be applied to it: it exists (a create), the owner has as many agents as the limit, it is GitOps's, it is being deleted, agents still name it, another manager owns a field, a form would lose fields it cannot say, or the change would break the agents that name it. Read again; the slug says which.",
         "headers": {},
         "x-problem-types": [
           "already-exists",
+          "owner-limit",
           "managed-by-gitops",
           "referenced",
           "deleting",
@@ -2512,6 +2533,7 @@
               "urn:vymalo:agents:problem:no-such-route",
               "urn:vymalo:agents:problem:method-not-allowed",
               "urn:vymalo:agents:problem:already-exists",
+              "urn:vymalo:agents:problem:owner-limit",
               "urn:vymalo:agents:problem:managed-by-gitops",
               "urn:vymalo:agents:problem:referenced",
               "urn:vymalo:agents:problem:deleting",
@@ -3017,6 +3039,11 @@
         "meaning": "A create (`If-None-Match: *`) of a name that exists.",
         "status": 409,
         "type": "urn:vymalo:agents:problem:already-exists"
+      },
+      {
+        "meaning": "The save would give the owner (`spec.owner`) more agents than the limit: the deployment's `maxAgentsPerOwner`, lowered by the request's `Owner-Agent-Limit`. `limit` and `agentCount` say both. Delete one of the owner's agents first.",
+        "status": 409,
+        "type": "urn:vymalo:agents:problem:owner-limit"
       },
       {
         "meaning": "The object is GitOps's: read-only here; its YAML can be read.",
@@ -3586,7 +3613,7 @@
         "x-permission": "platform:agents.read"
       },
       "put": {
-        "description": "`If-None-Match: *` creates (201); `If-Match: <ETag read>` replaces (200). Both objects are written, or neither. A body that names a secret key needs `platform:secrets.pick` as well.",
+        "description": "`If-None-Match: *` creates (201); `If-Match: <ETag read>` replaces (200). Both objects are written, or neither. A body that names a secret key needs `platform:secrets.pick` as well. A save that gives an owner (`owner`) an agent it did not have, a create or a change of `owner`, is 409 `owner-limit` when that owner already has as many agents as the limit (`maxAgentsPerOwner`, lowered by the header `Owner-Agent-Limit`), as on `PUT /v1/owners/{owner}/agents/{name}`.",
         "operationId": "putAgent",
         "parameters": [
           {
@@ -5755,7 +5782,7 @@
         "x-permission": "platform:agents.read.owner"
       },
       "put": {
-        "description": "As `PUT /v1/agents/{name}`, and the agent belongs to the owner in the path: `owner` in the form is that owner or absent (another value is 422 on `owner`). A replace, which is also how the agent is suspended (`suspend`) or resumed, of an agent that is not that owner's is 404 `not-found`. A body that names a secret key needs `platform:secrets.pick` as well.",
+        "description": "As `PUT /v1/agents/{name}`, and the agent belongs to the owner in the path: `owner` in the form is that owner or absent (another value is 422 on `owner`). A replace, which is also how the agent is suspended (`suspend`) or resumed, of an agent that is not that owner's is 404 `not-found`. A body that names a secret key needs `platform:secrets.pick` as well. A save that gives the owner an agent (a create) is refused with 409 `owner-limit` when the owner already has as many agents as the limit: the deployment's `maxAgentsPerOwner`, or the lower whole number of at least 1 in the header `Owner-Agent-Limit` (the orchestrator sends the person's own). Agents being deleted are not counted.",
         "operationId": "putOwnerAgent",
         "parameters": [
           {

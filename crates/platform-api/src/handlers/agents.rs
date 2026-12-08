@@ -267,6 +267,71 @@ fn apply_account_rule(
     Ok(())
 }
 
+/// The header a request lowers the owner's limit with (the orchestrator's, for the person's plan): a whole number of at
+/// least 1. It never raises the deployment's `maxAgentsPerOwner`.
+pub(crate) const OWNER_AGENT_LIMIT: &str = "owner-agent-limit";
+
+/// The limit of this request: the lower of the deployment's and the header's. `None`: no limit.
+fn owner_limit(
+    configured: Option<u32>,
+    headers: &axum::http::HeaderMap,
+) -> Result<Option<u32>, Problem> {
+    let mut values = headers.get_all(OWNER_AGENT_LIMIT).iter();
+    let asked = match (values.next(), values.next()) {
+        (None, _) => None,
+        (Some(value), None) => match value
+            .to_str()
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+        {
+            Some(n) if n >= 1 => Some(n),
+            _ => {
+                return Err(Problem::invalid_request(
+                    "Owner-Agent-Limit is a whole number of at least 1",
+                ));
+            }
+        },
+        (Some(_), Some(_)) => {
+            return Err(Problem::invalid_request("Owner-Agent-Limit is sent once"));
+        }
+    };
+    Ok(match (configured, asked) {
+        (Some(c), Some(a)) => Some(c.min(a)),
+        (c, a) => c.or(a),
+    })
+}
+
+/// Refuses the save when `owner` already has as many agents as the limit allows (agents being deleted are not counted,
+/// and neither is `name` itself). The count and the write are two requests: two saves for one owner at the same instant
+/// can both pass, so a caller that makes agents for people (the orchestrator) makes one owner's agents one at a time.
+async fn check_owner_limit<O, A>(
+    state: &ApiState<O, A>,
+    headers: &axum::http::HeaderMap,
+    owner: &str,
+    name: &str,
+) -> Result<(), Problem>
+where
+    O: AgentObjects + 'static,
+    A: Authenticator + 'static,
+{
+    let Some(limit) = owner_limit(state.defaults.max_agents_per_owner, headers)? else {
+        return Ok(());
+    };
+    let agents = state
+        .objects
+        .list_agents()
+        .await
+        .map_err(|e| read_failed(&e))?;
+    let count = agents
+        .iter()
+        .filter(|a| owner_of(a) == Some(owner) && !a.deleting() && a.name() != name)
+        .count();
+    if count >= limit as usize {
+        return Err(Problem::owner_limit(limit, count));
+    }
+    Ok(())
+}
+
 async fn put_inner<O, A>(
     state: Arc<ApiState<O, A>>,
     caller: Caller,
@@ -353,6 +418,14 @@ where
     )
     .map_err(|errors| Problem::validation(&errors))?
     .draft();
+
+    // The owner's limit, only when this save gives the owner an agent it did not have: a create, or a replace that changes
+    // `owner`. A replace of an agent the owner has already is never refused for it.
+    if let Some(owner) = form.owner.as_deref()
+        && spec_text(current.as_ref(), "owner") != Some(owner)
+    {
+        check_owner_limit(&state, &headers, owner, &name).await?;
+    }
 
     let created = matches!(condition, Condition::DoesNotExist);
     let agent = state

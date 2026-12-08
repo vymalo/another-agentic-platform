@@ -1009,9 +1009,15 @@ for each tested shape (tests/api-shapes.sh) to find such a value before it is de
 {{- if hasKey $d "runPodSizeClasses" -}}
 {{- fail "api.config.defaults.runPodSizeClasses is the chart's: it writes the keys of runPodClasses there while runPods.enabled (a list of its own would offer a class the operator does not have)" -}}
 {{- end -}}
+{{- if hasKey $d "maxAgentsPerOwner" -}}
+{{- $m := index $d "maxAgentsPerOwner" -}}
+{{- if not (and (or (kindIs "float64" $m) (kindIs "int64" $m) (kindIs "int" $m)) (ge (float64 $m) 1.0) (eq (float64 $m) (floor (float64 $m)))) -}}
+{{- fail "api.config.defaults.maxAgentsPerOwner is a whole number of at least 1 (the most agents one owner may have); leave it out for no limit" -}}
+{{- end -}}
+{{- end -}}
 {{- range $k, $v := $d -}}
-{{- if not (has $k (list "namespace" "offerLabel" "store" "a2aBearer" "allowFrom" "security" "coder" "folder" "allowedImageRegistries")) -}}
-{{- fail (printf "api.config.defaults.%s is not a setting of the API: namespace, offerLabel, store, a2aBearer, allowFrom, security, coder, folder or allowedImageRegistries (a misspelt key would leave a default in its place)" $k) -}}
+{{- if not (has $k (list "namespace" "offerLabel" "store" "a2aBearer" "allowFrom" "security" "coder" "folder" "allowedImageRegistries" "maxAgentsPerOwner")) -}}
+{{- fail (printf "api.config.defaults.%s is not a setting of the API: namespace, offerLabel, store, a2aBearer, allowFrom, security, coder, folder, allowedImageRegistries or maxAgentsPerOwner (a misspelt key would leave a default in its place)" $k) -}}
 {{- end -}}
 {{- end -}}
 {{- if and (hasKey $d "offerLabel") (not (and (kindIs "string" $d.offerLabel) (regexMatch `^[^[:space:]]+$` $d.offerLabel))) -}}
