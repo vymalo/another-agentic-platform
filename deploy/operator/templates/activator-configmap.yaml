@@ -1,0 +1,42 @@
+{{- if include "aap.activator" . }}
+{{- $r := .Values.activity.activator -}}
+{{- /* AD-087: the activator's configuration file, one in each watched namespace (the activator serves that namespace alone). THERE IS NO SECRET IN IT:
+it reaches the cluster with its service account, and wakes an agent by patching its AgentService. */ -}}
+{{- range $i, $ns := include "aap.watchNamespaces" . | fromJsonArray }}
+{{- if $i }}
+---
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "aap.activatorName" $ }}
+  namespace: {{ include "aap.namespaceScalar" $ns }}
+  labels:
+    {{- include "aap.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: activator
+data:
+  config.yaml: |
+    # The configuration of `operator activator --config` (AD-087), rendered by the chart from its values; the binary refuses a key it does not have.
+    version: 1
+    namespace: {{ $ns | quote }}
+    listen:
+      port: {{ $r.listenPort | int }}
+      metricsPort: {{ $r.metricsPort | int }}
+    hosts:
+      # A request's Host must be <name>.<namespace> followed by exactly this (empty: no suffix).
+      hostSuffix: {{ $r.hostSuffix | quote }}
+      # The port the agents serve A2A on: the one port the policy opens to them.
+      a2aPort: {{ $r.agentPort | int }}
+    router:
+      maxBodyBytes: {{ $r.router.maxBodyBytes | int }}
+      maxInFlight: {{ $r.router.maxInFlight | int }}
+      wakeTimeoutSecs: {{ $r.router.wakeTimeoutSecs | int }}
+      forwardTimeoutSecs: {{ $r.router.forwardTimeoutSecs | int }}
+      bodyReadTimeoutSecs: {{ $r.router.bodyReadTimeoutSecs | int }}
+      streamIdleTimeoutSecs: {{ $r.router.streamIdleTimeoutSecs | int }}
+      {{- if gt (int $r.router.maxStreamDurationSecs) 0 }}
+      maxStreamDurationSecs: {{ $r.router.maxStreamDurationSecs | int }}
+      {{- end }}
+      retryAfterSecs: {{ $r.router.retryAfterSecs | int }}
+{{- end }}
+{{- end }}

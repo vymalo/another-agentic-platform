@@ -1,0 +1,41 @@
+{{- if include "aap.activator" . }}
+{{- /* AD-087: all the activator may do. It wakes an agent by patching its AgentService and reads it to know what to wait for: get, list, watch and
+patch of agentservices, and get of their status. No Secret, no other kind, no ClusterRole, no wildcard. */ -}}
+{{- range $i, $ns := include "aap.watchNamespaces" . | fromJsonArray }}
+{{- if $i }}
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "aap.activatorName" $ }}
+  namespace: {{ include "aap.namespaceScalar" $ns }}
+  labels:
+    {{- include "aap.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: activator
+rules:
+  - apiGroups: [agents.vymalo.com]
+    resources: [agentservices]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [agents.vymalo.com]
+    resources: [agentservices/status]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "aap.activatorName" $ }}
+  namespace: {{ include "aap.namespaceScalar" $ns }}
+  labels:
+    {{- include "aap.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: activator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "aap.activatorName" $ }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "aap.activatorName" $ }}
+    namespace: {{ include "aap.namespaceScalar" $ns }}
+{{- end }}
+{{- end }}

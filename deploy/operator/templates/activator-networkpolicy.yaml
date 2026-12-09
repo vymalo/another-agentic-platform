@@ -1,0 +1,67 @@
+{{- if and (include "aap.activator" .) .Values.networkPolicy.enabled }}
+{{- $r := .Values.activity.activator -}}
+{{- $a := .Values.activity -}}
+{{- /* AD-087: the activator has no authentication (AD-058), so this policy is what bounds it. Ingress: only the callers of the agents
+(`activity.activator.allowFrom`, else the API's `defaults.allowFrom`), on its port, and the scrape from networkPolicy.metrics.allowFrom.
+Egress: DNS, the API server, and the agents (`activity.to`) on their A2A port, and nothing else. */ -}}
+{{- range $i, $ns := include "aap.watchNamespaces" . | fromJsonArray }}
+{{- if $i }}
+---
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "aap.activatorName" $ }}
+  namespace: {{ include "aap.namespaceScalar" $ns }}
+  labels:
+    {{- include "aap.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: activator
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "aap.activatorSelectorLabels" $ | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        {{- include "aap.activatorAllowFrom" $ | fromJsonArray | toYaml | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $r.listenPort | int }}
+    {{- if $.Values.networkPolicy.metrics.allowFrom }}
+    - from:
+        {{- toYaml $.Values.networkPolicy.metrics.allowFrom | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ $r.metricsPort | int }}
+    {{- end }}
+  egress:
+    - ports:
+        {{- range $.Values.networkPolicy.apiServer.ports }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+      {{- with $.Values.networkPolicy.apiServer.cidrs }}
+      to:
+        {{- range . }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      {{- end }}
+    - ports:
+        {{- range $a.dns.ports }}
+        - protocol: UDP
+          port: {{ . }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+      to:
+        {{- toYaml $a.dns.to | nindent 8 }}
+    - ports:
+        - protocol: TCP
+          port: {{ $r.agentPort | int }}
+      to:
+        {{- toYaml $a.to | nindent 8 }}
+{{- end }}
+{{- end }}

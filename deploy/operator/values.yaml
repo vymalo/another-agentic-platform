@@ -376,6 +376,45 @@ activity:
           matchLabels:
             k8s-app: kube-dns
     ports: [53]
+  # AD-087 (ANR-1068): the activator, the small front of a sleeping agent, in the operator's image (`activator --config <file>`). ON
+  # whenever the activity source above is on (the operator's file requires it then): one Deployment, Service, ServiceAccount, Role,
+  # RoleBinding, NetworkPolicy and ConfigMap in EACH watched namespace, and the operator's file gets `activator.labels`, the labels of
+  # these pods. While an agent sleeps, its own `<svc>` Service selects them (the container port is named `http`, as the agent's is, so the
+  # Service's target port is the activator's `listenPort`). It has NO authentication (AD-058): the agent checks the caller's token itself, so
+  # the policy admits only `allowFrom`, and with the policy on an empty list is refused. Its Role: get, list, watch and patch `agentservices`
+  # and get `agentservices/status`, nothing else. Egress: the API server, DNS (`activity.dns`) and the agents (`activity.to`) on `agentPort`.
+  # The pod takes `imagePullSecrets`, `priorityClassName`, `nodeSelector`, `tolerations` and `affinity` from the top level of this file.
+  activator:
+    # Per namespace. One is enough: a wake is one idempotent patch, and a second replica only adds a front that survives a drain.
+    replicas: 1
+    # Who may call the agents through it (NetworkPolicyPeers). Empty: `api.config.defaults.allowFrom`, the peers a new agent admits.
+    allowFrom: []
+    # The agents' A2A port (their `access` port): the one port the activator may reach on `activity.to`.
+    agentPort: 8080
+    # The port the activator serves on (1024 to 65535; a non-root container cannot bind lower) and its metrics port.
+    listenPort: 8080
+    metricsPort: 9090
+    # The `Host` a request must carry after `<name>.<namespace>` (the agents' own URLs are `http://<name>.<namespace>.svc:8080/`; `.svc.cluster.local` for
+    # callers that use the full name); a leading dot is added if missing. Empty: only `<name>.<namespace>`.
+    hostSuffix: .svc
+    # The router's settings, all provisional (crates/activator/README.md). Memory is bounded by maxInFlight x maxBodyBytes, so the limit
+    # below must cover it. `maxStreamDurationSecs: 0` is off, which the activator's README warns against on a shared front.
+    router:
+      maxBodyBytes: 1048576
+      maxInFlight: 64
+      wakeTimeoutSecs: 300
+      forwardTimeoutSecs: 120
+      bodyReadTimeoutSecs: 30
+      streamIdleTimeoutSecs: 120
+      maxStreamDurationSecs: 3600
+      retryAfterSecs: 10
+    resources:
+      requests:
+        cpu: 20m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
 
 # ANR-1103 (AD-069): the pod-minute meter. OFF by default, and then not a trace of it in any render (no key of the file, no volume, no rule).
 # On, the leading replica sends one usage line per pod and whole minute to the OpenTelemetry Collector (`collector`), for the account the
