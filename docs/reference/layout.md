@@ -1,6 +1,6 @@
 # Repository layout
 
-Each row names a folder or a file group of the repository and what it holds. The agent pages give the rest of each row, with the evidence: [the layout index](../../.agents/docs/reference/layout.md). The build status of each slice is in [the status log](../architecture/README.md).
+Each row names a folder or a file group of the repository and what it holds. The agent pages give the rest of each row, with the evidence: [the layout index](../../.agents/docs/reference/layout.md). The status log of the slices is kept in the private context repository. [The architecture pages](../architecture/README.md) say what the code does now.
 
 | Path | What | More |
 |---|---|---|
