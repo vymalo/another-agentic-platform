@@ -19,7 +19,7 @@ flowchart LR
     svc["Service and config reconcilers<br/>[Component: service, config, derive]<br/>Resolve, apply, set conditions and state"]
     shared["Shared-kind reconcilers<br/>[Component: shared]<br/>Status of ModelEndpoint and ToolProvider"]
     idle["Idle loop<br/>[Component: sleeper, sleep, wake]<br/>Proposes sleep, plans the sleep record"]
-    meter["Pod-minute meter<br/>[Component: meter, metering, tombstones]<br/>Counts minutes, sends events"]
+    meter["Pod-minute meter<br/>[Crate aap-meter, plus the tombstones adapter]<br/>Counts minutes, sends events"]
     ret["Retention sweep<br/>[Component: retention]<br/>Deletes kept data after the period"]
     quota["Quota gauge<br/>[Component: quota]<br/>Publishes the run pods quota"]
     dir["ReflectorDirectory<br/>[Component: directory]<br/>AgentDirectory over the caches"]
@@ -44,8 +44,8 @@ flowchart LR
 | Service and config reconcilers | `service`, `config`, `context`, `derive`, `pass`, `error` | One pass per object: finalizer, `resolve`, store, runtime, conditions and state, Events, the deletion policy, and back-off by error class. `derive` is the pure part that turns what a pass saw into conditions and a state. |
 | Shared-kind reconcilers | `shared`, `watches` | Judge each `ModelEndpoint` and `ToolProvider` alone, find the services that use it, and write its status only when it changed. With the tool probe on, they also write the `Reachable` condition. |
 | `ReflectorDirectory` | `directory` | The `AgentDirectory` over the reflectors' caches, for the registry. |
-| Idle loop | `sleeper`, `sleep`, `wake` | Polls each agent that may sleep, decides when one has been idle long enough, and plans its sleep record. See [5e](05e-sleep-wake-and-meter.md). |
-| Pod-minute meter | `meter`, `metering`, `tombstones` | Counts the whole minutes each run pod and agent pod ran, and sends one event per minute. Off unless `metering.enabled` is set. See [5e](05e-sleep-wake-and-meter.md). |
+| Idle loop | `idle::{sleeper, sleep, wake}` | Polls each agent that may sleep, decides when one has been idle long enough, and plans its sleep record. See [5e](05e-sleep-wake-and-meter.md). |
+| Pod-minute meter | the crate `aap-meter`, wired by `Operator::with_meter`; `tombstones` (its ConfigMap adapter) stays here | Counts the whole minutes each run pod and agent pod ran, and sends one event per minute. Off unless `metering.enabled` is set. It counts through `aap-meter`'s `Counters` seam, which the controller's `Metrics` implements. See [5e](05e-sleep-wake-and-meter.md). |
 | Retention sweep | `retention` | An hourly sweep. It deletes the store and the volume claims that a deleted `Retain` agent left behind, once the retention period has passed (90 days by default; `0` turns it off). It never deletes the data of a running agent. |
 | Run pods quota gauge | `quota` | Reads back the `ResourceQuota`s the operator made for run pods and publishes the sum over the watched namespaces as `aap_run_pods_quota`. It runs only while this replica leads, and only when the deployment has run pods. |
 | Metrics and leader gauge | `metrics`, `leader_gauge` | Counters in Prometheus text with no client library, and the gauge of the election's transitions. |

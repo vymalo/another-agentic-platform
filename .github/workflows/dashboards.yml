@@ -1,7 +1,7 @@
 name: Dashboards
 
 # The Grafana dashboards of deploy/operator/dashboards are what the scripts of tools/dashboards write, and a panel queries only a
-# series that the two metrics.rs declare (ANR-1423). Standard library only: the runner's Python 3. A workflow of its own,
+# series that the metrics.rs files and the meter's metric.rs declare (ANR-1423). Standard library only: the runner's Python 3. A workflow of its own,
 # so that a change of a dashboard does not start operator.yml's cluster jobs.
 
 on:
@@ -10,6 +10,7 @@ on:
       - "tools/dashboards/**"
       - "deploy/operator/dashboards/**"
       - "crates/controller/src/metrics.rs"
+      - "crates/meter/src/metric.rs"
       - "crates/platform-api/src/metrics.rs"
       - ".github/workflows/dashboards.yml"
   push:
@@ -18,6 +19,7 @@ on:
       - "tools/dashboards/**"
       - "deploy/operator/dashboards/**"
       - "crates/controller/src/metrics.rs"
+      - "crates/meter/src/metric.rs"
       - "crates/platform-api/src/metrics.rs"
       - ".github/workflows/dashboards.yml"
 

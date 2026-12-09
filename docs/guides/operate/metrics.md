@@ -75,7 +75,7 @@ When the meter's tombstone store is on (ANR-1198), ten more counters appear, in 
 
 Alert on `aap_meter_sink_retrying_secs > 0` (the collector cannot be reached), on `aap_meter_sink_queue_depth` near `metering.collector.queue` (the queue is filling), and on a rising `aap_meter_sink_refused_total` (a batch the collector said no to). The names come from `crates/usage-otlp/src/stats.rs`; the values are the sink's `StatsSnapshot`, rendered on every `/metrics` request.
 
-The names come from `crates/controller/src/metrics.rs`. The label values are fixed in the code: none of them is a name from your cluster.
+The names come from `crates/controller/src/metrics.rs` and, for the `aap_meter_*` series, `crates/meter/src/metric.rs`. The label values are fixed in the code: none of them is a name from your cluster.
 
 With tracing on, the same endpoint also serves `aap_trace_enabled`, `aap_trace_spans_exported_total` and `aap_trace_spans_dropped_total{reason}`. They are in [Send traces to a collector](traces/is-it-working.md#is-it-working).
 

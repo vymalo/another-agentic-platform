@@ -15,7 +15,11 @@ import grafana
 HERE = Path(__file__).resolve().parent
 GENERATORS = ("operator_dashboard", "api_dashboard")
 # Where the services declare the names of their series.
-SOURCES = ("crates/controller/src/metrics.rs", "crates/platform-api/src/metrics.rs")
+SOURCES = (
+    "crates/controller/src/metrics.rs",
+    "crates/meter/src/metric.rs",  # the meter's series, re-exported by the controller's `metric` module
+    "crates/platform-api/src/metrics.rs",
+)
 CONSTANT = re.compile(r'pub const [A-Z0-9_]+: &str =\s*"(aap_[a-z0-9_]+)";')
 # Wider than the names are, so that a misspelt name is read whole and not as a shorter one.
 QUERIED = re.compile(r"\baap_\w*")

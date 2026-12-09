@@ -30,7 +30,7 @@ The crates, the binaries and the files that ship them are in nine pages, one per
 | [5c](05c-platform-api-and-clients.md) | The Platform API and its clients | `aap-platform-api`, `aap-auth-oidc`, `aap-auth-workload`, `aap-platform-client` |
 | [5d](05d-controller-and-registry.md) | The controller, the registry and the agent front | `aap-controller` and its components, `aap-registry`, `aap-tool-probe`, `aap-activity-http`, `aap-activator` |
 | [5e](05e-sleep-wake-and-meter.md) | Sleep, wake and the pod-minute meter | Two processes of the controller, each as a sequence and state pair |
-| [5f](05f-usage-and-traces.md) | Usage and traces | `aap-usage`, `aap-usage-otlp`, `aap-usage-kubernetes`, `aap-usage-broker`, `aap-trace`, `aap-trace-otlp` |
+| [5f](05f-usage-and-traces.md) | Usage and traces | `aap-meter`, `aap-usage`, `aap-usage-otlp`, `aap-usage-kubernetes`, `aap-usage-broker`, `aap-trace`, `aap-trace-otlp` |
 | [5g](05g-binaries-images-and-deploy.md) | Binaries, images, charts and examples | `bin/operator`, `bin/api`, `bin/cli`, the CRDs, the images, the charts, the end-to-end scripts, the examples |
 | [5h](05h-crates-to-binaries.md) | From ports to binaries | Component diagrams: which crates the operator (16) and the Platform API server (9) compose |
 | [5i](05i-how-the-blocks-are-checked.md) | How the blocks are checked | The commands and the jobs of the two workflows |

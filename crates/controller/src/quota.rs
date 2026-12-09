@@ -21,8 +21,8 @@ use kube::Client;
 use kube::api::{Api, ListParams};
 use tokio::sync::watch;
 
-use crate::metering::{AGENT_MANAGED_BY, MANAGED_BY_LABEL};
 use crate::metrics::{Metrics, name};
+use aap_meter::metering::{AGENT_MANAGED_BY, MANAGED_BY_LABEL};
 
 /// How often the quota is read back. Only the pods a coder makes move it, and a scrape is every minute at most.
 pub const QUOTA_PERIOD: Duration = Duration::from_secs(30);
