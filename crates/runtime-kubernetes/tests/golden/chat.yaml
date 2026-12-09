@@ -84,6 +84,7 @@ spec:
     metadata:
       annotations:
         agents.vymalo.com/config-digest: sha256:c91720f64f6a4cd5ac1909d8b2ab6d56308f8fa72f06c2128c9f2447beb44b1f
+        agents.vymalo.com/size-weight: '0.25'
       labels:
         app.kubernetes.io/component: agent
         app.kubernetes.io/instance: chat

@@ -233,6 +233,41 @@ impl SizeWeight {
     }
 }
 
+impl SizeWeight {
+    /// The weight of an agent's own pod (AD-087): the same formula over the agent container's `requests`, but **rounded up**
+    /// to the grid (0.25 at least), because an agent's size is whatever its author asked for, not a class the operator
+    /// admitted. Integer arithmetic only, checked. `None`: no `cpu` and no `memory` request, a request that is not an exact
+    /// plain quantity, an overflow, or a weight above 8. A run pod keeps [`SizeWeight::of`], which never rounds.
+    #[must_use]
+    pub fn rounded_up(requests: &std::collections::BTreeMap<String, String>) -> Option<Self> {
+        const CPU_UNIT: u128 = 1_000_000_000;
+        const MEMORY_UNIT: u128 = 2 * (1 << 30) * 1_000_000_000;
+        if !requests.contains_key("cpu") && !requests.contains_key("memory") {
+            return None;
+        }
+        let ask = |key: &str| -> Option<u128> {
+            requests
+                .get(key)
+                .map_or(Some(0), |value| exact_nanos(value))
+        };
+        let (cpu, memory) = (ask("cpu")?, ask("memory")?);
+        let cpu_scaled = cpu.checked_mul(MEMORY_UNIT)?;
+        let memory_scaled = memory.checked_mul(CPU_UNIT)?;
+        let (numerator, denominator) = if cpu_scaled >= memory_scaled {
+            (cpu, CPU_UNIT)
+        } else {
+            (memory, MEMORY_UNIT)
+        };
+        // The quarter-units needed, rounded up: ceil(4 * numerator / denominator).
+        let scaled = numerator.checked_mul(4)?;
+        let quarters = scaled / denominator + u128::from(scaled % denominator != 0);
+        Self::GRID
+            .into_iter()
+            .find(|step| u128::from(*step) >= quarters)
+            .map(Self)
+    }
+}
+
 impl std::fmt::Display for SizeWeight {
     /// The decimal grid value: `0.25`, `0.5`, `1`, `2`, `4`, `8`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

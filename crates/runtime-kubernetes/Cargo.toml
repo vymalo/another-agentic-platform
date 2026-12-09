@@ -16,6 +16,8 @@ publish.workspace = true
 testkit = ["aap-ports/testkit"]
 
 [dependencies]
+# `SizeWeight`: the one place the size-weight formula lives (AD-066, AD-087).
+aap-domain.workspace = true
 aap-ports.workspace = true
 futures.workspace = true
 k8s-openapi.workspace = true
@@ -27,7 +29,6 @@ thiserror.workspace = true
 
 [dev-dependencies]
 aap-api.workspace = true
-aap-domain.workspace = true
 aap-ports = { workspace = true, features = ["testkit"] }
 # The fake API server of tests/api.rs: a tower service in place of the HTTP client.
 http.workspace = true

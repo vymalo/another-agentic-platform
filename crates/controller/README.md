@@ -100,6 +100,8 @@ The four new port methods have defaults (nothing retained), so no implementer br
 - **the pod-minute meter** (ANR-673, AD-069): `aap_meter_events_total`, `aap_meter_unattributed_total{reason}`,
   `aap_meter_backfill_skipped_total`, `aap_meter_send_failures_total`, `aap_meter_invalid_total`,
   `aap_meter_account_failures_total`.
+  An agent's own pod is metered once its pod template carries `agents.vymalo.com/size-weight` (AD-087, written by
+  `aap-runtime-kubernetes` from the agent container's requests); a sleeping agent has no pod and makes no line.
 
 ## Kept in the context repository
 

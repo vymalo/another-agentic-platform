@@ -531,11 +531,12 @@ async fn a_node_type_line_carries_it_and_several_admitted_values_give_none() {
 }
 
 #[tokio::test]
-async fn an_agent_pod_has_no_weight_yet_and_gives_no_line() {
+async fn an_agent_pod_without_a_weight_gives_no_line_and_with_the_annotation_gives_lines() {
     let fake = Fake::new();
     let m0 = now() / 60 - 10;
     // The chain its labels are not: the pod is the ReplicaSet's, the ReplicaSet the Deployment's, and the Deployment
     // the AgentService's (ANR-1327). Without it the pod would be `no-identity`, before its weight is read.
+    // The pod has no annotation: the weight is absent above 8 or without requests (AD-087), and the meter does not guess.
     put_deployment(&fake, "coder", "coder");
     let rs = put_replicaset(&fake, "coder-abc", "coder");
     let agent = agent_pod(
@@ -551,7 +552,7 @@ async fn an_agent_pod_has_no_weight_yet_and_gives_no_line() {
     passes(5).await;
     assert!(
         rig.sink.taken().is_empty(),
-        "an agent pod has no size weight: a later slice"
+        "an agent pod without the size-weight annotation gives no line"
     );
     assert_eq!(
         rig.metrics.get(
@@ -560,7 +561,8 @@ async fn an_agent_pod_has_no_weight_yet_and_gives_no_line() {
         ),
         2
     );
-    // When the annotation is there (a later slice), the same pod is metered, as an agent pod with no run.
+    // With the annotation the operator now writes on an agent's pod template (AD-087), the same pod is metered, as an
+    // agent pod with no run, to the account of the `AgentService` (`spec.account`).
     let mut weighted = agent;
     weighted["metadata"]["annotations"] = json!({ "agents.vymalo.com/size-weight": "1" });
     weighted["metadata"]["name"] = json!("agent-1");
@@ -576,6 +578,45 @@ async fn an_agent_pod_has_no_weight_yet_and_gives_no_line() {
             .all(|e| e.pod_kind == PodKind::Agent && e.run.is_none() && e.subject == "acct-agent")
     );
     assert!(got.iter().all(|e| e.weight_quarters == 4));
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn a_sleeping_agent_has_no_pod_and_makes_no_line_while_its_awake_pod_does() {
+    let fake = Fake::new();
+    let m0 = now() / 60 - 10;
+    // The agent is asleep: its Deployment and its account exist (`spec.account`), and there is no pod to meter.
+    put_deployment(&fake, "coder", "coder");
+    let rs = put_replicaset(&fake, "coder-abc", "coder");
+    let rig = start_rig(&fake).await;
+    passes(5).await;
+    assert!(rig.sink.taken().is_empty(), "no pod, no line");
+    assert_eq!(
+        rig.metrics.get(
+            aap_controller::metric::METER_UNATTRIBUTED,
+            &[("reason", "no-weight")]
+        ),
+        0
+    );
+    // It wakes: a pod with the annotation the operator renders for a 0.5 vCPU request, and its minutes are billed
+    // to the account, at the weight the annotation says (0.5 is two quarter-units).
+    fake.put_pod(agent_pod(
+        "coder-awake",
+        "uid-awake",
+        m0 * 60,
+        (m0 + 2) * 60,
+        Some("0.5"),
+        Some(("ReplicaSet", "coder-abc", rs.as_str())),
+    ));
+    eventually("the awake pod's lines", || rig.sink.taken().len() >= 2).await;
+    let got = rig.sink.taken();
+    assert!(
+        got.iter().all(|e| e.pod_kind == PodKind::Agent
+            && e.run.is_none()
+            && e.subject == "acct-agent"
+            && e.weight_quarters == 2),
+        "{got:?}"
+    );
     rig.stop().await;
 }
 
