@@ -1,0 +1,27 @@
+name: Free disk space
+description: >-
+  Make room for the coder image (about 3 GB compressed, a good 8 GB on disk once kind has it). It deletes
+  preinstalled toolchains that no job here uses, but only when the runner has less than `min-free-gb` free,
+  so a runner with a big disk skips the slow delete (about a minute).
+inputs:
+  min-free-gb:
+    description: Free the space only when the root filesystem has fewer GB than this free.
+    required: false
+    default: "30"
+runs:
+  using: composite
+  steps:
+    - name: Free disk space when the runner is short of it
+      shell: bash
+      env:
+        MIN_FREE_GB: ${{ inputs.min-free-gb }}
+      run: |
+        df -h /
+        avail_gb=$(df --output=avail -BG / | tail -n 1 | tr -dc '0-9')
+        if [ "$avail_gb" -ge "$MIN_FREE_GB" ]; then
+          echo "${avail_gb} GB free, at least ${MIN_FREE_GB} GB: nothing to delete"
+          exit 0
+        fi
+        echo "${avail_gb} GB free, less than ${MIN_FREE_GB} GB: deleting unused preinstalled toolchains"
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+        df -h /
