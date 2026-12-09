@@ -328,6 +328,23 @@ fn the_spec_is_exported_whole_and_reads_back_as_the_spec() {
 }
 
 #[test]
+fn the_idle_timeout_is_exported_under_scaling_and_an_agent_without_one_has_no_key() {
+    let d = defaults();
+    let mut form = coder_form("coder-me");
+    form.idle_timeout = Some("10m".to_owned());
+    let r = to_resources(&form, &d.deployment_for(AgentKind::Coder, "coder-me"), NS);
+    let docs = parsed(&export_agent(&agent_of(&r, true)).unwrap());
+    assert_eq!(docs[1]["spec"]["scaling"]["idleTimeout"], "10m");
+
+    let docs = parsed(&export_agent(&coder_agent()).unwrap());
+    assert!(
+        docs[1]["spec"]["scaling"].get("idleTimeout").is_none(),
+        "{}",
+        docs[1]["spec"]["scaling"]
+    );
+}
+
+#[test]
 fn an_object_with_no_annotation_has_no_empty_map_and_a_missing_config_is_left_out() {
     let mut agent = coder_agent();
     agent.service.annotations.clear();

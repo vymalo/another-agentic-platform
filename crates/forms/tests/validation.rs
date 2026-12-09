@@ -928,6 +928,7 @@ fn what_an_api_server_refuses_is_named_by_the_field_of_the_form() {
         ("AgentService spec.access.audience[2]", "audience[2]"),
         ("AgentService spec.registry.title", "title"),
         ("AgentService spec.suspend", "suspend"),
+        ("AgentService spec.scaling.idleTimeout", "idleTimeout"),
         ("AgentConfig spec.model", "model"),
         (
             "AgentConfig spec.tools.mcpServers[websearch]",
@@ -1799,6 +1800,71 @@ fn an_a2a_image_takes_none_of_adams_worker_settings() {
     let got = fields(check(&form));
     assert!(got.contains(&"maxParallelToolCalls".to_owned()), "{got:?}");
     assert!(got.contains(&"sessions".to_owned()), "{got:?}");
+}
+
+// ------------------------------------------------------------------ the agent's sleep (AD-087)
+
+#[test]
+fn an_idle_timeout_is_the_crds_duration_and_reaches_the_scaling() {
+    for good in ["1m", "60s", "10m", "90m", "24h", "1440m", "86400s"] {
+        let mut form = coder_form("coder");
+        form.idle_timeout = Some(good.to_owned());
+        let resources = check(&form).unwrap_or_else(|e| panic!("{good}: {e:?}"));
+        assert_eq!(
+            resources.service.spec.scaling.idle_timeout.as_deref(),
+            Some(good)
+        );
+    }
+    let mut form = folder_form("chat");
+    form.idle_timeout = Some("15m".to_owned());
+    assert!(check(&form).is_ok());
+    assert_eq!(
+        check(&coder_form("coder"))
+            .unwrap()
+            .service
+            .spec
+            .scaling
+            .idle_timeout,
+        None
+    );
+
+    for bad in [
+        "",
+        "m",
+        "0m",
+        "59s",
+        "30s",
+        "25h",
+        "1441m",
+        "86401s",
+        "01m",
+        "10",
+        "10d",
+        "-5m",
+        "1.5h",
+        " 10m",
+        "10m ",
+        "10 m",
+        "1e1m",
+        "99999999999999999999999h",
+        "٣m",
+    ] {
+        let mut form = coder_form("coder");
+        form.idle_timeout = Some(bad.to_owned());
+        let got = fields(check(&form));
+        assert_eq!(got, ["idleTimeout"], "{bad:?}: {got:?}");
+    }
+}
+
+#[test]
+fn an_a2a_image_has_no_activity_listener_and_takes_no_idle_timeout() {
+    let mut form = a2a_form("image");
+    form.idle_timeout = Some("10m".to_owned());
+    let got = fields(check(&form));
+    assert_eq!(got, ["idleTimeout"], "{got:?}");
+    // A bad value on an A2A image is one error, not two.
+    form.idle_timeout = Some("0m".to_owned());
+    assert_eq!(fields(check(&form)), ["idleTimeout"]);
 }
 
 // ---------------------------------------------------- push and the signed card (#75)

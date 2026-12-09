@@ -43,6 +43,7 @@ fn a_form_with_every_optional_field_set_round_trips() {
     form.description = Some("A description.".to_owned());
     form.tags = vec!["one".to_owned(), "two-words".to_owned()];
     form.suspend = true;
+    form.idle_timeout = Some("10m".to_owned());
     form.tool_servers = ["context7".to_owned(), "websearch".to_owned()].into();
     form.image = Some("registry.invalid/coder:sha-1234567".to_owned());
     form.audience = Some(vec![
@@ -66,6 +67,7 @@ fn a_form_with_every_optional_field_set_round_trips() {
     let mut folder = folder_form("chat-max");
     folder.description = Some("d".to_owned());
     folder.suspend = true;
+    folder.idle_timeout = Some("24h".to_owned());
     folder.tool_servers = ["websearch".to_owned()].into();
     folder.allow_insecure_http = true;
     folder.image = Some("registry.invalid/agent:tag".to_owned());

@@ -180,6 +180,7 @@ pub fn coder_form(name: &str) -> AgentForm {
         a2a_push: None,
         a2a_card_signing: None,
         uploads_inline_max_bytes: None,
+        idle_timeout: None,
         agent: AgentKindForm::Coder(CoderSettings {
             github: GithubAppForm {
                 app_id: "Iv1.example".to_owned(),
@@ -229,6 +230,7 @@ pub fn folder_form(name: &str) -> AgentForm {
         a2a_push: None,
         a2a_card_signing: None,
         uploads_inline_max_bytes: None,
+        idle_timeout: None,
         agent: AgentKindForm::Folder(FolderSettings {
             max_access_tier: None,
             files: BTreeMap::from([
@@ -263,6 +265,7 @@ pub fn a2a_form(name: &str) -> AgentForm {
         a2a_push: None,
         a2a_card_signing: None,
         uploads_inline_max_bytes: None,
+        idle_timeout: None,
         agent: AgentKindForm::A2a(A2aSettings {
             image: "registry.invalid/a2a:sha-1234567".to_owned(),
             port: aap_api::A2A_PORT,
@@ -695,6 +698,7 @@ pub struct Extras {
     cache_key: Option<aap_api::PromptCacheKey>,
     push: Option<A2aPushForm>,
     signing: Option<CardSigningForm>,
+    idle_timeout: Option<String>,
 }
 
 fn arb_extras() -> impl Strategy<Value = Extras> {
@@ -774,6 +778,11 @@ fn arb_extras() -> impl Strategy<Value = Extras> {
         )
             .prop_map(|(key, key_id, jku)| CardSigningForm { key, key_id, jku }),
     );
+    let idle_timeout = prop::option::of(prop_oneof![
+        (60u32..=86_400).prop_map(|n| format!("{n}s")),
+        (1u32..=1_440).prop_map(|n| format!("{n}m")),
+        (1u32..=24).prop_map(|n| format!("{n}h")),
+    ]);
     (
         prop::option::of(1i32..=32),
         sessions,
@@ -782,9 +791,10 @@ fn arb_extras() -> impl Strategy<Value = Extras> {
         cache_key,
         push,
         signing,
+        idle_timeout,
     )
         .prop_map(
-            |(max_parallel, sessions, oauth, modalities, cache_key, push, signing)| Extras {
+            |(
                 max_parallel,
                 sessions,
                 oauth,
@@ -792,6 +802,16 @@ fn arb_extras() -> impl Strategy<Value = Extras> {
                 cache_key,
                 push,
                 signing,
+                idle_timeout,
+            )| Extras {
+                max_parallel,
+                sessions,
+                oauth,
+                modalities,
+                cache_key,
+                push,
+                signing,
+                idle_timeout,
             },
         )
 }
@@ -879,6 +899,7 @@ pub fn arb_agent_form() -> impl Strategy<Value = AgentForm> {
                     a2a_push: if a2a { None } else { extras.push },
                     a2a_card_signing: if a2a { None } else { extras.signing },
                     uploads_inline_max_bytes: None,
+                    idle_timeout: None,
                     agent,
                 }
             },

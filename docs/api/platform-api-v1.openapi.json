@@ -1167,6 +1167,11 @@
               "null"
             ]
           },
+          "idleTimeout": {
+            "description": "How long the agent must report no work before it sleeps (scaled to zero; spec.scaling.idleTimeout): a duration from `1m` to `24h`, such as `10m`. Absent: the agent never sleeps. Refused on an A2A image, which has no activity listener (422).",
+            "pattern": "^[1-9][0-9]*[smh]$",
+            "type": "string"
+          },
           "image": {
             "description": "The agent's own image, under Advanced; null: the operator's default coder image. An A2A image names its image in `agent.image`. It needs a tag or a digest and a registry from `Info.defaults.allowedImageRegistries`, else 422 on the field `image`.",
             "type": [

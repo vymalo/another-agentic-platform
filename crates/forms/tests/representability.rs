@@ -320,6 +320,25 @@ fn coder_changes() -> Vec<Change> {
             "spec.scaling.topology",
         ),
         change(s, "/scaling/workers", json!(3), "spec.scaling.workers"),
+        // AD-087: only `idleTimeout` of `scaling` is a form's; the wake timings and the probe stay YAML only.
+        change(
+            s,
+            "/scaling/wakeAhead",
+            json!("5m"),
+            "spec.scaling.wakeAhead",
+        ),
+        change(
+            s,
+            "/scaling/wakeTimeout",
+            json!("30s"),
+            "spec.scaling.wakeTimeout",
+        ),
+        change(
+            s,
+            "/scaling/activityProbe",
+            json!({ "httpGet": { "port": 9000, "path": "/activity" } }),
+            "spec.scaling.activityProbe",
+        ),
         change(
             s,
             "/scaling/front",
@@ -738,4 +757,25 @@ fn a_member_this_version_does_not_know_inside_an_element_of_a_list_is_never_drop
             r.reason
         );
     }
+}
+
+#[test]
+fn an_idle_timeout_is_a_forms_and_the_rest_of_scaling_is_not() {
+    let mut form = coder_form("coder-me");
+    form.idle_timeout = Some("10m".to_owned());
+    let d = defaults().deployment_for(AgentKind::Coder, "coder-me");
+    let agent = agent_of(&to_resources(&form, &d, NS), true);
+    assert_eq!(agent.service.spec["scaling"]["idleTimeout"], "10m");
+    let loaded = load_agent(&agent);
+    assert_eq!(
+        loaded.form().expect("a form").form.idle_timeout.as_deref(),
+        Some("10m")
+    );
+
+    // Beside it, a wake timing is a field no form has: the object is YAML only, and only that field says so.
+    let mut agent = agent;
+    agent.service.spec["scaling"]["wakeAhead"] = json!("5m");
+    let reasons = reasons_of(&agent);
+    let paths: Vec<&str> = reasons.iter().map(|r| r.path.as_str()).collect();
+    assert_eq!(paths, ["spec.scaling.wakeAhead"], "{reasons:?}");
 }
