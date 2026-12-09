@@ -1,7 +1,7 @@
 # aap-meter
 
 The pod-minute meter of the operator (ANR-673, AD-069), apart from the reconcilers. Every period the leader lists the run
-pods and the operator's own pods, works out the whole minutes each ran that have not been sent, and hands one
+pods and the operator's own pods. It works out the whole minutes each ran that it has not sent yet. It hands one
 `PodMinuteEvent` per minute to a `UsageSink`, for the account an `AccountSource` names. It moved here from
 [`aap-controller`](../controller/README.md); the operator wires it in (`Operator::with_meter`), and **this crate does not
 depend on `aap-controller`**. It depends on [`aap-usage`](../usage/README.md) (the sink, the account source and the
@@ -17,8 +17,8 @@ tombstone store it works against) and [`aap-ports`](../ports/README.md) (`Leader
 | `Counters` | the seam the meter counts through (`inc`, `add`). `aap-controller`'s `Metrics` implements it, so the series are in the operator's scrape |
 | `metric` | the names of the `aap_meter_*` series. `aap_controller::metric` re-exports them; the dashboards check reads them here |
 
-The cursors and the last facts of each pod are **in memory**; a pod that vanished is the one the API server no longer
-remembers, so its facts go to the `TombstoneStore` first (the `ConfigMap` adapter is `aap_controller::KubeTombstones`).
+The cursors and the last facts of each pod are **in memory**. The API server no longer remembers a pod that vanished,
+so its facts go to the `TombstoneStore` first. The `ConfigMap` adapter is `aap_controller::KubeTombstones`.
 The rules (minutes, backfill bound, skew, owner chain, tombstones) are in the module docs of `meter.rs` and `metering.rs`.
 
 ## Features
@@ -33,9 +33,9 @@ The rules (minutes, backfill bound, skew, owner chain, tombstones) are in the mo
 
 * `src/metering/tests.rs` (17 cases): the minute rules, as pure functions.
 * `src/meter/tests.rs` (16 cases): the pod reader (`facts_of`), the owner chain and the agent pod's attribution.
-* `tests/direct.rs` (33 cases): the meter driven directly at times of the case's own choosing, over `MemoryUsageSink`,
-  `MemoryAccounts` and `MemoryTombstones`: vanished pods, the period's cap, acknowledgements and restarts, and the
-  tombstones (crash, failover, a full or forbidden store).
+* `tests/direct.rs` (33 cases): each case drives the meter directly, at times it chooses. It runs over `MemoryUsageSink`,
+  `MemoryAccounts` and `MemoryTombstones`. It covers vanished pods, the period's cap, acknowledgements and restarts,
+  and the tombstones (crash, failover, a full or forbidden store).
 
 The cases that run the meter through `Operator::with_meter` against a fake API server, including the `ConfigMap`
 tombstones, are `crates/controller/tests/meter.rs`.
