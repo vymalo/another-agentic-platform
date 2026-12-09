@@ -21,6 +21,7 @@ members = [
     "crates/tool-probe",
     "crates/activity-http",
     "crates/activator",
+    "crates/activator-kubernetes",
     "crates/usage",
     "crates/usage-otlp",
     "crates/usage-broker",
@@ -64,6 +65,7 @@ aap-trace-otlp = { path = "crates/trace-otlp" }
 aap-tool-probe = { path = "crates/tool-probe" }
 aap-activity-http = { path = "crates/activity-http" }
 aap-activator = { path = "crates/activator" }
+aap-activator-kubernetes = { path = "crates/activator-kubernetes" }
 anyhow = "1"
 aws-lc-rs = "1.15"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
