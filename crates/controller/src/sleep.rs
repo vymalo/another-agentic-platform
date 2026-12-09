@@ -13,14 +13,14 @@
 
 use std::time::Duration;
 
-use aap_api::Scaling;
+use aap_api::{Scaling, parse_scaling_duration as parse_duration};
 use aap_ports::{Activity, ActivityError};
 
 /// `scaling.wakeAhead` when absent (AD-058).
 pub const DEFAULT_WAKE_AHEAD: Duration = Duration::from_secs(2 * 60);
 
 /// `scaling.wakeTimeout` when absent (AD-058, ANR-Q141).
-pub const DEFAULT_WAKE_TIMEOUT: Duration = Duration::from_secs(60);
+pub const DEFAULT_WAKE_TIMEOUT: Duration = aap_api::DEFAULT_WAKE_TIMEOUT;
 
 /// What `scaling` asks of the idle controller. Absent when the agent never sleeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,19 +53,6 @@ impl SleepPolicy {
             wake_timeout,
         })
     }
-}
-
-/// `15m`, `90s`, `2h`: the one shape the CRD's bounds admit.
-fn parse_duration(text: &str) -> Option<Duration> {
-    let unit = text.chars().last()?;
-    let number: u64 = text[..text.len() - unit.len_utf8()].parse().ok()?;
-    let seconds = match unit {
-        's' => 1,
-        'm' => 60,
-        'h' => 3600,
-        _ => return None,
-    };
-    (number > 0).then(|| Duration::from_secs(number.saturating_mul(seconds)))
 }
 
 /// What the controller remembers of one agent between passes.

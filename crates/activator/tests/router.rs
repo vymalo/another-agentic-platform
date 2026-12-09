@@ -295,18 +295,165 @@ async fn a_request_that_names_no_agent_is_400() {
     assert_eq!(r.waker.calls(), 0);
 }
 
+fn card_request(host: &str) -> Request<Body> {
+    Request::get("/.well-known/agent-card.json")
+        .header("host", host)
+        .body(Body::empty())
+        .unwrap()
+}
+
+const CARD: &[u8] = br#"{"name":"coder"}"#;
+
+fn json() -> Vec<(String, String)> {
+    vec![("content-type".into(), "application/json".into())]
+}
+
+/// AD-058 (3), amended by AD-087: a card that was never seen is not a `404`, it takes the wake path (wake, forward, keep the
+/// answer), and a card that was seen is answered with no wake.
 #[tokio::test(start_paused = true)]
-async fn an_unknown_card_is_404_and_a_post_to_the_card_path_is_not_a_card() {
+async fn a_card_never_seen_takes_the_wake_path_and_the_answer_is_kept() {
     let r = rig(settings());
-    let req = Request::get("/.well-known/agent-card.json")
-        .header("host", HOST)
+    r.waker
+        .script(&agent(), WakeScript::ReadyAfter(Duration::from_millis(40)));
+    r.upstream.answer(Scripted::whole(200, json(), CARD));
+
+    let res = r.app.clone().oneshot(card_request(HOST)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()["content-type"], "application/json");
+    assert_eq!(to_bytes(res.into_body(), 1024).await.unwrap(), CARD);
+    assert_eq!(r.waker.calls(), 1, "the agent was woken for its card");
+    let seen = r.upstream.seen();
+    assert_eq!(seen.len(), 1, "and asked once");
+    assert_eq!(seen[0].request.method, "GET");
+    assert_eq!(
+        seen[0].request.path_and_query,
+        "/.well-known/agent-card.json"
+    );
+    assert!(seen[0].seq > r.waker.completed()[0], "after the wake");
+
+    // The card is kept: the next request is answered with no wake and no forward.
+    let res = r.app.clone().oneshot(card_request(HOST)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(to_bytes(res.into_body(), 1024).await.unwrap(), CARD);
+    assert_eq!(r.waker.calls(), 1, "a card that was seen needs no wake");
+    assert_eq!(r.upstream.calls(), 1);
+    assert_eq!(r.activator.metrics().requests(Outcome::Forwarded), 1);
+    assert_eq!(r.activator.metrics().requests(Outcome::Card), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_card_never_seen_for_an_agent_that_cannot_be_woken_is_the_wakes_refusal() {
+    let r = rig(settings());
+    for (why, status) in [
+        (RefusedReason::Unknown, StatusCode::NOT_FOUND),
+        (RefusedReason::Suspended, StatusCode::CONFLICT),
+    ] {
+        r.waker.script(&agent(), WakeScript::Refuse(why));
+        let res = r.app.clone().oneshot(card_request(HOST)).await.unwrap();
+        assert_eq!(res.status(), status, "{why:?}");
+    }
+    r.waker.script(&agent(), WakeScript::TimedOut);
+    let res = r.app.clone().oneshot(card_request(HOST)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(res.headers()["retry-after"], "7");
+    assert_eq!(
+        r.upstream.calls(),
+        0,
+        "nothing is forwarded to an agent that did not wake"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_a_card_the_agent_answered_with_200_is_kept() {
+    let r = rig(settings());
+    r.upstream
+        .answer(Scripted::whole(500, json(), b"{\"error\":1}"));
+    let res = r.app.clone().oneshot(card_request(HOST)).await.unwrap();
+    assert_eq!(
+        res.status(),
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "the agent's answer, as it is"
+    );
+    assert_eq!(
+        to_bytes(res.into_body(), 1024).await.unwrap(),
+        "{\"error\":1}"
+    );
+    // Nothing was kept, so the next request wakes and asks again.
+    r.upstream.answer(Scripted::whole(200, json(), CARD));
+    let res = r.app.clone().oneshot(card_request(HOST)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(r.waker.calls(), 2);
+    assert_eq!(r.upstream.calls(), 2);
+    // A `HEAD` is forwarded as a `HEAD` and keeps nothing.
+    let other = "other.team-a:8080";
+    let head = Request::head("/.well-known/agent-card.json")
+        .header("host", other)
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        r.app.clone().oneshot(head).await.unwrap().status(),
+        StatusCode::OK
+    );
+    assert_eq!(r.upstream.seen().last().unwrap().request.method, "HEAD");
+    let res = r.app.clone().oneshot(card_request(other)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(
+        r.upstream.calls(),
+        4,
+        "the HEAD kept no card: the GET went to the agent"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_card_over_its_cap_is_502_and_is_not_kept() {
+    let r = rig(Settings {
+        max_card_bytes: 8,
+        ..settings()
+    });
+    r.upstream.answer(Scripted::whole(200, json(), CARD));
+    let res = r.app.clone().oneshot(card_request(HOST)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_GATEWAY);
+    let res = r.app.clone().oneshot(card_request(HOST)).await.unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_GATEWAY);
+    assert_eq!(r.waker.calls(), 2, "nothing was kept");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_host_in_another_namespace_is_400_when_the_activator_serves_one() {
+    let r = rig(Settings {
+        namespace: Some("team-a".into()),
+        ..settings()
+    });
+    let res = r
+        .app
+        .clone()
+        .oneshot(card_request("coder.team-b:8080"))
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let req = Request::post("/x")
+        .header("host", "coder.team-b")
         .body(Body::empty())
         .unwrap();
     assert_eq!(
         r.app.clone().oneshot(req).await.unwrap().status(),
-        StatusCode::NOT_FOUND
+        StatusCode::BAD_REQUEST
     );
-    assert_eq!(r.waker.calls(), 0);
+    assert_eq!(r.waker.calls(), 0, "no wake, so no call to the API");
+    assert_eq!(
+        r.app
+            .clone()
+            .oneshot(post("/x", "{}"))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_post_to_the_card_path_is_not_a_card() {
+    let r = rig(settings());
     let res = r
         .app
         .clone()
@@ -593,13 +740,7 @@ async fn a_card_source_error_has_its_own_outcome_and_an_invalid_upstream_status_
         .unwrap();
     r.app.clone().oneshot(req).await.unwrap();
     r.cards.mend();
-    let req = Request::get("/.well-known/agent-card.json")
-        .header("host", "nocard.team-a")
-        .body(Body::empty())
-        .unwrap();
-    r.app.clone().oneshot(req).await.unwrap();
     assert_eq!(r.activator.metrics().requests(Outcome::CardUnavailable), 1);
-    assert_eq!(r.activator.metrics().requests(Outcome::CardMissing), 1);
 
     r.upstream.answer(Scripted::whole(42, vec![], &[]));
     let res = r.app.clone().oneshot(post("/x", "{}")).await.unwrap();

@@ -354,6 +354,25 @@ fn two() -> i32 {
     2
 }
 
+/// `scaling.wakeTimeout` when absent (AD-058, ANR-Q141): the one value the operator's idle loop and the activator share.
+pub const DEFAULT_WAKE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// `15m`, `90s`, `2h`: the one shape the CRD's duration bounds admit (`^[1-9][0-9]*[smh]$`, here any positive whole number). The
+/// operator's idle loop and the activator both read `scaling` through it, so they agree on what a value means; anything else is
+/// `None`, and the caller says what an unreadable value does.
+#[must_use]
+pub fn parse_scaling_duration(text: &str) -> Option<std::time::Duration> {
+    let unit = text.chars().last()?;
+    let number: u64 = text[..text.len() - unit.len_utf8()].parse().ok()?;
+    let seconds = match unit {
+        's' => 1,
+        'm' => 60,
+        'h' => 3600,
+        _ => return None,
+    };
+    (number > 0).then(|| std::time::Duration::from_secs(number.saturating_mul(seconds)))
+}
+
 impl Default for Scaling {
     fn default() -> Self {
         Self {

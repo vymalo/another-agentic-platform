@@ -1,7 +1,10 @@
 //! The activator (AD-058, slice P3b of [§21a](../../../docs/architecture/README.md)): the small
 //! front that stays up while an agent sleeps.
 //!
-//! * The agent card is answered from a [`CardSource`] with **no wake at all**, so discovery needs no running agent.
+//! * The agent card is answered from a [`CardSource`] with **no wake at all**, so discovery needs no running agent. **One
+//!   case amends AD-058 (3)** (AD-087): a sleeping agent whose card was **never seen** (`Ok(None)`) takes the wake path, as any
+//!   other request does: it is woken, the request is forwarded, and the answer is kept ([`CardSource::remember`]) and given to
+//!   the caller. A card that was seen is answered with no wake, as before.
 //! * Any other request is buffered (up to [`Settings::max_body_bytes`], `413` past it), then waits on **one wake per agent**
 //!   (single flight: concurrent requests for one agent make one call to the [`Waker`]) and is forwarded **once** through
 //!   the [`Upstream`] when the agent is `Ready`.
@@ -44,8 +47,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aap_ports::{
-    CardSource, RefusedReason, Route, RuntimeId, Upstream, UpstreamRequest, WakeError, WakeOutcome,
-    Waker,
+    Card, CardSource, RefusedReason, Route, RuntimeId, Upstream, UpstreamRequest, WakeError,
+    WakeOutcome, Waker,
 };
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -101,6 +104,12 @@ pub struct Settings {
     pub retry_after_secs: u32,
     /// The paths answered from the [`CardSource`], for `GET` and `HEAD`.
     pub card_paths: Vec<String>,
+    /// The largest card kept from a card request that took the wake path; a larger answer is `502` (a card is a few kilobytes).
+    /// Provisional.
+    pub max_card_bytes: usize,
+    /// When set, the only namespace this activator serves: a `Host` that names another is `400`, with no wake and no call to
+    /// the Kubernetes API. The `activator` command always sets it (one activator per namespace, ANR-Q135).
+    pub namespace: Option<String>,
 }
 
 impl Default for Settings {
@@ -116,6 +125,8 @@ impl Default for Settings {
             host_suffix: None,
             retry_after_secs: 10,
             card_paths: DEFAULT_CARD_PATHS.iter().map(|p| (*p).to_owned()).collect(),
+            max_card_bytes: 1024 * 1024,
+            namespace: None,
         }
     }
 }
@@ -353,10 +364,19 @@ where
         );
     };
 
+    if s.namespace.as_deref().is_some_and(|ns| ns != agent.scope()) {
+        return (
+            reply(StatusCode::BAD_REQUEST, "no_agent", None),
+            Outcome::BadRequest,
+        );
+    }
+
     let is_card = matches!(*request.method(), Method::GET | Method::HEAD)
         && s.card_paths.iter().any(|p| p == request.uri().path());
+    // A card never seen takes the wake path (AD-087); only a `GET`'s answer is a card to keep.
+    let mut keep_card = false;
     if is_card {
-        return match a.inner.cards.card(&agent).await {
+        match a.inner.cards.card(&agent).await {
             Ok(Some(card)) => {
                 let mut r = Response::new(if request.method() == Method::HEAD {
                     Body::empty()
@@ -366,21 +386,20 @@ where
                 if let Ok(v) = HeaderValue::from_str(&card.content_type) {
                     r.headers_mut().insert(CONTENT_TYPE, v);
                 }
-                (r, Outcome::Card)
+                return (r, Outcome::Card);
             }
-            Ok(None) => (
-                reply(StatusCode::NOT_FOUND, "no_card", None),
-                Outcome::CardMissing,
-            ),
-            Err(_) => (
-                reply(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "card_unavailable",
-                    Some(s.retry_after_secs),
-                ),
-                Outcome::CardUnavailable,
-            ),
-        };
+            Ok(None) => keep_card = *request.method() == Method::GET,
+            Err(_) => {
+                return (
+                    reply(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "card_unavailable",
+                        Some(s.retry_after_secs),
+                    ),
+                    Outcome::CardUnavailable,
+                );
+            }
+        }
     }
 
     // A request that declares a body over the cap is refused before anything is held or woken.
@@ -518,13 +537,41 @@ where
                     Outcome::UpstreamFailed,
                 );
             };
-            let mut r = Response::new(Body::from_stream(guarded(
+            let content_type = answer
+                .headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+                .map(|(_, v)| v.clone());
+            let stream = guarded(
                 answer.body,
                 s.stream_idle_timeout,
                 s.max_stream_duration,
                 permit,
                 Arc::clone(&a.inner.metrics),
-            )));
+            );
+            let mut r = if keep_card && status == StatusCode::OK {
+                // The card is read whole (within its cap) so it can be kept, and then given to the caller.
+                let Some(bytes) = collect_card(stream, s.max_card_bytes).await else {
+                    return (
+                        reply(StatusCode::BAD_GATEWAY, "upstream_invalid_card", None),
+                        Outcome::UpstreamFailed,
+                    );
+                };
+                a.inner
+                    .cards
+                    .remember(
+                        &agent,
+                        Card {
+                            content_type: content_type
+                                .unwrap_or_else(|| "application/json".to_owned()),
+                            bytes: bytes.to_vec(),
+                        },
+                    )
+                    .await;
+                Response::new(Body::from(bytes))
+            } else {
+                Response::new(Body::from_stream(stream))
+            };
             *r.status_mut() = status;
             for (k, v) in strip_hop_by_hop(&answer.headers) {
                 // No length is promised: the body is streamed, so the server chooses chunked encoding. An upstream's own length
@@ -543,6 +590,23 @@ where
             Outcome::UpstreamFailed,
         ),
     }
+}
+
+/// The whole answer of a card request, or `None` when it is longer than `cap` or its stream ends in an error.
+async fn collect_card(
+    stream: impl futures::Stream<Item = Result<axum::body::Bytes, StreamEnded>> + Send,
+    cap: usize,
+) -> Option<axum::body::Bytes> {
+    let mut stream = std::pin::pin!(stream);
+    let mut whole: Vec<u8> = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.ok()?;
+        if whole.len().saturating_add(chunk.len()) > cap {
+            return None;
+        }
+        whole.extend_from_slice(&chunk);
+    }
+    Some(axum::body::Bytes::from(whole))
 }
 
 /// The declared body length, read as RFC 9110 §8.6 has it: every `Content-Length` field and every element of a comma-separated

@@ -1458,6 +1458,18 @@ pub mod activator {
         assert_eq!(c.card(&two).await.unwrap(), None);
     }
 
+    pub async fn a_remembered_card_is_served_by_the_next_call<C: CardsUnderTest>(c: C) {
+        let (one, two) = (id(), id());
+        assert_eq!(c.card(&one).await.unwrap(), None);
+        c.remember(&one, card()).await;
+        assert_eq!(
+            c.card(&one).await.unwrap(),
+            Some(card()),
+            "the card the wake path brought is kept"
+        );
+        assert_eq!(c.card(&two).await.unwrap(), None, "for that agent only");
+    }
+
     pub async fn an_unreadable_source_is_an_error_then_recovers<C: CardsUnderTest>(c: C) {
         let a = id();
         c.put(&a, card()).await;
@@ -1517,7 +1529,7 @@ macro_rules! upstream_conformance {
 #[macro_export]
 macro_rules! card_source_conformance {
     ($make:path) => {
-        $crate::card_source_conformance!(@cases $make; a_card_is_served_as_published, an_agent_with_no_card_is_none_not_an_error, cards_do_not_mix, an_unreadable_source_is_an_error_then_recovers);
+        $crate::card_source_conformance!(@cases $make; a_card_is_served_as_published, an_agent_with_no_card_is_none_not_an_error, cards_do_not_mix, a_remembered_card_is_served_by_the_next_call, an_unreadable_source_is_an_error_then_recovers);
     };
     (@cases $make:path; $($case:ident),* $(,)?) => {
         $(
