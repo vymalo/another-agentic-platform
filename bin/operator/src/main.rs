@@ -2,9 +2,12 @@
 //! (`config.example.yaml` documents every key), composes the Kubernetes runtime provider, the store (CloudNativePG, or
 //! referenced Secrets) and the controllers, and serves health, metrics and, with a token, the agent registry.
 //!
+//! `operator activator` runs the activator (AD-087) from the same binary and its own file; its `--check` and exit codes are `run`'s.
+//!
 //! `operator run --check` reads the file, says whether the operator can work with it, and exits: 0 when it can, 78
 //! (`EX_CONFIG`) when it is refused, and 1 for anything else.
 
+mod activator;
 mod config;
 mod metering;
 mod run;
@@ -35,6 +38,23 @@ enum Command {
     Schema,
     /// Run the controllers: reconcile AgentService and AgentConfig objects.
     Run(RunArgs),
+    /// Run the activator (AD-058, AD-087): the front that holds a request for a sleeping agent while the operator wakes it, for
+    /// one namespace.
+    Activator(ActivatorArgs),
+    /// Print the JSON Schema of the activator's configuration file, as `bin/operator/activator.config.schema.json` holds it.
+    ActivatorSchema,
+}
+
+/// The settings of `activator`: where the file is, and whether to stop after reading it.
+#[derive(Debug, clap::Args)]
+struct ActivatorArgs {
+    /// The configuration file (`activator.config.example.yaml` documents every key).
+    #[arg(long, default_value = activator::DEFAULT_PATH)]
+    config: PathBuf,
+
+    /// Read the configuration file, say whether the activator can work with it, and exit. Needs no cluster.
+    #[arg(long)]
+    check: bool,
 }
 
 /// The settings of `run`: where the file is, and whether to stop after reading it.
@@ -70,6 +90,35 @@ fn real_main(cli: Cli) -> Result<ExitCode> {
             print!("{}", config::schema()?);
             Ok(ExitCode::SUCCESS)
         }
+        Command::ActivatorSchema => {
+            print!("{}", activator::schema()?);
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Activator(args) => {
+            // As `run`: a file that is refused is `EX_CONFIG` (78), one that cannot be read is 1.
+            let settings = match activator::load(&args.config) {
+                Ok(settings) => settings,
+                Err(err) => {
+                    eprintln!("operator: {err:#}");
+                    return Ok(ExitCode::from(err.exit_code()));
+                }
+            };
+            if args.check {
+                println!("{}: ok", args.config.display());
+                println!(
+                    "the activator for namespace {} on {}",
+                    settings.namespace, settings.listen
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+            init_log(&settings.log_filter, settings.log_format);
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .context("starting the async runtime")?
+                .block_on(activator::run(settings))?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Run(args) => {
             // The file is the only way in (ANR-962): without it there is nothing to run. A file that is refused is
             // `EX_CONFIG` (78), and one that cannot be read (missing, a directory, no permission) is 1, so that a deployment
@@ -88,21 +137,7 @@ fn real_main(cli: Cli) -> Result<ExitCode> {
                 println!("the registry on {}", settings.listen.registry);
                 return Ok(ExitCode::SUCCESS);
             }
-            let filter = tracing_subscriber::EnvFilter::try_new(&settings.log_filter)
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-            // JSON is one object per line and has no colour; `text` keeps the human line (`log.format`).
-            match settings.log_format {
-                config::LogFormat::Json => tracing_subscriber::fmt()
-                    .json()
-                    .with_ansi(false)
-                    .with_env_filter(filter)
-                    .with_writer(io::stderr)
-                    .init(),
-                config::LogFormat::Text => tracing_subscriber::fmt()
-                    .with_env_filter(filter)
-                    .with_writer(io::stderr)
-                    .init(),
-            }
+            init_log(&settings.log_filter, settings.log_format);
             let result = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()
@@ -118,6 +153,24 @@ fn real_main(cli: Cli) -> Result<ExitCode> {
             result?;
             Ok(ExitCode::SUCCESS)
         }
+    }
+}
+
+/// Start the log: the filter, and JSON (one object per line, no colour) or the human line (`log.format`).
+fn init_log(filter: &str, format: config::LogFormat) {
+    let filter = tracing_subscriber::EnvFilter::try_new(filter)
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    match format {
+        config::LogFormat::Json => tracing_subscriber::fmt()
+            .json()
+            .with_ansi(false)
+            .with_env_filter(filter)
+            .with_writer(io::stderr)
+            .init(),
+        config::LogFormat::Text => tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_writer(io::stderr)
+            .init(),
     }
 }
 

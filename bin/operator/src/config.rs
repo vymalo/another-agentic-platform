@@ -61,6 +61,10 @@ pub struct Config {
     /// Asking each agent what work it holds (AD-058 P2c).
     #[serde(default)]
     pub activity: ActivitySection,
+    /// The activator that fronts sleeping agents (AD-058, AD-087): where its pods are. **Required while `activity.enabled`**: an
+    /// agent that sleeps must have something to wake it. Absent: no activator, and no agent's Service ever routes to one.
+    #[serde(default)]
+    pub activator: Option<ActivatorSection>,
     /// Signing a run's model calls (AD-063, ANR-1656): the deployment's half. Absent, or with no `issuerUrl`: this
     /// deployment signs nothing and nothing of it is rendered.
     #[serde(default)]
@@ -331,6 +335,16 @@ pub struct ActivitySection {
     /// `enabled`, refused otherwise.
     #[serde(default)]
     pub operator_pod: Option<OperatorPod>,
+}
+
+/// `activator`: the pods of the activator that fronts a sleeping agent, as an agent's NetworkPolicy and Service name them. The
+/// activator is the `activator` command of this binary, in the namespace it serves (one per namespace, ANR-Q135).
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ActivatorSection {
+    /// Labels every one of the activator's pods carries: the selector of the agent's own Service while it sleeps, and the
+    /// peer its NetworkPolicy admits to `<name>-direct`. Never empty: an empty selector selects every pod of the namespace.
+    pub labels: std::collections::BTreeMap<String, String>,
 }
 
 /// `activity.agentTokensSecret`: a key of a Secret, by name.
@@ -641,6 +655,8 @@ pub struct Settings {
     pub retention_after_delete_days: u64,
     /// The activity source.
     pub activity: Activity,
+    /// The labels of the activator's pods, when the deployment has one (AD-087).
+    pub activator: Option<Activator>,
     /// Signing a run's model calls (AD-063, ANR-1656). `None`: this deployment signs nothing.
     pub signing: Option<Signing>,
     /// The election.
@@ -717,6 +733,12 @@ pub struct Activity {
     pub token: Option<SecretRef>,
     /// What the agents' specs carry (port, Secret key, the operator's pods): `Some` exactly when `enabled`.
     pub externals: Option<aap_domain::ActivityExternals>,
+}
+
+/// The activator's pods, checked: at least one label, each with a key and a value.
+#[derive(Clone, Debug)]
+pub struct Activator {
+    pub labels: std::collections::BTreeMap<String, String>,
 }
 
 /// The meter's settings, checked: only built when `metering.enabled` is true.
@@ -950,6 +972,14 @@ impl Config {
             );
         }
 
+        let activator = Self::activator_settings(self.activator.as_ref())?;
+        // Sleep without a wake is an agent that never answers again: a deployment that lets agents sleep has the activator.
+        if self.activity.enabled && activator.is_none() {
+            bail!(
+                "activity.enabled is set and activator is not: an agent that sleeps needs the activator that wakes it. Set activator.labels, the labels of the activator's pods"
+            );
+        }
+
         let leader = self.leader_election;
         let mut leader_namespace = leader
             .namespace
@@ -1047,11 +1077,34 @@ impl Config {
                 retry_secs: leader.retry_secs,
             },
             metering,
+            activator,
             log_filter: self.log.filter,
             log_format: self.log.format,
             signing,
             telemetry: self.telemetry.otlp,
         })
+    }
+
+    /// `activator`: absent is no activator; present, its labels are never empty (an empty selector admits and selects every pod of
+    /// the namespace) and none has a blank key or value.
+    fn activator_settings(section: Option<&ActivatorSection>) -> Result<Option<Activator>> {
+        let Some(section) = section else {
+            return Ok(None);
+        };
+        if section.labels.is_empty() {
+            bail!(
+                "activator.labels: empty: an empty selector selects every pod of the namespace, not the activator's"
+            );
+        }
+        let mut labels = std::collections::BTreeMap::new();
+        for (key, value) in &section.labels {
+            let (key, value) = (key.trim(), value.trim());
+            if key.is_empty() || value.is_empty() {
+                bail!("activator.labels: every label has a key and a value");
+            }
+            labels.insert(key.to_owned(), value.to_owned());
+        }
+        Ok(Some(Activator { labels }))
     }
 
     /// The activity listener's settings as the agents' specs carry them: `None` while `activity.enabled` is off, and then
@@ -1322,7 +1375,21 @@ pub fn is_reference_refused(error: &anyhow::Error) -> bool {
 /// [`LoadError::Unreadable`] when the file cannot be read, [`LoadError::Refused`] when [`Config::parse`] or
 /// [`Config::validate`] refuses it.
 pub fn load(path: &Path) -> Result<Settings, LoadError> {
-    let text = std::fs::read_to_string(path).map_err(|e| {
+    let text = read(path)?;
+    Config::parse(&text)
+        .and_then(Config::validate)
+        .with_context(|| format!("the configuration file {}", path.display()))
+        .map_err(LoadError::Refused)
+}
+
+/// The text of the configuration file at `path`, as [`load`] reads it: a file that cannot be read is [`LoadError::Unreadable`],
+/// one that is not UTF-8 is [`LoadError::Refused`]. The `activator` command's file is read the same way.
+///
+/// # Errors
+///
+/// [`LoadError`], as above.
+pub fn read(path: &Path) -> Result<String, LoadError> {
+    std::fs::read_to_string(path).map_err(|e| {
         // `InvalidData` is a file that was read and is not UTF-8: its content is what is wrong, so it is refused (78), where a
         // missing file, a directory or a mode that forbids the read is the pod's mount (1).
         let invalid = e.kind() == std::io::ErrorKind::InvalidData;
@@ -1339,11 +1406,7 @@ pub fn load(path: &Path) -> Result<Settings, LoadError> {
         } else {
             LoadError::Unreadable(error)
         }
-    })?;
-    Config::parse(&text)
-        .and_then(Config::validate)
-        .with_context(|| format!("the configuration file {}", path.display()))
-        .map_err(LoadError::Refused)
+    })
 }
 
 /// Whether `image` is `repository:tag@sha256:<64 lowercase hex>` — the pin the chart requires for both
@@ -1428,8 +1491,73 @@ mod tests {
             "operatorPod": { "namespace": "aap", "labels": { "app": "op" } },
         });
         change(&mut activity);
-        serde_json::to_string(&serde_json::json!({ "version": 1, "activity": activity }))
-            .expect("JSON")
+        serde_json::to_string(&serde_json::json!({
+            "version": 1,
+            "activity": activity,
+            "activator": { "labels": { "app": "act" } },
+        }))
+        .expect("JSON")
+    }
+
+    /// AD-087: sleep is never deployed without a wake. `activity.enabled` with no `activator` is refused, naming both keys;
+    /// the activator's labels are never empty; the section alone (no sleep) is fine.
+    #[test]
+    fn activity_enabled_needs_the_activator_and_its_labels_are_never_empty() {
+        let activity = || {
+            serde_json::json!({
+                "enabled": true,
+                "token": { "file": "/t" },
+                "agentTokensSecret": { "name": "aap-activity", "key": "token" },
+                "operatorPod": { "namespace": "aap", "labels": { "app": "op" } },
+            })
+        };
+        let file = |activity: serde_json::Value, activator: Option<serde_json::Value>| {
+            let mut file = serde_json::json!({ "version": 1, "activity": activity });
+            if let Some(activator) = activator {
+                file["activator"] = activator;
+            }
+            serde_json::to_string(&file).expect("JSON")
+        };
+        let text = refused(&file(activity(), None));
+        assert!(
+            text.contains("activity.enabled") && text.contains("activator.labels"),
+            "{text}"
+        );
+        let on = settings(&file(
+            activity(),
+            Some(serde_json::json!({ "labels": { "app.kubernetes.io/name": "aap-activator" } })),
+        ));
+        assert_eq!(
+            on.activator.expect("the section is read").labels,
+            std::collections::BTreeMap::from([(
+                "app.kubernetes.io/name".to_owned(),
+                "aap-activator".to_owned()
+            )])
+        );
+        // The activator alone is a deployment with a front and no sleep yet: allowed.
+        let alone = settings(&file(
+            serde_json::json!({ "enabled": false }),
+            Some(serde_json::json!({ "labels": { "app": "act" } })),
+        ));
+        assert!(alone.activator.is_some() && !alone.activity.enabled);
+        assert!(settings(&minimal()).activator.is_none(), "absent: none");
+        for bad in [
+            serde_json::json!({ "labels": {} }),
+            serde_json::json!({ "labels": { "app": " " } }),
+            serde_json::json!({ "labels": { "": "x" } }),
+            serde_json::json!({}),
+        ] {
+            let text = refused(&file(
+                serde_json::json!({ "enabled": false }),
+                Some(bad.clone()),
+            ));
+            assert!(text.contains("activator"), "{bad}: {text}");
+        }
+        let text = refused(&file(
+            serde_json::json!({ "enabled": false }),
+            Some(serde_json::json!({ "labels": { "app": "a" }, "port": 1 })),
+        ));
+        assert!(text.contains("port"), "an unknown key is refused: {text}");
     }
 
     /// ANR-1030b (ANR-Q143): 8081 by default; 8080 and below 1024 are refused, enabled or not; the new keys are required while

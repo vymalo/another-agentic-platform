@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Config",
+  "description": "The file, as it is read. [`validate`](Config::validate) says whether the activator can work with it.",
+  "type": "object",
+  "properties": {
+    "cards": {
+      "description": "The cards kept for sleeping agents.",
+      "$ref": "#/$defs/CardsSection"
+    },
+    "hosts": {
+      "description": "How agents are named and reached.",
+      "$ref": "#/$defs/HostsSection"
+    },
+    "listen": {
+      "description": "The two ports.",
+      "$ref": "#/$defs/ListenSection"
+    },
+    "log": {
+      "description": "The log.",
+      "$ref": "#/$defs/LogSection"
+    },
+    "namespace": {
+      "description": "The one namespace this activator serves: the agents it wakes, forwards to and keeps cards of are the `AgentService`s of\nthis namespace, and a `Host` that names another is refused. Required (a DNS label).",
+      "type": "string"
+    },
+    "router": {
+      "description": "The router's settings, all provisional (ANR-Q135).",
+      "$ref": "#/$defs/RouterSection"
+    },
+    "version": {
+      "description": "1. Required: a file of another shape is not read as this one.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "namespace"
+  ],
+  "$defs": {
+    "CardsSection": {
+      "description": "`cards`: the agent cards kept in memory, so that discovery needs no running agent.",
+      "type": "object",
+      "properties": {
+        "refreshSecs": {
+          "description": "How often an awake agent's card is fetched again, in seconds. 300 by default.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 300,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "HostsSection": {
+      "description": "`hosts`: how a request names an agent, and where an agent is reached.",
+      "type": "object",
+      "properties": {
+        "a2aPort": {
+          "description": "The port the agents serve A2A on: 8080 by default (the A2A image's own).",
+          "type": "integer",
+          "format": "uint16",
+          "default": 8080,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "clusterSuffix": {
+          "description": "The cluster suffix of the address an agent is forwarded to, `<name>-direct.<namespace><clusterSuffix>` (`.svc` by default).",
+          "type": "string",
+          "default": ".svc"
+        },
+        "hostSuffix": {
+          "description": "A request's `Host` must be `<name>.<namespace>` followed by exactly this (`.svc` by default, as the agents' own URLs are\n`http://<name>.<namespace>.svc:8080/`; `.svc.cluster.local` for callers that use the full name). Empty: no suffix. A\nleading `.` is added if missing. Provisional (ANR-Q135).",
+          "type": "string",
+          "default": ".svc"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ListenSection": {
+      "description": "`listen`: the two ports, on every address.",
+      "type": "object",
+      "properties": {
+        "metricsPort": {
+          "description": "Where `/metrics`, `/healthz` and `/readyz` are served. 9090 by default.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 9090,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "port": {
+          "description": "Where the activator serves the agents' traffic: every path and method. 8080 by default.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 8080,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "LogFormat": {
+      "description": "How a log line is written (`log.format`).",
+      "oneOf": [
+        {
+          "description": "One JSON object per line, with no colour. The default.",
+          "type": "string",
+          "const": "json"
+        },
+        {
+          "description": "The human-readable line, with colour.",
+          "type": "string",
+          "const": "text"
+        }
+      ]
+    },
+    "LogSection": {
+      "description": "`log`: the filter and the format of the log.",
+      "type": "object",
+      "properties": {
+        "filter": {
+          "description": "A `tracing` filter, such as `info,kube=warn,aap_controller=debug`. `info` when absent.",
+          "type": "string",
+          "default": "info"
+        },
+        "format": {
+          "description": "`json` (one object per line, no colour) or `text`. `json` when absent.",
+          "$ref": "#/$defs/LogFormat"
+        }
+      },
+      "additionalProperties": false
+    },
+    "RouterSection": {
+      "description": "`router`: the limits of the activator's router. Every default is the router's own, and every one is provisional.",
+      "type": "object",
+      "properties": {
+        "bodyReadTimeoutSecs": {
+          "description": "How long a request body may take to arrive, in seconds; past it the answer is `408`. 30 by default.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 30,
+          "minimum": 0
+        },
+        "forwardTimeoutSecs": {
+          "description": "How long the agent may take to start answering, in seconds; past it the answer is `504`. 120 by default.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 120,
+          "minimum": 0
+        },
+        "maxBodyBytes": {
+          "description": "The largest request body held in memory while the agent wakes; a larger one is `413`. 1 MiB by default.",
+          "type": "integer",
+          "format": "uint",
+          "default": 1048576,
+          "minimum": 0
+        },
+        "maxCardBytes": {
+          "description": "The largest card kept from a card request that took the wake path; a larger answer is `502`. 1 MiB by default.",
+          "type": "integer",
+          "format": "uint",
+          "default": 1048576,
+          "minimum": 0
+        },
+        "maxInFlight": {
+          "description": "How many requests may be held or forwarded at once; past it the answer is `503` and no wake is started. 256 by default.",
+          "type": "integer",
+          "format": "uint",
+          "default": 256,
+          "minimum": 0
+        },
+        "maxStreamDurationSecs": {
+          "description": "An optional bound on a stream's total time, in seconds. Absent: none, because a long A2A task may stream for hours; a\nfront shared by many agents should set it.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "default": null,
+          "minimum": 0
+        },
+        "retryAfterSecs": {
+          "description": "The seconds the `Retry-After` header says. 10 by default.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 10,
+          "minimum": 0
+        },
+        "streamIdleTimeoutSecs": {
+          "description": "How long a streamed answer may go without a chunk, in seconds; past it the stream ends. 120 by default.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 120,
+          "minimum": 0
+        },
+        "wakeTimeoutSecs": {
+          "description": "The upper bound of a wake, in seconds: 300, the CRD's maximum for `scaling.wakeTimeout`, so that the agent's own (sooner)\nanswer is what decides.",
+          "type": "integer",
+          "format": "uint64",
+          "default": 300,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

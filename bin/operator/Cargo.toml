@@ -25,6 +25,8 @@ store-cnpg = ["dep:aap-store-cnpg"]
 registry = ["dep:aap-registry"]
 
 [dependencies]
+aap-activator.workspace = true
+aap-activator-kubernetes.workspace = true
 aap-api.workspace = true
 aap-controller.workspace = true
 aap-domain.workspace = true

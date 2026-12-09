@@ -565,3 +565,215 @@ fn a_port_that_is_not_a_port_is_refused_with_the_file() {
         "the refusal does not name the pair: {stderr}"
     );
 }
+
+// ---------------------------------------------------------------------------------------------------------------- activator
+
+/// The `activator` command (AD-087): one file of its own, read as the operator's is, with the same exit codes.
+fn activator_check(config: &Path) -> (Option<i32>, String, String) {
+    let out = operator()
+        .args(["activator", "--check", "--config"])
+        .arg(config)
+        .output()
+        .expect("runs the operator");
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn activator_lists_its_two_settings_and_the_path_the_chart_mounts() {
+    let out = operator()
+        .args(["activator", "--help"])
+        .output()
+        .expect("runs the operator");
+    assert!(out.status.success());
+    let help = String::from_utf8_lossy(&out.stdout);
+    for setting in ["--config", "--check", "/etc/aap-activator/config.yaml"] {
+        assert!(help.contains(setting), "{setting} is not in:\n{help}");
+    }
+}
+
+#[test]
+fn activator_schema_matches_the_checked_in_schema() {
+    let out = operator()
+        .arg("activator-schema")
+        .output()
+        .expect("runs the operator");
+    assert!(
+        out.status.success(),
+        "activator-schema failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let generated = String::from_utf8(out.stdout).expect("utf-8");
+    let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("activator.config.schema.json");
+    let checked_in = std::fs::read_to_string(&golden).unwrap_or_default();
+    assert!(
+        generated == checked_in,
+        "{} differs from the output of `activator-schema`. Regenerate it:\n  cargo run -q -p aap-operator -- activator-schema > bin/operator/activator.config.schema.json",
+        golden.display()
+    );
+}
+
+#[test]
+fn the_activator_schema_refuses_unknown_keys_at_every_object_with_properties() {
+    fn walk(value: &serde_json::Value, path: &str, with_properties: &mut usize) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if map.contains_key("properties") {
+                    *with_properties += 1;
+                    assert_eq!(
+                        map.get("additionalProperties"),
+                        Some(&serde_json::Value::Bool(false)),
+                        "{path} accepts unknown keys"
+                    );
+                }
+                for (key, child) in map {
+                    walk(child, &format!("{path}/{key}"), with_properties);
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for (i, child) in items.iter().enumerate() {
+                    walk(child, &format!("{path}/{i}"), with_properties);
+                }
+            }
+            _ => {}
+        }
+    }
+    let text = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("activator.config.schema.json"),
+    )
+    .expect("the schema is checked in");
+    let schema: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    let mut with_properties = 0;
+    walk(&schema, "#", &mut with_properties);
+    // The file, `listen`, `hosts`, `router`, `cards` and `log`.
+    assert!(with_properties >= 6, "only {with_properties} objects");
+    assert_eq!(
+        schema["required"],
+        serde_json::json!(["version", "namespace"])
+    );
+}
+
+#[test]
+fn the_activator_example_is_a_file_the_activator_accepts_and_run_goes_on_to_the_cluster() {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("activator.config.example.yaml");
+    let (code, stdout, stderr) = activator_check(&example);
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(
+        stdout.starts_with(&format!("{}: ok", example.display())),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("namespace agents on 0.0.0.0:8080"),
+        "{stdout}"
+    );
+    // Without a cluster it stops where the operator's `run` does.
+    let out = operator()
+        .args(["activator", "--config"])
+        .arg(&example)
+        .env_remove("KUBERNETES_SERVICE_HOST")
+        .env("KUBECONFIG", "/nonexistent/kubeconfig")
+        .env("HOME", "/nonexistent")
+        .output()
+        .expect("runs the operator");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("connecting to the cluster"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn the_activator_defaults_are_the_ports_and_suffixes_the_chart_assumes() {
+    let (code, stdout, stderr) = activator_check(&file(
+        "activator-minimal.yaml",
+        "version: 1\nnamespace: team-a\n",
+    ));
+    assert_eq!(code, Some(0), "{stderr}");
+    assert!(
+        stdout.contains("namespace team-a on 0.0.0.0:8080"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn an_activator_file_that_is_refused_is_78_naming_the_setting_and_one_that_is_not_there_is_1() {
+    for (text, setting) in [
+        ("version: 1\n", "namespace"),
+        ("version: 2\nnamespace: a\n", "version"),
+        ("version: 1\nnamespace: Not_A_Label\n", "namespace"),
+        (
+            "version: 1\nnamespace: a\nlisten: { port: 8080, metricsPort: 8080 }\n",
+            "listen.port",
+        ),
+        (
+            "version: 1\nnamespace: a\nlisten: { port: 0 }\n",
+            "listen.port",
+        ),
+        (
+            "version: 1\nnamespace: a\nhosts: { hostSuffix: 'a b' }\n",
+            "hosts.hostSuffix",
+        ),
+        (
+            "version: 1\nnamespace: a\nhosts: { clusterSuffix: '..' }\n",
+            "hosts.clusterSuffix",
+        ),
+        (
+            "version: 1\nnamespace: a\nrouter: { maxInFlight: 0 }\n",
+            "router.maxInFlight",
+        ),
+        (
+            "version: 1\nnamespace: a\nrouter: { maxStreamDurationSecs: 0 }\n",
+            "router.maxStreamDurationSecs",
+        ),
+        (
+            "version: 1\nnamespace: a\ncards: { refreshSecs: 0 }\n",
+            "cards.refreshSecs",
+        ),
+        (
+            "version: 1\nnamespace: a\nlog: { filter: '[' }\n",
+            "log.filter",
+        ),
+        ("version: 1\nnamespace: a\nlistn: {}\n", "listn"),
+        (
+            "version: 1\nnamespace: a\nrouter: { maxBody: 1 }\n",
+            "maxBody",
+        ),
+    ] {
+        let (code, _, stderr) = activator_check(&file("activator-bad.yaml", text));
+        assert_eq!(code, Some(78), "{text}: {stderr}");
+        assert!(stderr.contains(setting), "{setting} is not in: {stderr}");
+    }
+    let (code, _, stderr) = activator_check(&dir().join("no-such-activator-file.yaml"));
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("cannot be read"), "{stderr}");
+}
+
+#[test]
+fn the_operator_refuses_sleep_without_an_activator_before_it_looks_for_a_cluster() {
+    let activity = "version: 1\nactivity:\n  enabled: true\n  token: { file: /t }\n  agentTokensSecret: { name: s, key: k }\n  operatorPod: { namespace: aap, labels: { app: op } }\n";
+    let without = file("sleep-without-activator.yaml", activity);
+    for (code, _, stderr) in [check(&without), run(&without)] {
+        assert_eq!(code, Some(78), "{stderr}");
+        assert!(
+            stderr.contains("activity.enabled") && stderr.contains("activator.labels"),
+            "{stderr}"
+        );
+    }
+    let with = file(
+        "sleep-with-activator.yaml",
+        &format!("{activity}activator:\n  labels: {{ app: act }}\n"),
+    );
+    let (code, _, stderr) = check(&with);
+    assert_eq!(code, Some(0), "{stderr}");
+    let empty = file(
+        "activator-empty-labels.yaml",
+        "version: 1\nactivator:\n  labels: {}\n",
+    );
+    let (code, _, stderr) = check(&empty);
+    assert_eq!(code, Some(78), "{stderr}");
+    assert!(stderr.contains("activator.labels"), "{stderr}");
+}
