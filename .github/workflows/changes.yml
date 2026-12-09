@@ -92,7 +92,7 @@ jobs:
           fi
 
           # A change to a workflow or to the shared build config is exercised by everything.
-          if [ "$all" -eq 0 ] && printf '%s\n' "$files" | grep -Eq '^(\.github/workflows/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|rust-toolchain)'; then
+          if [ "$all" -eq 0 ] && printf '%s\n' "$files" | grep -Eq '^(\.github/workflows/|\.github/actions/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|rust-toolchain)'; then
             all=1
           fi
 

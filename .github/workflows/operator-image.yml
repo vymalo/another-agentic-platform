@@ -127,6 +127,7 @@ on:
       - "deploy/operator-crds/**"
       - "deploy/crds/**"
       - ".github/workflows/operator-image.yml"
+      - ".github/actions/free-disk-space/**"
       # One version for the workspace and both charts (AD-070): a pull request that moves a marker or the manifest is checked here.
       - "release-please-config.json"
       - ".release-please-manifest.json"
@@ -147,6 +148,7 @@ on:
       - "deploy/operator-crds/**"
       - "deploy/crds/**"
       - ".github/workflows/operator-image.yml"
+      - ".github/actions/free-disk-space/**"
   # The recovery path of release.yml: run this on the release tag when its commit's run was replaced or failed, then re-run release.yml.
   workflow_dispatch:
 
@@ -626,12 +628,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      # The coder image is 2.9 GB compressed and a good 8 GB on disk once kind has it: make room first.
-      - name: Free disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
+      # The coder image is 2.9 GB compressed and a good 8 GB on disk once kind has it: make room first (the action frees disk only when the runner is short of it).
+      - uses: ./.github/actions/free-disk-space
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -801,12 +799,8 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
-      # The coder image is 3 GB compressed and a good 8 GB on disk once kind has it (the run image shares six of its seven layers): make room first.
-      - name: Free disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
+      # The coder image is 3 GB compressed and a good 8 GB on disk once kind has it (the run image shares six of its seven layers): make room first (the action frees disk only when the runner is short of it).
+      - uses: ./.github/actions/free-disk-space
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -886,12 +880,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      # The coder image is 3 GB compressed and a good 8 GB on disk once kind has it: make room first.
-      - name: Free disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
+      # The coder image is 3 GB compressed and a good 8 GB on disk once kind has it: make room first (the action frees disk only when the runner is short of it).
+      - uses: ./.github/actions/free-disk-space
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -933,12 +923,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      # The coder image is 3 GB compressed and a good 8 GB on disk once kind has it (the agent and the scripted model both run it): make room first.
-      - name: Free disk space
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
+      # The coder image is 3 GB compressed and a good 8 GB on disk once kind has it (the agent and the scripted model both run it): make room first (the action frees disk only when the runner is short of it).
+      - uses: ./.github/actions/free-disk-space
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
