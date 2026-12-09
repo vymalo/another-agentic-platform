@@ -70,7 +70,7 @@ repository image prefixes and `ADAM_REFERENCES_FILE`
 | The agents' own pods under gVisor | Planned after run pods (K14c, K14d) | [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) |
 | A revocation list for workload certificates | The workload-certificate decision asks for one; it is not built | ANR-1011 |
 | The drain controller of release channels | The CRD shape is merged (R1, [plat#198](https://github.com/vymalo/another-agentic-platform/pull/198), commit `f8638a9`, 2026-11-28). The controller that computes `status.revisions` is not started: `crates/controller/src/service.rs` copies the previous value until R4 | ANR-965 |
-| The activator's binary, image, chart and Kubernetes adapters | The library exists; nothing wakes a real agent. Nothing writes the wake annotation | ANR-1068 |
+| The activator against a real cluster | Built (AD-087): the library, the Kubernetes adapters, the operator's `activator` command and the chart's templates. Never run against a real cluster or a real agent | ANR-1068 |
 
 | Incomplete: started, or built but unproven | What proves it, or what has never run | Card |
 |---|---|---|
@@ -88,7 +88,7 @@ repository image prefixes and `ADAM_REFERENCES_FILE`
 |---|---|---|
 | A real cluster for K13, K14 and the chain | An unknown: a cluster with gVisor on real nodes and a real issuer; the owner's | [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) |
 | Release channels and rolling upgrades | Four slices (R1 to R4) over the CRDs, the controller and runs in flight; R1 is merged | ANR-965 |
-| Scale to zero end to end | Needs the activator, the coder's listener (adam), a writer of the wake annotation and a real cluster | ANR-1068, ANR-1200 |
+| Scale to zero end to end | The activator and the wake annotation's writer are built (AD-087). Still needs the coder's listener (adam) and a real cluster | ANR-1068, ANR-1200 |
 | The dashboard's remaining slices | Design only apart from those built; depends on a real issuer (D14) | §60a |
 
 **Releases.** v0.2.0 was released on 2026-11-27. Since then v0.3.0 to v0.9.2 were tagged and released, the latest,

@@ -95,7 +95,7 @@ without something to wake it. With the section set, every agent that can sleep a
 
 ## Cluster rights
 
-The activator's own rights are its chart's, not this table's. It needs `get`, `list`, `watch` and `patch` on `agentservices` in its namespace, and nothing else ([`aap-activator-kubernetes`](../../crates/activator-kubernetes/README.md#what-the-cluster-must-grant)).
+The activator's own rights are its chart's, not this table's. It needs `get`, `list`, `watch` and `patch` on `agentservices` in its namespace, and the chart adds `get` on `agentservices/status`; nothing else ([`aap-activator-kubernetes`](../../crates/activator-kubernetes/README.md#what-the-cluster-must-grant)).
 
 Everything `run` does to the API, for the chart of S8 (a namespaced `Role`, §59a): the
 [controller's](../../crates/controller/README.md) plus the

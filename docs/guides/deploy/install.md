@@ -110,6 +110,10 @@ The token reaches the pod as a mounted file, never as a variable. The operator r
 
 The idle loop (ANR-1030b) reads **one bearer for the whole deployment** from `activity.tokenSecret` (the operator) and `activity.agentTokensSecret` (the agents' pods, a copy in every watched namespace); the chart makes neither Secret. The owner's convention (2026-11-27) is to **generate it in the cluster and push it to AWS Secrets Manager** rather than type it into a Secret: an External Secrets `Password` generator (or a one-shot Job) whose value holds no `,` (the operator refuses one), a `PushSecret`, and one `ExternalSecret` per namespace pulling it back under the names the chart reads. The arrangement is in [the chart's README](../../../deploy/operator/README.md#upgrading), under *Generating the activity bearer in the cluster*; *unverified*: the generator's and `PushSecret`'s exact fields, which are External Secrets Operator's.
 
+### The activator
+
+Turning the activity source on also deploys the activator, which wakes a sleeping agent when a request arrives (AD-087). It is the operator's own image, run as `operator activator`, one in each watched namespace. Its values are `activity.activator.*`: list the callers it admits in `activity.activator.allowFrom`, because the activator has no authentication of its own. The operator refuses to start with `activity.enabled` and no `activator` section in its file (exit 78); the chart writes both.
+
 ### `replicas`
 
 With `replicas: 1` (the default) there is one pod, with strategy `Recreate`, and no election. With more than one, the replicas campaign for a `coordination.k8s.io/v1` `Lease` named `aap-operator` in the primary namespace. Only the holder reconciles. The others keep their caches, answer `/readyz` and serve the registry, so all pods show ready while one writes. A `PodDisruptionBudget` of `maxUnavailable: 1` is added. The timers are `leaderElection.leaseSecs`, `.renewSecs` and `.retrySecs` (15, 10 and 2).

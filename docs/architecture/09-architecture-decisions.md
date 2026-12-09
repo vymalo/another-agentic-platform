@@ -4,8 +4,8 @@ The platform records each decision as an `AD-NNN` entry. The decisions, the prop
 are kept in the private context repository, in `adr/another-agentic-platform/`, with the long form of the
 architecture. This page is the public index of their titles.
 
-86 decisions, read from the decisions file at commit `cb0a61f` on 2026-12-03, and AD-086 added on 2026-12-07. 42 proposals and the open
-questions are listed there too.
+87 decisions, read from the decisions file at commit `cb0a61f` on 2026-12-03, with AD-086 added on 2026-12-07 and AD-087 on 2026-12-09. The private context repository also holds 42 proposals and the open
+questions.
 
 | Decision | Title |
 | --- | --- |
@@ -95,3 +95,4 @@ questions are listed there too.
 | AD-084 | `model.auth` selects the injector mode, and an injector agent holds no key |
 | AD-085 | The Platform API serves a public API catalogue at `/.well-known/api-catalog` |
 | AD-086 | Every route with a body takes JSON, CBOR and the compact signed wire; a first-party client never sends JSON and reads CBOR |
+| AD-087 | A person's agent sleeps after 10 idle minutes: the activator ships in the operator's binary, the form carries `idleTimeout`, and an agent's own pods carry a size weight |
