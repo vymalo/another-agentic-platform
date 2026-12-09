@@ -142,6 +142,7 @@ dependencies = [
  "aap-activity-http",
  "aap-api",
  "aap-domain",
+ "aap-meter",
  "aap-ports",
  "aap-tool-probe",
  "aap-trace",
@@ -209,6 +210,22 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
+ "tracing",
+]
+
+[[package]]
+name = "aap-meter"
+version = "0.9.2"
+dependencies = [
+ "aap-domain",
+ "aap-meter",
+ "aap-ports",
+ "aap-usage",
+ "k8s-openapi",
+ "kube",
+ "serde_json",
+ "sha2",
+ "tokio",
  "tracing",
 ]
 

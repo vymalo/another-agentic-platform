@@ -28,13 +28,13 @@ pub mod derive;
 mod directory;
 mod error;
 mod leader_gauge;
-mod meter;
-pub mod metering;
+pub use aap_meter::metering;
 mod tombstones;
 pub use tombstones::{
     CONFIGMAP as TOMBSTONE_CONFIGMAP, KubeTombstones, MAX_BYTES as TOMBSTONE_MAX_BYTES,
     name_for as tombstone_configmap_name,
 };
+mod idle;
 mod metrics;
 mod operator;
 mod options;
@@ -43,11 +43,15 @@ mod quota;
 mod retention;
 mod service;
 mod shared;
-pub mod sleep;
-mod sleeper;
-pub mod wake;
+use idle::sleeper;
+pub use idle::{sleep, wake};
 mod watches;
 
+pub use aap_meter::{
+    AccountFn, DEFAULT_PERIOD as METER_PERIOD, DEFAULT_SKEW_SECS, MAX_EVENTS_PER_PASS,
+    MAX_OWNER_DEPTH, Meter, MeterConfig, OutcomesFn, OwnerFn, OwnerObject, SinkFn, TombstonesFn,
+    erase_accounts, erase_sink, erase_sink_with_outcomes, erase_tombstones, facts_of, kube_owners,
+};
 pub use config::{config_error_policy, reconcile_config};
 pub use context::{
     Clock, ConfigContext, Context, FIELD_MANAGER, FINALIZER, OwnerOf, backoff, system_clock,
@@ -55,11 +59,6 @@ pub use context::{
 pub use directory::ReflectorDirectory;
 pub use error::Error;
 pub use leader_gauge::watch_leader_transitions;
-pub use meter::{
-    AccountFn, DEFAULT_PERIOD as METER_PERIOD, DEFAULT_SKEW_SECS, MAX_EVENTS_PER_PASS,
-    MAX_OWNER_DEPTH, Meter, MeterConfig, OutcomesFn, OwnerFn, OwnerObject, SinkFn, TombstonesFn,
-    erase_accounts, erase_sink, erase_sink_with_outcomes, erase_tombstones, facts_of, kube_owners,
-};
 pub use metrics::{Metrics, name as metric};
 pub use operator::{FOLLOWER_RECHECK, Operator, Readiness};
 pub use options::{Activator, Options, Probe, RegistryMode, Resync};

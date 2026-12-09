@@ -27,7 +27,7 @@ on:
         description: "a page, a README or an agent doc changed"
         value: ${{ jobs.changes.outputs.docs }}
       dashboards:
-        description: "a dashboard, its generator, or a metrics.rs it queries changed"
+        description: "a dashboard, its generator, or a metrics.rs or metric.rs it queries changed"
         value: ${{ jobs.changes.outputs.dashboards }}
       image:
         description: "the Dockerfiles or the Rust workspace changed (an image would differ)"
@@ -118,8 +118,8 @@ jobs:
           if match '^(deploy/operator/|deploy/operator-crds/|deploy/crds/|examples/|tools/dashboards/|mise\.toml$)'; then chart=1; fi
           # A page for people, a README, or an agent page.
           if match '^(docs/|README\.md$|CONTRIBUTING\.md$|SECURITY\.md$|CLAUDE\.md$|AGENTS\.md$|\.agents/docs/|(crates|bin|deploy)/[^/]+/(README|docs/[^/]+)\.md$)'; then docs=1; fi
-          # The dashboards as code, and the two `metrics.rs` whose series they query.
-          if match '^(tools/dashboards/|deploy/operator/dashboards/|crates/(controller|platform-api)/src/metrics\.rs$)'; then dashboards=1; fi
+          # The dashboards as code, and the `metrics.rs` and `metric.rs` files whose series they query.
+          if match '^(tools/dashboards/|deploy/operator/dashboards/|crates/(controller|platform-api)/src/metrics\.rs$|crates/meter/src/metric\.rs$)'; then dashboards=1; fi
           # An image is the Dockerfile plus the workspace it builds.
           if match '^(docker/|crates/|bin/|Cargo\.(toml|lock)$)'; then image=1; fi
           # The kind suites install the chart and run the binaries: their inputs are both, plus their own scripts.
