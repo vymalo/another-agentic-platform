@@ -44,7 +44,7 @@ With the pod-minute meter on ([Turn on the pod-minute meter](../deploy/metering.
 | `aap_meter_account_failures_total` | none | Times the broker could not answer (a `401`, a `5xx`, a timeout): the pod's minutes are held for the next pass |
 | `aap_meter_owner_failures_total` | none | Times an agent pod's owner chain could not be read (a `5xx`, a timeout): the minutes are held for the next pass (ANR-1327) |
 
-Only the leading replica counts them. A pod of an agent makes no line: only run pods carry the size-weight annotation, so it stops at `no-weight` (its account is read from `AgentService.spec.account`, AD-073; its weight is ANR-1045), and before that its identity is the `AgentService` its owner chain ends at, not its labels (ANR-1327). The sink's own counters appear too while `metering.enabled` is true (ANR-1194), in the same place:
+Only the leading replica counts them. A pod of an agent makes a line only when it carries the size-weight annotation, which the operator writes from the agent container's requests (AD-087). Without requests, or above a weight of 8, it stops at `no-weight`. Its account is read from `AgentService.spec.account` (AD-073), and before that its identity is the `AgentService` its owner chain ends at, not its labels (ANR-1327). The sink's own counters appear too while `metering.enabled` is true (ANR-1194), in the same place:
 
 | Series | Type | Counts |
 |---|---|---|

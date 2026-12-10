@@ -258,8 +258,8 @@ the DNS rule is required with the policy on, as the tool probe's is. */ -}}
 {{- end -}}
 {{- $ac := .Values.activity -}}
 {{- range $k, $_ := $ac -}}
-{{- if not (has $k (list "to" "port" "timeoutSecs" "tokenSecret" "agentTokensSecret" "dns")) -}}
-{{- fail (printf "activity.%s is not a setting: to, port, timeoutSecs, tokenSecret, agentTokensSecret or dns" $k) -}}
+{{- if not (has $k (list "to" "port" "timeoutSecs" "tokenSecret" "agentTokensSecret" "dns" "activator")) -}}
+{{- fail (printf "activity.%s is not a setting: to, port, timeoutSecs, tokenSecret, agentTokensSecret, dns or activator" $k) -}}
 {{- end -}}
 {{- end -}}
 {{- /* The port is judged whatever `to` says, as the operator judges its own file (ANR-Q143): below 1024 a non-root container cannot bind it, and
@@ -296,6 +296,69 @@ Defaulting it to the operator's own would leave them in CreateContainerConfigErr
 {{- end -}}
 {{- end -}}
 {{- include "aap.checkPeerList" (dict "what" "activity.dns.to" "peers" $ac.dns.to) -}}
+{{- end -}}
+{{- end -}}
+{{- /* The activator (AD-087): judged whatever `to` says, as the port is, so that a misspelt key never hides behind an off switch. It runs exactly while the
+activity source is on (`aap.activator`). It has no authentication of its own (AD-058), so with the policy on its callers are named, never implied. */ -}}
+{{- $act := $ac.activator -}}
+{{- if not (kindIs "map" $act) -}}
+{{- fail "activity.activator must be a map (the defaults of values.yaml are its keys; a null removes them)" -}}
+{{- end -}}
+{{- range $k, $_ := $act -}}
+{{- if not (has $k (list "replicas" "allowFrom" "agentPort" "listenPort" "metricsPort" "hostSuffix" "router" "resources")) -}}
+{{- fail (printf "activity.activator.%s is not a setting: replicas, allowFrom, agentPort, listenPort, metricsPort, hostSuffix, router or resources" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (and (include "aap.isWholeNumber" $act.replicas) (ge (int $act.replicas) 1) (le (int $act.replicas) 20)) -}}
+{{- fail (printf "activity.activator.replicas must be a whole number from 1 to 20, got %v" $act.replicas) -}}
+{{- end -}}
+{{- if not (include "aap.isPort" $act.agentPort) -}}
+{{- fail (printf "activity.activator.agentPort: %v is not a port number" $act.agentPort) -}}
+{{- end -}}
+{{- range $name := list "listenPort" "metricsPort" -}}
+{{- $v := get $act $name -}}
+{{- if not (include "aap.isPort" $v) -}}
+{{- fail (printf "activity.activator.%s: %v is not a port number" $name $v) -}}
+{{- end -}}
+{{- if lt (int $v) 1024 -}}
+{{- fail (printf "activity.activator.%s: %v is not usable: 1024 to 65535 (a non-root container cannot bind a lower port)" $name $v) -}}
+{{- end -}}
+{{- end -}}
+{{- if eq (int $act.listenPort) (int $act.metricsPort) -}}
+{{- fail (printf "activity.activator.listenPort and metricsPort are both %v: they are two listeners" $act.listenPort) -}}
+{{- end -}}
+{{- if not (kindIs "string" $act.hostSuffix) -}}
+{{- fail (printf "activity.activator.hostSuffix must be a string (empty: only <name>.<namespace>), got %v" $act.hostSuffix) -}}
+{{- end -}}
+{{- if and $act.hostSuffix (not (regexMatch "^\\.?[a-z0-9]([a-z0-9.-]*[a-z0-9])?$" $act.hostSuffix)) -}}
+{{- fail (printf "activity.activator.hostSuffix %q is not a DNS suffix such as .svc.cluster.local (lower case, no scheme, no port, no spaces)" $act.hostSuffix) -}}
+{{- end -}}
+{{- if not (kindIs "map" $act.router) -}}
+{{- fail "activity.activator.router must be a map (maxBodyBytes, maxInFlight and the timeouts)" -}}
+{{- end -}}
+{{- $bounds := dict "maxBodyBytes" (list 1 67108864) "maxInFlight" (list 1 4096) "wakeTimeoutSecs" (list 1 300) "forwardTimeoutSecs" (list 1 600) "bodyReadTimeoutSecs" (list 1 300) "streamIdleTimeoutSecs" (list 1 3600) "maxStreamDurationSecs" (list 0 86400) "retryAfterSecs" (list 1 3600) -}}
+{{- range $k, $_ := $act.router -}}
+{{- if not (hasKey $bounds $k) -}}
+{{- fail (printf "activity.activator.router.%s is not a setting: %s" $k (keys $bounds | sortAlpha | join ", ")) -}}
+{{- end -}}
+{{- end -}}
+{{- range $k, $b := $bounds -}}
+{{- $v := get $act.router $k -}}
+{{- if not (and (include "aap.isWholeNumber" $v) (ge (int $v) (index $b 0)) (le (int $v) (index $b 1))) -}}
+{{- fail (printf "activity.activator.router.%s must be a whole number from %v to %v, got %v" $k (index $b 0) (index $b 1) $v) -}}
+{{- end -}}
+{{- end -}}
+{{- /* A container with no limit is refused by the cluster's admission and by CI: both limits, and requests, are required. */ -}}
+{{- if not (and (kindIs "map" $act.resources) (kindIs "map" $act.resources.limits) $act.resources.limits.cpu $act.resources.limits.memory (kindIs "map" $act.resources.requests) $act.resources.requests.cpu $act.resources.requests.memory) -}}
+{{- fail "activity.activator.resources needs requests and limits for both cpu and memory: a container without a limit is refused" -}}
+{{- end -}}
+{{- include "aap.checkPeerList" (dict "what" "activity.activator.allowFrom" "peers" $act.allowFrom) -}}
+{{- if include "aap.activator" . -}}
+{{- if .Values.networkPolicy.enabled -}}
+{{- if not (include "aap.activatorAllowFrom" . | fromJsonArray) -}}
+{{- fail "activity.activator.allowFrom (or api.config.defaults.allowFrom) is required while the activator is on and networkPolicy is enabled: the activator has no authentication of its own, so an empty list would let every pod of the cluster call every sleeping agent (name the orchestrator's namespace, or set networkPolicy.enabled=false)" -}}
+{{- end -}}
+{{- include "aap.checkPeerList" (dict "what" "api.config.defaults.allowFrom" "peers" (include "aap.activatorAllowFrom" . | fromJsonArray)) -}}
 {{- end -}}
 {{- end -}}
 {{- /* The pod-minute meter (ANR-1103, AD-069): off by default. On, every part is required (the operator refuses an incomplete section at start, and the

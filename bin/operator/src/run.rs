@@ -137,9 +137,17 @@ impl crate::config::Settings {
             // What the agents' specs carry for the activity listener (ANR-1030b); `None` while `activity.enabled` is off.
             activity: self.activity.externals.clone(),
             sleep_poll: aap_controller::DEFAULT_POLL,
-            // The activator that fronts sleeping agents (AD-058 P3a-2): its file key and chart are ANR-1068's, so this
-            // operator has none yet.
-            activator: None,
+            // The activator that fronts sleeping agents (AD-058 P3a-2, AD-087): the file's `activator.labels`, which
+            // `activity.enabled` requires, so no agent sleeps without something to wake it.
+            activator: self
+                .activator
+                .as_ref()
+                .map(|activator| aap_controller::Activator {
+                    selector: aap_ports::Selector {
+                        match_labels: activator.labels.clone(),
+                        match_expressions: Vec::new(),
+                    },
+                }),
         }
     }
 }
@@ -271,8 +279,7 @@ fn registry_token(registry: &crate::config::Registry) -> Result<Option<()>> {
 const REGISTRY_REFRESH: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Resolves on SIGTERM or SIGINT.
-#[cfg(feature = "runtime-kubernetes")]
-async fn termination() {
+pub(crate) async fn termination() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
@@ -786,7 +793,7 @@ mod tests {
         let file = dir.join("token");
         std::fs::write(&file, "a-bearer\n").expect("write");
         let on = settings(&format!(
-            "version: 1\nactivity:\n  enabled: true\n  token: {{ file: {} }}\n  agentTokensSecret: {{ name: aap-activity, key: token }}\n  operatorPod: {{ namespace: aap, labels: {{ app: op }} }}\n",
+            "version: 1\nactivity:\n  enabled: true\n  token: {{ file: {} }}\n  agentTokensSecret: {{ name: aap-activity, key: token }}\n  operatorPod: {{ namespace: aap, labels: {{ app: op }} }}\nactivator:\n  labels: {{ app: act }}\n",
             file.display()
         ));
         let source = activity_source(&on.activity)
@@ -808,6 +815,23 @@ mod tests {
                 .map(aap_domain::ActivityExternals::port),
             Some(8081)
         );
+        // And the activator's pods: the file's labels are the selector the controller routes a sleeping agent's Service to.
+        let selector = options
+            .activator
+            .as_ref()
+            .expect("activity.enabled has the activator")
+            .selector
+            .clone();
+        assert_eq!(
+            selector.match_labels,
+            std::collections::BTreeMap::from([("app".to_owned(), "act".to_owned())])
+        );
+        assert!(selector.match_expressions.is_empty());
+        let off = settings("version: 1\n").options(
+            false,
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        );
+        assert!(off.activator.is_none(), "no section, no activator");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1198,7 +1222,7 @@ mod tests {
         let file = dir.join("token");
         let on = |token: &str| {
             settings(&format!(
-                "version: 1\nactivity:\n  enabled: true\n  token: {token}\n  agentTokensSecret: {{ name: aap-activity, key: token }}\n  operatorPod: {{ namespace: aap, labels: {{ app: op }} }}\n"
+                "version: 1\nactivity:\n  enabled: true\n  token: {token}\n  agentTokensSecret: {{ name: aap-activity, key: token }}\n  operatorPod: {{ namespace: aap, labels: {{ app: op }} }}\nactivator:\n  labels: {{ app: act }}\n"
             ))
         };
 

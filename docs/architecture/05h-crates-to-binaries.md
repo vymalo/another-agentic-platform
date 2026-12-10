@@ -9,13 +9,13 @@ the operator turns some adapters on: `runtime-kubernetes`, `store-cnpg` and `reg
 
 ## The operator
 
-The operator composes 16 library crates. Two of them are only types and logic: `aap-api` and `aap-domain` sit with
+The operator composes 18 library crates. Two of them are only types and logic: `aap-api` and `aap-domain` sit with
 `aap-ports` in one box below. `aap-tool-probe` is not composed by the binary: the controller uses it.
 
 ```mermaid
 flowchart LR
   accTitle: C4 component view of the operator binary by crate
-  accDescr: The ports and types, the adapters that meet each port, and the operator binary that composes them. Sixteen crates in all.
+  accDescr: The ports and types, the adapters that meet each port, and the operator binary that composes them. Eighteen crates in all.
   subgraph ports["Ports and types"]
     direction TB
     core["aap-api, aap-domain, aap-ports<br/>[Libraries]<br/>The kinds, resolve, the traits"]
@@ -29,6 +29,7 @@ flowchart LR
     cnpg["aap-store-cnpg<br/>[Adapter]<br/>StoreProvisioner, CloudNativePG"]
     sec["aap-store-secret<br/>[Adapter]<br/>StoreProvisioner, a referenced Secret"]
     lead["aap-leader-kubernetes<br/>[Adapter]<br/>LeaderElection, a Lease"]
+    wake["aap-activator and aap-activator-kubernetes<br/>[Library and adapter]<br/>Waker, Upstream and CardSource"]
     act["aap-activity-http<br/>[Adapter]<br/>ActivitySource"]
     reg["aap-registry<br/>[Adapter]<br/>Serves the agent registry"]
     uotlp["aap-usage-otlp<br/>[Adapter]<br/>UsageSink over OTLP"]
@@ -41,6 +42,7 @@ flowchart LR
   sec -->|"Meets"| core
   lead -->|"Meets"| core
   act -->|"Meets"| core
+  wake -->|"Wakes the agents of"| core
   reg -->|"Reads AgentDirectory of"| core
   uotlp -->|"Meets"| usage
   ubroker -->|"Meets"| usage

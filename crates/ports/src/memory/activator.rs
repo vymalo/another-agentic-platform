@@ -380,6 +380,10 @@ impl CardSource for MemoryCards {
             Ok(s.cards.get(agent).cloned())
         })
     }
+
+    async fn remember(&self, agent: &RuntimeId, card: Card) {
+        Self::put(self, agent, card);
+    }
 }
 
 impl CardsUnderTest for MemoryCards {

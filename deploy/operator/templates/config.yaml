@@ -129,6 +129,13 @@ data:
         labels:
           {{- include "aap.selectorLabels" . | nindent 10 }}
     {{- end }}
+    {{- if include "aap.activator" . }}
+    # AD-087: the labels of the activator's pods (one per watched namespace); the binary requires them while the activity source is on. While an
+    # agent sleeps its own `<svc>` Service selects them.
+    activator:
+      labels:
+        {{- include "aap.activatorSelectorLabels" . | nindent 8 }}
+    {{- end }}
     {{- if include "aap.metering" . }}
     {{- $m := .Values.metering }}
     # ANR-1103 (AD-069): the pod-minute meter. The broker's bearer is the mounted Secret's file, re-read when it changes (ANR-1192).

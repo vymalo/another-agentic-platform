@@ -48,6 +48,30 @@ fn blank(pick: &SecretPick) -> bool {
     !has_text(&pick.secret) || !has_text(&pick.key)
 }
 
+/// The CRD's own rule for `scaling.idleTimeout` (`^[1-9][0-9]*[smh]$`, 1m to 24h), so a form is refused by field and not by
+/// the API server's CEL message.
+fn idle_timeout_ok(text: &str) -> bool {
+    let Some(unit) = text.chars().last() else {
+        return false;
+    };
+    let digits = &text[..text.len() - unit.len_utf8()];
+    let per_unit: u64 = match unit {
+        's' => 1,
+        'm' => 60,
+        'h' => 3600,
+        _ => return false,
+    };
+    if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    // A number too long for `u64` is far above 24h.
+    digits
+        .parse::<u64>()
+        .ok()
+        .and_then(|n| n.checked_mul(per_unit))
+        .is_some_and(|seconds| (60..=86_400).contains(&seconds))
+}
+
 /// The refusals of a secret reference: it names a Secret and a key, and the key is offered (AD-030).
 fn check_pick(e: &mut Errors, field: &str, pick: &SecretPick, offered: &OfferedKeys) {
     if blank(pick) {
@@ -211,6 +235,21 @@ fn check_agent(
                     "an A2A image is not adam: it serves A2A itself, and the platform sets none of adam's variables for it",
                 );
             }
+        }
+    }
+    // The agent's sleep (AD-087): the CRD's own bounds, asked here so the answer names the field; an A2A image has no
+    // activity listener to say it is idle.
+    if let Some(timeout) = &form.idle_timeout {
+        if matches!(form.agent, AgentKindForm::A2a(_)) {
+            e.add(
+                "idleTimeout",
+                "an A2A image has no activity listener, so the platform cannot tell when it is idle: it never sleeps",
+            );
+        } else if !idle_timeout_ok(timeout) {
+            e.add(
+                "idleTimeout",
+                "is a duration from 1m to 24h, such as 10m: a whole number then s, m or h, with no leading zero",
+            );
         }
     }
     if let Some(signing) = &form.a2a_card_signing {
@@ -525,6 +564,7 @@ fn service_field(path: &str) -> String {
         ("spec.owner", "owner"),
         ("spec.account", "account"),
         ("spec.suspend", "suspend"),
+        ("spec.scaling.idleTimeout", "idleTimeout"),
         ("spec.registry.title", "title"),
         ("spec.registry.tags", "tags"),
         ("spec.access.audience", "audience"),
@@ -935,6 +975,7 @@ fn probe(
         a2a_push: None,
         a2a_card_signing: None,
         uploads_inline_max_bytes: None,
+        idle_timeout: None,
         agent: AgentKindForm::Folder(FolderSettings {
             files: [("instructions.md".to_owned(), "probe\n".to_owned())].into(),
             max_access_tier: None,
@@ -1258,6 +1299,7 @@ impl Defaults {
             a2a_push: None,
             a2a_card_signing: None,
             uploads_inline_max_bytes: None,
+            idle_timeout: None,
             agent,
         };
         let mut forms = vec![

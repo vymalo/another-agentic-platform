@@ -14,10 +14,8 @@ pub const WAKES: &str = "aap_activator_wakes_total";
 /// How a request ended: the closed set of the `outcome` label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Outcome {
-    /// The card was answered (no wake).
+    /// The card was answered from the source (no wake).
     Card,
-    /// The agent has no card.
-    CardMissing,
     /// The card source could not be read.
     CardUnavailable,
     /// Forwarded and answered.
@@ -42,9 +40,8 @@ pub enum Outcome {
 
 impl Outcome {
     /// Every outcome, in declaration order (which is the `Ord` order).
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 11] = [
         Self::Card,
-        Self::CardMissing,
         Self::CardUnavailable,
         Self::Forwarded,
         Self::UpstreamFailed,
@@ -61,7 +58,6 @@ impl Outcome {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Card => "card",
-            Self::CardMissing => "card_missing",
             Self::CardUnavailable => "card_unavailable",
             Self::Forwarded => "forwarded",
             Self::UpstreamFailed => "upstream_failed",
@@ -131,7 +127,7 @@ impl WakeKind {
 /// taken from synchronous code (a `Drop`, a stream's end) with no lock of any kind.
 #[derive(Debug, Default)]
 pub struct ActivatorMetrics {
-    requests: [AtomicU64; 12],
+    requests: [AtomicU64; 11],
     wakes: [AtomicU64; 2],
     ends: [AtomicU64; 5],
 }

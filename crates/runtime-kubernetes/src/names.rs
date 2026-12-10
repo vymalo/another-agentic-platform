@@ -32,6 +32,9 @@ pub const DIGEST_ANNOTATION: &str = "agents.vymalo.com/config-digest";
 /// workloads and on the shared claims.
 pub const DELETION_POLICY_ANNOTATION: &str = "agents.vymalo.com/deletion-policy";
 
+/// The size weight of an agent's own pod, on its pod template (AD-087): the same name as a run pod's.
+pub const SIZE_WEIGHT_ANNOTATION: &str = "agents.vymalo.com/size-weight";
+
 /// The path a bring-your-own A2A image serves its card at (`Network::card_path`, AD-054), on the
 /// Service: a provider that reads a live Service to answer `endpoint()` has no other way to know it.
 pub const CARD_PATH_ANNOTATION: &str = "agents.vymalo.com/card-path";

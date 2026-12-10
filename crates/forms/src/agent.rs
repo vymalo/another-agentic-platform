@@ -105,6 +105,11 @@ pub struct AgentForm {
     /// the wire when absent. Refused on an A2A image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uploads_inline_max_bytes: Option<i64>,
+    /// How long the agent must report no work before it sleeps (`spec.scaling.idleTimeout`, AD-058, AD-087): a duration
+    /// such as `10m`, matching `^[1-9][0-9]*[smh]$` and from `1m` to `24h`. Absent: the agent never sleeps, and absent on the
+    /// wire when absent. Refused on an A2A image, which has no activity listener.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_timeout: Option<String>,
     /// What is particular to the kind.
     pub agent: AgentKindForm,
 }

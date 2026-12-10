@@ -33,6 +33,13 @@ activity:
   # ACTIVITY_LISTEN_ADDR=0.0.0.0:8081 and the workload's containerPorts has port `activity` 8081.
   port: 8081
   timeoutSecs: 3
+  # AD-087: the activator is on with the source. It has no authentication of its own, so the policy names who may call the agents: the namespace
+  # of this script, where the caller of the e2e runs.
+  activator:
+    allowFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: aap-e2e-sleep
   tokenSecret:
     # The bearer is one deployment-wide (ANR-Q142): the operator mounts `e2e-activity-bearer/token` as a file in its pod, and the agent's pod
     # reads the same Secret name and key from the watched namespace (the chart's `agentTokensSecret` defaults to `tokenSecret`).

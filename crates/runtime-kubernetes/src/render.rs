@@ -1046,9 +1046,20 @@ impl Cx<'_> {
         let pod = core::PodTemplateSpec {
             metadata: Some(ObjectMeta {
                 labels: Some(labels.clone()),
-                annotations: (!self.spec.digest.is_empty()).then(|| {
-                    BTreeMap::from([(DIGEST_ANNOTATION.to_owned(), self.spec.digest.clone())])
-                }),
+                annotations: {
+                    let mut annotations = BTreeMap::new();
+                    if !self.spec.digest.is_empty() {
+                        annotations.insert(DIGEST_ANNOTATION.to_owned(), self.spec.digest.clone());
+                    }
+                    // AD-087: the size weight of the agent container, rounded up to the grid; absent above 8 or without requests.
+                    if let Some(weight) =
+                        aap_domain::SizeWeight::rounded_up(&w.container.resources.requests)
+                    {
+                        annotations
+                            .insert(names::SIZE_WEIGHT_ANNOTATION.to_owned(), weight.to_string());
+                    }
+                    (!annotations.is_empty()).then_some(annotations)
+                },
                 ..ObjectMeta::default()
             }),
             spec: Some(core::PodSpec {

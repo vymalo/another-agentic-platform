@@ -374,6 +374,7 @@ enum CardFault {
     OneCardForEveryAgent,
     NeverErrors,
     NeverRecovers,
+    NeverRemembers,
 }
 
 #[derive(Clone)]
@@ -422,6 +423,18 @@ impl CardSource for FaultyCards {
                 Ok(Some(c))
             }
         }
+    }
+    async fn remember(&self, agent: &RuntimeId, card: Card) {
+        if self.remembers() {
+            *self.last.lock().await = Some(card.clone());
+            self.cards.lock().await.insert(agent.clone(), card);
+        }
+    }
+}
+
+impl FaultyCards {
+    fn remembers(&self) -> bool {
+        self.fault != CardFault::NeverRemembers
     }
 }
 
@@ -485,6 +498,15 @@ async fn a_card_source_that_never_recovers_fails_the_suite() {
     .await;
 }
 
+#[tokio::test]
+#[should_panic(expected = "the card the wake path brought is kept")]
+async fn a_card_source_that_forgets_what_it_is_told_to_remember_fails_the_suite() {
+    testkit::activator::a_remembered_card_is_served_by_the_next_call(cards(
+        CardFault::NeverRemembers,
+    ))
+    .await;
+}
+
 // The controls: the same fakes with no fault pass every case, so each `should_panic` above is the fault's doing.
 
 #[tokio::test]
@@ -518,5 +540,6 @@ async fn the_sound_card_source_passes_every_case() {
     t::a_card_is_served_as_published(c()).await;
     t::an_agent_with_no_card_is_none_not_an_error(c()).await;
     t::cards_do_not_mix(c()).await;
+    t::a_remembered_card_is_served_by_the_next_call(c()).await;
     t::an_unreadable_source_is_an_error_then_recovers(c()).await;
 }

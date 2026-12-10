@@ -1216,3 +1216,54 @@ fn with_no_allow_from_the_listener_still_gets_a_policy_and_the_a2a_rule_stays_op
     assert_eq!(ingress[1]["from"].as_array().unwrap().len(), 1);
     assert_eq!(np["spec"]["policyTypes"], json!(["Ingress"]));
 }
+
+// ---------------------------------------------------------------- size weight (AD-087)
+
+/// The size weight the coder's pod template carries when its agent container asks for `cpu` and `memory`.
+fn pod_weight(cpu: Option<&str>, memory: Option<&str>) -> Option<String> {
+    let (id, mut spec) = coder();
+    let requests = &mut spec.workloads[0].container.resources.requests;
+    requests.clear();
+    for (key, value) in [("cpu", cpu), ("memory", memory)] {
+        if let Some(value) = value {
+            requests.insert(key.to_owned(), value.to_owned());
+        }
+    }
+    let docs = render(&id, &spec).unwrap().documents();
+    let sts = find(&docs, "StatefulSet", "coder");
+    sts["spec"]["template"]["metadata"]["annotations"]
+        .get(names::SIZE_WEIGHT_ANNOTATION)
+        .map(|v| v.as_str().unwrap().to_owned())
+}
+
+#[test]
+fn an_agent_pod_carries_its_size_weight_rounded_up_to_the_grid() {
+    // On the steps.
+    for (cpu, memory, weight) in [
+        ("250m", "512Mi", "0.25"),
+        ("1", "2Gi", "1"),
+        ("8", "16Gi", "8"),
+    ] {
+        assert_eq!(pod_weight(Some(cpu), Some(memory)).as_deref(), Some(weight));
+    }
+    // Between the steps: up, never down.
+    assert_eq!(
+        pod_weight(Some("300m"), Some("512Mi")).as_deref(),
+        Some("0.5")
+    );
+    assert_eq!(pod_weight(Some("1"), Some("2100Mi")).as_deref(), Some("2"));
+    assert_eq!(pod_weight(Some("3"), Some("2Gi")).as_deref(), Some("4"));
+    assert_eq!(pod_weight(Some("5"), None).as_deref(), Some("8"));
+    // Below the first step: 0.25 at least.
+    assert_eq!(
+        pod_weight(Some("10m"), Some("64Mi")).as_deref(),
+        Some("0.25")
+    );
+    // The larger of the two counts.
+    assert_eq!(pod_weight(Some("100m"), Some("4Gi")).as_deref(), Some("2"));
+    // Above 8, or no request: no annotation.
+    assert_eq!(pod_weight(Some("9"), Some("2Gi")), None);
+    assert_eq!(pod_weight(Some("1"), Some("17Gi")), None);
+    assert_eq!(pod_weight(None, None), None);
+    assert_eq!(pod_weight(Some("1e3"), None), None);
+}

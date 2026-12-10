@@ -104,6 +104,7 @@ spec:
     metadata:
       annotations:
         agents.vymalo.com/config-digest: sha256:d4cc00b21de4487a17dce836f3cc93bee591d14c3ad5ed0208cb2bc514b774c2
+        agents.vymalo.com/size-weight: '0.5'
       labels:
         app.kubernetes.io/component: agent
         app.kubernetes.io/instance: coder

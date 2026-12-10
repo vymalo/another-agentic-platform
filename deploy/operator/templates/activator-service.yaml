@@ -1,0 +1,32 @@
+{{- if include "aap.activator" . }}
+{{- $r := .Values.activity.activator -}}
+{{- /* AD-087: the activator's Service in each watched namespace, for the pods' own address and the metrics scrape. The Service of a SLEEPING AGENT
+(`<svc>`, made by the operator) selects the same pods by `activator.selector` of the operator's file; its target port is the NAME `http`, which
+the container below carries, so the agent's port number and the activator's need not be equal. */ -}}
+{{- range $i, $ns := include "aap.watchNamespaces" . | fromJsonArray }}
+{{- if $i }}
+---
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "aap.activatorName" $ }}
+  namespace: {{ include "aap.namespaceScalar" $ns }}
+  labels:
+    {{- include "aap.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: activator
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "aap.activatorSelectorLabels" $ | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $r.listenPort | int }}
+      targetPort: http
+      protocol: TCP
+    - name: metrics
+      port: {{ $r.metricsPort | int }}
+      targetPort: metrics
+      protocol: TCP
+{{- end }}
+{{- end }}

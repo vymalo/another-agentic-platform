@@ -112,6 +112,39 @@ plain otherwise. A DNS label may be any of those, and `namespace: on` is the boo
 {{- default .Values.activity.tokenSecret.key .Values.activity.agentTokensSecret.key -}}
 {{- end -}}
 
+{{/* The activator (AD-087): "true" or nothing. On exactly while the activity source is on: the operator's file requires `activator.labels` then, because
+an agent that sleeps needs something to wake it. */}}
+{{- define "aap.activator" -}}
+{{- include "aap.activity" . -}}
+{{- end -}}
+
+{{/* One name for every object of the activator in a namespace. The fullname is cut so that the suffix always fits in 63. */}}
+{{- define "aap.activatorName" -}}
+{{- printf "%s-activator" (include "aap.fullname" . | trunc 52 | trimSuffix "-") -}}
+{{- end -}}
+
+{{/* The labels of the activator's pods, the Deployment's selector, the Service's and the NetworkPolicy's, and the operator's file
+`activator.labels`: ONE definition, so that they cannot differ. The `name` is not the operator's, so that the operator's own selector
+(name and instance) never matches an activator pod. */}}
+{{- define "aap.activatorSelectorLabels" -}}
+app.kubernetes.io/name: {{ include "aap.activatorName" . | quote }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
+app.kubernetes.io/component: activator
+{{- end -}}
+
+{{/* Who may call the agents through the activator, as JSON: `activity.activator.allowFrom`, else the API's `defaults.allowFrom`. */}}
+{{- define "aap.activatorAllowFrom" -}}
+{{- $own := .Values.activity.activator.allowFrom -}}
+{{- if $own -}}
+{{- toJson $own -}}
+{{- else -}}
+{{- $api := default (dict) .Values.api -}}
+{{- $cfg := default (dict) (get $api "config") -}}
+{{- $def := default (dict) (get $cfg "defaults") -}}
+{{- toJson (default (list) (get $def "allowFrom")) -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The pod-minute meter (ANR-1103): "true" or nothing. Off by default, and then nothing of it is rendered. */}}
 {{- define "aap.metering" -}}
 {{- $m := .Values.metering -}}

@@ -60,6 +60,7 @@ the probes of the spec on the named port, `WORKER_ID` from the downward API, and
 | workloads and pods | `app.kubernetes.io/component`: `agent` (`Role::All`), `worker`, `front` (`Role::ControlPlane`). The pod selector is `name` and `instance`, which never changes |
 | every claim | `agents.vymalo.com/volume: <volume>`, so a delete can say which volumes stay |
 | every object but a `volumeClaimTemplate` | the annotation `agents.vymalo.com/config-digest: <RuntimeSpec::digest>`, and the same on the pod template, so a changed folder, file, image or variable is a rollout and nothing else is |
+| workload pod templates | `agents.vymalo.com/size-weight` (AD-087): the larger of the agent container's `requests.cpu` / 1 vCPU and `requests.memory` / 2 GiB, **rounded up** to the grid 0.25, 0.5, 1, 2, 4, 8 (`aap_domain::SizeWeight::rounded_up`: integer quarter-units, checked, no float); absent without requests or above 8. A run pod's weight is not rounded (`SizeWeight::of` refuses an off-grid class), and its golden is unchanged |
 | workloads and shared claims | `agents.vymalo.com/deletion-policy: Retain \| Delete`, the policy of the last `ensure`, which `delete(id)` reads back |
 | compute objects | an owner reference built from the `OwnerHandle` (`controller: true`, no `blockOwnerDeletion`) |
 | data objects | **none**: not the claims, not the StatefulSet's (it is made with `persistentVolumeClaimRetentionPolicy: Retain` on both counts) |

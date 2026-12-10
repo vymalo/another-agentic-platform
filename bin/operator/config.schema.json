@@ -4,6 +4,17 @@
   "description": "The file, as it is read. [`validate`](Config::validate) says whether the operator can work with it.",
   "type": "object",
   "properties": {
+    "activator": {
+      "description": "The activator that fronts sleeping agents (AD-058, AD-087): where its pods are. **Required while `activity.enabled`**: an\nagent that sleeps must have something to wake it. Absent: no activator, and no agent's Service ever routes to one.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ActivatorSection"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "activity": {
       "description": "Asking each agent what work it holds (AD-058 P2c).",
       "$ref": "#/$defs/ActivitySection"
@@ -110,6 +121,23 @@
           "type": "string",
           "const": "bypass"
         }
+      ]
+    },
+    "ActivatorSection": {
+      "description": "`activator`: the pods of the activator that fronts a sleeping agent, as an agent's NetworkPolicy and Service name them. The\nactivator is the `activator` command of this binary, in the namespace it serves (one per namespace, ANR-Q135).",
+      "type": "object",
+      "properties": {
+        "labels": {
+          "description": "Labels every one of the activator's pods carries: the selector of the agent's own Service while it sleeps, and the\npeer its NetworkPolicy admits to `<name>-direct`. Never empty: an empty selector selects every pod of the namespace.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "labels"
       ]
     },
     "ActivitySection": {

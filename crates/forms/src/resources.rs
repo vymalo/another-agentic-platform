@@ -120,7 +120,10 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
             responses: UnsupportedInterface::default(),
             mcp: UnsupportedInterface::default(),
         },
-        scaling: Scaling::default(),
+        scaling: Scaling {
+            idle_timeout: form.idle_timeout.clone(),
+            ..Scaling::default()
+        },
         suspend: form.suspend,
         store: deployment.store.clone(),
         access: Access {
@@ -534,6 +537,7 @@ fn extract(
             audience: service.access.audience.clone(),
             max_parallel_tool_calls: adam.and_then(|a| a.max_parallel_tool_calls),
             uploads_inline_max_bytes: adam.and_then(|a| a.uploads_inline_max_bytes),
+            idle_timeout: service.scaling.idle_timeout.clone(),
             sessions: adam
                 .and_then(|a| a.sessions.as_ref())
                 .map(|s| SessionsForm {

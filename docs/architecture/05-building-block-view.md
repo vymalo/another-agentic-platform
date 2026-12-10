@@ -26,7 +26,7 @@ The crates, the binaries and the files that ship them are in nine pages, one per
 | Page | Group | Holds |
 |---|---|---|
 | [5a](05a-types-and-ports.md) | Types, ports and pure logic | `aap-api`, `aap-ports`, `aap-forms`, `aap-domain` |
-| [5b](05b-kubernetes-adapters.md) | Adapters for Kubernetes | `aap-runtime-kubernetes`, `aap-store-secret`, `aap-store-cnpg`, `aap-objects-kubernetes`, `aap-leader-kubernetes` |
+| [5b](05b-kubernetes-adapters.md) | Adapters for Kubernetes | `aap-runtime-kubernetes`, `aap-store-secret`, `aap-store-cnpg`, `aap-objects-kubernetes`, `aap-leader-kubernetes`, `aap-activator-kubernetes` |
 | [5c](05c-platform-api-and-clients.md) | The Platform API and its clients | `aap-platform-api`, `aap-auth-oidc`, `aap-auth-workload`, `aap-platform-client` |
 | [5d](05d-controller-and-registry.md) | The controller, the registry and the agent front | `aap-controller` and its components, `aap-registry`, `aap-tool-probe`, `aap-activity-http`, `aap-activator` |
 | [5e](05e-sleep-wake-and-meter.md) | Sleep, wake and the pod-minute meter | Two processes of the controller, each as a sequence and state pair |

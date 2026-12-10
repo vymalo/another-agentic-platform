@@ -531,8 +531,9 @@ fn schemas() -> Value {
             "a2aPush": { "allOf": [schema("A2aPushForm")], "description": "Push notifications of the A2A server (A2A_PUSH_*): present is on. Absent: off. There is no field for webhooks on private addresses: adam's A2A_PUSH_ALLOW_PRIVATE is development only. Refused on an A2A image." },
             "a2aCardSigning": { "allOf": [schema("CardSigningForm")], "description": "The signature of the agent card (A2A_CARD_SIGNING_*): present is on. Absent: the card is unsigned. Refused on an A2A image." },
             "uploadsInlineMaxBytes": { "type": "integer", "format": "int64", "minimum": 1, "maximum": 268435456, "description": "The largest file the agent sends inline (UPLOADS_INLINE_MAX_BYTES, uploads/v1), in bytes: a larger one asks for an upload slot. Absent: adam's default (10 MiB). Refused on an A2A image (422)." },
+            "idleTimeout": { "type": "string", "pattern": "^[1-9][0-9]*[smh]$", "description": "How long the agent must report no work before it sleeps (scaled to zero; spec.scaling.idleTimeout): a duration from `1m` to `24h`, such as `10m`. Absent: the agent never sleeps. Refused on an A2A image, which has no activity listener (422)." },
             "agent": { "oneOf": [schema("CoderSettings"), schema("FolderSettings"), schema("A2aSettings")], "description": "What is particular to the kind, discriminated by `kind`." },
-        }), &["description", "owner", "account", "tags", "suspend", "model", "toolServers", "allowInsecureHttp", "image", "audience", "maxParallelToolCalls", "sessions", "a2aPush", "a2aCardSigning", "uploadsInlineMaxBytes"]),
+        }), &["description", "owner", "account", "tags", "suspend", "model", "toolServers", "allowInsecureHttp", "image", "audience", "maxParallelToolCalls", "sessions", "a2aPush", "a2aCardSigning", "uploadsInlineMaxBytes", "idleTimeout"]),
         "ModelEndpointForm": object(json!({
             "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "Fixed after the create." },
             "title": { "type": "string", "minLength": 1, "maxLength": 128 },

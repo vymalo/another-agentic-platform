@@ -1364,6 +1364,8 @@ const MAY_BE_ABSENT: &[&str] = &[
     "AgentForm/a2aCardSigning",
     // The uploads limit, the folder's tier ceiling and a model profile's wire and budgets are adam's own default or none when absent.
     "AgentForm/uploadsInlineMaxBytes",
+    // AD-087: an agent never sleeps unless the form sets `idleTimeout`.
+    "AgentForm/idleTimeout",
     "FolderSettings/maxAccessTier",
     "ModelEndpointForm/reasoningWires",
     "ModelEndpointForm/reasoningBudgets",

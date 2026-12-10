@@ -112,6 +112,8 @@ are where they were.
 - **the pod-minute meter** (ANR-673, AD-069): `aap_meter_events_total`, `aap_meter_unattributed_total{reason}`,
   `aap_meter_backfill_skipped_total`, `aap_meter_send_failures_total`, `aap_meter_invalid_total`,
   `aap_meter_account_failures_total`.
+  An agent's own pod makes lines once its pod template carries `agents.vymalo.com/size-weight` (AD-087).
+  `aap-runtime-kubernetes` writes it from the agent container's requests. A sleeping agent has no pod and makes no line.
 
 ## Kept in the context repository
 

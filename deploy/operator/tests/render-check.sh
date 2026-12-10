@@ -200,7 +200,30 @@ check_config "tests/e2e/sleep.values.yaml" -f "$here/e2e/sleep.values.yaml"
 check_config "tests/e2e/meter.values.yaml" -f "$here/e2e/meter.values.yaml"
 # ANR-1030b: with the activity source on, the file holds agentTokensSecret and operatorPod, which the binary requires while enabled.
 check_config "the activity source on (ANR-1030b)" --set activity.tokenSecret.name=agent-bearer \
+  --set-json 'activity.activator.allowFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"orchestrator"}}}]' \
   --set-json 'activity.to=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"agents"}},"podSelector":{"matchLabels":{"app":"agent"}}}]'
+
+# AD-087: the activator's own file, in every namespace of a render, against `operator activator --check` (the binary refuses a key it does not
+# have). The ConfigMap's files are the ones the pods mount.
+check_activator_config() { # check_activator_config <name> [helm args]
+  name=$1; shift
+  helm template aap-operator "$chart" --namespace "$ns" "$@" --show-only templates/activator-configmap.yaml > "$out" || { echo "FAIL $name: the activator's configuration does not render" >&2; fail=1; return; }
+  awk '/^  config.yaml: \|$/ { f = 1; next } /^---$/ { f = 0 } f { if ($0 ~ /^    /) { sub(/^    /, ""); print } }' "$out" > "$err"
+  if "$operator_bin" activator --check --config "$err" > "$out" 2>&1; then
+    echo "ok   $name: operator activator --check"
+  else
+    echo "FAIL $name: the activator refuses the configuration the chart renders: $(head -c 400 "$out")" >&2
+    fail=1
+  fi
+}
+check_activator_config "the activator's file (the activity source on)" --set activity.tokenSecret.name=agent-bearer \
+  --set-json 'activity.to=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"agents"}},"podSelector":{"matchLabels":{"app":"agent"}}}]' \
+  --set-json 'activity.activator.allowFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"orchestrator"}}}]'
+check_activator_config "the activator's file with every setting moved" --set activity.tokenSecret.name=agent-bearer \
+  --set-json 'activity.to=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"agents"}},"podSelector":{"matchLabels":{"app":"agent"}}}]' \
+  --set-json 'activity.activator.allowFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"orchestrator"}}}]' \
+  --set activity.activator.listenPort=8090 --set activity.activator.metricsPort=9099 --set activity.activator.agentPort=9000 \
+  --set activity.activator.hostSuffix=.svc.cluster.local --set activity.activator.router.maxStreamDurationSecs=0
 
 # ---- The default render: no registry, nothing a secret could be in --------------------------------------------------------
 render
@@ -2412,7 +2435,9 @@ check "api.extraVolumeMounts may not mount under the chart's otel paths while ap
 # `activity.to` is who the operator may ask what work an agent holds. Empty (the default): off, no variable, volume or rule of it. On: the
 # four variables, the bearer's Secret as a file, DNS and exactly those peers on the agents' port.
 act_peer='[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"agents"}},"podSelector":{"matchLabels":{"app":"agent"}}}]'
-act_on() { render --set-json "activity.to=$act_peer" --set activity.tokenSecret.name=agent-bearer "$@"; }
+# AD-087: the activator is on with the source, and with the policy on it needs the callers of the agents named.
+act_callers='[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"orchestrator"}}}]'
+act_on() { render --set-json "activity.to=$act_peer" --set-json "activity.activator.allowFrom=$act_callers" --set activity.tokenSecret.name=agent-bearer "$@"; }
 activity_off() {
   render || return 1
   lacks 'ACTIVITY' && lacks 'activity-token' && lacks 'agent-bearer' && lacks '^    activity:' && [ "$(op_egress_rules)" -eq 1 ]
@@ -2457,7 +2482,7 @@ activity_several_namespaces_named() {
   dhas ConfigMap aap-operator '^        name: "copy-in-each"$'
 }
 check "activity on with several watched namespaces and agentTokensSecret.name set renders" activity_several_namespaces_named
-check "activity on with one watchNamespaces entry needs no agentTokensSecret.name" render --set-json "activity.to=$act_peer" --set activity.tokenSecret.name=agent-bearer --set-json 'watchNamespaces=["team-a"]'
+check "activity on with one watchNamespaces entry needs no agentTokensSecret.name" act_on --set-json 'watchNamespaces=["team-a"]'
 activity_no_token_in_render() { act_on --set activity.tokenSecret.key=bearer-key || return 1; lacks 'hunter2' && has 'key: bearer-key'; }
 check "activity on: the Secret's key is the one named, and no value of it is rendered" activity_no_token_in_render
 check "activity.to without a bearer Secret is refused" refused 'activity.tokenSecret.name and activity.tokenSecret.key are required' --set-json "activity.to=$act_peer"
@@ -2467,6 +2492,125 @@ check "activity.dns.to emptied is refused while the policy is on" refused 'activ
 check "activity: a key that is not a setting is refused" refused 'activity.foo is not a setting' --set activity.foo=1
 check "activity must be a map" refused 'activity must be a map' --set activity=null
 check "an ipBlock of 0.0.0.0/0 as an activity peer is refused" refused 'is every address' --set activity.tokenSecret.name=x --set-json 'activity.to=[{"ipBlock":{"cidr":"0.0.0.0/0"}}]'
+
+# ---- The activator (AD-087, ANR-1068) ---------------------------------------------------------------------------------------
+# On exactly while the activity source is on (the operator's file requires `activator.labels` then): in EACH watched namespace a Deployment (the
+# operator's image, `activator --config`, limits on its one container), Service, ServiceAccount, Role (agentservices only), RoleBinding,
+# NetworkPolicy and ConfigMap; and the operator's file gets `activator.labels`, the labels of those pods. Off, not a trace in any render.
+act_kinds() { for k in Deployment Service ServiceAccount Role RoleBinding NetworkPolicy ConfigMap; do dhas "$k" aap-operator-activator 'component: activator' || return 1; done; }
+activator_off() {
+  render || return 1
+  lacks 'aap-operator-activator' && lacks '^    activator:' && lacks 'aap-activator'
+}
+check "activator off with the activity source (the default): not a trace of it in any render" activator_off
+activator_off_with_settings() { render --set activity.activator.replicas=3 --set activity.activator.listenPort=8090 || return 1; lacks 'aap-operator-activator' && lacks '^    activator:'; }
+check "activator settings alone, with the activity source off, render nothing" activator_off_with_settings
+activator_on() {
+  act_on || return 1
+  act_kinds || return 1
+  dhas Deployment aap-operator-activator '^  replicas: 1$' 'image: "ghcr.io/vymalo/another-agentic-platform/operator:sha-' \
+    '^          args: \[activator, --config, /etc/aap-activator/config.yaml\]$' 'path: /healthz' 'path: /readyz' '^            - name: http$' '^              containerPort: 8080$' \
+    '^            - name: metrics$' '^              containerPort: 9090$' '^      serviceAccountName: aap-operator-activator$' \
+    '^                cpu: 500m$|^              cpu: 500m$' '^              memory: 256Mi$' 'readOnlyRootFilesystem: true' 'allowPrivilegeEscalation: false' \
+    'runAsNonRoot: true' 'drop: \[ALL\]' 'type: RuntimeDefault' 'checksum/config:' || return 1
+  dhas Service aap-operator-activator '^      targetPort: http$' '^      targetPort: metrics$' 'app.kubernetes.io/name: "aap-operator-activator"' || return 1
+  dhas ConfigMap aap-operator-activator '^    namespace: "another-agentic-system"$' '^      port: 8080$' '^      metricsPort: 9090$' '^      hostSuffix: ".svc"$' '^      a2aPort: 8080$' \
+    '^    router:$' '^      maxInFlight: 64$' '^      maxStreamDurationSecs: 3600$' || return 1
+  dlacks ConfigMap aap-operator-activator 'token|secret|password'
+}
+check "activator on: Deployment (operator image, command, limits, hardening), Service on the named ports, ConfigMap and the other four kinds, all named <fullname>-activator" activator_on
+activator_labels_agree() {
+  act_on || return 1
+  # The three places that name the pods: the Deployment's selector and template, the Service's selector, the NetworkPolicy's podSelector, and
+  # the operator's file. Each holds the same three labels.
+  labels='app.kubernetes.io/name: "aap-operator-activator"|app.kubernetes.io/instance: "aap-operator"|app.kubernetes.io/component: activator'
+  n=$(doc Deployment aap-operator-activator | grep -Ec -- "^ +($labels)\$")
+  [ "$n" -eq 7 ] || return 1
+  dhas ConfigMap aap-operator '^    activator:$' '^      labels:$' '^        app.kubernetes.io/name: "aap-operator-activator"$' \
+    '^        app.kubernetes.io/instance: "aap-operator"$' '^        app.kubernetes.io/component: activator$' || return 1
+  # The operator's own selector (name aap-operator and instance) must not match an activator pod.
+  dlacks Deployment aap-operator-activator '^        app.kubernetes.io/name: aap-operator$'
+}
+check "activator on: the Deployment's pod labels and selector, the Service, the policy and the operator's activator.labels are one set, and the operator's own selector does not match them" activator_labels_agree
+activator_rights() {
+  act_on || return 1
+  d=$(doc Role aap-operator-activator)
+  [ "$(printf '%s\n' "$d" | grep -c '^  - apiGroups')" -eq 2 ] || return 1
+  printf '%s\n' "$d" | grep -Eq '^    resources: \[agentservices\]$' || return 1
+  printf '%s\n' "$d" | grep -Eq '^    verbs: \[get, list, watch, patch\]$' || return 1
+  printf '%s\n' "$d" | grep -Eq '^    resources: \[agentservices/status\]$' || return 1
+  printf '%s\n' "$d" | grep -Eq '^    verbs: \[get\]$' || return 1
+  printf '%s\n' "$d" | grep -Eq 'secrets|\*|delete|create' && return 1
+  dhas RoleBinding aap-operator-activator 'kind: Role$' 'name: aap-operator-activator$' 'namespace: another-agentic-system$' || return 1
+  lacks 'kind: Cluster(Role|RoleBinding)'
+}
+check "activator on: its Role may get, list, watch and patch agentservices and get agentservices/status, and nothing else (no Secret, no wildcard, no ClusterRole)" activator_rights
+activator_policy() {
+  act_on || return 1
+  d=$(doc NetworkPolicy aap-operator-activator)
+  printf '%s\n' "$d" | grep -Eq '^      ports:$' || return 1
+  # one ingress rule, from the callers, on the listen port; no metrics rule while nobody may scrape
+  [ "$(printf '%s\n' "$d" | awk '/^  ingress:/ {f=1; next} /^  egress:/ {f=0} f && /^    - from:/ {n++} END {print n+0}')" -eq 1 ] || return 1
+  printf '%s\n' "$d" | grep -Eq 'kubernetes.io/metadata.name: orchestrator$' || return 1
+  printf '%s\n' "$d" | grep -Eq '^          port: 8080$' || return 1
+  # three egress rules: the API server, DNS (kube-dns), the agents on 8080
+  [ "$(printf '%s\n' "$d" | awk '/^  egress:/ {f=1; next} f && /^    - ports:/ {n++} END {print n+0}')" -eq 3 ] || return 1
+  printf '%s\n' "$d" | grep -Eq 'k8s-app: kube-dns$' && printf '%s\n' "$d" | grep -Eq 'app: agent$' && printf '%s\n' "$d" | grep -Eq '^          port: 443$'
+}
+check "activator on: ingress only from the callers on its port, egress only to the API server, DNS and the agents' port" activator_policy
+activator_callers_from_api() {
+  render --set-json "activity.to=$act_peer" --set activity.tokenSecret.name=agent-bearer \
+    --set-json "api.config.defaults.allowFrom=$act_callers" || return 1
+  dhas NetworkPolicy aap-operator-activator 'kubernetes.io/metadata.name: orchestrator$'
+}
+check "activator on: with no activity.activator.allowFrom the callers are api.config.defaults.allowFrom" activator_callers_from_api
+check "activator on with no callers named and the policy on is refused (it has no authentication of its own)" refused 'activity.activator.allowFrom (or api.config.defaults.allowFrom) is required' \
+  --set-json "activity.to=$act_peer" --set activity.tokenSecret.name=agent-bearer
+activator_policy_off() {
+  render --set-json "activity.to=$act_peer" --set activity.tokenSecret.name=agent-bearer --set networkPolicy.enabled=false || return 1
+  dhas Deployment aap-operator-activator 'args: \[activator' && [ -z "$(doc NetworkPolicy aap-operator-activator)" ]
+}
+check "activator on with networkPolicy.enabled=false: no callers needed and no activator policy" activator_policy_off
+activator_metrics_scrape() {
+  act_on --set-json 'networkPolicy.metrics.allowFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"monitoring"}}}]' || return 1
+  dhas NetworkPolicy aap-operator-activator 'kubernetes.io/metadata.name: monitoring$' '^          port: 9090$'
+}
+check "activator on: networkPolicy.metrics.allowFrom may scrape the activator's metrics port" activator_metrics_scrape
+activator_namespaces() {
+  act_on --set-json 'watchNamespaces=["team-a","team-b"]' --set activity.agentTokensSecret.name=copy-in-each || return 1
+  for k in Deployment Service ServiceAccount Role RoleBinding NetworkPolicy ConfigMap; do
+    [ "$(doc "$k" aap-operator-activator | grep -c '^  namespace: team-')" -eq 2 ] || return 1
+  done
+  doc ConfigMap aap-operator-activator | grep -Eq '^    namespace: "team-a"$' && doc ConfigMap aap-operator-activator | grep -Eq '^    namespace: "team-b"$'
+}
+check "activator on with two watched namespaces: one of each of the seven kinds in each, and each file names its own namespace" activator_namespaces
+activator_settings() {
+  act_on --set activity.activator.replicas=2 --set activity.activator.listenPort=8090 --set activity.activator.metricsPort=9099 \
+    --set activity.activator.agentPort=9000 --set activity.activator.hostSuffix=cluster.local --set activity.activator.router.maxInFlight=8 \
+    --set activity.activator.router.maxStreamDurationSecs=0 || return 1
+  dhas Deployment aap-operator-activator '^  replicas: 2$' '^              containerPort: 8090$' '^              containerPort: 9099$' || return 1
+  dhas ConfigMap aap-operator-activator '^      port: 8090$' '^      metricsPort: 9099$' '^      hostSuffix: "cluster.local"$' '^      a2aPort: 9000$' '^      maxInFlight: 8$' || return 1
+  dlacks ConfigMap aap-operator-activator 'maxStreamDurationSecs' || return 1
+  dhas NetworkPolicy aap-operator-activator '^          port: 9000$' '^          port: 8090$'
+}
+check "activator on: replicas, ports, host suffix and router settings reach the Deployment, the file and the policy" activator_settings
+act_refused() { frag=$1; shift; refused "$frag" --set-json "activity.to=$act_peer" --set-json "activity.activator.allowFrom=$act_callers" --set activity.tokenSecret.name=agent-bearer "$@"; }
+check "activity.activator must be a map" act_refused 'activity.activator must be a map' --set activity.activator=null
+check "activity.activator: a key that is not a setting is refused" act_refused 'activity.activator.foo is not a setting' --set activity.activator.foo=1
+check "activity.activator.replicas 0 is refused" act_refused 'activity.activator.replicas must be a whole number from 1 to 20' --set activity.activator.replicas=0
+check "activity.activator.listenPort below 1024 is refused" act_refused 'activity.activator.listenPort: 80 is not usable' --set activity.activator.listenPort=80
+check "activity.activator.metricsPort that is no port is refused" act_refused 'activity.activator.metricsPort: 70000 is not a port number' --set activity.activator.metricsPort=70000
+check "activity.activator.listenPort equal to metricsPort is refused" act_refused 'are both 9090' --set activity.activator.listenPort=9090
+check "activity.activator.agentPort 0 is refused" act_refused 'activity.activator.agentPort: 0 is not a port number' --set activity.activator.agentPort=0
+check "activity.activator.hostSuffix with a scheme is refused" act_refused 'is not a DNS suffix' --set activity.activator.hostSuffix=https://x
+check "activity.activator.router: a key that is not a setting is refused" act_refused 'activity.activator.router.foo is not a setting' --set activity.activator.router.foo=1
+check "activity.activator.router.maxInFlight 0 is refused" act_refused 'activity.activator.router.maxInFlight must be a whole number from 1 to 4096' --set activity.activator.router.maxInFlight=0
+check "activity.activator.router.wakeTimeoutSecs above the CRD's 300 is refused" act_refused 'activity.activator.router.wakeTimeoutSecs must be a whole number from 1 to 300' --set activity.activator.router.wakeTimeoutSecs=301
+check "activity.activator.router.retryAfterSecs that is no number is refused" act_refused 'activity.activator.router.retryAfterSecs must be a whole number' --set activity.activator.router.retryAfterSecs=soon
+check "activity.activator.resources without a cpu limit is refused" act_refused 'activity.activator.resources needs requests and limits for both cpu and memory' --set activity.activator.resources.limits.cpu=null
+check "activity.activator.allowFrom with an empty namespaceSelector is refused" refused 'selects every namespace' --set-json "activity.to=$act_peer" --set activity.tokenSecret.name=agent-bearer \
+  --set-json 'activity.activator.allowFrom=[{"namespaceSelector":{}}]'
+check "activity.activator.allowFrom with an ipBlock of 0.0.0.0/0 is refused" act_refused 'is every address' --set-json 'activity.activator.allowFrom=[{"ipBlock":{"cidr":"0.0.0.0/0"}}]'
 
 # ---- The pod-minute meter (ANR-1103, AD-069) -------------------------------------------------------------------------------
 # `metering.enabled` is off by default and then not a trace of it in any render: no key of the file, no volume, no mount, no egress rule

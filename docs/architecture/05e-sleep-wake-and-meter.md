@@ -68,8 +68,8 @@ What the diagrams cannot say:
 - A wake is a changed `agents.vymalo.com/wake-at` annotation, not a later one. A clock that runs backwards, a value in
   another zone and a value that is not a date all wake the agent. A removed annotation is not a wake.
 - The decision is a function of the object, so a restarted operator, whose marks are gone, reaches the same answer.
-- The activator ([5d](05d-controller-and-registry.md)) is a library with no binary yet, so nothing wakes a real agent
-  on a request today.
+- The activator ([5d](05d-controller-and-registry.md)) runs as the operator's `activator` command, one per watched
+  namespace, while `activity.enabled` is on. A request to a sleeping agent wakes it. It has not run on a real cluster yet.
 
 ## The pod-minute meter
 

@@ -223,6 +223,10 @@ impl Classify for CardError {
 
 /// The card of an agent, readable while the agent sleeps. The registry holds no card body (it lists each agent's card
 /// `href`, §21a), so an adapter keeps its own copy of what the agent last served.
+///
+/// **A card that was never seen is not "no such agent"**: `Ok(None)` makes the activator take the wake path for the card
+/// request (wake, forward, [`remember`](Self::remember) the answer) instead of answering `404` (AD-058 amended, AD-087). A card
+/// that was seen is answered with no wake.
 pub trait CardSource: Send + Sync {
     /// The card of `agent`, or `None` when the source has none.
     ///
@@ -233,4 +237,13 @@ pub trait CardSource: Send + Sync {
         &self,
         agent: &RuntimeId,
     ) -> impl Future<Output = Result<Option<Card>, CardError>> + Send;
+
+    /// Keep `card`, the answer an agent gave to a card request that went through the wake path (a sleeping agent whose card
+    /// the source had never seen), so the next request for it is answered with no wake. The source may refuse what is not a
+    /// card, silently: the activator has already answered the caller. The default keeps nothing, which is a source whose cards
+    /// come from elsewhere only.
+    fn remember(&self, agent: &RuntimeId, card: Card) -> impl Future<Output = ()> + Send {
+        let _ = (agent, card);
+        async {}
+    }
 }

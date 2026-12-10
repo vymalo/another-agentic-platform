@@ -2384,3 +2384,33 @@ fn a_quantity_finer_than_it_can_say_exactly_is_refused_not_truncated() {
     // A whole number of bytes written with a fraction is exact.
     assert_eq!(weighed("100m", "1.0Gi").as_deref(), Ok("0.5"));
 }
+
+#[test]
+fn an_agent_pod_weighs_the_larger_request_rounded_up_to_the_grid_and_a_run_pod_never_rounds() {
+    let weigh = |pairs: &[(&str, &str)]| {
+        let requests = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        aap_domain::SizeWeight::rounded_up(&requests).map(|w| w.quarters())
+    };
+    // On the grid it agrees with the run pod's weight.
+    assert_eq!(weigh(&[("cpu", "1"), ("memory", "2Gi")]), Some(4));
+    assert_eq!(weighed("1", "2Gi").as_deref(), Ok("1"));
+    // Between steps it goes up, where `of` refuses.
+    assert_eq!(weigh(&[("cpu", "300m"), ("memory", "512Mi")]), Some(2));
+    assert!(weighed("300m", "512Mi").is_err());
+    assert_eq!(weigh(&[("cpu", "3")]), Some(16));
+    assert_eq!(weigh(&[("memory", "2100Mi")]), Some(8));
+    // 0.25 at least; absent above 8, without requests, or off the plain quantities.
+    assert_eq!(weigh(&[("cpu", "1m")]), Some(1));
+    assert_eq!(weigh(&[("cpu", "8"), ("memory", "16Gi")]), Some(32));
+    assert_eq!(weigh(&[("cpu", "8001m")]), None);
+    assert_eq!(weigh(&[("memory", "17Gi")]), None);
+    assert_eq!(weigh(&[]), None);
+    assert_eq!(weigh(&[("cpu", "1e3")]), None);
+    assert_eq!(
+        weigh(&[("cpu", "340282366920938463463374607431768211455")]),
+        None
+    );
+}

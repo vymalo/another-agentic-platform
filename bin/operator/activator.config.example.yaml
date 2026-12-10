@@ -1,0 +1,43 @@
+# The configuration file of `operator activator` (AD-087): the activator that fronts a sleeping agent, for ONE namespace. Every key
+# below is shown with its default, except `namespace`, which is required. An unknown key stops the activator at start, so a misspelt
+# key never leaves a setting on its default. There is no secret in this file. `operator activator --check --config <file>` says
+# whether the activator can work with it. The JSON Schema is `activator.config.schema.json` (`operator activator-schema`).
+version: 1
+
+# The one namespace served: its AgentServices are woken, forwarded to and have their cards kept. A `Host` naming another is refused.
+namespace: agents
+
+listen:
+  # The agents' traffic: every path and method (the agents' own Service selects the activator's pods while an agent sleeps).
+  port: 8080
+  # /metrics, /healthz and /readyz.
+  metricsPort: 9090
+
+hosts:
+  # A request's Host must be <name>.<namespace> followed by exactly this. Empty: no suffix.
+  hostSuffix: .svc
+  # An agent is forwarded to <name>-direct.<namespace><clusterSuffix>:<a2aPort>.
+  clusterSuffix: .svc
+  a2aPort: 8080
+
+# The router's limits. All provisional (ANR-Q135).
+router:
+  maxBodyBytes: 1048576
+  # The upper bound of a wake: the CRD's maximum for scaling.wakeTimeout, so an agent's own (sooner) answer decides.
+  wakeTimeoutSecs: 300
+  forwardTimeoutSecs: 120
+  bodyReadTimeoutSecs: 30
+  streamIdleTimeoutSecs: 120
+  # No bound on a stream's total time unless set; a front shared by many agents should set one.
+  # maxStreamDurationSecs: 3600
+  maxInFlight: 256
+  retryAfterSecs: 10
+  maxCardBytes: 1048576
+
+cards:
+  # An awake agent's card is fetched again this often.
+  refreshSecs: 300
+
+log:
+  filter: info
+  format: json

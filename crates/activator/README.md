@@ -2,8 +2,9 @@
 
 The activator of [AD-058](../../docs/architecture/09-architecture-decisions.md) (slice P3b of
 [§21a](../../docs/architecture/README.md)): the small front that stays up while an agent
-sleeps. A library: an axum `Router` generic over three ports of [`aap-ports`](../ports/README.md). The binary, the image, the
-chart and the Kubernetes adapters are ANR-1068; the operator's wake path is ANR-1067. **Nothing here touches a cluster.**
+sleeps. A library: an axum `Router` generic over three ports of [`aap-ports`](../ports/README.md). The Kubernetes adapters are
+[`aap-activator-kubernetes`](../activator-kubernetes/README.md), and the binary is the `activator` command of the operator's
+(`bin/operator`, AD-087: same image, same release). **Nothing here touches a cluster.**
 
 ```rust,ignore
 let activator = Activator::new(waker, upstream, cards, Settings::default());
@@ -16,7 +17,11 @@ let metrics = activator.metrics();          // `render()` is Prometheus text
 | Request | Answer |
 |---|---|
 | No usable `Host` (see *Choices*) | `400` |
-| `GET`/`HEAD` of a path in `Settings::card_paths` (the A2A card, `/.well-known/agent-card.json` and `agent.json`) | the `CardSource`'s bytes and content type; `404` if none; `503` + `Retry-After` if unreadable. **No wake, ever** |
+| `GET` or `HEAD` of a card path (`Settings::card_paths`: `/.well-known/agent-card.json` and `agent.json`), the card **seen** | The `CardSource`'s bytes and content type, **with no wake** |
+| The same, the card **never seen** (`Ok(None)`). This amends AD-058 (3), by AD-087 | The **wake path**, as for any other request: wake, forward. A `200` answer of at most `max_card_bytes` (1 MiB) is kept (`CardSource::remember`) and returned, so the next request needs no wake. Any other answer is the agent's, as it is, and nothing is kept. A `HEAD` is forwarded as a `HEAD` and keeps nothing |
+| The same, and the agent cannot be woken | The wake's own answer: `404` unknown, `409` suspended, `503` timed out. A card over the cap is `502` |
+| The card source cannot be read | `503` + `Retry-After` |
+| `Host` names a namespace other than `Settings::namespace`, when it is set (the `activator` command always sets it) | `400`, before any wake or API call |
 | `Content-Length` over `max_body_bytes` (1 MiB), or a chunked body that grows past it | `413`, before any wake (the declared case before anything is read) |
 | Body not read within `body_read_timeout` (30 s) | `408` |
 | More than `max_in_flight` (256) requests held or forwarded | `503` + `Retry-After`, no wake started |
@@ -39,7 +44,7 @@ is therefore **safe only behind a NetworkPolicy that admits only the callers tha
 on the chart of ANR-1068, not something this crate enforces; `max_in_flight` bounds what a forged `Host` can start, it does not
 prevent it.
 
-**Every default is provisional and set by the deployment**: the caps, the timeouts, `Retry-After`, the card paths.
+**Every default is provisional and set by the deployment**: the caps, the timeouts, `Retry-After`, the card paths. The `activator` command reads them from its file (the `router` section of `activator.config.example.yaml`).
 
 **The answer streams; the request is buffered** (ANR-1069). An SSE answer or A2A `message:stream` reaches the client chunk by chunk, as the
 `Upstream` yields it, with no `Content-Length` (the server chooses chunked encoding) and nothing held whole. The request stays
@@ -70,6 +75,7 @@ goes away.
 ## Tests
 
 `cargo test -p aap-activator`: `tests/router.rs` drives the router over `MemoryWaker`, `MemoryUpstream` and `MemoryCards`. The
-four decisive tests are `a_request_while_asleep_is_forwarded_once_after_the_wake`, `a_second_concurrent_request_shares_the_one_wake`,
-`a_wake_that_never_completes_is_503_with_retry_after` and `the_card_is_answered_with_no_wake`. `aap-ports`'s `tests/activator.rs` holds the broken fakes each suite must fail. The slow body and the chunked body run over a
+decisive tests are `a_request_while_asleep_is_forwarded_once_after_the_wake`, `a_second_concurrent_request_shares_the_one_wake`,
+`a_wake_that_never_completes_is_503_with_retry_after`, `the_card_is_answered_with_no_wake` and, for AD-087,
+`a_card_never_seen_takes_the_wake_path_and_the_answer_is_kept`. `aap-ports`'s `tests/activator.rs` holds the broken fakes each suite must fail. The slow body and the chunked body run over a
 real local socket. Not proven: a real operator, a real agent, a streamed answer over a real hyper connection (the tests read the response body stream directly), HTTP/2.

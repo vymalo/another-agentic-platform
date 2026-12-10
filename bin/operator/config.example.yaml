@@ -93,6 +93,14 @@ activity:
   #   namespace: another-agentic-system
   #   labels: { app.kubernetes.io/name: aap-operator, app.kubernetes.io/instance: aap-operator }
 
+# The activator that fronts a sleeping agent (AD-058, AD-087): the `operator activator` command, one per namespace, with a file of
+# its own (`activator.config.example.yaml`). Here, the labels every one of its pods carries: while an agent sleeps its Service
+# selects these pods, and the agent's NetworkPolicy admits them to `<name>-direct`. **Required while `activity.enabled`**, so no
+# agent sleeps without something to wake it; with it set, every agent that can sleep also gets its `<name>-direct` Service. Labels
+# are never empty.
+# activator:
+#   labels: { app.kubernetes.io/name: aap-activator, app.kubernetes.io/instance: aap-activator }
+
 # Elect one replica to write (K7a), with a coordination.k8s.io/v1 Lease. Every replica keeps its caches and serves; only the
 # holder's passes write. Off: this replica is the only one. `retrySecs < renewSecs < leaseSecs`, each at least 1.
 leaderElection:
