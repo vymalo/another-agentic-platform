@@ -82,7 +82,7 @@ http-body-util = "0.1"
 futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
 # One crypto library for JWS, `aws-lc-rs`, as the system's orchestrator has (jsonwebtoken has no `ring` backend);
 # TLS stays rustls with ring (kube), which is why reqwest is 0.12: 0.13's `rustls` feature is aws-lc-rs.
-jsonwebtoken = { version = "11.1", default-features = false, features = ["aws_lc_rs"] }
+jsonwebtoken = { version = "12.0", default-features = false, features = ["aws_lc_rs"] }
 k8s-openapi = { version = "0.28.0", default-features = false, features = ["v1_32", "schemars"] }
 kube = { version = "4.0.0", default-features = false, features = ["derive"] }
 proptest = "1"
