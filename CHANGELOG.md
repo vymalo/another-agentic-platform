@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.11.0](https://github.com/vymalo/another-agentic-platform/compare/v0.10.1...v0.11.0) (2026-12-10)
+
+
+### Features
+
+* **domain:** a workload per live release revision (R3a, ANR-965) ([#325](https://github.com/vymalo/another-agentic-platform/issues/325)) ([3127086](https://github.com/vymalo/another-agentic-platform/commit/3127086b029f3f472a49a024039b16b195f2e75d))
+* **domain:** resolve release channels into named revisions (R2, ANR-965) ([#321](https://github.com/vymalo/another-agentic-platform/issues/321)) ([4e61e7d](https://github.com/vymalo/another-agentic-platform/commit/4e61e7d6426a051c751b02638a38b0a055b2c08f))
+
+
+### Tests
+
+* **controller:** replace the deprecated fetch_update in the meter lease test ([#324](https://github.com/vymalo/another-agentic-platform/issues/324)) ([926c57f](https://github.com/vymalo/another-agentic-platform/commit/926c57f167060990ee5d3196abc0b7c34049e534))
+
+
+### Continuous Integration
+
+* cap the branch-delete cleanup at the delete run's creation time ([#323](https://github.com/vymalo/another-agentic-platform/issues/323)) ([2ea9d80](https://github.com/vymalo/another-agentic-platform/commit/2ea9d8021b771dae9e1cf4aa390b3b348dae3d7d))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-4e61e7d ([ff7bb95](https://github.com/vymalo/another-agentic-platform/commit/ff7bb95682b2a072502038d4d37028d1e48a43cc))
+* **deploy:** bump operator and api to sha-926c57f ([65f1e97](https://github.com/vymalo/another-agentic-platform/commit/65f1e97c02fc065ce2ce1997bd9a49cced0dc64f))
+
 ## [0.10.1](https://github.com/vymalo/another-agentic-platform/compare/v0.10.0...v0.10.1) (2026-12-10)
 
 
