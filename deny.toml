@@ -8,26 +8,11 @@ all-features = true
 # Known-vulnerable or unmaintained dependencies fail the build. To accept one
 # deliberately, add its RUSTSEC id below with a reason and a review date.
 ignore = [
-    # `rsa` (Marvin Attack, no patched 0.9 release) and `crypto-bigint` 0.5.5 (through jsonwebtoken's `rust_crypto` backend: elliptic-curve,
-    # p256, p384) are reached only by a dev-dependency: `crates/auth-oidc` turns `jsonwebtoken`'s `rust_crypto` feature on in its
-    # `[dev-dependencies]`, to test a binary that links both backends. `cargo tree -e normal -i rsa` and `-i crypto-bigint@0.5.5` print
-    # nothing, so no shipped binary holds either (verified 2026-11-29). jsonwebtoken 11.1.0 pins `rsa ^0.9.6` and elliptic-curve 0.13 pins
-    # `crypto-bigint ^0.5`: nothing here can raise them. Review by 2027-02-28, or when jsonwebtoken moves, or at once if a normal edge appears.
-    { id = "RUSTSEC-2023-0071", reason = "rsa is dev-only (jsonwebtoken rust_crypto in aap-auth-oidc's dev-dependencies), in no shipped binary; no patched 0.9; verified 2026-11-29, review by 2027-02-28" },
-    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 is dev-only (jsonwebtoken rust_crypto, through elliptic-curve 0.13), in no shipped binary; verified 2026-11-29, review by 2027-02-28" },
     # kube-client's `openssl-tls` connector trusts OpenSSL's default CA store beside the cluster CA. The workspace enables kube with
     # `default-features = false` and rustls with ring only, and `cargo tree -i openssl` finds no package (verified 2026-11-29): the
     # advisory fires because `[graph] all-features` resolves every feature of every dependency. If a kube client ever enables
     # `openssl-tls`, this ignore goes in the same change. Review by 2027-02-28.
     { id = "RUSTSEC-2026-0600", reason = "kube-client's openssl-tls is not enabled (default-features = false, rustls with ring) and openssl is not in the tree; all-features resolution trips it; verified 2026-11-29, review by 2027-02-28" },
-    # ANR-1625: two "unmaintained, no fixed release" advisories that reached the database after main's last green `deny` (main's own
-    # lock fails the check without these two lines; verified 2026-11-29). Neither is a vulnerability, and neither can be raised from
-    # here: `chrono` is reached only through kube's `cel` feature, which `crates/api` enables in its **dev-dependencies**
-    # (`cargo tree -e normal -i chrono` prints nothing, so no shipped binary holds it), and `unsafe-libyaml` is the YAML backend of
-    # `serde_yaml_ng` 0.10, which every binary does ship. Review by 2027-02-28, or when kube drops `cel`/chrono, or when
-    # serde_yaml_ng moves off unsafe-libyaml.
-    { id = "RUSTSEC-2026-0543", reason = "chrono 0.4 is dev-only here (kube's cel feature, enabled by aap-api's dev-dependencies); unmaintained, no fixed release; verified 2026-11-29, review by 2027-02-28" },
-    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml 0.2.11 is serde_yaml_ng 0.10's backend, shipped; unmaintained, no fixed release; verified 2026-11-29, review by 2027-02-28" },
 ]
 
 [licenses]
