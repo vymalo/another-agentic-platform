@@ -8,7 +8,8 @@ The commands that every change runs, and the jobs of the two workflows that run 
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
+cargo nextest run --workspace --locked
+cargo test --doc --workspace --locked
 cargo run -q -p aap-operator -- crdgen | diff deploy/crds/agents.vymalo.com.yaml -   # the drift check
 ```
 
@@ -23,7 +24,7 @@ ran failed, and is the one check to require.
 |---|---|
 | `fmt` | `cargo fmt --all --check` |
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
-| `test` | `cargo test --workspace --locked` |
+| `test` | `cargo nextest run --workspace --locked` (every test in its own process; the cluster cases skip without a kubeconfig), then `cargo test --doc --workspace --locked` for the doctests, which nextest does not run |
 | `dependencies` | `tools/check-dependencies.sh`: TLS stays rustls with ring, and no second TLS stack or HTTP client enters the lock file |
 | `deny` | `cargo deny check`: licences, advisories, banned crates and unknown sources, as `deny.toml` says |
 | `crds-drift` | `crdgen` prints exactly `deploy/crds`, and the CRDs chart holds the same file |

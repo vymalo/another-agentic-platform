@@ -5,7 +5,9 @@ Moved whole from the Commands section of [`CLAUDE.md`](../../../CLAUDE.md), whic
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked           # includes the CRD drift check; the cluster tests skip
+cargo nextest run --workspace --locked   # CI's test step (profile `ci` in .config/nextest.toml); includes the CRD drift check; the cluster tests skip. Install: cargo install cargo-nextest --locked
+cargo test --doc --workspace --locked    # doctests: nextest does not run them
+cargo test --workspace --locked          # also works; nextest runs the same tests, each in its own process
 cargo deny --locked check                # deny.toml: advisories, licences, bans, sources (CI job `deny` of operator.yml); versions of third-party crates live only in the root [workspace.dependencies]
 AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-runtime-kubernetes --test cluster   # a throwaway cluster, e.g. kind
 docker build -t aap-stub:ci bin/operator/tests/stub && kind load docker-image aap-stub:ci --name aap   # the stand-in image
