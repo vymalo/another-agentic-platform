@@ -19,7 +19,7 @@ use aap_api::{AgentConfig, AgentService, NameRef, RevisionStatus};
 use aap_ports::OwnerHandle;
 
 use crate::resolve::{resolve, resolve_as};
-use crate::validate::ConfigIssue;
+use crate::validate::{ConfigIssue, MAX_RELEASE_NAME, release_name_message};
 use crate::{Externals, ResolvedAgent};
 
 /// The revisions the channels of a service name, and which channel names which.
@@ -95,6 +95,12 @@ pub enum ReleaseIssue {
         /// The name as it was in `status.revisions`.
         name: String,
     },
+    /// The service's name leaves no room for `-r<n>`: each revision is resolved as the service `<name>-r<n>`,
+    /// which must fit the longest service name, and a revision number can grow to ten digits.
+    NameTooLong {
+        /// The service's name.
+        name: String,
+    },
     /// The number after the highest the service has used does not fit.
     NumbersExhausted,
 }
@@ -123,6 +129,11 @@ impl fmt::Display for ReleaseIssue {
             Self::PreviousNameMalformed { name } => write!(
                 f,
                 "AgentService status.revisions: `{name}` is not `<service>-r<n>`"
+            ),
+            Self::NameTooLong { name } => write!(
+                f,
+                "AgentService metadata.name: {}",
+                release_name_message(name)
             ),
             Self::NumbersExhausted => {
                 f.write_str("AgentService status.revisions: no revision number is left")
@@ -163,6 +174,11 @@ pub fn resolve_release(
     };
     let service_name = service.metadata.name.clone().unwrap_or_default();
     let mut issues = Vec::new();
+    if service_name.len() > MAX_RELEASE_NAME {
+        issues.push(ReleaseIssue::NameTooLong {
+            name: service_name.clone(),
+        });
+    }
     if !release.channels.contains_key(&release.default_channel) {
         issues.push(ReleaseIssue::DefaultChannelMissing {
             channel: release.default_channel.clone(),

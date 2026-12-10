@@ -3,9 +3,18 @@
 use aap_api::{AgentConfig, AgentService, Topology};
 
 use super::adam::check_a2a_server;
-use super::{Issues, MAX_NAME, secret_ref};
+use super::{Issues, MAX_NAME, MAX_RELEASE_NAME, secret_ref};
 use crate::syntax::{is_dns_label, is_size, parse_http_url, shown_url};
 use crate::{convert, plan};
+
+/// Why a service with release channels needs a shorter name than one without.
+pub(crate) fn release_name_message(name: &str) -> String {
+    format!(
+        "{name:?} is {} characters, and a service with spec.release is at most {MAX_RELEASE_NAME}: each revision is the service `<name>-r<n>`, up to {} characters more, and that must fit the {MAX_NAME} of a service name. Shorten the name or drop spec.release",
+        name.len(),
+        super::REVISION_SUFFIX_MAX,
+    )
+}
 
 pub(super) fn check_service(v: &mut Issues, svc: &AgentService, cfg: &AgentConfig) {
     let me = "AgentService";
@@ -15,6 +24,9 @@ pub(super) fn check_service(v: &mut Issues, svc: &AgentService, cfg: &AgentConfi
             format!("{me} metadata.name"),
             format!("{name:?} is not a DNS label of at most {MAX_NAME} characters: the operator derives `<name>-front`, `<name>-agent-<hash>` and `<name>-db-app` from it"),
         );
+    }
+    if svc.spec.release.is_some() && name.len() > MAX_RELEASE_NAME {
+        v.add(format!("{me} metadata.name"), release_name_message(name));
     }
     if let Some(owner) = &svc.spec.owner
         && !aap_api::is_owner_name(owner)

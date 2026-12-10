@@ -259,3 +259,48 @@ fn each_revision_gets_a_workload_of_its_own_on_the_one_store_of_the_service() {
     let again = plan(&service, &configs, &[]).unwrap().unwrap();
     assert_eq!(p, again);
 }
+
+/// The release example with the service named `name`.
+fn named(name: &str) -> Result<Option<ReleasePlan>, Vec<ReleaseIssue>> {
+    let (mut service, configs) = release_example();
+    set(&mut service, "/metadata/name", name.into());
+    plan(&service, &configs, &[])
+}
+
+#[test]
+fn a_long_valid_name_is_refused_for_its_revisions_never_left_unresolvable() {
+    // 52 characters is a valid name for a service without channels.
+    let name = "a".repeat(52);
+    let issues = named(&name).expect_err("no room for `-r<n>`");
+    assert_eq!(issues, [ReleaseIssue::NameTooLong { name }]);
+    assert!(
+        issues[0].to_string().contains("at most 40"),
+        "{}",
+        issues[0]
+    );
+}
+
+#[test]
+fn the_longest_name_that_works_fits_the_highest_revision_number() {
+    let name = "a".repeat(40);
+    assert!(named(&name).unwrap().is_some());
+    // Revision `<name>-r4294967295` is 52 characters, the longest a service name may be.
+    let (mut service, configs) = release_example();
+    set(&mut service, "/metadata/name", name.clone().into());
+    let previous = [was(&format!("{name}-r{}", u32::MAX - 2), "sha256:old")];
+    let p = plan(&service, &configs, &previous).unwrap().unwrap();
+    assert!(
+        p.live.iter().any(|r| r.name.len() == 52),
+        "{:?}",
+        p.live.iter().map(|r| &r.name).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn one_character_over_the_longest_name_is_refused() {
+    let name = "a".repeat(41);
+    assert_eq!(
+        named(&name).unwrap_err(),
+        [ReleaseIssue::NameTooLong { name }]
+    );
+}

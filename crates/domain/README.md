@@ -88,12 +88,11 @@ stateDiagram-v2
 * Two channels on one digest are one revision. A digest the service has run keeps its number, so a rollback gets the old name back.
 * A number is never given twice: a new digest takes one more than the highest `status.revisions` holds. A previous name that is not `<service>-r<n>`, or a number that cannot grow, blocks the release instead.
 * Any issue blocks the whole release. A channel that did not resolve must not leave the others to run alone.
-* A new digest takes its number in the order of its first channel's name, so `production` is `r1` and `staging` `r2` whatever their digests are.
-* `LiveRevision.workload` is the config resolved as the service `<service>-r<n>`. Its workloads, file sets, volumes and Service carry the revision's name, so no two revisions share an object.
-* Its `store_id` and `store` stay the service's, so every revision reads one run ledger, and a CNPG database is the service's too.
-* Its `digest` stamps the revision's pods. `LiveRevision.digest` is the digest under the service's own name, the one `status.revisions` keeps.
-* Not here: the phase, the epochs, `openRuns` and `readyReplicas` (R4, from the agent), and who routes a channel to a revision (R5).
-* Left of R3: the controller that calls this and applies one workload per revision. It does not call this yet.
+* A new digest takes its number in the order of its first channel's name: `production` is `r1`, `staging` `r2`, whatever their digests.
+* `LiveRevision.workload` is the config resolved as the service `<service>-r<n>`, so no two revisions share a workload, file set, volume or Service. Its `store_id` and `store` stay the service's: one run ledger, one CNPG database.
+* Its `digest` stamps the revision's pods. `LiveRevision.digest` is the one under the service's own name, which `status.revisions` keeps.
+* A service with `spec.release` has a name of at most 40 characters, not 52: `<name>-r<n>`, with `n` up to ten digits, must fit 52. `validate` and `resolve_release` (`ReleaseIssue::NameTooLong`) refuse a longer name, and say why.
+* Not here: the phase, epochs, `openRuns` and `readyReplicas` (R4), and routing a channel (R5). Left of R3: the controller that applies one workload per revision. Nothing calls this yet.
 
 ## What `resolve` makes
 
