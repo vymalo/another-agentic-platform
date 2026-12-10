@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.1](https://github.com/vymalo/another-agentic-platform/compare/v0.10.0...v0.10.1) (2026-12-10)
+
+
+### Refactoring
+
+* **usage-otlp:** replace fetch_update with a compare-exchange loop ([#319](https://github.com/vymalo/another-agentic-platform/issues/319)) ([bc50e2c](https://github.com/vymalo/another-agentic-platform/commit/bc50e2c4edcd591e96a65843e5e627bf8de29588))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-0ec9912 ([a4d3e8e](https://github.com/vymalo/another-agentic-platform/commit/a4d3e8ef6c6c04ba7967f284de60b59f8bbc14d4))
+* **deploy:** bump operator and api to sha-3b8c65e ([0a1f302](https://github.com/vymalo/another-agentic-platform/commit/0a1f3023d6632e48977b21899d6b25f1413392df))
+* **deploy:** move the CloudNativePG pin to 1.31.0-rc2 (PLAT-7, ANR-1081) ([#318](https://github.com/vymalo/another-agentic-platform/issues/318)) ([0ec9912](https://github.com/vymalo/another-agentic-platform/commit/0ec9912764e8b13c127b1a54f6b6edff2b6257ca))
+
 ## [0.10.0](https://github.com/vymalo/another-agentic-platform/compare/v0.9.2...v0.10.0) (2026-12-10)
 
 
