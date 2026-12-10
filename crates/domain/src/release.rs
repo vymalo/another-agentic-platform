@@ -1,0 +1,279 @@
+//! `resolve_release`: the release channels of a service (AD-059, §10a, slice R2) into the revisions they
+//! name.
+//!
+//! A channel points at an `AgentConfig`. This module resolves each pointer with the same [`resolve`] a service
+//! without channels goes through, takes the digest of what comes out, and gives each distinct digest the
+//! name `<service>-r<n>`. Two channels that resolve to one digest are one revision. A digest the service has
+//! run before keeps its number, and a new digest takes the number after the highest the service has used, so a
+//! number is never given twice.
+//!
+//! It is pure, like the rest of the crate: nothing is fetched, the caller hands in the configs the channels
+//! name. It writes no status and renders no workload. R3 renders a workload per [`LiveRevision`] and R4's
+//! drain controller computes `status.revisions` (phase, epochs, open runs).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+use aap_api::{AgentConfig, AgentService, NameRef, RevisionStatus};
+use aap_ports::OwnerHandle;
+
+use crate::resolve::resolve;
+use crate::validate::ConfigIssue;
+use crate::{Externals, ResolvedAgent};
+
+/// The revisions the channels of a service name, and which channel names which.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReleasePlan {
+    /// `spec.release.defaultChannel`.
+    pub default_channel: String,
+    /// The live revisions, oldest number first. One per distinct digest of the channels.
+    pub live: Vec<LiveRevision>,
+}
+
+impl ReleasePlan {
+    /// The live revision a channel names, `None` for a name that is no channel.
+    #[must_use]
+    pub fn revision_of(&self, channel: &str) -> Option<&LiveRevision> {
+        self.live
+            .iter()
+            .find(|r| r.channels.iter().any(|c| c == channel))
+    }
+
+    /// The live revision a request that names no channel gets.
+    #[must_use]
+    pub fn default_revision(&self) -> Option<&LiveRevision> {
+        self.revision_of(&self.default_channel)
+    }
+}
+
+/// One revision a channel points at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveRevision {
+    /// `<service>-r<n>`.
+    pub name: String,
+    /// `n`.
+    pub number: u32,
+    /// `sha256:<hex>`, the digest `resolve` gave the channel's config.
+    pub digest: String,
+    /// The channels that point at it, by name.
+    pub channels: Vec<String>,
+    /// What the revision runs, as `resolve` made it (for the service's name, not the revision's: R3 renames it).
+    pub agent: Box<ResolvedAgent>,
+}
+
+/// Why the channels of a service cannot be resolved. The controller reports them as `ConfigResolved: False`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReleaseIssue {
+    /// `defaultChannel` is not one of `channels` (the CRD refuses it too; this is the second line).
+    DefaultChannelMissing {
+        /// The name `defaultChannel` gave.
+        channel: String,
+    },
+    /// A channel points at a config the caller did not hand in.
+    ConfigMissing {
+        /// The channel.
+        channel: String,
+        /// The `AgentConfig` it names.
+        config: String,
+    },
+    /// A channel's config does not resolve. The issues are those of `resolve`.
+    Unresolvable {
+        /// The channel.
+        channel: String,
+        /// The issues, in `resolve`'s order.
+        issues: Vec<ConfigIssue>,
+    },
+    /// A previous revision's name is not `<service>-r<n>`: its number cannot be kept, and a number given twice
+    /// would name two workloads alike, so the service is blocked instead.
+    PreviousNameMalformed {
+        /// The name as it was in `status.revisions`.
+        name: String,
+    },
+    /// The number after the highest the service has used does not fit.
+    NumbersExhausted,
+}
+
+impl fmt::Display for ReleaseIssue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DefaultChannelMissing { channel } => write!(
+                f,
+                "AgentService spec.release.defaultChannel: `{channel}` is not one of the channels"
+            ),
+            Self::ConfigMissing { channel, config } => write!(
+                f,
+                "AgentService spec.release.channels[{channel}].configRef.name: no AgentConfig `{config}`"
+            ),
+            Self::Unresolvable { channel, issues } => {
+                write!(f, "release channel `{channel}`: ")?;
+                for (i, issue) in issues.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str("; ")?;
+                    }
+                    write!(f, "{issue}")?;
+                }
+                Ok(())
+            }
+            Self::PreviousNameMalformed { name } => write!(
+                f,
+                "AgentService status.revisions: `{name}` is not `<service>-r<n>`"
+            ),
+            Self::NumbersExhausted => {
+                f.write_str("AgentService status.revisions: no revision number is left")
+            }
+        }
+    }
+}
+
+/// The number in `<service>-r<n>`.
+fn number_of(service: &str, name: &str) -> Option<u32> {
+    let n = name.strip_prefix(service)?.strip_prefix("-r")?;
+    // `r07` and `r+7` are not what the operator writes.
+    if n.is_empty() || n.starts_with('0') || !n.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    n.parse().ok()
+}
+
+/// Resolve the release channels of `service`.
+///
+/// `configs` holds the `AgentConfig`s of the service's namespace that the channels name, by name. `previous` is
+/// `status.revisions` as it was, which is where numbers are remembered. `Ok(None)`: the service has no
+/// `spec.release`, so it has one revision and `resolve` is all it needs.
+///
+/// # Errors
+///
+/// Every issue of every channel, in channel order, so one pass tells the whole story. Nothing is planned from
+/// a release with an issue: a channel that did not resolve must not leave the others to run alone.
+pub fn resolve_release(
+    service: &AgentService,
+    configs: &BTreeMap<String, AgentConfig>,
+    externals: &Externals,
+    owner: &OwnerHandle,
+    previous: &[RevisionStatus],
+) -> Result<Option<ReleasePlan>, Vec<ReleaseIssue>> {
+    let Some(release) = &service.spec.release else {
+        return Ok(None);
+    };
+    let service_name = service.metadata.name.clone().unwrap_or_default();
+    let mut issues = Vec::new();
+    if !release.channels.contains_key(&release.default_channel) {
+        issues.push(ReleaseIssue::DefaultChannelMissing {
+            channel: release.default_channel.clone(),
+        });
+    }
+
+    // The numbers the service has used: kept per digest, and the highest, which only goes up.
+    let mut kept: BTreeMap<&str, u32> = BTreeMap::new();
+    let mut highest = 0_u32;
+    for revision in previous {
+        match number_of(&service_name, &revision.name) {
+            Some(n) => {
+                kept.entry(revision.digest.as_str()).or_insert(n);
+                highest = highest.max(n);
+            }
+            None => issues.push(ReleaseIssue::PreviousNameMalformed {
+                name: revision.name.clone(),
+            }),
+        }
+    }
+
+    // Each channel, resolved as a service of its own config.
+    let mut resolved: Vec<(&str, ResolvedAgent)> = Vec::new();
+    for (channel, target) in &release.channels {
+        let Some(config) = configs.get(&target.config_ref.name) else {
+            issues.push(ReleaseIssue::ConfigMissing {
+                channel: channel.clone(),
+                config: target.config_ref.name.clone(),
+            });
+            continue;
+        };
+        let mut as_service = service.clone();
+        as_service.spec.config_ref = NameRef {
+            name: target.config_ref.name.clone(),
+        };
+        as_service.spec.release = None;
+        match resolve(&as_service, config, externals, owner.clone()) {
+            Ok(agent) => resolved.push((channel.as_str(), agent)),
+            Err(found) => issues.push(ReleaseIssue::Unresolvable {
+                channel: channel.clone(),
+                issues: found,
+            }),
+        }
+    }
+    if !issues.is_empty() {
+        return Err(issues);
+    }
+
+    // Group by digest. A digest keeps its number; a new one takes the next, oldest channel name first so the
+    // same input always gives the same numbers.
+    let mut by_digest: BTreeMap<String, (Vec<String>, ResolvedAgent)> = BTreeMap::new();
+    for (channel, agent) in resolved {
+        by_digest
+            .entry(agent.digest.clone())
+            .or_insert_with(|| (Vec::new(), agent))
+            .0
+            .push(channel.to_owned());
+    }
+    let mut live = Vec::new();
+    let mut used: BTreeSet<u32> = BTreeSet::new();
+    let mut fresh = Vec::new();
+    for (digest, (channels, agent)) in by_digest {
+        match kept.get(digest.as_str()) {
+            Some(&number) if used.insert(number) => {
+                live.push(revision(&service_name, number, digest, channels, agent))
+            }
+            _ => fresh.push((digest, channels, agent)),
+        }
+    }
+    for (digest, channels, agent) in fresh {
+        highest = highest
+            .checked_add(1)
+            .ok_or_else(|| vec![ReleaseIssue::NumbersExhausted])?;
+        live.push(revision(&service_name, highest, digest, channels, agent));
+    }
+    live.sort_by_key(|r| r.number);
+    Ok(Some(ReleasePlan {
+        default_channel: release.default_channel.clone(),
+        live,
+    }))
+}
+
+fn revision(
+    service: &str,
+    number: u32,
+    digest: String,
+    channels: Vec<String>,
+    agent: ResolvedAgent,
+) -> LiveRevision {
+    LiveRevision {
+        name: format!("{service}-r{number}"),
+        number,
+        digest,
+        channels,
+        agent: Box::new(agent),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::number_of;
+
+    #[test]
+    fn a_number_is_read_only_from_the_name_the_operator_writes() {
+        assert_eq!(number_of("chat", "chat-r1"), Some(1));
+        assert_eq!(number_of("chat", "chat-r47"), Some(47));
+        for bad in [
+            "chat",
+            "chat-r",
+            "chat-r0x",
+            "chat-r07",
+            "chat-r+7",
+            "other-r1",
+            "chat-r-1",
+            "chat-r99999999999",
+        ] {
+            assert_eq!(number_of("chat", bad), None, "{bad}");
+        }
+    }
+}

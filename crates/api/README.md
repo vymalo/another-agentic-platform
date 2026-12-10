@@ -83,7 +83,7 @@ server). [`examples/a2a.yaml`](../../examples/a2a.yaml). The dashboard's forms a
 | `release.defaultChannel` | The channel a request that names none gets. One of `channels`, at most 32 characters. |
 | `status.revisions[]` | `name` (`<service>-r<n>`, `n` counting the service's digests), `digest` (`sha256:<hex>`, as `status.config.digest`), `epochs` (`min`, `max`: the range adam's ADR 0076 says the image replays), `phase` (`Current`, `Draining`, `Retired`), `readyReplicas`, and `openRuns` (epoch, as text, to a count — **absent is not zero**: no answer from the agent, and a revision is never retired on a missing answer) |
 
-**Nothing reads `spec.release` yet.** R3 names a workload per live revision (`<service>-r<n>`) and R4's drain controller
+**The operator does not read `spec.release` yet.** R2 (`aap_domain::resolve_release`) is built; nothing calls it. R3 names a workload per live revision (`<service>-r<n>`). R4's drain controller
 computes `status.revisions`; until then the controller **carries `status.revisions` over as it was**, so a pass cannot
 lose it. A service without `spec.release` is byte for byte what it was, and the parity goldens do not move
 ([`examples/release.yaml`](../../examples/release.yaml), §10a of the architecture).
