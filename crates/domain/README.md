@@ -60,7 +60,7 @@ R2 and the first part of R3 of AD-059 (§10a) are the pure resolver. It reads th
 
 ```mermaid
 sequenceDiagram
-    participant C as Controller (R3, R4)
+    participant C as Controller (R3b, R4)
     participant D as resolve_release
     participant R as resolve
     C->>D: service, the configs the channels name, status.revisions as it was
@@ -92,7 +92,7 @@ stateDiagram-v2
 * `LiveRevision.workload` is the config resolved as the service `<service>-r<n>`, so no two revisions share a workload, file set, volume or Service. Its `store_id` and `store` stay the service's: one run ledger, one CNPG database.
 * Its `digest` stamps the revision's pods. `LiveRevision.digest` is the one under the service's own name, which `status.revisions` keeps.
 * A service with `spec.release` has a name of at most 40 characters, not 52: `<name>-r<n>`, with `n` up to ten digits, must fit 52. `validate` and `resolve_release` (`ReleaseIssue::NameTooLong`) refuse a longer name, and say why.
-* Not here: the phase, epochs, `openRuns` and `readyReplicas` (R4), and routing a channel (R5). Left of R3: the controller that applies one workload per revision. Nothing calls this yet.
+* Not here: the phase, epochs, `openRuns` and `readyReplicas` (R4), and routing a channel (R5). The controller calls this and applies one workload per live revision (R3b, `crates/controller/src/revisions.rs`).
 
 ## What `resolve` makes
 

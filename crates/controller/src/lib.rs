@@ -41,6 +41,7 @@ mod options;
 mod pass;
 mod quota;
 mod retention;
+mod revisions;
 mod service;
 mod shared;
 use idle::sleeper;

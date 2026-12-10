@@ -15,6 +15,7 @@ use aap_controller::{
     Context, FINALIZER, Metrics, Options, OwnerOf, metric, reconcile_config, reconcile_service,
     service_error_policy,
 };
+use aap_ports::RuntimeProvider as _;
 use aap_ports::memory::{MemoryRuntime, MemoryStore};
 use aap_ports::{
     Classify, ErrorClass, Issue, IssueReason, OwnerHandle, Phase, Role, RuntimeId, RuntimeStatus,
@@ -2199,4 +2200,273 @@ async fn a_status_subresource_the_api_server_does_not_serve_is_backed_off_and_sa
     assert_eq!(first, backoff(ErrorClass::Internal, 1));
     assert!(first >= Duration::from_secs(30), "{first:?}");
     assert!(second > first, "{first:?} then {second:?}");
+}
+
+// ------------------------------------------------------------------ release channels (AD-059, R3b)
+
+/// `examples/release.yaml`: the service `chat` with `production` on `chat-r47` and `staging` on `chat-r51`.
+fn release_world() -> World {
+    let w = World::new("release");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/release.yaml");
+    let text = std::fs::read_to_string(path).unwrap();
+    for doc in serde_yaml::Deserializer::from_str(&text) {
+        let d: Value = serde::Deserialize::deserialize(doc).unwrap();
+        if d["kind"] == "AgentConfig" {
+            w.fake.put(CONFIGS, d);
+        }
+    }
+    w
+}
+
+fn revision_id(n: u32) -> RuntimeId {
+    RuntimeId::new(NS, format!("chat-r{n}"))
+}
+
+fn sorted(ids: Vec<RuntimeId>) -> Vec<String> {
+    let mut names: Vec<String> = ids.iter().map(|i| i.name().to_owned()).collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn each_live_revision_gets_its_own_workload_beside_the_services() {
+    let w = release_world();
+    w.settle().await;
+
+    assert_eq!(
+        sorted(w.runtime.ids()),
+        ["chat", "chat-r1", "chat-r2"],
+        "the service's own workload and one per live revision"
+    );
+    let (r1, r2) = (
+        w.runtime.spec(&revision_id(1)).unwrap(),
+        w.runtime.spec(&revision_id(2)).unwrap(),
+    );
+    assert_ne!(r1.digest, r2.digest, "two configs, two revisions");
+    assert_eq!(r1.owner.token(), "owner:uid-chat", "owned by the service");
+    assert_eq!(r2.owner.token(), "owner:uid-chat");
+    assert!(
+        w.store.spec(&aap_ports::StoreId::new(NS, "chat")).is_some(),
+        "the store is the service's"
+    );
+    assert!(
+        w.store
+            .spec(&aap_ports::StoreId::new(NS, "chat-r1"))
+            .is_none(),
+        "a revision has no store of its own"
+    );
+    assert_eq!(w.status()["state"], "Ready");
+}
+
+#[tokio::test]
+async fn a_second_pass_changes_nothing_in_a_released_service() {
+    let w = release_world();
+    w.settle().await;
+    let before = (
+        w.runtime.spec(&revision_id(1)),
+        w.runtime.spec(&revision_id(2)),
+    );
+    w.fake.clear_calls();
+    w.pass().await.unwrap();
+    assert!(w.fake.writes().is_empty(), "{:?}", w.fake.writes());
+    assert_eq!(
+        before,
+        (
+            w.runtime.spec(&revision_id(1)),
+            w.runtime.spec(&revision_id(2))
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_revision_that_leaves_the_live_set_keeps_its_workload() {
+    let w = release_world();
+    w.settle().await;
+    let staging_before = w.runtime.spec(&revision_id(2)).unwrap();
+
+    // `staging` goes back to the config `production` has: one digest, so one live revision.
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["staging"]["configRef"]["name"] = json!("chat-r47");
+    });
+    w.pass().await.unwrap();
+
+    assert_eq!(
+        sorted(w.runtime.ids()),
+        ["chat", "chat-r1", "chat-r2"],
+        "nothing is deleted: retiring a revision is the drain controller's"
+    );
+    assert_eq!(
+        w.runtime.spec(&revision_id(2)).unwrap(),
+        staging_before,
+        "and the one that left is not touched"
+    );
+}
+
+#[tokio::test]
+async fn a_channel_that_names_a_missing_config_blocks_the_service_and_creates_nothing() {
+    let w = release_world();
+    w.fake.delete(CONFIGS, NS, "chat-r51");
+    w.settle().await;
+    let status = w.status();
+    assert_eq!(status["state"], "Blocked");
+    let (truth, _) = cond(&status, "ConfigResolved");
+    assert_eq!(truth, "False");
+    assert!(
+        status["conditions"].to_string().contains("chat-r51"),
+        "the message names the config: {status}"
+    );
+    assert!(w.runtime.ids().is_empty(), "no channel runs alone");
+}
+
+#[tokio::test]
+async fn a_channel_that_stops_resolving_leaves_the_revisions_as_they_are() {
+    let w = release_world();
+    w.settle().await;
+    let before = sorted(w.runtime.ids());
+    w.fake.delete(CONFIGS, NS, "chat-r51");
+    w.pass().await.unwrap();
+    assert_eq!(w.status()["state"], "Blocked");
+    assert_eq!(sorted(w.runtime.ids()), before);
+}
+
+#[tokio::test]
+async fn suspending_a_released_service_holds_every_revision_at_zero() {
+    let w = release_world();
+    w.settle().await;
+    assert!(!w.runtime.spec(&revision_id(1)).unwrap().suspend);
+
+    w.edit_service(|s| s["spec"]["suspend"] = json!(true));
+    w.pass().await.unwrap();
+    for n in [1, 2] {
+        assert!(w.runtime.spec(&revision_id(n)).unwrap().suspend, "r{n}");
+    }
+
+    w.edit_service(|s| s["spec"]["suspend"] = json!(false));
+    w.pass().await.unwrap();
+    assert!(!w.runtime.spec(&revision_id(1)).unwrap().suspend);
+}
+
+#[tokio::test]
+async fn a_revision_name_held_by_a_foreign_object_blocks_the_service_and_names_it() {
+    let w = release_world();
+    w.runtime.set_foreign(&revision_id(2), true);
+    w.settle().await;
+    let status = w.status();
+    assert_eq!(status["state"], "Blocked");
+    assert!(
+        status["conditions"].to_string().contains("chat-r2"),
+        "{status}"
+    );
+    assert!(
+        w.runtime.spec(&revision_id(1)).is_some(),
+        "the other revision was still applied"
+    );
+    assert!(w.runtime.spec(&revision_id(2)).is_none(), "nothing adopted");
+}
+
+#[tokio::test]
+async fn deleting_a_released_service_removes_the_workload_of_every_revision() {
+    let w = release_world();
+    w.settle().await;
+    assert_eq!(w.runtime.ids().len(), 3);
+
+    w.fake.delete(SERVICES, NS, "chat");
+    w.pass().await.unwrap();
+
+    assert!(w.runtime.ids().is_empty(), "{:?}", w.runtime.ids());
+    assert!(w.fake.get(SERVICES, NS, "chat").is_none());
+}
+
+#[tokio::test]
+async fn a_channel_moved_to_a_new_config_never_overwrites_the_workload_of_another_revision() {
+    let w = release_world();
+    w.settle().await;
+    let (r1, r2) = (
+        w.runtime.spec(&revision_id(1)).unwrap(),
+        w.runtime.spec(&revision_id(2)).unwrap(),
+    );
+
+    // `staging` moves to a config no revision has run. With no `status.revisions` to remember the numbers, it would
+    // be numbered `r2` again, and `chat-r2` would be replaced in place.
+    let mut next = w.fake.get(CONFIGS, NS, "chat-r51").unwrap();
+    next["metadata"]["name"] = json!("chat-r52");
+    next["metadata"].as_object_mut().unwrap().remove("uid");
+    next["spec"]["harness"]["adam"]["agent"]["folder"]["files"]["instructions.md"] =
+        json!("---\nname: chat\n---\nA third set of instructions.");
+    w.fake.put(CONFIGS, next);
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["staging"]["configRef"]["name"] = json!("chat-r52");
+    });
+    w.pass().await.unwrap();
+
+    assert_eq!(
+        w.runtime.spec(&revision_id(2)).unwrap(),
+        r2,
+        "the workload of r2 is as it was, byte for byte"
+    );
+    assert_eq!(w.runtime.spec(&revision_id(1)).unwrap(), r1);
+    let r3 = w.runtime.spec(&revision_id(3)).expect("a new number");
+    assert_ne!(r3.digest, r2.digest);
+    assert_eq!(
+        sorted(w.runtime.ids()),
+        ["chat", "chat-r1", "chat-r2", "chat-r3"]
+    );
+
+    // The next pass finds the same numbers: r3 keeps its number, and nothing is written.
+    w.fake.clear_calls();
+    w.pass().await.unwrap();
+    assert_eq!(w.runtime.spec(&revision_id(3)).unwrap(), r3);
+    assert_eq!(sorted(w.runtime.ids()).len(), 4, "no r4");
+    assert!(w.fake.writes().is_empty(), "{:?}", w.fake.writes());
+
+    // The old config comes back: its workload is still r2, and no new one is made.
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["staging"]["configRef"]["name"] = json!("chat-r51");
+    });
+    w.pass().await.unwrap();
+    assert_eq!(w.runtime.spec(&revision_id(2)).unwrap(), r2);
+    assert_eq!(sorted(w.runtime.ids()).len(), 4);
+}
+
+#[tokio::test]
+async fn deleting_a_service_whose_release_no_longer_resolves_still_removes_every_revision() {
+    // The channels' configs are gone when the finalizer runs, and `status.revisions` is empty (R4 writes it): the
+    // plan cannot say which revisions exist, but the provider can. A claim has no owner reference, so a revision
+    // that is not passed to `delete` leaks its volumes.
+    let w = release_world();
+    w.settle().await;
+    assert_eq!(w.runtime.ids().len(), 3);
+    w.fake.delete(CONFIGS, NS, "chat-r47");
+    w.fake.delete(CONFIGS, NS, "chat-r51");
+
+    w.fake.delete(SERVICES, NS, "chat");
+    w.pass().await.unwrap();
+
+    assert!(w.runtime.ids().is_empty(), "{:?}", w.runtime.ids());
+    assert!(w.fake.get(SERVICES, NS, "chat").is_none());
+}
+
+#[tokio::test]
+async fn deleting_a_service_never_removes_the_workload_of_another_service_named_like_a_revision() {
+    let w = release_world();
+    w.settle().await;
+    // Another service of the namespace is called `chat-r9`: its name looks like a revision of `chat`.
+    let mut other = w.service();
+    other["metadata"]["name"] = json!("chat-r9");
+    other["metadata"]["uid"] = json!("uid-chat-r9");
+    other["spec"].as_object_mut().unwrap().remove("release");
+    other.as_object_mut().unwrap().remove("status");
+    w.fake.put(SERVICES, other);
+    let theirs = RuntimeId::new(NS, "chat-r9");
+    w.runtime
+        .ensure(&theirs, &w.runtime.spec(&revision_id(1)).unwrap())
+        .await
+        .unwrap();
+    w.fake.delete(CONFIGS, NS, "chat-r47");
+    w.fake.delete(CONFIGS, NS, "chat-r51");
+
+    w.fake.delete(SERVICES, NS, "chat");
+    w.pass().await.unwrap();
+
+    assert_eq!(sorted(w.runtime.ids()), ["chat-r9"], "only chat's own went");
 }

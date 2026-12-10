@@ -92,6 +92,18 @@ impl RuntimeProvider for Scripted {
         Ok(self.scripted().unwrap_or(real))
     }
 
+    async fn revision_ids(
+        &self,
+        scope: &str,
+        service: &str,
+    ) -> Result<Vec<RuntimeId>, RuntimeError> {
+        self.inner.revision_ids(scope, service).await
+    }
+
+    async fn applied_digest(&self, id: &RuntimeId) -> Result<Option<String>, RuntimeError> {
+        self.inner.applied_digest(id).await
+    }
+
     async fn endpoint(&self, id: &RuntimeId, surface: Surface) -> Result<Endpoint, RuntimeError> {
         self.inner.endpoint(id, surface).await
     }

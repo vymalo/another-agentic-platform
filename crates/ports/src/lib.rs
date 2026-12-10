@@ -59,7 +59,7 @@ pub use objects::{
 };
 pub use runtime::{
     Capabilities, DeleteOutcome, Endpoint, Issue, IssueReason, Phase, RetainedVolumes,
-    RuntimeProvider, RuntimeStatus, Surface,
+    RuntimeProvider, RuntimeStatus, Surface, is_revision_of,
 };
 pub use spec::*;
 pub use store::{
