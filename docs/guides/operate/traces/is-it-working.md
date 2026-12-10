@@ -39,7 +39,7 @@ A span can say only what the closed list in [`crates/trace/README.md`](../../../
 | `chain-e2e`, step 6b | [`operator-image.yml`](../../../../.github/workflows/operator-image.yml) | A pinned OpenTelemetry Collector (`0.165.0`, pinned by digest in `deploy/operator/tests/e2e/otel-collector.yaml`) runs in kind. The operator and the API are told to send to it. Its log holds spans of the operator (a `reconcile agentservice` pass) and of the API (`GET /v1/agents`, by its template), through the egress rule of each policy. No secret and no token is in any log. `push` does not need this job |
 | `render-check.sh` | the `chart` job | Off means not a trace in any render. On, the variables, the headers volume, the CA mount and the egress rule, each broken on purpose |
 | `api --check` and `operator run --check` | `api-image` and `chart` | The rendered file of each (the API's, from the `otel` and `otel-ratio` shapes) is accepted by the images |
-| `cargo test` | `operator.yml` | The pipeline against a test collector and a hanging one, and `testkit::assert_clean` on what a span holds |
+| `cargo nextest run` | `operator.yml`, job `test` | The pipeline against a test collector and a hanging one, and `testkit::assert_clean` on what a span holds |
 
 *The run this page was checked against, with its ids, is recorded in [the agent page](../../../../.agents/docs/guides/operate/traces.md).*
 

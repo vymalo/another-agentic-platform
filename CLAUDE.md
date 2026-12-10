@@ -42,7 +42,8 @@ All of them: [commands.md](.agents/docs/reference/commands.md).
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
+cargo nextest run --workspace --locked   # install: cargo install cargo-nextest --locked
+cargo test --doc --workspace --locked    # nextest skips doctests
 node tools/docs-check/check-docs.mjs
 ```
 

@@ -109,7 +109,16 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update && rustup default "$RUST_TOOLCHAIN"
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace --locked
+      # Nextest runs each test in its own process and the binaries side by side: faster, and a test cannot lean on state a
+      # sibling left in the process. It does not run doctests, so those have their own step. The cluster cases skip here
+      # (no kubeconfig); the jobs below run them with `cargo test`. Profile `ci`: .config/nextest.toml.
+      - uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+        with:
+          tool: nextest
+      - name: Tests (nextest)
+        run: cargo nextest run --workspace --locked --profile ci
+      - name: Doctests
+        run: cargo test --doc --workspace --locked
 
   dependencies:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).

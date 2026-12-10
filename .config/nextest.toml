@@ -1,0 +1,8 @@
+# cargo-nextest settings. The default profile is for local runs; `ci` is what .github/workflows/operator.yml runs.
+# Nextest starts every test in its own process and runs the test binaries side by side, so a test must own what it
+# touches (its own port, its own temp path). No retries: a test that fails once is a failing test.
+
+[profile.ci]
+# Report every failure of a run, not only the first.
+fail-fast = false
+retries = 0
