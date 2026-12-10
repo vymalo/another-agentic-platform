@@ -61,7 +61,9 @@ repository image prefixes and `ADAM_REFERENCES_FILE`
 ([#73](https://github.com/vymalo/another-agentic-platform/issues/73),
 [#74](https://github.com/vymalo/another-agentic-platform/issues/74),
 [#76](https://github.com/vymalo/another-agentic-platform/issues/76), closed by
-[#284](https://github.com/vymalo/another-agentic-platform/pull/284)). Both pull requests merged on 2026-12-05.
+[#284](https://github.com/vymalo/another-agentic-platform/pull/284)). Both pull requests merged on 2026-12-05. Since
+2026-12-10 the pod-minute meter is its own crate, `aap-meter`, and the operator's tests run under nextest. Each building
+block has its own page in [section 5](docs/architecture/05-building-block-view.md). None of this changes behaviour.
 
 | Missing: not started | What it is | Card |
 |---|---|---|
