@@ -1527,8 +1527,18 @@ async fn a_replica_that_lost_the_lease_writes_and_closes_nothing() {
     let allowed = Arc::new(AtomicUsize::new(usize::MAX));
     let left = allowed.clone();
     let meter = durable(&sink, &store, &metrics).with_continue(move || {
-        left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-            .is_ok()
+        // A compare-exchange loop, because `fetch_update` is deprecated on newer toolchains and
+        // `try_update` is not stable on the pinned one (as in `usage-otlp`'s `stats.rs`).
+        let mut n = left.load(Ordering::SeqCst);
+        loop {
+            let Some(next) = n.checked_sub(1) else {
+                return false;
+            };
+            match left.compare_exchange_weak(n, next, Ordering::SeqCst, Ordering::SeqCst) {
+                Ok(_) => return true,
+                Err(seen) => n = seen,
+            }
+        }
     });
     meter.restore(&scopes()).await;
     let pod = facts("uid-1", 600);
