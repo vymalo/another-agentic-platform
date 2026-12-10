@@ -14,6 +14,10 @@ one is replaced only after the Lease expires, a stopped one releases it at once,
 [at the end](README.md)), and [`meter-e2e.sh`](meter-e2e.sh) (the pod-minute meter end to end: a run pod's minutes
 reach a stub broker and a stub collector, [further down](README.md)).
 
+The four jobs that pull the coder image (the coder, run pods, sleep and the tool catalogue) start with the action
+[`free-disk-space`](../../../../.github/actions/free-disk-space/action.yml). It deletes preinstalled toolchains only when the runner has
+less than 30 GB free, so a runner with a large disk skips the one-minute delete.
+
 ## The kind end-to-end of the coder (S9)
 
 The operator, installed from its chart, runs **the real adam-rs coder image** in a kind cluster. This is the job

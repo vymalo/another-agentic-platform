@@ -425,8 +425,8 @@ where
             (self.meter.clone(), scopes_for_sleep.is_empty())
         {
             let period = self.meter_config.period;
-            running.push(Box::pin(crate::meter::run(
-                crate::meter::MeterLoop {
+            running.push(Box::pin(aap_meter::run(
+                aap_meter::MeterLoop {
                     client: self.client.clone(),
                     meter: Arc::new({
                         let leader = self.leader.clone();
@@ -436,7 +436,7 @@ where
                             self.meter_config.clone(),
                             metrics.clone(),
                         )
-                        .with_owners(crate::meter::kube_owners(self.client.clone()))
+                        .with_owners(aap_meter::kube_owners(self.client.clone()))
                         .with_outcomes(outcomes)
                         .with_continue(move || leader.is_leader());
                         match self.meter_tombstones.clone() {

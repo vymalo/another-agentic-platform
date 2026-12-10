@@ -13,6 +13,7 @@ publish.workspace = true
 [dependencies]
 aap-api.workspace = true
 aap-domain.workspace = true
+aap-meter.workspace = true
 aap-ports.workspace = true
 aap-tool-probe.workspace = true
 aap-trace.workspace = true
@@ -35,6 +36,7 @@ aap-trace-otlp = { workspace = true, features = ["testkit"] }
 aap-trace = { workspace = true, features = ["testkit"] }
 aap-usage = { workspace = true, features = ["testkit"] }
 aap-tool-probe = { workspace = true, features = ["testkit"] }
+aap-meter = { workspace = true, features = ["testkit"] }
 aap-ports = { workspace = true, features = ["testkit"] }
 bytes.workspace = true
 http.workspace = true

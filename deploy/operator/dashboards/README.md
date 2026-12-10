@@ -30,7 +30,7 @@ python3 tools/dashboards/check.py
 The generators and the check use the Python 3 standard library only. CI runs `check.py` (`.github/workflows/dashboards.yml`), which fails when:
 
 - a JSON file differs from what its generator says, is missing, or has no generator;
-- a panel query names a series that is not a constant of `crates/controller/src/metrics.rs` or `crates/platform-api/src/metrics.rs`, or names no series at all.
+- a panel query names a series that is not a constant of `crates/controller/src/metrics.rs`, `crates/meter/src/metric.rs` or `crates/platform-api/src/metrics.rs`, or names no series at all.
 
 It reads the names only. It does not check label names or values, and it does not run a query against a Prometheus.
 

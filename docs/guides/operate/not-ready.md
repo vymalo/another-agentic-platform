@@ -83,7 +83,7 @@ kubectl -n agents describe pod -l app.kubernetes.io/instance=hello
 
 | Check | Where | What it holds |
 |---|---|---|
-| `cargo test --workspace` | [`operator.yml`](../../../.github/workflows/operator.yml), job `test` | `crates/controller/tests/pure.rs` on fixed observations: each condition, each reason, the state, the `Ready` rule |
+| `cargo nextest run --workspace` | [`operator.yml`](../../../.github/workflows/operator.yml), job `test` | `crates/controller/tests/pure.rs` on fixed observations: each condition, each reason, the state, the `Ready` rule |
 | `operator-e2e` | `operator.yml` | The operator binary against a kind cluster with real pods: a folder agent reaches `Ready`; a missing Secret is a condition until the Secret exists; a missing or invalid config blocks and a fixed one unblocks; `suspend` scales to zero; an object that is not ours with the agent's name is a conflict that changes nothing; a store of `cnpg` without CloudNativePG is `CNPGNotInstalled` |
 | `runtime-kubernetes` | `operator.yml` | The provider against kind: a container that exits 78, 69 or 1 is `ConfigRejected`, `DependencyUnavailable` or `CrashLoop` |
 | `api-e2e` | [`operator-image.yml`](../../../.github/workflows/operator-image.yml) | The deployed API: the Events of the agent's objects are an array, newest first, each about this agent. A `403` names `platform:agents.read`, and another name is a `404` |

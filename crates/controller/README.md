@@ -89,6 +89,18 @@ and deletes what is older than `Options::retention` (default 90 days; the file's
 given time: `retained_store_is_purged_only_after_the_period` and `running_agent_store_is_never_purged` drive it with `MemoryStore::set_now`.
 The four new port methods have defaults (nothing retained), so no implementer breaks. Counter: `aap_retention_purged_total`.
 
+## The pod-minute meter
+
+It moved to [`aap-meter`](../meter/README.md). `Operator::with_meter` and `with_meter_tombstones` wire it, `Metrics`
+implements its `Counters` seam, and `aap_controller::{Meter, MeterConfig, metering, …}` are re-exports of its paths.
+`KubeTombstones` (the `ConfigMap` adapter of `aap_usage::TombstoneStore`) stays here, as does `tests/meter.rs`, which runs the
+meter through the operator against the fake API server.
+
+## Modules of the idle loop
+
+`src/idle/` holds `sleep` (the decision), `sleeper` (the loop) and `wake`. `aap_controller::sleep` and `aap_controller::wake`
+are where they were.
+
 ## Metrics
 
 `Metrics` is a few counters in Prometheus text (no client library). **Fifteen series**, each absent until its first event:
