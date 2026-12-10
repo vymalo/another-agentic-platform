@@ -70,8 +70,7 @@ block has its own page in [section 5](docs/architecture/05-building-block-view.m
 | `requireApproval` per tool | Waits for an adam-rs decision on approvals and the system's (K12) | [sys#344](https://github.com/vymalo/another-agentic-system/issues/344) |
 | The first real agent on a real cluster, and the dashboard on it | On hold: there is no cluster to prove it on (K13, D14) | [sys#344](https://github.com/vymalo/another-agentic-system/issues/344) |
 | The agents' own pods under gVisor | Planned after run pods (K14c, K14d) | [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) |
-| A revocation list for workload certificates | The workload-certificate decision asks for one; it is not built | ANR-1011 |
-| The drain controller of release channels | The CRD shape is merged (R1, [plat#198](https://github.com/vymalo/another-agentic-platform/pull/198), commit `f8638a9`, 2026-11-28). The controller that computes `status.revisions` is not started: `crates/controller/src/service.rs` copies the previous value until R4 | ANR-965 |
+| The drain controller of release channels | The CRD shape is merged (R1, [plat#198](https://github.com/vymalo/another-agentic-platform/pull/198), commit `f8638a9`, 2026-11-28), and the pure resolver of the channels (R2, `aap_domain::resolve_release`, nothing calls it yet). The controller that computes `status.revisions` is not started: `crates/controller/src/service.rs` copies the previous value until R4 | ANR-965 |
 | The activator against a real cluster | Built (AD-087): the library, the Kubernetes adapters, the operator's `activator` command and the chart's templates. Never run against a real cluster or a real agent | ANR-1068 |
 
 | Incomplete: started, or built but unproven | What proves it, or what has never run | Card |
@@ -79,7 +78,7 @@ block has its own page in [section 5](docs/architecture/05-building-block-view.m
 | The whole operator | Proven on kind, never on a real cluster; a real Keycloak, a browser sign-in with a real browser, a Prometheus scrape and TLS to a collector behind a private CA have not run | [sys#344](https://github.com/vymalo/another-agentic-system/issues/344) |
 | gVisor for run pods | Rendering and admission refusals proven. A start under `runsc` ran only on a container node (a local k3d, and a hosted runner), where memory and CPU limits were not enforced; a real node is unproven (K14b, closed as the admission half) | [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) |
 | Sleep and wake | The operator stores sleep and wakes by annotation or schedule; it puts an adam agent to sleep only once a coder image has the activity listener, and no real cluster has run it | ANR-1030b, ANR-1067, ANR-1200 |
-| The workload-certificate listener | 26 socket tests; no kind end-to-end and no real PKI | ANR-1011 |
+| The workload-certificate listener and its revocation list | 26 socket tests; the revocation list is built (ANR-1373: `crates/auth-workload/src/crl.rs`, the fetch loop in `bin/api/src/crl.rs`, the chart's `api.workload.crlUrl` and `crlMaxAgeSecs`) and proven by the store's tests (`crates/auth-workload/tests/crl.rs`), the socket tests in `bin/api/src/mtls.rs` that revoke a leaf and an intermediate and let a list go stale, and the chart's render checks. No kind end-to-end; never run against a real OpenBao CRL endpoint or a real PKI | ANR-1011, ANR-1373 |
 | Pod-minute metering | Built behind a flag, off by default; tested on a test logs collector, not a real one | ANR-673, ANR-1103 |
 | Run pods' egress proxy and git sandbox | Need a coder image that has `adam-egress` and `adam-git-sandbox`; the operator's default agent image (`sha-b5d1c7e`) has both, checked 2026-12-08 in the adam-rs `docker/coder/Dockerfile` at that commit and in the published image's config; an image pinned by hand may lack them: documented, not refused | no card yet |
 | The coder pin and the default agent image | The operator's default agent image is `sha-b5d1c7e` of the coder, an adam-rs commit of 2026-11-27 (`deploy/operator/values.yaml`); it moves by hand | no card yet |
@@ -89,7 +88,7 @@ block has its own page in [section 5](docs/architecture/05-building-block-view.m
 | Needs more time | Why it is big | Card |
 |---|---|---|
 | A real cluster for K13, K14 and the chain | An unknown: a cluster with gVisor on real nodes and a real issuer; the owner's | [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) |
-| Release channels and rolling upgrades | Four slices (R1 to R4) over the CRDs, the controller and runs in flight; R1 is merged | ANR-965 |
+| Release channels and rolling upgrades | Four slices (R1 to R4) over the CRDs, the controller and runs in flight; R1 is merged and R2 is built, called by nothing yet | ANR-965 |
 | Scale to zero end to end | The activator and the wake annotation's writer are built (AD-087). Still needs the coder's listener (adam) and a real cluster | ANR-1068, ANR-1200 |
 | The dashboard's remaining slices | Design only apart from those built; depends on a real issuer (D14) | §60a |
 
@@ -131,8 +130,8 @@ this repository holds:
 
 ## Next
 
-1. Release channels R2 to R4, the drain controller among them (ANR-965). R1
-   ([plat#198](https://github.com/vymalo/another-agentic-platform/pull/198), commit `f8638a9`) is merged.
+1. Release channels R3 and R4, the drain controller among them (ANR-965). R1
+   ([plat#198](https://github.com/vymalo/another-agentic-platform/pull/198), commit `f8638a9`) is merged, and R2, the pure resolver of the channels, is built.
 2. Get a real cluster, and prove on it: the chain, gVisor on a real node
    ([plat#54](https://github.com/vymalo/another-agentic-platform/issues/54)).
 3. Then scale to zero end to end (ANR-1068, ANR-1200).

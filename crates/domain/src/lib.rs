@@ -14,6 +14,7 @@ mod digest;
 mod externals;
 mod plan;
 mod refs;
+mod release;
 mod resolve;
 mod run_pods;
 mod syntax;
@@ -24,6 +25,7 @@ pub use externals::{
     ActivityConfigError, ActivityExternals, ActivitySecret, Externals, OperatorPeer, References,
     references,
 };
+pub use release::{LiveRevision, ReleaseIssue, ReleasePlan, resolve_release};
 pub use resolve::{ResolvedAgent, resolve};
 pub use run_pods::{
     ContainerResources, EgressProxySettings, EgressResources, GitSandboxSettings, NodeTypeSettings,
