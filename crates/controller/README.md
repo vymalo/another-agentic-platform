@@ -114,7 +114,7 @@ stateDiagram-v2
 * `suspend` and a sleeping service hold every revision at zero. The activator and routing a channel are not wired for revisions (R5).
 * **Numbers come from the provider until R4.** `status.revisions` is R4's, so before each apply the pass asks `RuntimeProvider::applied_digest` for every number the plan uses. A workload that runs the revision's digest keeps its number. One that runs another digest holds the number, and the revision takes one above the highest in use. So a workload is never overwritten, and moving a channel back to an old config finds its old number. A provider without `applied_digest` (the default answers none) gives the pass nothing to check.
 * Left: a service whose workloads were all deleted by hand starts again at `r1`. The pass only reads the numbers its plan uses, so it cannot see a higher one that no plan names. R4's `status.revisions` closes that.
-* Deleting the service removes the workloads of the revisions in `status.revisions` and of the live ones.
+* Deleting the service removes every revision, and never depends on the release resolving. It deletes the names in `status.revisions`, the live ones, and the ones `RuntimeProvider::revision_ids` lists (`<service>-r<n>` workloads and volume claims, which have no owner reference). Names that belong to another service of the namespace are left out. Each goes through `delete`, so its volumes are kept or removed by the deletion policy.
 * The unit tests are in `revisions.rs`; the pass tests are `tests/reconcile.rs`, from `each_live_revision_gets_its_own_workload_beside_the_services` down.
 
 ## Retention sweep (ANR-770)

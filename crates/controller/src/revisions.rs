@@ -80,6 +80,42 @@ pub(crate) fn ids_to_remove(
         .collect()
 }
 
+/// The names `<service>-r<n>` the provider holds for this service, without those that belong to another service of
+/// the namespace: a service called `chat-r9` is not a revision of `chat`, and neither is a revision of `chat-r9`.
+///
+/// # Errors
+///
+/// A provider or an API server that could not be reached.
+pub(crate) async fn held_by_this_service<R: RuntimeProvider, S>(
+    svc: &AgentService,
+    ctx: &Context<R, S>,
+    ns: &str,
+) -> Result<Vec<String>, Error> {
+    let own = svc.name_any();
+    let candidates = ctx.runtime.revision_ids(ns, &own).await?;
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let api: Api<AgentService> = Api::namespaced(ctx.client.clone(), ns);
+    let others: Vec<String> = api
+        .list(&kube::api::ListParams::default())
+        .await?
+        .items
+        .iter()
+        .map(ResourceExt::name_any)
+        .filter(|n| *n != own)
+        .collect();
+    Ok(candidates
+        .into_iter()
+        .map(|id| id.name().to_owned())
+        .filter(|name| {
+            !others
+                .iter()
+                .any(|o| o == name || aap_ports::is_revision_of(o, name))
+        })
+        .collect())
+}
+
 /// Read the configs the channels name and the objects they reference, and resolve the release.
 ///
 /// # Errors

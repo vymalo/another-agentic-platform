@@ -15,6 +15,7 @@ use aap_controller::{
     Context, FINALIZER, Metrics, Options, OwnerOf, metric, reconcile_config, reconcile_service,
     service_error_policy,
 };
+use aap_ports::RuntimeProvider as _;
 use aap_ports::memory::{MemoryRuntime, MemoryStore};
 use aap_ports::{
     Classify, ErrorClass, Issue, IssueReason, OwnerHandle, Phase, Role, RuntimeId, RuntimeStatus,
@@ -2425,4 +2426,47 @@ async fn a_channel_moved_to_a_new_config_never_overwrites_the_workload_of_anothe
     w.pass().await.unwrap();
     assert_eq!(w.runtime.spec(&revision_id(2)).unwrap(), r2);
     assert_eq!(sorted(w.runtime.ids()).len(), 4);
+}
+
+#[tokio::test]
+async fn deleting_a_service_whose_release_no_longer_resolves_still_removes_every_revision() {
+    // The channels' configs are gone when the finalizer runs, and `status.revisions` is empty (R4 writes it): the
+    // plan cannot say which revisions exist, but the provider can. A claim has no owner reference, so a revision
+    // that is not passed to `delete` leaks its volumes.
+    let w = release_world();
+    w.settle().await;
+    assert_eq!(w.runtime.ids().len(), 3);
+    w.fake.delete(CONFIGS, NS, "chat-r47");
+    w.fake.delete(CONFIGS, NS, "chat-r51");
+
+    w.fake.delete(SERVICES, NS, "chat");
+    w.pass().await.unwrap();
+
+    assert!(w.runtime.ids().is_empty(), "{:?}", w.runtime.ids());
+    assert!(w.fake.get(SERVICES, NS, "chat").is_none());
+}
+
+#[tokio::test]
+async fn deleting_a_service_never_removes_the_workload_of_another_service_named_like_a_revision() {
+    let w = release_world();
+    w.settle().await;
+    // Another service of the namespace is called `chat-r9`: its name looks like a revision of `chat`.
+    let mut other = w.service();
+    other["metadata"]["name"] = json!("chat-r9");
+    other["metadata"]["uid"] = json!("uid-chat-r9");
+    other["spec"].as_object_mut().unwrap().remove("release");
+    other.as_object_mut().unwrap().remove("status");
+    w.fake.put(SERVICES, other);
+    let theirs = RuntimeId::new(NS, "chat-r9");
+    w.runtime
+        .ensure(&theirs, &w.runtime.spec(&revision_id(1)).unwrap())
+        .await
+        .unwrap();
+    w.fake.delete(CONFIGS, NS, "chat-r47");
+    w.fake.delete(CONFIGS, NS, "chat-r51");
+
+    w.fake.delete(SERVICES, NS, "chat");
+    w.pass().await.unwrap();
+
+    assert_eq!(sorted(w.runtime.ids()), ["chat-r9"], "only chat's own went");
 }

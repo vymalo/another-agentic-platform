@@ -259,6 +259,18 @@ impl MemoryRuntime {
 }
 
 impl RuntimeProvider for MemoryRuntime {
+    async fn revision_ids(
+        &self,
+        scope: &str,
+        service: &str,
+    ) -> Result<Vec<RuntimeId>, RuntimeError> {
+        Ok(self
+            .ids()
+            .into_iter()
+            .filter(|id| id.scope() == scope && crate::is_revision_of(service, id.name()))
+            .collect())
+    }
+
     async fn applied_digest(&self, id: &RuntimeId) -> Result<Option<String>, RuntimeError> {
         Ok(self.spec(id).map(|s| s.digest))
     }

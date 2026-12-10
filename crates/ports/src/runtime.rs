@@ -56,6 +56,16 @@ pub struct Issue {
     pub message: String,
 }
 
+/// Whether `name` is `<service>-r<n>`, the name of a release revision: `n` is decimal with no sign and no leading zero.
+#[must_use]
+pub fn is_revision_of(service: &str, name: &str) -> bool {
+    name.strip_prefix(service)
+        .and_then(|rest| rest.strip_prefix("-r"))
+        .is_some_and(|n| {
+            !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+
 /// How a runtime is doing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuntimeStatus {
@@ -234,6 +244,24 @@ pub trait RuntimeProvider: Send + Sync {
         async { Ok(None) }
     }
 
+    /// The runtimes of `scope` that look like revisions of `service` (`<service>-r<n>`, see [`is_revision_of`]) and of
+    /// which the backend holds anything: a workload, or a volume claim (which has no owner reference and outlives
+    /// its workload). Service deletion calls it, so that a revision is removed even when the release no longer
+    /// resolves (AD-059, R3b). A name can also belong to another service called `<service>-r<n>`: the caller tells
+    /// them apart. The default is none: a provider that cannot list gives the caller nothing to remove.
+    ///
+    /// # Errors
+    ///
+    /// `Unavailable` when the backend cannot be reached.
+    fn revision_ids(
+        &self,
+        scope: &str,
+        service: &str,
+    ) -> impl Future<Output = Result<Vec<RuntimeId>, RuntimeError>> + Send {
+        let _ = (scope, service);
+        async { Ok(Vec::new()) }
+    }
+
     /// Where a surface of the runtime can be reached from inside the cluster.
     ///
     /// # Errors
@@ -314,6 +342,14 @@ impl<T: RuntimeProvider + ?Sized> RuntimeProvider for std::sync::Arc<T> {
         (**self).applied_digest(id)
     }
 
+    fn revision_ids(
+        &self,
+        scope: &str,
+        service: &str,
+    ) -> impl Future<Output = Result<Vec<RuntimeId>, RuntimeError>> + Send {
+        (**self).revision_ids(scope, service)
+    }
+
     fn endpoint(
         &self,
         id: &RuntimeId,
@@ -324,5 +360,30 @@ impl<T: RuntimeProvider + ?Sized> RuntimeProvider for std::sync::Arc<T> {
 
     fn watch(&self) -> BoxStream<'static, RuntimeId> {
         (**self).watch()
+    }
+}
+
+#[cfg(test)]
+mod revision_name_tests {
+    use super::is_revision_of;
+
+    #[test]
+    fn only_the_name_the_operator_writes_is_a_revision() {
+        assert!(is_revision_of("chat", "chat-r1"));
+        assert!(is_revision_of("chat", "chat-r4294967295"));
+        assert!(!is_revision_of("chat", "chat-r1-r2"));
+        for no in [
+            "chat",
+            "chat-r",
+            "chat-r0",
+            "chat-r01",
+            "chat-r+1",
+            "chat-front",
+            "chats-r1",
+            "chat-r1-db",
+        ] {
+            assert!(!is_revision_of("chat", no), "{no}");
+        }
+        assert!(is_revision_of("chat-r1", "chat-r1-r2"));
     }
 }

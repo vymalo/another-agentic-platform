@@ -884,6 +884,10 @@ where
         Release::Planned { plan, held } => (Some(plan), held),
         Release::None | Release::Blocked(_) => (None, Vec::new()),
     };
+    // Whatever the plan says, the provider says what it holds: a release whose configs are gone has no plan, and a
+    // claim has no owner reference to bring it down with the workloads.
+    let mut held = held;
+    held.extend(revisions::held_by_this_service(svc, ctx, &ns).await?);
     let revision_ids = revisions::ids_to_remove(&ns, &previous.revisions, plan.as_ref(), &held);
     if let Some(plan) = &plan {
         // The policy a provider honours is the one of its last `ensure`, for a revision as for the service.

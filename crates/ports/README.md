@@ -44,6 +44,7 @@ trait RuntimeProvider: Send + Sync {
     async fn delete(&self, id: &RuntimeId) -> Result<DeleteOutcome, RuntimeError>;
     async fn status(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError>;
     async fn applied_digest(&self, id: &RuntimeId) -> Result<Option<String>, RuntimeError>; // default None
+    async fn revision_ids(&self, scope: &str, service: &str) -> Result<Vec<RuntimeId>, RuntimeError>; // default none
     async fn endpoint(&self, id: &RuntimeId, surface: Surface) -> Result<Endpoint, RuntimeError>;
     fn watch(&self) -> BoxStream<'static, RuntimeId>;
 }
