@@ -103,7 +103,7 @@ sequenceDiagram
 stateDiagram-v2
     [*] --> Planned: every channel resolves
     [*] --> Blocked: a config is missing or a channel does not resolve
-    Planned --> Applied: ensure of each live revision
+    Planned --> Applied: ensure of each live revision (a held number is skipped)
     Applied --> Planned: a channel moves (the old workload stays)
     Blocked --> Planned: the objects are fixed
     Applied --> [*]: the service is deleted (every revision is removed)
@@ -112,7 +112,8 @@ stateDiagram-v2
 * Nothing deletes a revision's workload while its service lives. A revision whose channel moved on keeps what it has; retiring it is R4, the drain controller.
 * A blocked release leaves what runs as it is, like a config that does not resolve. The pass looks again soon when a config or referent is missing.
 * `suspend` and a sleeping service hold every revision at zero. The activator and routing a channel are not wired for revisions (R5).
-* **Numbers are not remembered yet.** Until R4 writes `status.revisions`, `resolve_release` numbers from nothing on each pass, in channel-name order. A channel moved to a new config can take a number an older workload holds, and that workload is then replaced in place.
+* **Numbers come from the provider until R4.** `status.revisions` is R4's, so before each apply the pass asks `RuntimeProvider::applied_digest` for every number the plan uses. A workload that runs the revision's digest keeps its number. One that runs another digest holds the number, and the revision takes one above the highest in use. So a workload is never overwritten, and moving a channel back to an old config finds its old number. A provider without `applied_digest` (the default answers none) gives the pass nothing to check.
+* Left: a service whose workloads were all deleted by hand starts again at `r1`. The pass only reads the numbers its plan uses, so it cannot see a higher one that no plan names. R4's `status.revisions` closes that.
 * Deleting the service removes the workloads of the revisions in `status.revisions` and of the live ones.
 * The unit tests are in `revisions.rs`; the pass tests are `tests/reconcile.rs`, from `each_live_revision_gets_its_own_workload_beside_the_services` down.
 

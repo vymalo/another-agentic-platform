@@ -14,8 +14,9 @@
 use std::collections::BTreeMap;
 
 use aap_api::{AgentConfig, AgentService, RevisionStatus};
+use aap_api::{Epochs, RevisionPhase};
 use aap_domain::{ReleaseIssue, ReleasePlan, name_issue, references, resolve_release};
-use aap_ports::{RuntimeId, RuntimeSpec};
+use aap_ports::{RuntimeId, RuntimeProvider, RuntimeSpec};
 use kube::{Api, ResourceExt};
 
 use crate::context::Context;
@@ -27,8 +28,14 @@ use crate::service::{base_externals, read_referents};
 pub(crate) enum Release {
     /// The service has no `spec.release`: one workload, the service's own.
     None,
-    /// The channels resolved.
-    Planned(ReleasePlan),
+    /// The channels resolved. `held` are the names of the revision workloads the provider already holds for this
+    /// service that the plan uses or had to number around.
+    Planned {
+        /// The live revisions.
+        plan: ReleasePlan,
+        /// `<service>-r<n>` names of workloads that exist.
+        held: Vec<String>,
+    },
     /// They did not: the service is blocked like one whose config is invalid.
     Blocked(ConfigOutcome),
 }
@@ -58,8 +65,10 @@ pub(crate) fn ids_to_remove(
     namespace: &str,
     previous: &[RevisionStatus],
     plan: Option<&ReleasePlan>,
+    held: &[String],
 ) -> Vec<RuntimeId> {
     let mut names: Vec<&str> = previous.iter().map(|r| r.name.as_str()).collect();
+    names.extend(held.iter().map(String::as_str));
     if let Some(plan) = plan {
         names.extend(plan.live.iter().map(|r| r.name.as_str()));
     }
@@ -77,7 +86,7 @@ pub(crate) fn ids_to_remove(
 ///
 /// An API server that could not be reached. What the channels *are* (a config that is missing, one that does not
 /// resolve) is a [`Release::Blocked`], not an error.
-pub(crate) async fn read_release<R, S>(
+pub(crate) async fn read_release<R: RuntimeProvider, S>(
     svc: &AgentService,
     ctx: &Context<R, S>,
 ) -> Result<Release, Error> {
@@ -121,46 +130,101 @@ pub(crate) async fn read_release<R, S>(
             message: missing.join("; "),
         }));
     }
-    let previous = svc.status.as_ref().map(|s| s.revisions.as_slice());
-    match resolve_release(
-        svc,
-        &configs,
-        &externals,
-        &(ctx.owner)(svc),
-        previous.unwrap_or_default(),
-    ) {
-        Ok(Some(plan)) => Ok(Release::Planned(plan)),
-        Ok(None) => Ok(Release::None),
-        Err(issues) => {
-            let message = issues
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("; ");
-            let referent_missing = issues.iter().any(|i| match i {
-                ReleaseIssue::Unresolvable { channel, .. } => release
-                    .channels
-                    .get(channel)
-                    .and_then(|t| configs.get(&t.config_ref.name))
-                    .is_some_and(|c| {
-                        let wanted = references(c);
-                        wanted
-                            .model_endpoint
-                            .as_ref()
-                            .is_some_and(|n| !externals.model_endpoints.contains_key(n))
-                            || wanted
-                                .tool_providers
-                                .iter()
-                                .any(|n| !externals.tool_providers.contains_key(n))
-                    }),
-                _ => false,
-            });
-            Ok(Release::Blocked(if referent_missing {
-                ConfigOutcome::ReferentMissing { message }
+    // What the provider already holds decides the numbers (R3b). `status.revisions` is R4's, and until it is written
+    // a number would be given again to a digest that is not the one running under it: the workload would be
+    // replaced in place, and a revision is never overwritten. So a number whose workload runs another digest is
+    // taken, and the revision gets one above the highest in use; a workload that runs the digest keeps its number.
+    let mut previous: Vec<RevisionStatus> = svc
+        .status
+        .as_ref()
+        .map(|s| s.revisions.clone())
+        .unwrap_or_default();
+    let mut held: Vec<String> = Vec::new();
+    for _ in 0..=MAX_ROUNDS {
+        let plan = match resolve_release(svc, &configs, &externals, &(ctx.owner)(svc), &previous) {
+            Ok(Some(plan)) => plan,
+            Ok(None) => return Ok(Release::None),
+            Err(issues) => {
+                return Ok(Release::Blocked(blocked(
+                    release, &configs, &externals, &issues,
+                )));
+            }
+        };
+        let mut learned = false;
+        for revision in &plan.live {
+            let id = RuntimeId::new(&ns, &revision.name);
+            let Some(applied) = ctx.runtime.applied_digest(&id).await? else {
+                continue;
+            };
+            if !held.contains(&revision.name) {
+                held.push(revision.name.clone());
+            }
+            if previous.iter().any(|p| p.name == revision.name) {
+                continue;
+            }
+            // The digest is not a real one when another revision holds the number: it matches no digest.
+            let digest = if applied == revision.workload.digest {
+                revision.digest.clone()
             } else {
-                ConfigOutcome::Invalid { message }
-            }))
+                format!("held:{}", revision.name)
+            };
+            previous.push(RevisionStatus {
+                name: revision.name.clone(),
+                digest,
+                epochs: Epochs { min: 0, max: 0 },
+                phase: RevisionPhase::Current,
+                ready_replicas: 0,
+                open_runs: BTreeMap::new(),
+            });
+            learned = true;
         }
+        if !learned {
+            return Ok(Release::Planned { plan, held });
+        }
+    }
+    Ok(Release::Blocked(ConfigOutcome::Invalid {
+        message: "AgentService status.revisions: no free revision number was found".to_owned(),
+    }))
+}
+
+/// How many times the numbers are tried again after a workload shows that one is held. Each round takes at least one
+/// number, and a service has at most 8 channels.
+const MAX_ROUNDS: usize = 16;
+
+/// A release that does not resolve, as a blocked config.
+fn blocked(
+    release: &aap_api::Release,
+    configs: &BTreeMap<String, AgentConfig>,
+    externals: &aap_domain::Externals,
+    issues: &[ReleaseIssue],
+) -> ConfigOutcome {
+    let message = issues
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ");
+    let referent_missing = issues.iter().any(|i| match i {
+        ReleaseIssue::Unresolvable { channel, .. } => release
+            .channels
+            .get(channel)
+            .and_then(|t| configs.get(&t.config_ref.name))
+            .is_some_and(|c| {
+                let wanted = references(c);
+                wanted
+                    .model_endpoint
+                    .as_ref()
+                    .is_some_and(|n| !externals.model_endpoints.contains_key(n))
+                    || wanted
+                        .tool_providers
+                        .iter()
+                        .any(|n| !externals.tool_providers.contains_key(n))
+            }),
+        _ => false,
+    });
+    if referent_missing {
+        ConfigOutcome::ReferentMissing { message }
+    } else {
+        ConfigOutcome::Invalid { message }
     }
 }
 
@@ -256,9 +320,17 @@ mod tests {
     #[test]
     fn a_deleted_service_removes_every_revision_it_numbered_and_every_live_one_once() {
         let plan = plan(&[was("chat-r1"), was("chat-r9")]);
-        let ids = ids_to_remove("team", &[was("chat-r1"), was("chat-r9")], Some(&plan));
+        let ids = ids_to_remove(
+            "team",
+            &[was("chat-r1"), was("chat-r9")],
+            Some(&plan),
+            &["chat-r7".to_owned()],
+        );
         let names: Vec<_> = ids.iter().map(|i| i.name().to_owned()).collect();
-        assert_eq!(names, ["chat-r1", "chat-r10", "chat-r11", "chat-r9"]);
-        assert!(ids_to_remove("team", &[], None).is_empty());
+        assert_eq!(
+            names,
+            ["chat-r1", "chat-r10", "chat-r11", "chat-r7", "chat-r9"]
+        );
+        assert!(ids_to_remove("team", &[], None, &[]).is_empty());
     }
 }

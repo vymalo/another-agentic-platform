@@ -259,6 +259,10 @@ impl MemoryRuntime {
 }
 
 impl RuntimeProvider for MemoryRuntime {
+    async fn applied_digest(&self, id: &RuntimeId) -> Result<Option<String>, RuntimeError> {
+        Ok(self.spec(id).map(|s| s.digest))
+    }
+
     fn name(&self) -> &'static str {
         "memory"
     }

@@ -549,7 +549,7 @@ where
 
     // One workload per live revision (R3b). Applied, never deleted here: a revision that left the live set keeps what
     // it has until R4's drain controller retires it. A suspended or sleeping service holds them at zero too.
-    if let Release::Planned(plan) = &release
+    if let Release::Planned { plan, .. } = &release
         && obs.config == ConfigOutcome::Resolved
         && let Some(message) = ensure_revisions(ctx, &ns, plan, agent.runtime.suspend).await?
     {
@@ -880,11 +880,11 @@ where
     // name now. Best effort on the plan, as the re-apply above is: a release that does not resolve leaves
     // `status.revisions` to say what there is.
     let previous = svc.status.clone().unwrap_or_default();
-    let plan = match revisions::read_release(svc, ctx).await? {
-        Release::Planned(plan) => Some(plan),
-        Release::None | Release::Blocked(_) => None,
+    let (plan, held) = match revisions::read_release(svc, ctx).await? {
+        Release::Planned { plan, held } => (Some(plan), held),
+        Release::None | Release::Blocked(_) => (None, Vec::new()),
     };
-    let revision_ids = revisions::ids_to_remove(&ns, &previous.revisions, plan.as_ref());
+    let revision_ids = revisions::ids_to_remove(&ns, &previous.revisions, plan.as_ref(), &held);
     if let Some(plan) = &plan {
         // The policy a provider honours is the one of its last `ensure`, for a revision as for the service.
         for (rid, spec) in revisions::workloads(plan, &ns, false) {

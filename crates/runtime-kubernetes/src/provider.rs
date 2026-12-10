@@ -26,8 +26,8 @@ use serde_json::{Value, json};
 
 use crate::error::Error;
 use crate::names::{
-    self, DELETION_POLICY_ANNOTATION, FIELD_MANAGER, INSTANCE_LABEL, MANAGED_BY_LABEL,
-    MANAGED_BY_VALUE, RETAINED_AT_ANNOTATION, VOLUME_LABEL,
+    self, DELETION_POLICY_ANNOTATION, DIGEST_ANNOTATION, FIELD_MANAGER, INSTANCE_LABEL,
+    MANAGED_BY_LABEL, MANAGED_BY_VALUE, RETAINED_AT_ANNOTATION, VOLUME_LABEL,
 };
 use crate::render::{self, Rendered, WorkloadObject, parse_policy};
 use crate::status::{self, WorkloadObservation};
@@ -797,6 +797,28 @@ impl KubernetesRuntime {
             .collect())
     }
 
+    /// The digest the workloads of `id` were last applied with (`config-digest` on the workload), `None` when
+    /// there is no workload of ours. A workload without the annotation answers an empty digest, which matches
+    /// nothing.
+    async fn applied_digest_of(&self, id: &RuntimeId) -> Result<Option<String>> {
+        let sts = self.list_ours::<StatefulSet>(id).await?;
+        let deploys = self.list_ours::<Deployment>(id).await?;
+        let metas = sts
+            .iter()
+            .map(|s| &s.metadata)
+            .chain(deploys.iter().map(|d| &d.metadata))
+            .collect::<Vec<_>>();
+        if metas.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(
+            metas
+                .iter()
+                .find_map(|m| m.annotations.as_ref()?.get(DIGEST_ANNOTATION).cloned())
+                .unwrap_or_default(),
+        ))
+    }
+
     /// The status of what is ours. A runtime with nothing of ours is `Absent`, and says
     /// `NameConflict` when something that is not ours holds the name it would need.
     async fn observe(&self, id: &RuntimeId) -> Result<RuntimeStatus> {
@@ -1243,6 +1265,12 @@ impl RuntimeProvider for KubernetesRuntime {
 
     async fn status(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
         self.observe(id).await.map_err(|e| e.into_runtime(id))
+    }
+
+    async fn applied_digest(&self, id: &RuntimeId) -> Result<Option<String>, RuntimeError> {
+        self.applied_digest_of(id)
+            .await
+            .map_err(|e| e.into_runtime(id))
     }
 
     async fn endpoint(&self, id: &RuntimeId, surface: Surface) -> Result<Endpoint, RuntimeError> {

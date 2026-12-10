@@ -2375,3 +2375,54 @@ async fn deleting_a_released_service_removes_the_workload_of_every_revision() {
     assert!(w.runtime.ids().is_empty(), "{:?}", w.runtime.ids());
     assert!(w.fake.get(SERVICES, NS, "chat").is_none());
 }
+
+#[tokio::test]
+async fn a_channel_moved_to_a_new_config_never_overwrites_the_workload_of_another_revision() {
+    let w = release_world();
+    w.settle().await;
+    let (r1, r2) = (
+        w.runtime.spec(&revision_id(1)).unwrap(),
+        w.runtime.spec(&revision_id(2)).unwrap(),
+    );
+
+    // `staging` moves to a config no revision has run. With no `status.revisions` to remember the numbers, it would
+    // be numbered `r2` again, and `chat-r2` would be replaced in place.
+    let mut next = w.fake.get(CONFIGS, NS, "chat-r51").unwrap();
+    next["metadata"]["name"] = json!("chat-r52");
+    next["metadata"].as_object_mut().unwrap().remove("uid");
+    next["spec"]["harness"]["adam"]["agent"]["folder"]["files"]["instructions.md"] =
+        json!("---\nname: chat\n---\nA third set of instructions.");
+    w.fake.put(CONFIGS, next);
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["staging"]["configRef"]["name"] = json!("chat-r52");
+    });
+    w.pass().await.unwrap();
+
+    assert_eq!(
+        w.runtime.spec(&revision_id(2)).unwrap(),
+        r2,
+        "the workload of r2 is as it was, byte for byte"
+    );
+    assert_eq!(w.runtime.spec(&revision_id(1)).unwrap(), r1);
+    let r3 = w.runtime.spec(&revision_id(3)).expect("a new number");
+    assert_ne!(r3.digest, r2.digest);
+    assert_eq!(
+        sorted(w.runtime.ids()),
+        ["chat", "chat-r1", "chat-r2", "chat-r3"]
+    );
+
+    // The next pass finds the same numbers: r3 keeps its number, and nothing is written.
+    w.fake.clear_calls();
+    w.pass().await.unwrap();
+    assert_eq!(w.runtime.spec(&revision_id(3)).unwrap(), r3);
+    assert_eq!(sorted(w.runtime.ids()).len(), 4, "no r4");
+    assert!(w.fake.writes().is_empty(), "{:?}", w.fake.writes());
+
+    // The old config comes back: its workload is still r2, and no new one is made.
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["staging"]["configRef"]["name"] = json!("chat-r51");
+    });
+    w.pass().await.unwrap();
+    assert_eq!(w.runtime.spec(&revision_id(2)).unwrap(), r2);
+    assert_eq!(sorted(w.runtime.ids()).len(), 4);
+}

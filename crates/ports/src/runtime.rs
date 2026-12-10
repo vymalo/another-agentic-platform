@@ -218,6 +218,22 @@ pub trait RuntimeProvider: Send + Sync {
         id: &RuntimeId,
     ) -> impl Future<Output = Result<RuntimeStatus, RuntimeError>> + Send;
 
+    /// The [`RuntimeSpec::digest`] of the last `ensure` of `id`, as the backend holds it, or `None` when it holds
+    /// no workload of ours under that id. The release controller reads it before it applies a revision, so that a
+    /// revision number held by another digest is never overwritten (AD-059, R3b). The default is `None`: a provider
+    /// that cannot say gives the controller nothing to check.
+    ///
+    /// # Errors
+    ///
+    /// `Unavailable` when the backend cannot be reached.
+    fn applied_digest(
+        &self,
+        id: &RuntimeId,
+    ) -> impl Future<Output = Result<Option<String>, RuntimeError>> + Send {
+        let _ = id;
+        async { Ok(None) }
+    }
+
     /// Where a surface of the runtime can be reached from inside the cluster.
     ///
     /// # Errors
@@ -289,6 +305,13 @@ impl<T: RuntimeProvider + ?Sized> RuntimeProvider for std::sync::Arc<T> {
         id: &RuntimeId,
     ) -> impl Future<Output = Result<RuntimeStatus, RuntimeError>> + Send {
         (**self).status(id)
+    }
+
+    fn applied_digest(
+        &self,
+        id: &RuntimeId,
+    ) -> impl Future<Output = Result<Option<String>, RuntimeError>> + Send {
+        (**self).applied_digest(id)
     }
 
     fn endpoint(
