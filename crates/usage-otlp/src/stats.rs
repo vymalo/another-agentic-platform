@@ -68,12 +68,21 @@ impl Stats {
     }
 
     pub(crate) fn resolve(&self, n: u64) {
-        // Saturating: depth never wraps below zero.
-        let _ = self
-            .depth
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |d| {
-                Some(d.saturating_sub(n))
-            });
+        // Saturating: depth never wraps below zero. A plain compare-exchange loop,
+        // because `fetch_update` is deprecated on newer toolchains and `try_update`
+        // is not stable on the pinned one.
+        let mut current = self.depth.load(Ordering::Relaxed);
+        loop {
+            match self.depth.compare_exchange_weak(
+                current,
+                current.saturating_sub(n),
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => break,
+                Err(seen) => current = seen,
+            }
+        }
     }
 
     /// Records that a batch is being retried, keeping the first moment of the episode.
