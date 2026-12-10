@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.10.0](https://github.com/vymalo/another-agentic-platform/compare/v0.9.2...v0.10.0) (2026-12-10)
+
+
+### Features
+
+* **api:** a limit of agents per owner, which a request may lower ([#305](https://github.com/vymalo/another-agentic-platform/issues/305)) ([1cf2ec4](https://github.com/vymalo/another-agentic-platform/commit/1cf2ec47986d3ccf42c1850217cf89c2f8b4639a))
+* **forms:** folder defaults carry variables, Secret variables and dotfiles for every folder agent ([#307](https://github.com/vymalo/another-agentic-platform/issues/307)) ([7fe40e1](https://github.com/vymalo/another-agentic-platform/commit/7fe40e1ef3f74fdd40fb62f01bab5b3a40df843b))
+* **operator:** agents sleep when idle and wake on a request: the activator command, the form's idleTimeout and agent pods' size weight ([#311](https://github.com/vymalo/another-agentic-platform/issues/311)) ([4ebc655](https://github.com/vymalo/another-agentic-platform/commit/4ebc65588cf94bdb9cb0748acc0becf18b38fa16))
+
+
+### Bug Fixes
+
+* **api:** bound audienceTokens in the AgentConfig schema as the validator does ([#302](https://github.com/vymalo/another-agentic-platform/issues/302)) ([ea85b64](https://github.com/vymalo/another-agentic-platform/commit/ea85b641615ee6a5eb2c30bf1093a57476fd4343))
+* **deps:** move to jsonwebtoken 12 (ed25519-dalek 3), dropping curve25519-dalek 4.1.3 (RUSTSEC-2026-0620) ([#316](https://github.com/vymalo/another-agentic-platform/issues/316)) ([b87aa0c](https://github.com/vymalo/another-agentic-platform/commit/b87aa0cca83127d94be45560ad1e0155a22e7552))
+* **deps:** serde_json 1.0.157, past three RUSTSEC advisories ([#306](https://github.com/vymalo/another-agentic-platform/issues/306)) ([422bb7d](https://github.com/vymalo/another-agentic-platform/commit/422bb7d65c6f303db0e595c7ef9c197af0bb09a2))
+* **docs:** regenerate the AgentConfig CRD pages ([#300](https://github.com/vymalo/another-agentic-platform/issues/300)) ([8a43531](https://github.com/vymalo/another-agentic-platform/commit/8a435316ff1532184ba95bd31cd432e321ed2f99))
+
+
+### Refactoring
+
+* **meter:** move the pod-minute meter into the aap-meter crate ([#314](https://github.com/vymalo/another-agentic-platform/issues/314)) ([c2331c1](https://github.com/vymalo/another-agentic-platform/commit/c2331c1beb297e0ae5ea12f64f9a6cf898544953))
+
+
+### Documentation
+
+* **api:** the wire, standard for every client and compact for first-party clients ([#304](https://github.com/vymalo/another-agentic-platform/issues/304)) ([4d7057c](https://github.com/vymalo/another-agentic-platform/commit/4d7057c9d3a135f756799af3d31407cc0ff6b382))
+* **architecture:** split the building block view and add component views ([#313](https://github.com/vymalo/another-agentic-platform/issues/313)) ([8ccbbeb](https://github.com/vymalo/another-agentic-platform/commit/8ccbbebbdfae6161956a67be13513da04c1e1152))
+* **roadmap:** aap-meter, nextest and the block pages ([#317](https://github.com/vymalo/another-agentic-platform/issues/317)) ([ffe11b4](https://github.com/vymalo/another-agentic-platform/commit/ffe11b4591ad96cad21e4249952b40021b5266d2))
+* **roadmap:** refresh every row to main of 2026-12-08 ([#309](https://github.com/vymalo/another-agentic-platform/issues/309)) ([450e3cf](https://github.com/vymalo/another-agentic-platform/commit/450e3cf42d9b82b6c397c70ba8f7796d9e8db0c0))
+* settle whether the default agent image has the egress proxy and git sandbox ([#310](https://github.com/vymalo/another-agentic-platform/issues/310)) ([3afc75c](https://github.com/vymalo/another-agentic-platform/commit/3afc75c98844f5baeaa0b72af0f0b577c350fa90))
+
+
+### Build System
+
+* move Node to 26 ([#303](https://github.com/vymalo/another-agentic-platform/issues/303)) ([f8c49e6](https://github.com/vymalo/another-agentic-platform/commit/f8c49e657c2df561a76062496c05d215f2f1918f))
+
+
+### Continuous Integration
+
+* **docs-site:** move upload-pages-artifact to v5, off Node 20 ([#308](https://github.com/vymalo/another-agentic-platform/issues/308)) ([f37cf2c](https://github.com/vymalo/another-agentic-platform/commit/f37cf2cd9c23fdd221dd0fb0197acce93955f3fe))
+* free runner disk only when it is short, in one composite action ([#312](https://github.com/vymalo/another-agentic-platform/issues/312)) ([83b8178](https://github.com/vymalo/another-agentic-platform/commit/83b817837eca1732b2d18088e37a7568f8963686))
+* **operator:** tests with nextest; refactor(domain): validate.rs as a module folder ([#315](https://github.com/vymalo/another-agentic-platform/issues/315)) ([fbb56d9](https://github.com/vymalo/another-agentic-platform/commit/fbb56d929fa8516ce6feaa6cf3146b5a8bc3254a))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-1cf2ec4 ([4556040](https://github.com/vymalo/another-agentic-platform/commit/45560403adae06e049fdb8af3f7ff67cd5ce23d0))
+* **deploy:** bump operator and api to sha-3afc75c ([cb85f3b](https://github.com/vymalo/another-agentic-platform/commit/cb85f3b7df111442e412a7a655500cd8bf4f9efe))
+* **deploy:** bump operator and api to sha-422bb7d ([928d00a](https://github.com/vymalo/another-agentic-platform/commit/928d00a926043e89d390a78ecfe1552ac4126b53))
+* **deploy:** bump operator and api to sha-7fe40e1 ([0bd09d5](https://github.com/vymalo/another-agentic-platform/commit/0bd09d51dd6b0a2d4f829bde9400bd64be573a4f))
+* **deploy:** bump operator and api to sha-83b8178 ([f8f65e3](https://github.com/vymalo/another-agentic-platform/commit/f8f65e3fc9e25a3bf7ca209df9979aee8c1d4b71))
+* **deploy:** bump operator and api to sha-910cbf9 ([994ee4e](https://github.com/vymalo/another-agentic-platform/commit/994ee4ef7aff6b6a6095d27165b8ebe0b9b56f90))
+* **deploy:** bump operator and api to sha-b87aa0c ([05d44d5](https://github.com/vymalo/another-agentic-platform/commit/05d44d5484a694af61a6c02dd9d2f35f8174262e))
+* **deploy:** bump operator and api to sha-c2331c1 ([d4b3ae6](https://github.com/vymalo/another-agentic-platform/commit/d4b3ae651ec137ee8c0790984c78378656e89e3f))
+* **deploy:** bump operator and api to sha-ea85b64 ([9209219](https://github.com/vymalo/another-agentic-platform/commit/920921912375dc68c1cb8cf5d3e275abba4b81ad))
+
 ## [0.9.2](https://github.com/vymalo/another-agentic-platform/compare/v0.9.1...v0.9.2) (2026-12-06)
 
 
