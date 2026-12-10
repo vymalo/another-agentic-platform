@@ -139,7 +139,7 @@ The election, what a follower does, and how long a failover takes are on [Run tw
 | `operator-coder-e2e` | [`operator-image.yml`](../../../.github/workflows/operator-image.yml) | Installs both charts in kind and runs the real coder image. `push` needs it |
 | `namespaces-e2e` | `operator-image.yml` | Two watched namespaces: one `Role` and `RoleBinding` in each and no `ClusterRole`, an agent `Ready` in each, a service id shared by two namespaces listed for neither. `push` needs it |
 | `leader-e2e` | `operator-image.yml` | Two replicas and one `Lease`: a killed holder is replaced only after the lease, a stopped one releases it at once, and the survivor serves the registry throughout. `push` needs it |
-| `store-cnpg` | `operator.yml` | The CloudNativePG store against a kind cluster with CloudNativePG 1.31.0-rc1 installed (a preview release, until a GA 1.31 replaces it) |
+| `store-cnpg` | `operator.yml` | The CloudNativePG store against a kind cluster with CloudNativePG 1.31.0-rc2 installed (a preview release, until a GA 1.31 replaces it) |
 
 Where the chart is concerned, [`render-check.sh`](../../../deploy/operator/tests/render-check.sh) holds the `Role` rule by rule, the absence of a `ClusterRole`, and every refusal above, each broken on purpose. It runs in the `chart` job of `operator-image.yml`.
 
@@ -156,7 +156,7 @@ On 2026-11-27, on a throwaway kind cluster (Kubernetes v1.35.8), the commands of
 - **Kubernetes other than v1.37.0 and k3s v1.37.2.** The chart's floor is 1.37 (AD-067). CI's kind jobs run v1.37.0 and `gvisor-k3d` runs k3s v1.37.2; those runs are unverified until CI has run them on the pull request that moved the floor.
 - **Leader election.** `leader-e2e` does not prove that two writers never overlap, and it does not prove the budget under a real drain.
 - **The registry token from External Secrets** (`externalSecrets.enabled`). The chart renders it, but no job is written down that installs External Secrets and reads the registry through it.
-- **CloudNativePG.** The job installs one version, 1.31.0-rc1, a preview release that supports Kubernetes 1.35 to 1.37. A production install of it is not covered.
+- **CloudNativePG.** The job installs one version, 1.31.0-rc2, a preview release that supports Kubernetes 1.35 to 1.37. A production install of it is not covered.
 
 ## A randomised listen address
 

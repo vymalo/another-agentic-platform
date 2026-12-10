@@ -376,13 +376,13 @@ jobs:
           wait: 120s
       - name: Install CloudNativePG
         env:
-          # The release manifest of CloudNativePG 1.31.0-rc1, a PREVIEW (release candidate) release, the owner's ruling of 2026-11-27
+          # The release manifest of CloudNativePG 1.31.0-rc2, a PREVIEW (release candidate) release, the owner's ruling of 2026-11-27
           # (AD-067): 1.31.x supports Kubernetes 1.35 to 1.37 (verified 2026-11-27, https://cloudnative-pg.io/docs/devel/supported_releases)
           # and 1.30.x, the pin until now, stops at 1.36, below the platform's floor of 1.37. Moving to a GA 1.31 is ANR-1081. The checksum
-          # is that of the file downloaded on 2026-11-27. The manifest names its operator image by tag
-          # (ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0-rc1), not by digest.
-          CNPG_URL: https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.31.0-rc1/cnpg-1.31.0-rc1.yaml
-          CNPG_SHA256: 83638d85e4e43746bde8a74fc7fce5fd97fc2d6abb3c3b2954ce11fea97769ab
+          # is that of the file downloaded on 2026-12-10 (rc2, which replaced rc1: owner's approval of 2026-12-10, ANR-1081). The manifest names its operator image by tag
+          # (ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0-rc2), not by digest.
+          CNPG_URL: https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.31.0-rc2/cnpg-1.31.0-rc2.yaml
+          CNPG_SHA256: 108a5d070f636f19830d1e426ba56ae5b61f9c884614942c89c505b46ae13aec
         run: |
           curl -fsSL -o "$RUNNER_TEMP/cnpg.yaml" "$CNPG_URL"
           echo "$CNPG_SHA256  $RUNNER_TEMP/cnpg.yaml" | sha256sum -c -
