@@ -7,8 +7,8 @@ mod common;
 
 use aap_domain::{ConfigIssue, Externals, validate};
 use common::{
-    assert_issue, documents, example, issues, must_resolve, remove, repo_root, set, shared_objects,
-    typed,
+    assert_issue, documents, example, issues, must_resolve, remove, repo_root, resolved, set,
+    shared_objects, typed,
 };
 use serde_json::{Value, json};
 
@@ -717,6 +717,29 @@ fn a_service_and_a_config_of_different_namespaces_are_refused() {
         set(c, "/metadata/namespace", json!("elsewhere"))
     });
     assert_issue(&got, "configRef", "same namespace");
+}
+
+#[test]
+fn a_service_with_channels_leaves_room_for_its_revision_suffix() {
+    // The helper hands in the example's second config.
+    let named = |len: usize, release: bool| {
+        resolved("release", |s, _| {
+            set(s, "/metadata/name", json!("a".repeat(len)));
+            set(s, "/spec/configRef/name", json!("chat-r51"));
+            if !release {
+                remove(s, "/spec/release");
+            }
+        })
+    };
+    assert!(named(40, true).is_ok(), "40 characters fit");
+    assert_issue(&named(41, true).unwrap_err(), "metadata.name", "at most 40");
+    // The same name is fine for a service without channels: only the limit of 52 applies.
+    assert!(named(52, false).is_ok());
+    assert_issue(
+        &named(53, false).unwrap_err(),
+        "metadata.name",
+        "at most 52",
+    );
 }
 
 #[test]

@@ -8,6 +8,7 @@ mod deployment;
 mod environment;
 mod model;
 mod service;
+pub(crate) use self::service::release_name_message;
 mod standalone;
 mod tools;
 
@@ -42,6 +43,13 @@ impl fmt::Display for ConfigIssue {
 /// The longest service name: the StatefulSet's pod label `controller-revision-hash` is the name plus
 /// eleven characters and a label value is at most 63 (*unverified* here: Kubernetes issue 64023).
 const MAX_NAME: usize = 52;
+
+/// The longest `-r<n>` a release revision adds to the service's name: `n` is a `u32`, so up to ten digits.
+pub(crate) const REVISION_SUFFIX_MAX: usize = "-r4294967295".len();
+
+/// The longest name of a service with release channels (AD-059): each revision is resolved as the service
+/// `<name>-r<n>`, which must itself fit [`MAX_NAME`], and `n` only goes up.
+pub(crate) const MAX_RELEASE_NAME: usize = MAX_NAME - REVISION_SUFFIX_MAX;
 
 pub(crate) struct Issues(pub(crate) Vec<ConfigIssue>);
 

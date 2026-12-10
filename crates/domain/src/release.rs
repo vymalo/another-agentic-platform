@@ -8,8 +8,9 @@
 //! number is never given twice.
 //!
 //! It is pure, like the rest of the crate: nothing is fetched, the caller hands in the configs the channels
-//! name. It writes no status and renders no workload. R3 renders a workload per [`LiveRevision`] and R4's
-//! drain controller computes `status.revisions` (phase, epochs, open runs).
+//! name. It writes no status. R3 gives each [`LiveRevision`] its `workload`, the config resolved under the
+//! revision's name; the controller applying them is the rest of R3, and R4's drain controller computes
+//! `status.revisions` (phase, epochs, open runs).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -17,8 +18,8 @@ use std::fmt;
 use aap_api::{AgentConfig, AgentService, NameRef, RevisionStatus};
 use aap_ports::OwnerHandle;
 
-use crate::resolve::resolve;
-use crate::validate::ConfigIssue;
+use crate::resolve::{resolve, resolve_as};
+use crate::validate::{ConfigIssue, MAX_RELEASE_NAME, release_name_message};
 use crate::{Externals, ResolvedAgent};
 
 /// The revisions the channels of a service name, and which channel names which.
@@ -57,8 +58,13 @@ pub struct LiveRevision {
     pub digest: String,
     /// The channels that point at it, by name.
     pub channels: Vec<String>,
-    /// What the revision runs, as `resolve` made it (for the service's name, not the revision's: R3 renames it).
+    /// What the revision runs, as `resolve` made it for the service's own name: its `digest` is the revision's.
     pub agent: Box<ResolvedAgent>,
+    /// The revision's workload (R3): the same config resolved as `<service>-r<n>`, so its pods, files, volumes
+    /// and Service are named by the revision and no two revisions share an object. Its `store_id` and `store`
+    /// are the service's: every revision reads and writes one run ledger. Its `digest` stamps this revision's
+    /// pods and differs from [`digest`](Self::digest), because the names are part of what the pods run.
+    pub workload: Box<ResolvedAgent>,
 }
 
 /// Why the channels of a service cannot be resolved. The controller reports them as `ConfigResolved: False`.
@@ -89,6 +95,12 @@ pub enum ReleaseIssue {
         /// The name as it was in `status.revisions`.
         name: String,
     },
+    /// The service's name leaves no room for `-r<n>`: each revision is resolved as the service `<name>-r<n>`,
+    /// which must fit the longest service name, and a revision number can grow to ten digits.
+    NameTooLong {
+        /// The service's name.
+        name: String,
+    },
     /// The number after the highest the service has used does not fit.
     NumbersExhausted,
 }
@@ -117,6 +129,11 @@ impl fmt::Display for ReleaseIssue {
             Self::PreviousNameMalformed { name } => write!(
                 f,
                 "AgentService status.revisions: `{name}` is not `<service>-r<n>`"
+            ),
+            Self::NameTooLong { name } => write!(
+                f,
+                "AgentService metadata.name: {}",
+                release_name_message(name)
             ),
             Self::NumbersExhausted => {
                 f.write_str("AgentService status.revisions: no revision number is left")
@@ -157,6 +174,11 @@ pub fn resolve_release(
     };
     let service_name = service.metadata.name.clone().unwrap_or_default();
     let mut issues = Vec::new();
+    if service_name.len() > MAX_RELEASE_NAME {
+        issues.push(ReleaseIssue::NameTooLong {
+            name: service_name.clone(),
+        });
+    }
     if !release.channels.contains_key(&release.default_channel) {
         issues.push(ReleaseIssue::DefaultChannelMissing {
             channel: release.default_channel.clone(),
@@ -179,7 +201,7 @@ pub fn resolve_release(
     }
 
     // Each channel, resolved as a service of its own config.
-    let mut resolved: Vec<(&str, ResolvedAgent)> = Vec::new();
+    let mut resolved: Vec<(&str, &str, &AgentConfig, ResolvedAgent)> = Vec::new();
     for (channel, target) in &release.channels {
         let Some(config) = configs.get(&target.config_ref.name) else {
             issues.push(ReleaseIssue::ConfigMissing {
@@ -194,7 +216,12 @@ pub fn resolve_release(
         };
         as_service.spec.release = None;
         match resolve(&as_service, config, externals, owner.clone()) {
-            Ok(agent) => resolved.push((channel.as_str(), agent)),
+            Ok(agent) => resolved.push((
+                channel.as_str(),
+                target.config_ref.name.as_str(),
+                config,
+                agent,
+            )),
             Err(found) => issues.push(ReleaseIssue::Unresolvable {
                 channel: channel.clone(),
                 issues: found,
@@ -205,32 +232,39 @@ pub fn resolve_release(
         return Err(issues);
     }
 
-    // Group by digest. A digest keeps its number; a new one takes the next, oldest channel name first so the
-    // same input always gives the same numbers.
-    let mut by_digest: BTreeMap<String, (Vec<String>, ResolvedAgent)> = BTreeMap::new();
-    for (channel, agent) in resolved {
+    // Group by digest. A digest keeps its number; a new one takes the next, in the order of its first channel's
+    // name (channels come in name order), so the same input always gives the same numbers and they follow the
+    // channel names, not the digests.
+    let mut by_digest: BTreeMap<String, Group<'_>> = BTreeMap::new();
+    for (channel, config_name, config, agent) in resolved {
         by_digest
             .entry(agent.digest.clone())
-            .or_insert_with(|| (Vec::new(), agent))
-            .0
+            .or_insert_with(|| Group {
+                channels: Vec::new(),
+                config_name,
+                config,
+                agent,
+            })
+            .channels
             .push(channel.to_owned());
     }
     let mut live = Vec::new();
     let mut used: BTreeSet<u32> = BTreeSet::new();
     let mut fresh = Vec::new();
-    for (digest, (channels, agent)) in by_digest {
+    for (digest, group) in by_digest {
         match kept.get(digest.as_str()) {
             Some(&number) if used.insert(number) => {
-                live.push(revision(&service_name, number, digest, channels, agent))
+                live.push(revision(service, number, digest, group, externals, owner)?);
             }
-            _ => fresh.push((digest, channels, agent)),
+            _ => fresh.push((digest, group)),
         }
     }
-    for (digest, channels, agent) in fresh {
+    fresh.sort_by(|a, b| a.1.channels.cmp(&b.1.channels));
+    for (digest, group) in fresh {
         highest = highest
             .checked_add(1)
             .ok_or_else(|| vec![ReleaseIssue::NumbersExhausted])?;
-        live.push(revision(&service_name, highest, digest, channels, agent));
+        live.push(revision(service, highest, digest, group, externals, owner)?);
     }
     live.sort_by_key(|r| r.number);
     Ok(Some(ReleasePlan {
@@ -239,20 +273,52 @@ pub fn resolve_release(
     }))
 }
 
+/// The channels that resolved to one digest, the config of the first, and what `resolve` made of it.
+struct Group<'a> {
+    channels: Vec<String>,
+    config_name: &'a str,
+    config: &'a AgentConfig,
+    agent: ResolvedAgent,
+}
+
+/// One revision: the number and the workload resolved under its name.
 fn revision(
-    service: &str,
+    service: &AgentService,
     number: u32,
     digest: String,
-    channels: Vec<String>,
-    agent: ResolvedAgent,
-) -> LiveRevision {
-    LiveRevision {
-        name: format!("{service}-r{number}"),
+    group: Group<'_>,
+    externals: &Externals,
+    owner: &OwnerHandle,
+) -> Result<LiveRevision, Vec<ReleaseIssue>> {
+    let service_name = service.metadata.name.clone().unwrap_or_default();
+    let name = format!("{service_name}-r{number}");
+    let mut as_revision = service.clone();
+    as_revision.metadata.name = Some(name.clone());
+    as_revision.spec.release = None;
+    as_revision.spec.config_ref = NameRef {
+        name: group.config_name.to_owned(),
+    };
+    let workload = resolve_as(
+        &as_revision,
+        group.config,
+        externals,
+        owner.clone(),
+        &service_name,
+    )
+    .map_err(|issues| {
+        vec![ReleaseIssue::Unresolvable {
+            channel: group.channels.first().cloned().unwrap_or_default(),
+            issues,
+        }]
+    })?;
+    Ok(LiveRevision {
+        name,
         number,
         digest,
-        channels,
-        agent: Box::new(agent),
-    }
+        channels: group.channels,
+        agent: Box::new(group.agent),
+        workload: Box::new(workload),
+    })
 }
 
 #[cfg(test)]
