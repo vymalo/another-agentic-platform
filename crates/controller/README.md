@@ -79,6 +79,43 @@ writes the next change. `a_follower_replica_writes_nothing` holds the other half
 writes nothing at all (no finalizer, no status, for each of the four controllers) while being `Ready`, and writes the
 moment its campaign holds the election.
 
+## Release channels (AD-059, R3b)
+
+A service with `spec.release` gets one more step per pass. `revisions.rs` reads the `AgentConfig` of each channel and what they reference. It calls `aap_domain::resolve_release`. Then it ensures the `workload` of every live revision under the id `<service>-r<n>`. That is `RuntimeProvider::ensure`, with the same server-side apply, owner and field manager as the service's own workload. The workload `<service>` is still made from `spec.configRef`, unchanged.
+
+```mermaid
+sequenceDiagram
+    participant P as Pass
+    participant A as API server
+    participant D as resolve_release
+    participant R as RuntimeProvider
+    P->>A: AgentConfig of each channel, and the objects they reference
+    P->>D: configs, externals, status.revisions
+    D-->>P: live revisions with their workloads, or every issue
+    P->>R: ensure the service's own workload
+    loop each live revision
+        P->>R: ensure service-r(n)
+    end
+    P->>A: status (ConfigResolved False when a channel is blocked)
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> Planned: every channel resolves
+    [*] --> Blocked: a config is missing or a channel does not resolve
+    Planned --> Applied: ensure of each live revision
+    Applied --> Planned: a channel moves (the old workload stays)
+    Blocked --> Planned: the objects are fixed
+    Applied --> [*]: the service is deleted (every revision is removed)
+```
+
+* Nothing deletes a revision's workload while its service lives. A revision whose channel moved on keeps what it has; retiring it is R4, the drain controller.
+* A blocked release leaves what runs as it is, like a config that does not resolve. The pass looks again soon when a config or referent is missing.
+* `suspend` and a sleeping service hold every revision at zero. The activator and routing a channel are not wired for revisions (R5).
+* **Numbers are not remembered yet.** Until R4 writes `status.revisions`, `resolve_release` numbers from nothing on each pass, in channel-name order. A channel moved to a new config can take a number an older workload holds, and that workload is then replaced in place.
+* Deleting the service removes the workloads of the revisions in `status.revisions` and of the live ones.
+* The unit tests are in `revisions.rs`; the pass tests are `tests/reconcile.rs`, from `each_live_revision_gets_its_own_workload_beside_the_services` down.
+
 ## Retention sweep (ANR-770)
 
 A deleted `AgentService` with `deletionPolicy: Retain` leaves its CloudNativePG `Cluster` and its volume claims. `release` and `delete`

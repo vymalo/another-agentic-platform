@@ -36,6 +36,7 @@ use crate::derive::{ConfigOutcome, Observed, StoreOutcome, derive, ready_summary
 use crate::error::Error;
 use crate::metrics::name;
 use crate::pass::{bounded, class_of, kube_class_of, record_state};
+use crate::revisions::{self, Release};
 use crate::sleeper::{Claim, Sleepers};
 use aap_trace::{Step, step};
 
@@ -159,13 +160,19 @@ where
 /// One that is not there is left out, and `resolve` says which, by name: that is `ConfigInvalid`, not a
 /// failed pass. So is a kind the cluster does not serve (its CRD is not installed), which `resolve` says
 /// in its own words.
-async fn read_externals<R, S>(
+pub(crate) async fn read_externals<R, S>(
     config: &AgentConfig,
     ns: &str,
     ctx: &Context<R, S>,
 ) -> Result<Externals, Error> {
-    let wanted = references(config);
-    let mut externals = Externals {
+    let mut externals = base_externals(ctx);
+    read_referents(config, ns, ctx, &mut externals).await?;
+    Ok(externals)
+}
+
+/// The operator's own settings, with no referent read yet.
+pub(crate) fn base_externals<R, S>(ctx: &Context<R, S>) -> Externals {
+    Externals {
         default_image: ctx.options.default_agent_image.clone(),
         agent_runtime_class: ctx.options.agent_runtime_class.clone(),
         run_pods: ctx.options.run_pods.clone(),
@@ -173,7 +180,17 @@ async fn read_externals<R, S>(
         max_access_tier: ctx.options.max_access_tier,
         activity: ctx.options.activity.clone(),
         ..Externals::default()
-    };
+    }
+}
+
+/// Read what `config` references into `externals`, which may already hold what other configs reference.
+pub(crate) async fn read_referents<R, S>(
+    config: &AgentConfig,
+    ns: &str,
+    ctx: &Context<R, S>,
+    externals: &mut Externals,
+) -> Result<(), Error> {
+    let wanted = references(config);
     if let Some(name) = &wanted.model_endpoint {
         let api: Api<ModelEndpoint> = Api::namespaced(ctx.client.clone(), ns);
         match read_referent(&api, name).await? {
@@ -206,7 +223,7 @@ async fn read_externals<R, S>(
             }
         }
     }
-    Ok(externals)
+    Ok(())
 }
 
 /// Whether `config` names an object that `externals` does not have: a referent that is missing, or
@@ -321,6 +338,22 @@ where
             }
             Resolution::Resolved { agent, config } => (agent, config),
         };
+    // The release channels (AD-059, R3b): read with the config, so a channel that does not resolve blocks the
+    // service the way a config that does not resolve does, and what runs is left as it is.
+    let release = match step(
+        Step::ConfigRead,
+        revisions::read_release(svc, ctx),
+        class_of,
+    )
+    .await?
+    {
+        Release::Blocked(outcome) => {
+            obs.config = outcome;
+            obs.runtime = Some(status_of(ctx, &id).await?);
+            return finish(svc, ctx, &previous, obs).await;
+        }
+        other => other,
+    };
 
     // 3. The store. A store that is not ready blocks the service: the agent would only crash-loop
     // with exit code 69, and what runs is left as it is.
@@ -514,6 +547,15 @@ where
         Err(e) => return Err(e.into()),
     }
 
+    // One workload per live revision (R3b). Applied, never deleted here: a revision that left the live set keeps what
+    // it has until R4's drain controller retires it. A suspended or sleeping service holds them at zero too.
+    if let Release::Planned(plan) = &release
+        && obs.config == ConfigOutcome::Resolved
+        && let Some(message) = ensure_revisions(ctx, &ns, plan, agent.runtime.suspend).await?
+    {
+        obs.config = ConfigOutcome::Invalid { message };
+    }
+
     // Where it is reached, once there is something to reach (and nothing blocks it).
     if let Some(rt) = &obs.runtime
         && rt.phase != Phase::Absent
@@ -522,6 +564,44 @@ where
         obs.endpoints = Some(step(Step::RuntimeEndpoints, endpoints(ctx, &id), class_of).await?);
     }
     finish(svc, ctx, &previous, obs).await
+}
+
+/// Ensure the workload of every live revision of `plan`. `Some(message)`: the provider refused a spec, or an object
+/// that is not ours holds a name, and nothing was changed for that revision; the others were still applied.
+async fn ensure_revisions<R, S>(
+    ctx: &Context<R, S>,
+    ns: &str,
+    plan: &aap_domain::ReleasePlan,
+    suspend: bool,
+) -> Result<Option<String>, Error>
+where
+    R: RuntimeProvider,
+{
+    let mut refused = Vec::new();
+    for (id, spec) in revisions::workloads(plan, ns, suspend) {
+        match step(
+            Step::RuntimeEnsure,
+            ctx.runtime.ensure(&id, &spec),
+            class_of,
+        )
+        .await
+        {
+            Ok(status) if status.is_name_conflict() => refused.push(format!(
+                "the revision workload `{}` is held by an object that is not this service's",
+                id.name()
+            )),
+            Ok(_) => {}
+            Err(e @ (RuntimeError::InvalidSpec(_) | RuntimeError::Unsupported(_))) => {
+                refused.push(format!(
+                    "the runtime provider {} refused the revision `{}`: {e}",
+                    ctx.runtime.name(),
+                    id.name()
+                ));
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok((!refused.is_empty()).then(|| refused.join("; ")))
 }
 
 async fn status_of<R: RuntimeProvider, S>(
@@ -796,9 +876,39 @@ where
         }
     }
 
+    // The workloads of the release channels go with their service: the revisions it numbered and the ones its channels
+    // name now. Best effort on the plan, as the re-apply above is: a release that does not resolve leaves
+    // `status.revisions` to say what there is.
+    let previous = svc.status.clone().unwrap_or_default();
+    let plan = match revisions::read_release(svc, ctx).await? {
+        Release::Planned(plan) => Some(plan),
+        Release::None | Release::Blocked(_) => None,
+    };
+    let revision_ids = revisions::ids_to_remove(&ns, &previous.revisions, plan.as_ref());
+    if let Some(plan) = &plan {
+        // The policy a provider honours is the one of its last `ensure`, for a revision as for the service.
+        for (rid, spec) in revisions::workloads(plan, &ns, false) {
+            if status_of(ctx, &rid).await?.phase != Phase::Absent {
+                match ctx.runtime.ensure(&rid, &spec).await {
+                    Ok(_) | Err(RuntimeError::InvalidSpec(_) | RuntimeError::Unsupported(_)) => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        }
+    }
+    let mut revisions_removed = false;
+    let mut revision_volumes = Vec::new();
+    for rid in &revision_ids {
+        let gone = step(Step::RuntimeDelete, ctx.runtime.delete(rid), class_of).await?;
+        revisions_removed |= gone.existed;
+        revision_volumes.extend(gone.retained_volumes);
+    }
+
     ctx.sleepers.forget(&id);
     ctx.sleepers.set_listenerless(&id, false);
-    let deleted = step(Step::RuntimeDelete, ctx.runtime.delete(&id), class_of).await?;
+    let mut deleted = step(Step::RuntimeDelete, ctx.runtime.delete(&id), class_of).await?;
+    deleted.existed |= revisions_removed;
+    deleted.retained_volumes.extend(revision_volumes);
     let released = step(Step::StoreRelease, ctx.store.release(&store_id), class_of).await?;
     ctx.metrics.inc(name::SERVICES_DELETED, &[]);
 
