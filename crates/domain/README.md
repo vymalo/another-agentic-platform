@@ -49,14 +49,14 @@ Dependency direction, as §59a's table has it: `aap-domain` depends on `aap-api`
 | `ConfigIssue { field, message }` | one reason an object pair cannot be resolved; `field` is `AgentConfig spec.tools.mcpServers[search].url`. The controller joins them into the `ConfigInvalid` condition. (Named apart from `aap_ports::Issue`, which is a runtime's) |
 | `resolve(service, config, externals, owner)` | `validate`, then the specs. The owner is the opaque handle the controller got from the object; it is copied into the specs unread and is not part of the digest |
 | `ResolvedAgent { id, store_id, runtime, store, digest, public_url }` | what the controller needs to reconcile. `runtime.digest == digest` |
-| `resolve_release(service, configs, externals, owner, previous)` → `Option<ReleasePlan>` | **Release channels, R2 (AD-059, §10a)**: each channel's `AgentConfig` goes through `resolve`, each distinct digest is a `LiveRevision` named `<service>-r<n>`, and a service without `spec.release` gives `None`. See *Release channels* below |
+| `resolve_release(service, configs, externals, owner, previous)` → `Option<ReleasePlan>` | **Release channels, R2 and R3a (AD-059, §10a)**: each channel's `AgentConfig` goes through `resolve`, each distinct digest is a `LiveRevision` named `<service>-r<n>` with its own `workload`, and a service without `spec.release` gives `None`. See *Release channels* below |
 | `spec_digest(&RuntimeSpec)`, `digest_json`, `canonical_json` | the digest and the canonical serialisation it is of, so a provider or a test can recompute it |
 | `contract` | the names, paths, ports, probe periods, sidecar command and defaults of adam, as constants (`contract::env::OPERATOR_SET` lists every variable the operator may set; `contract::run_pods` is the contract of run pods, D15a) |
 | `RunPodSettings`, `RunPodClass`, `SizeWeight`, `NodeTypeSettings`, `RunImage`, `RunPodQuotaSettings`, `RunPodNetworkSettings`, `EgressProxySettings`, `GitSandboxSettings`, `ContainerResources` (`EgressResources` is the same type by its D15c name); `Externals::with_run_pods` | **Run pods (D15a)**: what the deployment gives, read by the operator from the `runPods` block of its configuration file (was `RUN_PODS_FILE`): the classes, the image, the quota, the network policy, **the egress proxy (D15c: its allow-list, extra hosts, names that bypass it, replicas, ports and resources)**, **the git sandbox (D15d: its resources, the size of its `/tmp`, the number of commands at once)**, **the `RuntimeClass` (K14a: `runtimeClassName`, none by default)**, the node placement, the names of the `PriorityClass` and the Role. `RunPodSettings::validate()` returns every mistake of the file, each naming its key, and the operator refuses to start with one; `RunPodSettings::offering(names)` is the stand-in a client that only knows the class names validates with (the Platform API) |
 
 ## Release channels
 
-R2 of AD-059 (§10a) is the pure resolver. It reads the channels, resolves what they point at, and says which revisions are live. It writes no status and renders no workload.
+R2 and the first part of R3 of AD-059 (§10a) are the pure resolver. It reads the channels, resolves what they point at, says which revisions are live, and gives each one its workload. It writes no status and applies nothing.
 
 ```mermaid
 sequenceDiagram
@@ -67,6 +67,10 @@ sequenceDiagram
     loop each channel
         D->>R: the service with that channel's configRef
         R-->>D: ResolvedAgent and its digest, or issues
+    end
+    loop each revision
+        D->>R: the same config, as the service named service-r(n)
+        R-->>D: the revision's workload, or issues
     end
     D-->>C: ReleasePlan (live revisions and their channels), or every issue
 ```
@@ -84,7 +88,12 @@ stateDiagram-v2
 * Two channels on one digest are one revision. A digest the service has run keeps its number, so a rollback gets the old name back.
 * A number is never given twice: a new digest takes one more than the highest `status.revisions` holds. A previous name that is not `<service>-r<n>`, or a number that cannot grow, blocks the release instead.
 * Any issue blocks the whole release. A channel that did not resolve must not leave the others to run alone.
-* Not here: the phase, the epochs, `openRuns` and `readyReplicas` (R4, from the agent), and a workload per revision (R3). The controller does not call this yet.
+* A new digest takes its number in the order of its first channel's name, so `production` is `r1` and `staging` `r2` whatever their digests are.
+* `LiveRevision.workload` is the config resolved as the service `<service>-r<n>`. Its workloads, file sets, volumes and Service carry the revision's name, so no two revisions share an object.
+* Its `store_id` and `store` stay the service's, so every revision reads one run ledger, and a CNPG database is the service's too.
+* Its `digest` stamps the revision's pods. `LiveRevision.digest` is the digest under the service's own name, the one `status.revisions` keeps.
+* Not here: the phase, the epochs, `openRuns` and `readyReplicas` (R4, from the agent), and who routes a channel to a revision (R5).
+* Left of R3: the controller that calls this and applies one workload per revision. It does not call this yet.
 
 ## What `resolve` makes
 

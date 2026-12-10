@@ -64,6 +64,20 @@ pub fn resolve(
     externals: &Externals,
     owner: OwnerHandle,
 ) -> Result<ResolvedAgent, Vec<ConfigIssue>> {
+    let store_name = service.metadata.name.clone().unwrap_or_default();
+    resolve_as(service, config, externals, owner, &store_name)
+}
+
+/// [`resolve`] for a service whose objects are named by `service.metadata.name` while its run ledger and
+/// database stay those of `store_name`. A release revision (R3) is resolved as `<service>-r<n>`, so each
+/// revision has workloads, files and a Service of its own, and every revision reads the one store of the service.
+pub(crate) fn resolve_as(
+    service: &AgentService,
+    config: &AgentConfig,
+    externals: &Externals,
+    owner: OwnerHandle,
+    store_name: &str,
+) -> Result<ResolvedAgent, Vec<ConfigIssue>> {
     let read = materialize(config, externals);
     check_all(service, &read, externals)?;
     let config = &read.config;
@@ -96,7 +110,7 @@ pub fn resolve(
                     .map(|p| p.parameters.clone())
                     .unwrap_or_default(),
             }),
-            cnpg_connection(&name),
+            cnpg_connection(store_name),
         ),
         // `validate` refused an object with neither.
         (None, None) => {
@@ -150,7 +164,7 @@ pub fn resolve(
 
     Ok(ResolvedAgent {
         id: RuntimeId::new(&namespace, &name),
-        store_id: StoreId::new(&namespace, &name),
+        store_id: StoreId::new(&namespace, store_name),
         runtime,
         store: StoreSpec {
             owner,

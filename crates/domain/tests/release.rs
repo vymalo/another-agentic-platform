@@ -1,11 +1,11 @@
-//! The release channels (AD-059, §10a, R2): what `resolve_release` makes of `examples/release.yaml`, and the
-//! numbers of revisions.
+//! The release channels (AD-059, §10a, R2 and R3): what `resolve_release` makes of `examples/release.yaml`, the
+//! numbers of revisions, and the workload each revision gets.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use aap_api::{AgentConfig, AgentService, Epochs, RevisionPhase, RevisionStatus};
 use aap_domain::{Externals, ReleaseIssue, ReleasePlan, resolve_release};
@@ -195,4 +195,67 @@ fn the_numbers_run_out_instead_of_wrapping() {
         plan(&service, &configs, &previous),
         Err(vec![ReleaseIssue::NumbersExhausted])
     );
+}
+
+#[test]
+fn fresh_numbers_follow_the_channel_names_not_the_digests() {
+    let (mut service, configs) = release_example();
+    let first = plan(&service, &configs, &[]).unwrap().unwrap();
+    // Give `production` the config whose digest sorts last, so digest order and channel-name order disagree.
+    if first.revision_of("production").unwrap().digest
+        < first.revision_of("staging").unwrap().digest
+    {
+        set(
+            &mut service,
+            "/spec/release/channels/production/configRef/name",
+            "chat-r51".into(),
+        );
+        set(
+            &mut service,
+            "/spec/release/channels/staging/configRef/name",
+            "chat-r47".into(),
+        );
+    }
+    let p = plan(&service, &configs, &[]).unwrap().unwrap();
+    assert!(p.revision_of("production").unwrap().digest > p.revision_of("staging").unwrap().digest);
+    assert_eq!(p.revision_of("production").unwrap().name, "chat-r1");
+    assert_eq!(p.revision_of("staging").unwrap().name, "chat-r2");
+}
+
+#[test]
+fn each_revision_gets_a_workload_of_its_own_on_the_one_store_of_the_service() {
+    let (service, configs) = release_example();
+    let p = plan(&service, &configs, &[]).unwrap().unwrap();
+    assert_eq!(p.live.len(), 2);
+    let mut names = BTreeSet::new();
+    for r in &p.live {
+        let w = &r.workload;
+        // The objects are the revision's: the id, every workload and file set carry its name.
+        assert_eq!(w.id.name(), r.name);
+        assert!(
+            w.runtime
+                .workloads
+                .iter()
+                .all(|x| x.name.starts_with(&r.name))
+        );
+        assert!(
+            w.runtime
+                .file_sets
+                .iter()
+                .all(|x| x.name.starts_with(&r.name))
+        );
+        assert!(w.public_url.contains(&r.name), "{}", w.public_url);
+        // The ledger is the service's, and the same for every revision.
+        assert_eq!(w.store_id.name(), "chat");
+        assert_eq!(w.store, r.agent.store);
+        // The pods are stamped with the workload's digest, which is not the revision's.
+        assert_eq!(w.runtime.digest, w.digest);
+        assert_ne!(w.digest, r.digest);
+        for x in &w.runtime.workloads {
+            assert!(names.insert(x.name.clone()), "{} is named twice", x.name);
+        }
+    }
+    // Resolved as a service of its own name, a revision's workload is `resolve`'s answer for that name.
+    let again = plan(&service, &configs, &[]).unwrap().unwrap();
+    assert_eq!(p, again);
 }
