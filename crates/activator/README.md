@@ -47,16 +47,23 @@ prevent it.
 **Every default is provisional and set by the deployment**: the caps, the timeouts, `Retry-After`, the card paths. The `activator` command reads them from its file (the `router` section of `activator.config.example.yaml`).
 
 **The answer streams; the request is buffered** (ANR-1069). An SSE answer or A2A `message:stream` reaches the client chunk by chunk, as the
-`Upstream` yields it, with no `Content-Length` (the server chooses chunked encoding) and nothing held whole. The request stays
-buffered because a wake may have to replay it and R5 will read its metadata. `forward_timeout` covers the wait for the answer's head
-(`504`); `stream_idle_timeout` (120 s, provisional) ends a stream that stops producing chunks, and an error item in the agent's stream
-ends it too. The head has gone, so no status can say so and the truncation shows on the wire only: on idle the client gets a chunked
-body **with no terminating chunk**; when the agent errors right after its first chunk the client may get an **empty reply** (the
-connection closed before hyper flushed the buffered head). Both are detectable over HTTP/1.1 chunked; **a close-delimited HTTP/1.0
-client cannot detect either**. Each stream is counted once, by how it ended, in
-`aap_activator_stream_ends_total{end="complete"|"idle"|"failed"|"max_duration"|"abandoned"}` (`abandoned`: the client went away mid-stream); the
-request is counted once, as `forwarded`. `max_stream_duration` (`None` by default, provisional) bounds a stream's **total** time from the head, fixed once and not reset by chunks; reaching it ends the stream like an idle one (`end="max_duration"`) and frees the permit. It is off by default because a long A2A task can stream for hours, **but without it a chunk every few seconds holds a permit and a connection for ever, and on a shared front a few such streams can shed everyone else: a shared front should set it, and ANR-1068's chart should give it a deployment value.** The `max_in_flight` permit is held until the stream ends or the client
-goes away.
+`Upstream` yields it. There is no `Content-Length` (the server chooses chunked encoding) and nothing is held whole. The request stays
+buffered because a wake may have to replay it, and the routing step reads its metadata (R5a). `forward_timeout` covers the wait for the
+answer's head (`504`). `stream_idle_timeout` (120 s, provisional) ends a stream that stops producing chunks. An error item in the agent's
+stream ends it too.
+
+The head has gone by then, so no status can say so, and the truncation shows on the wire only. On idle the client gets a chunked
+body **with no terminating chunk**. When the agent errors right after its first chunk the client may get an **empty reply** (the
+connection closed before hyper flushed the buffered head). Both are detectable over HTTP/1.1 chunked. **A close-delimited HTTP/1.0
+client cannot detect either.** Each stream is counted once, by how it ended, in
+`aap_activator_stream_ends_total{end="complete"|"idle"|"failed"|"max_duration"|"abandoned"}` (`abandoned`: the client went away mid-stream).
+The request is counted once, as `forwarded`.
+
+`max_stream_duration` (`None` by default, provisional) bounds a stream's **total** time from the head. It is fixed once and chunks do not reset it.
+Reaching it ends the stream like an idle one (`end="max_duration"`) and frees the permit. It is off by default because a long A2A task
+can stream for hours. **Without it, a chunk every few seconds holds a permit and a connection for ever. On a shared front a few such
+streams can shed everyone else. A shared front should set it, and ANR-1068's chart should give it a deployment value.** The
+`max_in_flight` permit is held until the stream ends or the client goes away.
 
 ## Choices, and why
 
@@ -69,8 +76,19 @@ goes away.
 * **The agent comes from the `Host` header, provisional pending ANR-Q135.** Both labels must be DNS-1123 labels. The host is lower-cased (and so is `host_suffix`) and one trailing dot is dropped before the match, so `CODER.team-a.` is `coder.team-a`; everything else that is refused stays refused. Without
   `host_suffix` only `<name>.<namespace>` is accepted (a port is ignored); with `host_suffix` (for example `.svc.cluster.local`)
   the host must be `<name>.<namespace>` followed by exactly that suffix, so another suffix is `400`.
-* **The routing seam** is `Activator::route`, which always answers `Route::Default`. AD-059 (R5) will read a channel there; no
-  channel is built.
+* **The routing step (R5a, AD-059)** is `Activator::route`. It runs after the body is read and before any wake.
+  Without a `ReleaseSource` (`Activator::new`) every request is `Route::Default`.
+  With one (`Activator::with_releases`), a service that has release channels goes to `Route::Revision(<service>-r<n>)`.
+  The revision is the one a channel or an exact revision names in `message.metadata[<release-channels URI>].release`.
+  The release is read only when `A2A-Extensions` lists the URI, bare or inside JSON-RPC `params`.
+  A request that names none gets the default channel's revision.
+  An unknown release is `400 unknown_release` naming it, with no wake, and it is never the default.
+  A `release` that is not a string is `400 bad_release`.
+  A source that cannot be read is `503 releases_unavailable` with `Retry-After`.
+* **Not built yet (R5b and later).** No `ReleaseSource` reads the cluster, so no deployment routes by channel.
+  The task metadata does not echo `{requested, revision}`, and the card has no `release-channels` params.
+  No front Service selects the activator while the agent is awake: today the activator sees requests only while it sleeps.
+  The wake is still the service's, not the revision's.
 
 ## Tests
 

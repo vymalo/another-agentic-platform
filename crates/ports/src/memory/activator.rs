@@ -8,8 +8,9 @@ use std::time::Duration;
 use super::Cell;
 use crate::testkit::{CardsUnderTest, WakerUnderTest};
 use crate::{
-    Card, CardError, CardSource, RefusedReason, Route, RuntimeId, Upstream, UpstreamError,
-    UpstreamRequest, UpstreamResponse, WakeError, WakeOutcome, Waker,
+    Card, CardError, CardSource, RefusedReason, ReleaseError, ReleaseMap, ReleaseSource, Route,
+    RuntimeId, Upstream, UpstreamError, UpstreamRequest, UpstreamResponse, WakeError, WakeOutcome,
+    Waker,
 };
 
 /// A counter shared by fakes, so a test can say which of two events came first without a clock.
@@ -439,5 +440,50 @@ impl crate::testkit::UpstreamUnderTest for MemoryUpstream {
             .into_iter()
             .map(|f| (f.agent, f.request))
             .collect()
+    }
+}
+
+#[derive(Default)]
+struct ReleasesState {
+    maps: BTreeMap<RuntimeId, ReleaseMap>,
+    broken: bool,
+}
+
+/// A scripted [`ReleaseSource`]: an agent with no map has no release channels.
+#[derive(Clone, Default)]
+pub struct MemoryReleases {
+    state: Arc<Cell<ReleasesState>>,
+}
+
+impl MemoryReleases {
+    /// No agent has channels.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `agent` has `map` from now on.
+    pub fn put(&self, agent: &RuntimeId, map: ReleaseMap) {
+        self.state.with(|s| s.maps.insert(agent.clone(), map));
+    }
+
+    /// Fail every call with `Unavailable` until [`mend`](Self::mend).
+    pub fn break_source(&self) {
+        self.state.with(|s| s.broken = true);
+    }
+
+    /// Undo [`break_source`](Self::break_source).
+    pub fn mend(&self) {
+        self.state.with(|s| s.broken = false);
+    }
+}
+
+impl ReleaseSource for MemoryReleases {
+    async fn releases(&self, agent: &RuntimeId) -> Result<Option<ReleaseMap>, ReleaseError> {
+        self.state.with(|s| {
+            if s.broken {
+                return Err(ReleaseError::Unavailable("scripted: unreadable".into()));
+            }
+            Ok(s.maps.get(agent).cloned())
+        })
     }
 }

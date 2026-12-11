@@ -2,8 +2,8 @@
 
 - **URI:** `https://agents.vymalo.com/a2a/extensions/release-channels/v1`
 - **Status:** draft (2026-09-28)
-- **Build status:** nothing built in the platform: the contract is written, and nothing in this repository serves it (see *Implemented by*)
-- **Implemented by:** nothing in another-agentic-platform yet (*verified 2026-11-26*: no platform code serves it; AD-023 kept it out of v0 and [§10a](../architecture/README.md) (AD-059) is the plan). Today only the consumer, another-agentic-system, reads it (proven against a WireMock agent), and adam agents advertise it themselves
+- **Build status:** the activator has the routing step (R5a): it reads `release`, picks the revision and refuses an unknown one. Nothing yet serves the card params, echoes the result or feeds the channels from a cluster (see *Implemented by*)
+- **Implemented by:** in part, the activator's routing step (`crates/activator`, R5a, 2026-12-11): rules 1 and 2 of *Resolution* once a `ReleaseSource` feeds it. The echo (rule 3), the card and rule 4 are not built. (*Verified 2026-11-26*, before R5a: no platform code served it; AD-023 kept it out of v0 and [§10a](../architecture/README.md) (AD-059) is the plan). Today only the consumer, another-agentic-system, reads it (proven against a WireMock agent), and adam agents advertise it themselves
 - **Consumed by:** any A2A client that wants to select a release — first consumer: another-agentic-system (release dropdown)
 
 ## Purpose

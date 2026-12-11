@@ -35,8 +35,9 @@ pub mod memory;
 pub mod testkit;
 
 pub use activator::{
-    BodyStream, Card, CardError, CardSource, RefusedReason, Route, Upstream, UpstreamError,
-    UpstreamRequest, UpstreamResponse, WakeError, WakeOutcome, Waker,
+    BodyStream, Card, CardError, CardSource, NoReleases, RELEASE_CHANNELS_URI, RefusedReason,
+    ReleaseError, ReleaseMap, ReleaseSource, Route, Selection, UnknownRelease, Upstream,
+    UpstreamError, UpstreamRequest, UpstreamResponse, WakeError, WakeOutcome, Waker,
 };
 pub use activity::{Activity, ActivityError, ActivityProbe, ActivitySource, UnavailableCause};
 pub use auth::{AuthError, Authenticator, InvalidToken, Principal};

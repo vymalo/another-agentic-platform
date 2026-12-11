@@ -87,15 +87,133 @@ pub trait Waker: Send + Sync {
     ) -> impl Future<Output = Result<WakeOutcome, WakeError>> + Send;
 }
 
-/// Where a request goes among the places an agent can be reached. Today there is one; AD-059 (R5) makes the activator
-/// the release-channels A2A front, and a channel will be another variant. The activator resolves it before it forwards,
-/// so a [`Upstream`] never learns how a route was chosen.
+/// Where a request goes among the places an agent can be reached. AD-059 (R5) makes the activator the release-channels A2A
+/// front. The activator resolves the route before it forwards, so an [`Upstream`] never learns how a route was chosen.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Route {
     /// The agent's one workload.
     #[default]
     Default,
+    /// The workload of one revision of the agent, by its name (`<service>-r<n>`). The request is for the service, so the
+    /// agent passed to [`Upstream::forward`] is still the service.
+    Revision(String),
+}
+
+/// The URI of the release-channels A2A extension (`docs/extensions/release-channels-v1.md`): the value of the
+/// `A2A-Extensions` header that activates it, and the key of the message metadata that names the release.
+pub const RELEASE_CHANNELS_URI: &str =
+    "https://agents.vymalo.com/a2a/extensions/release-channels/v1";
+
+/// The release channels of one service as a router needs them: which revision each channel names, and which revisions may
+/// be named directly (the `channels` and `revisions` of the extension's card params).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReleaseMap {
+    default_channel: String,
+    channels: std::collections::BTreeMap<String, String>,
+    revisions: Vec<String>,
+}
+
+/// What a request for a release resolved to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Selection {
+    /// What the caller asked for: `None` when it named nothing and got the default channel.
+    pub requested: Option<String>,
+    /// The revision it resolves to.
+    pub revision: String,
+}
+
+/// A request named a release that is neither a channel nor a listed revision. It carries the name the caller gave.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("unknown release")]
+pub struct UnknownRelease(pub String);
+
+impl ReleaseMap {
+    /// The map of a service, or `None` when it is not whole: `default_channel` must be a channel, and every channel's target
+    /// must be one of `revisions` (the extension: "each channel's target is always listed").
+    #[must_use]
+    pub fn new(
+        default_channel: impl Into<String>,
+        channels: std::collections::BTreeMap<String, String>,
+        revisions: Vec<String>,
+    ) -> Option<Self> {
+        let default_channel = default_channel.into();
+        let whole = channels.contains_key(&default_channel)
+            && channels.values().all(|r| revisions.contains(r));
+        whole.then_some(Self {
+            default_channel,
+            channels,
+            revisions,
+        })
+    }
+
+    /// The revision a request resolves to (extension, *Resolution*). `None` is the default channel. A name that is a channel
+    /// goes first, then one that is a listed revision. **Anything else is an error and never the default** (fail closed).
+    ///
+    /// # Errors
+    ///
+    /// [`UnknownRelease`] with the name given.
+    pub fn select(&self, requested: Option<&str>) -> Result<Selection, UnknownRelease> {
+        let Some(name) = requested else {
+            // `new` made sure the default channel and its target exist.
+            let revision = self
+                .channels
+                .get(&self.default_channel)
+                .cloned()
+                .unwrap_or_default();
+            return Ok(Selection {
+                requested: None,
+                revision,
+            });
+        };
+        let revision = self
+            .channels
+            .get(name)
+            .or_else(|| self.revisions.iter().find(|r| *r == name))
+            .ok_or_else(|| UnknownRelease(name.to_owned()))?;
+        Ok(Selection {
+            requested: Some(name.to_owned()),
+            revision: revision.clone(),
+        })
+    }
+}
+
+/// Why a [`ReleaseSource`] could not answer.
+#[derive(Debug, thiserror::Error)]
+pub enum ReleaseError {
+    /// The source could not be read. A later attempt may succeed.
+    #[error("the release channels are unavailable")]
+    Unavailable(#[source] BoxError),
+}
+
+impl Classify for ReleaseError {
+    fn class(&self) -> ErrorClass {
+        ErrorClass::Transient
+    }
+}
+
+/// The release channels of a service, for the activator's routing step (AD-059, R5). A service without `spec.release` has
+/// none, and its requests keep [`Route::Default`].
+pub trait ReleaseSource: Send + Sync {
+    /// The channels of `agent`, or `None` when it has no release channels.
+    ///
+    /// # Errors
+    ///
+    /// [`ReleaseError`] when the source cannot be read. A service with no channels is `Ok(None)`, never an error.
+    fn releases(
+        &self,
+        agent: &RuntimeId,
+    ) -> impl Future<Output = Result<Option<ReleaseMap>, ReleaseError>> + Send;
+}
+
+/// A [`ReleaseSource`] that knows no channels: every request is [`Route::Default`], as before R5.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoReleases;
+
+impl ReleaseSource for NoReleases {
+    async fn releases(&self, _agent: &RuntimeId) -> Result<Option<ReleaseMap>, ReleaseError> {
+        Ok(None)
+    }
 }
 
 /// A buffered request to an agent, in the neutral terms of HTTP: no `http` crate type crosses the seam.
@@ -245,5 +363,56 @@ pub trait CardSource: Send + Sync {
     fn remember(&self, agent: &RuntimeId, card: Card) -> impl Future<Output = ()> + Send {
         let _ = (agent, card);
         async {}
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod release_map_tests {
+    use std::collections::BTreeMap;
+
+    use super::{ReleaseMap, UnknownRelease};
+
+    fn map() -> ReleaseMap {
+        ReleaseMap::new(
+            "production",
+            BTreeMap::from([
+                ("production".to_owned(), "coder-r1".to_owned()),
+                ("staging".to_owned(), "coder-r2".to_owned()),
+            ]),
+            vec!["coder-r2".to_owned(), "coder-r1".to_owned()],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn no_name_is_the_default_channel_a_channel_or_a_listed_revision_is_found() {
+        let m = map();
+        assert_eq!(m.select(None).unwrap().revision, "coder-r1");
+        assert_eq!(m.select(None).unwrap().requested, None);
+        let s = m.select(Some("staging")).unwrap();
+        assert_eq!(
+            (s.requested.as_deref(), s.revision.as_str()),
+            (Some("staging"), "coder-r2")
+        );
+        assert_eq!(m.select(Some("coder-r1")).unwrap().revision, "coder-r1");
+    }
+
+    #[test]
+    fn anything_else_is_unknown_and_never_the_default() {
+        assert_eq!(
+            map().select(Some("canary")),
+            Err(UnknownRelease("canary".to_owned()))
+        );
+        assert_eq!(map().select(Some("")), Err(UnknownRelease(String::new())));
+    }
+
+    #[test]
+    fn a_map_that_is_not_whole_is_refused() {
+        let channels = BTreeMap::from([("production".to_owned(), "coder-r1".to_owned())]);
+        assert!(
+            ReleaseMap::new("staging", channels.clone(), vec!["coder-r1".to_owned()]).is_none()
+        );
+        assert!(ReleaseMap::new("production", channels, vec![]).is_none());
     }
 }

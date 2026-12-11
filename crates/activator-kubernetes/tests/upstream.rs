@@ -342,3 +342,28 @@ async fn a_request_with_a_method_that_is_no_method_is_unavailable() {
     assert!(matches!(err, UpstreamError::Unavailable(_)));
     assert!(h.stub.lock().await.seen.is_empty());
 }
+
+#[tokio::test]
+async fn a_revision_route_goes_to_the_direct_service_of_the_revision_in_the_same_namespace() {
+    let h = start().await;
+    h.upstream
+        .forward(
+            &agent(),
+            &Route::Revision("coder-r2".to_owned()),
+            request("POST", "/a2a/v1/message:send", &[], b"{}"),
+        )
+        .await
+        .unwrap();
+    h.upstream
+        .forward(
+            &agent(),
+            &Route::Default,
+            request("POST", "/a2a/v1/message:send", &[], b"{}"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        *h.resolved.lock().await,
+        vec![RuntimeId::new("team-a", "coder-r2"), agent()]
+    );
+}

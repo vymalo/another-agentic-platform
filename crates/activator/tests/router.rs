@@ -1254,3 +1254,188 @@ async fn without_max_stream_duration_the_same_stream_runs_past_ten_seconds() {
     assert_eq!(r.activator.metrics().stream_ends(StreamEnd::Complete), 1);
     assert_eq!(r.activator.metrics().stream_ends(StreamEnd::MaxDuration), 0);
 }
+
+// R5a (AD-059): the routing step. A service with release channels goes to the revision its request names.
+
+mod releases {
+    use std::collections::BTreeMap;
+
+    use aap_activator::{Activator, Settings};
+    use aap_ports::memory::{MemoryCards, MemoryReleases, MemoryUpstream, MemoryWaker};
+    use aap_ports::{RELEASE_CHANNELS_URI, ReleaseMap, Route};
+    use axum::Router;
+    use axum::body::{Body, to_bytes};
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    use super::{HOST, agent};
+
+    struct Rig {
+        waker: MemoryWaker,
+        upstream: MemoryUpstream,
+        releases: MemoryReleases,
+        app: Router,
+    }
+
+    fn rig() -> Rig {
+        let (waker, upstream, releases) = (
+            MemoryWaker::new(),
+            MemoryUpstream::new(),
+            MemoryReleases::new(),
+        );
+        let map = ReleaseMap::new(
+            "production",
+            BTreeMap::from([
+                ("production".to_owned(), "coder-r1".to_owned()),
+                ("staging".to_owned(), "coder-r2".to_owned()),
+            ]),
+            vec!["coder-r2".to_owned(), "coder-r1".to_owned()],
+        )
+        .unwrap();
+        releases.put(&agent(), map);
+        let app = Activator::with_releases(
+            waker.clone(),
+            upstream.clone(),
+            MemoryCards::new(),
+            releases.clone(),
+            Settings::default(),
+        )
+        .router();
+        Rig {
+            waker,
+            upstream,
+            releases,
+            app,
+        }
+    }
+
+    fn call(activated: bool, body: String) -> Request<Body> {
+        let mut r = Request::post("/a2a/v1/message:send").header("host", HOST);
+        if activated {
+            r = r.header("a2a-extensions", format!("x, {RELEASE_CHANNELS_URI}"));
+        }
+        r.body(Body::from(body)).unwrap()
+    }
+
+    fn naming(release: &str) -> String {
+        serde_json::json!({
+            "message": { "metadata": { RELEASE_CHANNELS_URI: { "release": release } } }
+        })
+        .to_string()
+    }
+
+    async fn routed(r: &Rig, req: Request<Body>) -> (StatusCode, Option<Route>) {
+        let res = r.app.clone().oneshot(req).await.unwrap();
+        let route = r.upstream.seen().last().map(|f| f.route.clone());
+        (res.status(), route)
+    }
+
+    fn revision(name: &str) -> Option<Route> {
+        Some(Route::Revision(name.to_owned()))
+    }
+
+    #[tokio::test]
+    async fn a_channel_goes_to_the_revision_it_names() {
+        let r = rig();
+        let got = routed(&r, call(true, naming("staging"))).await;
+        assert_eq!(got, (StatusCode::OK, revision("coder-r2")));
+    }
+
+    #[tokio::test]
+    async fn an_exact_revision_goes_to_that_revision() {
+        let r = rig();
+        let got = routed(&r, call(true, naming("coder-r1"))).await;
+        assert_eq!(got, (StatusCode::OK, revision("coder-r1")));
+    }
+
+    #[tokio::test]
+    async fn a_request_that_names_nothing_goes_to_the_default_channel() {
+        let r = rig();
+        assert_eq!(
+            routed(&r, call(true, "{}".to_owned())).await,
+            (StatusCode::OK, revision("coder-r1"))
+        );
+        assert_eq!(
+            routed(&r, call(true, "not json".to_owned())).await,
+            (StatusCode::OK, revision("coder-r1"))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_release_is_ignored_when_the_extension_is_not_activated() {
+        let r = rig();
+        let got = routed(&r, call(false, naming("staging"))).await;
+        assert_eq!(got, (StatusCode::OK, revision("coder-r1")));
+    }
+
+    #[tokio::test]
+    async fn the_release_may_sit_in_json_rpc_params() {
+        let r = rig();
+        let body = serde_json::json!({
+            "jsonrpc": "2.0",
+            "params": { "message": { "metadata": { RELEASE_CHANNELS_URI: { "release": "staging" } } } }
+        })
+        .to_string();
+        let got = routed(&r, call(true, body)).await;
+        assert_eq!(got, (StatusCode::OK, revision("coder-r2")));
+    }
+
+    #[tokio::test]
+    async fn an_unknown_release_is_refused_naming_it_and_wakes_nothing() {
+        let r = rig();
+        let res = r
+            .app
+            .clone()
+            .oneshot(call(true, naming("canary\"x")))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(res.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(body["error"], "unknown_release");
+        assert_eq!(body["release"], "canary\"x");
+        assert_eq!(r.upstream.calls(), 0, "never replaced by the default");
+        assert_eq!(r.waker.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_release_that_is_not_a_string_is_refused() {
+        let r = rig();
+        let body = serde_json::json!({
+            "message": { "metadata": { RELEASE_CHANNELS_URI: { "release": 7 } } }
+        })
+        .to_string();
+        let (status, _) = routed(&r, call(true, body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(r.upstream.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn channels_that_cannot_be_read_are_503_and_never_the_default() {
+        let r = rig();
+        r.releases.break_source();
+        let res = r
+            .app
+            .clone()
+            .oneshot(call(true, naming("staging")))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(res.headers().contains_key("retry-after"));
+        assert_eq!(r.upstream.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_service_without_channels_keeps_the_default_route() {
+        let r = rig();
+        let req = Request::post("/a2a/v1/message:send")
+            .header("host", "other.team-a")
+            .header("a2a-extensions", RELEASE_CHANNELS_URI)
+            .body(Body::from(naming("staging")))
+            .unwrap();
+        assert_eq!(
+            routed(&r, req).await,
+            (StatusCode::OK, Some(Route::Default))
+        );
+    }
+}
