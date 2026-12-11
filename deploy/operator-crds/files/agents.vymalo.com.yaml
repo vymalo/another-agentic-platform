@@ -1881,7 +1881,10 @@ spec:
                       description: '`sha256:<hex>` of the resolved runtime, as `status.config.digest` gives it.'
                       type: string
                     epochs:
-                      description: The epochs its image serves.
+                      description: |-
+                        The epochs its image serves, as the agent's activity answer reports them. **Absent: nobody asked**, which is not
+                        "none": the controller does not guess epochs, and a revision is never retired for want of them.
+                      nullable: true
                       properties:
                         max:
                           description: The newest epoch this revision's image serves.
@@ -1921,7 +1924,6 @@ spec:
                       type: integer
                   required:
                   - digest
-                  - epochs
                   - name
                   - phase
                   type: object

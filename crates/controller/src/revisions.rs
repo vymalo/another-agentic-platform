@@ -7,14 +7,14 @@
 //! workload, and owns them by the same owner.
 //!
 //! **Nothing here deletes a revision's workload while its service lives.** A revision that leaves the live set
-//! (its channel moved on) keeps what it has, scaled as it was: retiring it is R4, the drain controller, which
+//! (its channel moved on) keeps what it has, scaled as it was: retiring it is R4b, the drain controller, which
 //! alone knows that no run still needs it. The one deletion is the service's own, in
 //! [`crate::service`]'s cleanup.
 
 use std::collections::BTreeMap;
 
+use aap_api::RevisionPhase;
 use aap_api::{AgentConfig, AgentService, RevisionStatus};
-use aap_api::{Epochs, RevisionPhase};
 use aap_domain::{ReleaseIssue, ReleasePlan, name_issue, references, resolve_release};
 use aap_ports::{RuntimeId, RuntimeProvider, RuntimeSpec};
 use kube::{Api, ResourceExt};
@@ -38,6 +38,56 @@ pub(crate) enum Release {
     },
     /// They did not: the service is blocked like one whose config is invalid.
     Blocked(ConfigOutcome),
+}
+
+/// `status.revisions` after a pass (R4a): one entry per revision the service has numbered, newest first. A pure function
+/// of what the status held and what the plan names, so a number is remembered once it is given.
+///
+/// * A live revision is `Current` with the digest the plan gave it. What the status already held for it (its epochs,
+///   ready pods, open runs) stays: this pass did not ask the agent, so it does not overwrite what an answer set.
+/// * A revision the plan no longer names is kept, `Draining`, as it was. Nothing observable says it is drained (the
+///   activity answer has `busy` and `nextDueAt`, no epochs and no runs per revision), so it is never `Retired` here:
+///   that is R4b, and only a drain deletes its workload.
+/// * A revision already `Retired` stays `Retired`.
+pub(crate) fn status_after(previous: &[RevisionStatus], plan: &ReleasePlan) -> Vec<RevisionStatus> {
+    let mut out: Vec<RevisionStatus> = previous
+        .iter()
+        .filter(|p| !plan.live.iter().any(|l| l.name == p.name))
+        .cloned()
+        .map(|mut p| {
+            if p.phase == RevisionPhase::Current {
+                p.phase = RevisionPhase::Draining;
+            }
+            p
+        })
+        .collect();
+    for live in &plan.live {
+        let mut entry = previous
+            .iter()
+            .find(|p| p.name == live.name)
+            .cloned()
+            .unwrap_or_else(|| RevisionStatus {
+                name: live.name.clone(),
+                digest: live.digest.clone(),
+                epochs: None,
+                phase: RevisionPhase::Current,
+                ready_replicas: 0,
+                open_runs: BTreeMap::new(),
+            });
+        entry.digest.clone_from(&live.digest);
+        entry.phase = RevisionPhase::Current;
+        out.push(entry);
+    }
+    // Newest first: by the number in the name, which `resolve_release` only ever raises.
+    out.sort_by_key(|r| std::cmp::Reverse(number_of(&r.name)));
+    out
+}
+
+/// `n` of `<service>-r<n>`; `0` for a name that has none (it sorts last).
+fn number_of(name: &str) -> u64 {
+    name.rsplit_once("-r")
+        .and_then(|(_, n)| n.parse().ok())
+        .unwrap_or(0)
 }
 
 /// The ids and specs a plan asks the provider to ensure, in revision order. A pure function of the plan, so the
@@ -207,7 +257,7 @@ pub(crate) async fn read_release<R: RuntimeProvider, S>(
             previous.push(RevisionStatus {
                 name: revision.name.clone(),
                 digest,
-                epochs: Epochs { min: 0, max: 0 },
+                epochs: None,
                 phase: RevisionPhase::Current,
                 ready_replicas: 0,
                 open_runs: BTreeMap::new(),
@@ -303,7 +353,7 @@ mod tests {
         RevisionStatus {
             name: name.to_owned(),
             digest: format!("sha256:{name}"),
-            epochs: Epochs { min: 1, max: 1 },
+            epochs: Some(Epochs { min: 1, max: 1 }),
             phase: RevisionPhase::Draining,
             ready_replicas: 0,
             open_runs: BTreeMap::new(),
@@ -336,6 +386,40 @@ mod tests {
             .map(|(id, _)| id.name().to_owned())
             .collect();
         assert_eq!(names, ["chat-r4", "chat-r5"], "numbers are never reused");
+    }
+
+    #[test]
+    fn status_names_each_live_revision_newest_first_and_keeps_the_rest_draining() {
+        let before = [was("chat-r1"), was("chat-r9")];
+        let plan = plan(&before);
+        let out = status_after(&before, &plan);
+        let seen: Vec<_> = out.iter().map(|r| (r.name.as_str(), r.phase)).collect();
+        assert_eq!(
+            seen,
+            [
+                ("chat-r11", RevisionPhase::Current),
+                ("chat-r10", RevisionPhase::Current),
+                ("chat-r9", RevisionPhase::Draining),
+                ("chat-r1", RevisionPhase::Draining),
+            ]
+        );
+    }
+
+    #[test]
+    fn status_keeps_what_an_answer_set_and_never_retires_on_its_own() {
+        let plan = plan(&[]);
+        let mut kept = was("chat-r1");
+        kept.digest = plan.live[0].digest.clone();
+        kept.ready_replicas = 2;
+        let mut gone = was("chat-r5");
+        gone.phase = RevisionPhase::Retired;
+        let out = status_after(&[kept, gone], &plan);
+        let r1 = out.iter().find(|r| r.name == "chat-r1").unwrap();
+        assert_eq!(r1.epochs, Some(Epochs { min: 1, max: 1 }));
+        assert_eq!(r1.ready_replicas, 2);
+        assert_eq!(r1.phase, RevisionPhase::Current);
+        let r5 = out.iter().find(|r| r.name == "chat-r5").unwrap();
+        assert_eq!(r5.phase, RevisionPhase::Retired, "stays as it was");
     }
 
     #[test]

@@ -109,11 +109,11 @@ stateDiagram-v2
     Applied --> [*]: the service is deleted (every revision is removed)
 ```
 
-* Nothing deletes a revision's workload while its service lives. A revision whose channel moved on keeps what it has; retiring it is R4, the drain controller.
+* Nothing deletes a revision's workload while its service lives. A revision whose channel moved on keeps what it has; retiring it is R4b, the drain controller.
 * A blocked release leaves what runs as it is, like a config that does not resolve. The pass looks again soon when a config or referent is missing.
 * `suspend` and a sleeping service hold every revision at zero. The activator and routing a channel are not wired for revisions (R5).
-* **Numbers come from the provider until R4.** `status.revisions` is R4's, so before each apply the pass asks `RuntimeProvider::applied_digest` for every number the plan uses. A workload that runs the revision's digest keeps its number. One that runs another digest holds the number, and the revision takes one above the highest in use. So a workload is never overwritten, and moving a channel back to an old config finds its old number. A provider without `applied_digest` (the default answers none) gives the pass nothing to check.
-* Left: a service whose workloads were all deleted by hand starts again at `r1`. The pass only reads the numbers its plan uses, so it cannot see a higher one that no plan names. R4's `status.revisions` closes that.
+* **`status.revisions` remembers the numbers (R4a).** A pass whose release resolved writes one entry per revision, newest first. A live revision is `Current` with its digest. One that left the live set stays `Draining`. It sets no `epochs`, `openRuns` or `readyReplicas`, because the activity answer (`busy`, `nextDueAt`) has none per revision. A blocked pass, or a service without `spec.release`, carries the field over. It is slow state (AD-016). For a number it does not hold, the pass asks `RuntimeProvider::applied_digest`: a workload that runs another digest holds the number.
+* **R4b is not built.** Retiring a revision means deleting its workload through `RuntimeProvider::delete`. That needs an answer per revision from the agent: its open runs. None exists, so nothing is retired. A service that ran before R4a has an empty status, so with its workloads gone it starts at `r1`.
 * Deleting the service removes every revision, and never depends on the release resolving. It deletes the names in `status.revisions`, the live ones, and the ones `RuntimeProvider::revision_ids` lists (`<service>-r<n>` workloads and volume claims, which have no owner reference). Names that belong to another service of the namespace are left out. Each goes through `delete`, so its volumes are kept or removed by the deletion policy.
 * The unit tests are in `revisions.rs`; the pass tests are `tests/reconcile.rs`, from `each_live_revision_gets_its_own_workload_beside_the_services` down.
 

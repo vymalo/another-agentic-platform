@@ -83,7 +83,7 @@ server). [`examples/a2a.yaml`](../../examples/a2a.yaml). The dashboard's forms a
 | `release.defaultChannel` | The channel a request that names none gets. One of `channels`, at most 32 characters. |
 | `status.revisions[]` | `name` (`<service>-r<n>`, `n` counting the service's digests), `digest` (`sha256:<hex>`, as `status.config.digest`), `epochs` (`min`, `max`: the range adam's ADR 0076 says the image replays), `phase` (`Current`, `Draining`, `Retired`), `readyReplicas`, and `openRuns` (epoch, as text, to a count — **absent is not zero**: no answer from the agent, and a revision is never retired on a missing answer) |
 
-**The operator applies one workload per live revision (R3b) and never deletes one.** R4's drain controller computes `status.revisions`; until then the controller **carries it over as it was**, so a pass cannot lose it. A service without `spec.release` is byte for byte what it was, and the parity goldens do not move
+**The operator applies one workload per live revision (R3b) and never deletes one.** R4a writes `status.revisions` (`name`, `digest`, `phase`) on a pass whose release resolved; any other pass **carries it over**. `epochs` is optional: absent means nobody asked the agent. Draining and retiring are R4b. A service without `spec.release` is byte for byte what it was, and the parity goldens do not move
 ([`examples/release.yaml`](../../examples/release.yaml), §10a of the architecture).
 
 ## K1: the CRDs read what adam-rs's former operator (removed, its ADR 0046) accepted

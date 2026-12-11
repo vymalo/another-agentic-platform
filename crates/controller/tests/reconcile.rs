@@ -2429,6 +2429,99 @@ async fn a_channel_moved_to_a_new_config_never_overwrites_the_workload_of_anothe
 }
 
 #[tokio::test]
+async fn status_revisions_remembers_each_live_revision_newest_first() {
+    let w = release_world();
+    w.settle().await;
+    let revisions = w.status()["revisions"].clone();
+    let list = revisions.as_array().expect("status.revisions is written");
+    let names: Vec<_> = list.iter().map(|r| r["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["chat-r2", "chat-r1"], "newest first");
+    for r in list {
+        assert!(r["digest"].as_str().unwrap().starts_with("sha256:"), "{r}");
+        assert_eq!(r["phase"], "Current", "{r}");
+        // Nothing here asked the agent: no epochs and no open runs are claimed.
+        assert!(r.get("epochs").is_none(), "{r}");
+        assert!(r.get("openRuns").is_none(), "{r}");
+    }
+    assert_ne!(list[0]["digest"], list[1]["digest"]);
+}
+
+#[tokio::test]
+async fn a_second_pass_writes_nothing_once_status_revisions_is_there() {
+    let w = release_world();
+    w.settle().await;
+    let before = w.status()["revisions"].clone();
+    w.fake.clear_calls();
+    w.pass().await.unwrap();
+    assert!(w.fake.writes().is_empty(), "{:?}", w.fake.writes());
+    assert_eq!(w.status()["revisions"], before);
+}
+
+#[tokio::test]
+async fn a_revision_that_left_the_live_set_stays_in_status_as_draining_and_is_never_retired() {
+    let w = release_world();
+    w.settle().await;
+    let staging = w.status()["revisions"][0].clone();
+    assert_eq!(staging["name"], "chat-r2");
+
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["staging"]["configRef"]["name"] = json!("chat-r47");
+    });
+    w.pass().await.unwrap();
+
+    let list = w.status()["revisions"].as_array().unwrap().clone();
+    let r2 = list.iter().find(|r| r["name"] == "chat-r2").expect("kept");
+    assert_eq!(r2["phase"], "Draining");
+    assert_eq!(r2["digest"], staging["digest"], "its digest is as it was");
+    let r1 = list.iter().find(|r| r["name"] == "chat-r1").unwrap();
+    assert_eq!(r1["phase"], "Current");
+    assert!(
+        w.runtime.spec(&revision_id(2)).is_some(),
+        "no signal says it is drained, so its workload stays"
+    );
+
+    // The channel goes back: the revision is live again, under its own number.
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["staging"]["configRef"]["name"] = json!("chat-r51");
+    });
+    w.pass().await.unwrap();
+    let list = w.status()["revisions"].as_array().unwrap().clone();
+    assert_eq!(list.len(), 2, "{list:?}");
+    assert!(list.iter().all(|r| r["phase"] == "Current"), "{list:?}");
+}
+
+#[tokio::test]
+async fn a_number_is_not_given_again_after_its_workload_was_deleted_by_hand() {
+    let w = release_world();
+    w.settle().await;
+    let r2 = w.runtime.spec(&revision_id(2)).unwrap();
+    // Without `status.revisions` the provider's answer is all the pass has: nothing holds `chat-r2` any more, so the
+    // number would go to the next new digest.
+    w.runtime.delete(&revision_id(2)).await.unwrap();
+
+    let mut next = w.fake.get(CONFIGS, NS, "chat-r51").unwrap();
+    next["metadata"]["name"] = json!("chat-r52");
+    next["metadata"].as_object_mut().unwrap().remove("uid");
+    next["spec"]["harness"]["adam"]["agent"]["folder"]["files"]["instructions.md"] =
+        json!("---\nname: chat\n---\nA third set of instructions.");
+    w.fake.put(CONFIGS, next);
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["staging"]["configRef"]["name"] = json!("chat-r52");
+    });
+    w.pass().await.unwrap();
+
+    assert!(
+        w.runtime.spec(&revision_id(3)).is_some(),
+        "the new digest takes r3: r2 is remembered"
+    );
+    assert_ne!(w.runtime.spec(&revision_id(3)).unwrap().digest, r2.digest);
+    assert!(
+        w.runtime.spec(&revision_id(2)).is_none(),
+        "r2 is not made again for another digest"
+    );
+}
+
+#[tokio::test]
 async fn deleting_a_service_whose_release_no_longer_resolves_still_removes_every_revision() {
     // The channels' configs are gone when the finalizer runs, and `status.revisions` is empty (R4 writes it): the
     // plan cannot say which revisions exist, but the provider can. A claim has no owner reference, so a revision
