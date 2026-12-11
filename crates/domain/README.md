@@ -92,7 +92,7 @@ stateDiagram-v2
 * `LiveRevision.workload` is the config resolved as the service `<service>-r<n>`, so no two revisions share a workload, file set, volume or Service. Its `store_id` and `store` stay the service's: one run ledger, one CNPG database.
 * Its `digest` stamps the revision's pods. `LiveRevision.digest` is the one under the service's own name, which `status.revisions` keeps.
 * A service with `spec.release` has a name of at most 40 characters, not 52: `<name>-r<n>`, with `n` up to ten digits, must fit 52. `validate` and `resolve_release` (`ReleaseIssue::NameTooLong`) refuse a longer name, and say why.
-* Not here: the phase, epochs, `openRuns` and `readyReplicas` (R4), and routing a channel (R5). The controller calls this and applies one workload per live revision (R3b, `crates/controller/src/revisions.rs`).
+* Not here: epochs, `openRuns` and `readyReplicas` (R4b, they need the agent's answer); the controller writes the rest of `status.revisions` (R4a). Routing a channel is R5. The controller calls this and applies one workload per live revision (R3b, `crates/controller/src/revisions.rs`).
 
 ## What `resolve` makes
 

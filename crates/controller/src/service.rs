@@ -324,7 +324,7 @@ where
         // What runs was resolved from these, and stays while the service is blocked.
         config_status: previous.config.clone(),
         endpoints: previous.endpoints.clone(),
-        // AD-059, §10a: R4's drain controller computes the revisions; until then they are what they were.
+        // AD-059, §10a: what they were, until a pass with a resolved release writes them (R4a).
         revisions: previous.revisions.clone(),
     };
 
@@ -554,6 +554,10 @@ where
         && let Some(message) = ensure_revisions(ctx, &ns, plan, agent.runtime.suspend).await?
     {
         obs.config = ConfigOutcome::Invalid { message };
+    }
+    // R4a: remember the numbers. Written whether or not a revision was refused, because the number is given.
+    if let Release::Planned { plan, .. } = &release {
+        obs.revisions = revisions::status_after(&previous.revisions, plan);
     }
 
     // Where it is reached, once there is something to reach (and nothing blocks it).

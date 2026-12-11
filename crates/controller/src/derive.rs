@@ -85,9 +85,8 @@ pub struct Observed {
     pub config_status: Option<ConfigStatus>,
     /// `status.endpoints`, kept the same way.
     pub endpoints: Option<Endpoints>,
-    /// `status.revisions` (AD-059, §10a): carried over as it was. R4's drain controller computes it; until then
-    /// nothing derives it, and a pass that replaced the status with an empty list would lose what the revisions
-    /// of a service with `spec.release` say.
+    /// `status.revisions` (AD-059, §10a): carried over as it was, or written by a pass whose release resolved
+    /// (`revisions::status_after`, R4a). A pass that replaced it with an empty list would lose the numbers.
     pub revisions: Vec<RevisionStatus>,
 }
 

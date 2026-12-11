@@ -56,8 +56,10 @@ pub struct RevisionStatus {
     /// `sha256:<hex>` of the resolved runtime, as `status.config.digest` gives it.
     pub digest: String,
 
-    /// The epochs its image serves.
-    pub epochs: Epochs,
+    /// The epochs its image serves, as the agent's activity answer reports them. **Absent: nobody asked**, which is not
+    /// "none": the controller does not guess epochs, and a revision is never retired for want of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epochs: Option<Epochs>,
 
     /// Where it is in the drain lifecycle.
     pub phase: RevisionPhase,

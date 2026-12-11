@@ -57,7 +57,7 @@ fn was(name: &str, digest: &str) -> RevisionStatus {
     RevisionStatus {
         name: name.to_owned(),
         digest: digest.to_owned(),
-        epochs: Epochs { min: 1, max: 1 },
+        epochs: Some(Epochs { min: 1, max: 1 }),
         phase: RevisionPhase::Draining,
         ready_replicas: 0,
         open_runs: BTreeMap::new(),
