@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.0](https://github.com/vymalo/another-agentic-platform/compare/v0.11.0...v0.12.0) (2026-12-11)
+
+
+### Features
+
+* **activator:** route a release channel to its revision's workload (R5a) ([#329](https://github.com/vymalo/another-agentic-platform/issues/329)) ([e754385](https://github.com/vymalo/another-agentic-platform/commit/e754385c5da440b31a3968c96c59e368adddad36))
+* **controller:** write status.revisions so revision numbers are remembered (R4a, ANR-965) ([#327](https://github.com/vymalo/another-agentic-platform/issues/327)) ([6fc2818](https://github.com/vymalo/another-agentic-platform/commit/6fc281860862a5e730f6ca9502e406f0d3481816))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-6fc2818 ([2ead18d](https://github.com/vymalo/another-agentic-platform/commit/2ead18d9411c1dda444ec87bced15ee9f6ecb270))
+* **deploy:** bump operator and api to sha-7318b0d ([a1cb025](https://github.com/vymalo/another-agentic-platform/commit/a1cb02555088076e409e7321c6a16cf1eed5695c))
+
 ## [0.11.0](https://github.com/vymalo/another-agentic-platform/compare/v0.10.1...v0.11.0) (2026-12-10)
 
 
