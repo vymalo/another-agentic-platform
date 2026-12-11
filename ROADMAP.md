@@ -70,7 +70,7 @@ block has its own page in [section 5](docs/architecture/05-building-block-view.m
 | `requireApproval` per tool | Waits for an adam-rs decision on approvals and the system's (K12) | [sys#344](https://github.com/vymalo/another-agentic-system/issues/344) |
 | The first real agent on a real cluster, and the dashboard on it | On hold: there is no cluster to prove it on (K13, D14) | [sys#344](https://github.com/vymalo/another-agentic-system/issues/344) |
 | The agents' own pods under gVisor | Planned after run pods (K14c, K14d) | [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) |
-| The drain controller of release channels | The CRD shape is merged (R1, [plat#198](https://github.com/vymalo/another-agentic-platform/pull/198), commit `f8638a9`, 2026-11-28), and the pure resolver of the channels, with the workload of each revision (R2 and R3a, `aap_domain::resolve_release`), which the controller now calls and applies one workload per live revision (R3b). R4a writes `status.revisions` (numbers, digests, phase `Current` or `Draining`) in `crates/controller/src/service.rs`. Not started: the drain and the retiring of a revision (R4b), which wait for an activity answer per revision (epochs, open runs) that does not exist yet | ANR-965 |
+| The drain controller of release channels | The CRD shape is merged (R1, [plat#198](https://github.com/vymalo/another-agentic-platform/pull/198), commit `f8638a9`, 2026-11-28), and the pure resolver of the channels, with the workload of each revision (R2 and R3a, `aap_domain::resolve_release`), which the controller now calls and applies one workload per live revision (R3b). R4a writes `status.revisions` (numbers, digests, phase `Current` or `Draining`) in `crates/controller/src/service.rs`. The activator's routing step sends a request to the revision its channel names (R5a, `Route::Revision`, over a `ReleaseSource` port). Not started: the drain and the retiring of a revision (R4b), which wait for an activity answer per revision (epochs, open runs) that does not exist yet | ANR-965 |
 | The activator against a real cluster | Built (AD-087): the library, the Kubernetes adapters, the operator's `activator` command and the chart's templates. Never run against a real cluster or a real agent | ANR-1068 |
 
 | Incomplete: started, or built but unproven | What proves it, or what has never run | Card |
@@ -88,7 +88,7 @@ block has its own page in [section 5](docs/architecture/05-building-block-view.m
 | Needs more time | Why it is big | Card |
 |---|---|---|
 | A real cluster for K13, K14 and the chain | An unknown: a cluster with gVisor on real nodes and a real issuer; the owner's | [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) |
-| Release channels and rolling upgrades | Four slices (R1 to R4) over the CRDs, the controller and runs in flight; R1 is merged, and R2, R3a (a workload per revision), R3b (the controller applies them, never deleting one) and R4a (`status.revisions` remembers the numbers) are built | ANR-965 |
+| Release channels and rolling upgrades | Four slices (R1 to R4) over the CRDs, the controller and runs in flight; R1 is merged, and R2, R3a (a workload per revision), R3b (the controller applies them, never deleting one) R4a (`status.revisions` remembers the numbers) and R5a (the activator routes a channel to a revision) are built | ANR-965 |
 | Scale to zero end to end | The activator and the wake annotation's writer are built (AD-087). Still needs the coder's listener (adam) and a real cluster | ANR-1068, ANR-1200 |
 | The dashboard's remaining slices | Design only apart from those built; depends on a real issuer (D14) | §60a |
 
@@ -131,7 +131,9 @@ this repository holds:
 ## Next
 
 1. Release channels, the rest of R3 and R4, the drain controller among them (ANR-965). R1
-   ([plat#198](https://github.com/vymalo/another-agentic-platform/pull/198), commit `f8638a9`) landed, and R2, the pure resolver of the channels, is built, with the workload of each revision (R3a). R3b is built: the controller applies one workload per live revision and never deletes one. R4a is built: the controller writes `status.revisions`, so numbers are kept. Left: R4b (the drain and the retiring of a drained revision, which needs the agent's per-revision activity answer) and R5 (channels at the front).
+   ([plat#198](https://github.com/vymalo/another-agentic-platform/pull/198), commit `f8638a9`) landed, and R2, the pure resolver of the channels, is built, with the workload of each revision (R3a). R3b is built: the controller applies one workload per live revision and never deletes one. R4a is built: the controller writes `status.revisions`, so numbers are kept. The activator has the routing step (R5a). It reads the release from the request, sends it to that revision's workload and refuses an unknown release.
+   Left: R4b, the drain and the retiring of a drained revision, which needs the agent's per-revision activity answer.
+   Also left, the rest of R5 (R5b). That is a `ReleaseSource` over the cluster, the echo `{requested, revision}` and the card's params. It is also a front Service that selects the activator while the agent is awake, and a wake per revision.
 2. Get a real cluster, and prove on it: the chain, gVisor on a real node
    ([plat#54](https://github.com/vymalo/another-agentic-platform/issues/54)).
 3. Then scale to zero end to end (ANR-1068, ANR-1200).

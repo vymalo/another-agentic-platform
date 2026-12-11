@@ -35,8 +35,9 @@
 //! ends it too. In both cases the head has been sent, so the client sees the connection end, and the metrics count it. The
 //! `max_in_flight` permit is held until the stream ends or the client goes away.
 //!
-//! Routing by channel (AD-059, R5) will be a step between the request and [`Upstream::forward`]: [`Activator::route`] is
-//! that step and always answers [`Route::Default`] today.
+//! Routing by channel (AD-059, R5a) is a step between the request and [`Upstream::forward`], after the body is read and before
+//! any wake. Without a [`ReleaseSource`] every request is [`Route::Default`]; with one, a service that has release channels goes
+//! to [`Route::Revision`], and a release it does not know is refused (`400`), never replaced by the default.
 
 #![warn(missing_docs)]
 
@@ -47,8 +48,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aap_ports::{
-    Card, CardSource, RefusedReason, Route, RuntimeId, Upstream, UpstreamRequest, WakeError,
-    WakeOutcome, Waker,
+    Card, CardSource, NoReleases, RELEASE_CHANNELS_URI, RefusedReason, ReleaseSource, Route,
+    RuntimeId, Upstream, UpstreamRequest, WakeError, WakeOutcome, Waker,
 };
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -141,22 +142,24 @@ enum Flight {
 
 type Flights = tokio::sync::Mutex<HashMap<RuntimeId, watch::Receiver<Option<Flight>>>>;
 
-struct Inner<W, U, C> {
+struct Inner<W, U, C, R> {
     waker: Arc<W>,
     upstream: U,
     cards: C,
+    releases: R,
     settings: Settings,
     permits: Arc<Semaphore>,
     flights: Arc<Flights>,
     metrics: Arc<ActivatorMetrics>,
 }
 
-/// The activator over its three ports.
-pub struct Activator<W, U, C> {
-    inner: Arc<Inner<W, U, C>>,
+/// The activator over its ports. `R` is the [`ReleaseSource`]; without one ([`NoReleases`]) every request is routed to the
+/// agent's one workload.
+pub struct Activator<W, U, C, R = NoReleases> {
+    inner: Arc<Inner<W, U, C, R>>,
 }
 
-impl<W, U, C> Clone for Activator<W, U, C> {
+impl<W, U, C, R> Clone for Activator<W, U, C, R> {
     fn clone(&self) -> Self {
         Self {
             inner: Arc::clone(&self.inner),
@@ -170,8 +173,29 @@ where
     U: Upstream + 'static,
     C: CardSource + 'static,
 {
-    /// An activator that wakes through `waker`, forwards through `upstream` and answers cards from `cards`.
-    pub fn new(waker: W, upstream: U, cards: C, mut settings: Settings) -> Self {
+    /// An activator that wakes through `waker`, forwards through `upstream` and answers cards from `cards`. It knows no
+    /// release channels: use [`with_releases`](Self::with_releases) for that.
+    pub fn new(waker: W, upstream: U, cards: C, settings: Settings) -> Self {
+        Self::with_releases(waker, upstream, cards, NoReleases, settings)
+    }
+}
+
+impl<W, U, C, R> Activator<W, U, C, R>
+where
+    W: Waker + 'static,
+    U: Upstream + 'static,
+    C: CardSource + 'static,
+    R: ReleaseSource + 'static,
+{
+    /// [`new`](Self::new) with the release channels of the services in `releases` (AD-059, R5): a request for a service that
+    /// has them is routed to the workload of the revision it names, or of the default channel.
+    pub fn with_releases(
+        waker: W,
+        upstream: U,
+        cards: C,
+        releases: R,
+        mut settings: Settings,
+    ) -> Self {
         if let Some(sfx) = settings.host_suffix.as_mut()
             && !sfx.starts_with('.')
         {
@@ -183,6 +207,7 @@ where
                 waker: Arc::new(waker),
                 upstream,
                 cards,
+                releases,
                 settings,
                 permits,
                 flights: Arc::default(),
@@ -199,13 +224,67 @@ where
     /// The router: every path is the activator's, there is no other route.
     pub fn router(&self) -> Router {
         Router::new()
-            .fallback(handle::<W, U, C>)
+            .fallback(handle::<W, U, C, R>)
             .with_state(self.clone())
     }
 
-    /// Where a request for `agent` goes. One place today; AD-059 (R5) will read the channel from the request here.
-    fn route(&self, _agent: &RuntimeId, _request: &Request) -> Route {
-        Route::Default
+    /// Where a request for `agent` goes (AD-059, R5). A service with no release channels keeps [`Route::Default`]. One that
+    /// has them goes to the revision of the channel the request names, in the message metadata under the extension's URI
+    /// and only when the `A2A-Extensions` header activates it, or to the default channel's revision. A release that is
+    /// neither a channel nor a listed revision is refused, never replaced by the default (the extension, *Resolution*).
+    async fn route(
+        &self,
+        agent: &RuntimeId,
+        headers: &[(String, String)],
+        body: &[u8],
+    ) -> Result<Route, Box<(Response, Outcome)>> {
+        let s = &self.inner.settings;
+        let map = match self.inner.releases.releases(agent).await {
+            Ok(None) => return Ok(Route::Default),
+            Ok(Some(map)) => map,
+            // Not knowing the channels is not a licence to pick one: the caller retries.
+            Err(_) => {
+                return Err(Box::new((
+                    reply(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "releases_unavailable",
+                        Some(s.retry_after_secs),
+                    ),
+                    Outcome::WakeFailed,
+                )));
+            }
+        };
+        let activated = headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case("a2a-extensions"))
+            .flat_map(|(_, v)| v.split(','))
+            .any(|u| u.trim() == RELEASE_CHANNELS_URI);
+        let requested = if activated {
+            match requested_release(body) {
+                Ok(r) => r,
+                Err(()) => {
+                    return Err(Box::new((
+                        reply(StatusCode::BAD_REQUEST, "bad_release", None),
+                        Outcome::BadRequest,
+                    )));
+                }
+            }
+        } else {
+            None
+        };
+        match map.select(requested.as_deref()) {
+            Ok(selection) => Ok(Route::Revision(selection.revision)),
+            Err(aap_ports::UnknownRelease(name)) => {
+                // The value is the caller's: JSON-escaped, and cut so the answer stays small.
+                let name: String = name.chars().take(128).collect();
+                let body = serde_json::json!({ "error": "unknown_release", "release": name });
+                let mut r = Response::new(Body::from(body.to_string()));
+                *r.status_mut() = StatusCode::BAD_REQUEST;
+                r.headers_mut()
+                    .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+                Err(Box::new((r, Outcome::BadRequest)))
+            }
+        }
     }
 
     /// Wait for the wake of `agent`, making the call to the `Waker` only if no one has.
@@ -264,6 +343,27 @@ fn reply(status: StatusCode, reason: &'static str, retry_after: Option<u32>) -> 
         r.headers_mut().insert(RETRY_AFTER, HeaderValue::from(s));
     }
     r
+}
+
+/// The release a request names: `message.metadata.<extension URI>.release`, as a bare message or inside JSON-RPC `params`.
+/// `Ok(None)` is a body that names none (or is not JSON: the agent refuses it, as it would without the front). `Err` is a
+/// `release` that is there and is not a string.
+fn requested_release(body: &[u8]) -> Result<Option<String>, ()> {
+    let Ok(doc) = serde_json::from_slice::<serde_json::Value>(body) else {
+        return Ok(None);
+    };
+    let message = doc
+        .get("message")
+        .or_else(|| doc.pointer("/params/message"));
+    match message
+        .and_then(|m| m.pointer("/metadata"))
+        .and_then(|m| m.get(RELEASE_CHANNELS_URI))
+        .and_then(|e| e.get("release"))
+    {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(r)) => Ok(Some(r.clone())),
+        Some(_) => Err(()),
+    }
 }
 
 /// A DNS-1123 label: lowercase alphanumerics and `-`, not starting or ending with `-`, at most 63 characters.
@@ -334,22 +434,24 @@ fn strip_hop_by_hop(headers: &[(String, String)]) -> Vec<(String, String)> {
         .collect()
 }
 
-async fn handle<W, U, C>(State(a): State<Activator<W, U, C>>, request: Request) -> Response
+async fn handle<W, U, C, R>(State(a): State<Activator<W, U, C, R>>, request: Request) -> Response
 where
     W: Waker + 'static,
     U: Upstream + 'static,
     C: CardSource + 'static,
+    R: ReleaseSource + 'static,
 {
     let (response, outcome) = serve(&a, request).await;
     a.inner.metrics.request(outcome);
     response
 }
 
-async fn serve<W, U, C>(a: &Activator<W, U, C>, request: Request) -> (Response, Outcome)
+async fn serve<W, U, C, R>(a: &Activator<W, U, C, R>, request: Request) -> (Response, Outcome)
 where
     W: Waker + 'static,
     U: Upstream + 'static,
     C: CardSource + 'static,
+    R: ReleaseSource + 'static,
 {
     let s = &a.inner.settings;
     let Some(agent) = request
@@ -431,7 +533,6 @@ where
         );
     };
 
-    let route = a.route(&agent, &request);
     let (parts, body) = request.into_parts();
     let mut headers = Vec::with_capacity(parts.headers.len());
     for (k, v) in &parts.headers {
@@ -463,6 +564,12 @@ where
                 Outcome::BadRequest,
             );
         }
+    };
+
+    // Before any wake: a refused release must not start one.
+    let route = match a.route(&agent, &headers, &body).await {
+        Ok(route) => route,
+        Err(refused) => return *refused,
     };
 
     match a.wake(&agent).await {

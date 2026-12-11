@@ -23,7 +23,8 @@ mod leader;
 mod objects;
 
 pub use activator::{
-    Forwarded, MemoryCards, MemoryUpstream, MemoryWaker, Scripted, Sequence, Step, WakeScript,
+    Forwarded, MemoryCards, MemoryReleases, MemoryUpstream, MemoryWaker, Scripted, Sequence, Step,
+    WakeScript,
 };
 pub use activity::MemoryActivity;
 pub use auth::MemoryAuthenticator;

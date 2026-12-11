@@ -9,6 +9,7 @@ dependencies = [
  "aap-ports",
  "axum",
  "futures",
+ "serde_json",
  "tokio",
  "tower",
 ]

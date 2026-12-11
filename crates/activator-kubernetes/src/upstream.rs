@@ -77,14 +77,22 @@ impl Upstream for KubernetesUpstream {
         route: &Route,
         request: UpstreamRequest,
     ) -> Result<UpstreamResponse, UpstreamError> {
-        // One route today (AD-059 will add channels): every one goes to the agent's workload.
-        let _ = route;
+        // A revision is a workload of its own with its own `-direct` Service, named `<service>-r<n>` in the service's namespace
+        // (AD-059, R3a). Any other route is the agent's own workload.
+        let revision;
+        let target = match route {
+            Route::Revision(name) => {
+                revision = RuntimeId::new(agent.scope(), name);
+                &revision
+            }
+            _ => agent,
+        };
         let method = reqwest::Method::from_bytes(request.method.as_bytes()).map_err(|_| {
             UpstreamError::Unavailable(Box::new(Wire("the method is not an HTTP method")))
         })?;
         let mut call = self
             .client
-            .request(method, self.direct.url(agent, &request.path_and_query));
+            .request(method, self.direct.url(target, &request.path_and_query));
         for (name, value) in &request.headers {
             // The length is the body's, which `reqwest` sets itself; every other header goes as it came, `Host` included.
             if name.eq_ignore_ascii_case(CONTENT_LENGTH.as_str()) {
