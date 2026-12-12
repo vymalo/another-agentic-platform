@@ -55,7 +55,7 @@ spec:
   harness:
     type: adam-rs
     adam:
-      binary: adam-coder # adam-coder | adam-agent
+      binary: adam-agent
       agent:
         embedded: {}
       coder:

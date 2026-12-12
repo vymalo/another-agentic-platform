@@ -212,7 +212,7 @@ fn the_objects_of_a_coder_are_the_ones_of_the_text() {
     );
     assert_eq!(service["store"]["postgres"]["cnpg"]["instances"], 1);
     let config = j(&r.config.spec);
-    assert_eq!(config["harness"]["adam"]["binary"], "adam-coder");
+    assert_eq!(config["harness"]["adam"]["binary"], "adam-agent");
     assert_eq!(
         config["harness"]["adam"]["agent"],
         json_str(r#"{"embedded":{}}"#)

@@ -30,7 +30,7 @@ spec:
     adam:
       agent:
         embedded: {}
-      binary: adam-coder
+      binary: adam-agent
       coder:
         allowedRepoHosts:
         - github.com

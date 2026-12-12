@@ -158,7 +158,7 @@ pub struct SecretPattern {
     pub key: String,
 }
 
-/// The defaults of a coder (`adam-coder`). Not the GitHub App: there is one App per coder (AD-033), so its
+/// The defaults of a coder (`adam-agent` over the embedded agent). Not the GitHub App: there is one App per coder (AD-033), so its
 /// id and its private key's reference are fields of each coder.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

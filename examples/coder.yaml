@@ -51,7 +51,7 @@ spec:
   harness:
     type: adam-rs
     adam:
-      binary: adam-agent # adam-agent (folder agent, or the coder over agent.embedded) | adam-coder (earlier name of the coder, accepted)
+      binary: adam-agent # adam-agent (a folder agent, or the coder over agent.embedded); adam-coder is the coder's earlier name, still accepted
       agent:
         embedded: {}
       coder:
