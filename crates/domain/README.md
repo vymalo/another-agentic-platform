@@ -107,7 +107,7 @@ replicas); a `split` one has the workers (`<svc>`, role `Worker`) and the front 
   `PUBLIC_URL` or the tokens (§59a, the chart's `statefulset.yaml` and `front-deployment.yaml`).
 * **The coder** runs the entrypoint. It has `ADAM_PROFILE=coder`,
   `MCP_ALLOW_STDIO=true`, the coder's variables and `GITHUB_MCP_URL`. **A folder agent** runs `tini -- adam-agent` and has `ADAM_AGENT_DIR=/etc/adam/agent`.
-  It has none of the coder's variables and no `MCP_ALLOW_STDIO`. The image does not set it, and `adam-agent`
+  It has neither the coder's variables nor `MCP_ALLOW_STDIO`. The image does not set it; `adam-agent`
   must refuse local processes unless its deployment opts in.
 * **A secret is a reference.** `…secretRef` fields become `EnvValue::Secret`, the GitHub App key a
   `VolumeSource::SecretFile` mounted at `/var/run/secrets/github-app/private-key.pem` (mode `0440`): a key
