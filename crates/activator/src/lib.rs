@@ -250,7 +250,7 @@ where
                         "releases_unavailable",
                         Some(s.retry_after_secs),
                     ),
-                    Outcome::WakeFailed,
+                    Outcome::ReleasesUnavailable,
                 )));
             }
         };
@@ -265,7 +265,7 @@ where
                 Err(()) => {
                     return Err(Box::new((
                         reply(StatusCode::BAD_REQUEST, "bad_release", None),
-                        Outcome::BadRequest,
+                        Outcome::BadRelease,
                     )));
                 }
             }
@@ -282,7 +282,7 @@ where
                 *r.status_mut() = StatusCode::BAD_REQUEST;
                 r.headers_mut()
                     .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-                Err(Box::new((r, Outcome::BadRequest)))
+                Err(Box::new((r, Outcome::UnknownRelease)))
             }
         }
     }

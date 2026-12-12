@@ -40,6 +40,14 @@ pub struct AgentServiceStatus {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub revisions: Vec<RevisionStatus>,
 
+    /// Which revision each release channel names (AD-059, R5b): channel name to revision name (`<service>-r<n>`). Written by
+    /// the controller on a pass whose release resolved, so the activator learns where a channel goes without reading the
+    /// configs. Every value is the `name` of a `status.revisions` entry. Absent: no `spec.release`, or the controller has not
+    /// resolved it yet, and a reader must not guess a channel (fail closed). Slow desired state (AD-016): it moves when a
+    /// channel moves.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub channels: std::collections::BTreeMap<String, String>,
+
     /// `ConfigResolved`, `StoreReady`, `RuntimeReady`, `Listed` and `Ready`.
     #[serde(default)]
     pub conditions: Vec<Condition>,

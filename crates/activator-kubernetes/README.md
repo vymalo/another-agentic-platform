@@ -1,8 +1,8 @@
 # aap-activator-kubernetes
 
-The Kubernetes adapters of the three ports of the activator ([`aap-ports`](../ports/README.md), AD-058, AD-087). They serve the router of
+The Kubernetes adapters of the four ports of the activator ([`aap-ports`](../ports/README.md), AD-058, AD-087). They serve the router of
 [`aap-activator`](../activator/README.md). The `activator` command of the operator's binary ([`bin/operator`](../../bin/operator/README.md))
-composes the four and serves **one namespace**.
+composes them and serves **one namespace**.
 
 ```rust,ignore
 let direct = Direct::in_cluster(".svc", 8080);                       // <name>-direct.<namespace>.svc:8080
@@ -22,6 +22,7 @@ let activator = Activator::new(
 | `KubernetesUpstream::new(direct)` | `Upstream`: forwards one request to `<name>-direct` and streams the answer |
 | `KubernetesCards::new(client, direct)`, `watch(namespace)`, `ready()`, `with_refresh(d)` | `CardSource`: the card of each agent, kept in memory |
 | `Direct::in_cluster(suffix, port)`, `Direct::with_resolver(f)` | where an agent is reached: `http://<name>-direct.<namespace><suffix>:<port>` (`with_resolver` is for tests) |
+| `KubernetesReleases::new(client)`, `release_map(&AgentService)` | `ReleaseSource` (R5b): the channels from `spec.release.defaultChannel`, `status.channels` and the live `status.revisions`. One `get` per request. A release the controller has not resolved is `Unavailable`, never the default |
 | `is_ready(&AgentService)`, `wake_timeout(&AgentService)` | the two readings of an `AgentService` that the waker and the cards share |
 
 ## What the cluster must grant

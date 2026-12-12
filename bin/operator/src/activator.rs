@@ -465,8 +465,15 @@ pub async fn run(settings: Settings) -> Result<()> {
         .with_refresh(settings.card_refresh);
     let upstream = aap_activator_kubernetes::KubernetesUpstream::new(direct)
         .context("building the upstream's HTTP client")?;
+    let releases = aap_activator_kubernetes::KubernetesReleases::new(client.clone());
     let waker = aap_activator_kubernetes::KubernetesWaker::new(client);
-    let activator = aap_activator::Activator::new(waker, upstream, cards.clone(), settings.router);
+    let activator = aap_activator::Activator::with_releases(
+        waker,
+        upstream,
+        cards.clone(),
+        releases,
+        settings.router,
+    );
     tracing::info!(namespace = %settings.namespace, "the activator serves one namespace");
 
     let (stop, stopped) = tokio::sync::watch::channel(false);

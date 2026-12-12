@@ -88,6 +88,9 @@ pub struct Observed {
     /// `status.revisions` (AD-059, §10a): carried over as it was, or written by a pass whose release resolved
     /// (`revisions::status_after`, R4a). A pass that replaced it with an empty list would lose the numbers.
     pub revisions: Vec<RevisionStatus>,
+    /// `status.channels` (R5b): channel name to revision name. Written with `revisions` by a pass whose release
+    /// resolved, emptied when the service has no `spec.release`, and otherwise carried over.
+    pub channels: std::collections::BTreeMap<String, String>,
 }
 
 /// The status of a pass. `previous` is the conditions the object had, so a condition whose status
@@ -124,6 +127,7 @@ pub fn derive(obs: &Observed, previous: &[Condition], now: &Time) -> AgentServic
         endpoints: obs.endpoints.clone(),
         sleep: obs.sleep.clone(),
         revisions: obs.revisions.clone(),
+        channels: obs.channels.clone(),
         conditions,
     }
 }

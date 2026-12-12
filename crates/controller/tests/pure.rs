@@ -52,6 +52,7 @@ fn observed() -> Observed {
             agent_card: Some("http://a/.well-known/agent-card.json".to_owned()),
         }),
         revisions: Vec::new(),
+        channels: std::collections::BTreeMap::new(),
     }
 }
 

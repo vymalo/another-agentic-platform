@@ -78,13 +78,13 @@ server). [`examples/a2a.yaml`](../../examples/a2a.yaml). The dashboard's forms a
 
 | Field | Shape |
 |---|---|
-| `AgentService.spec.release` | Optional `{ defaultChannel, channels }` (`aap_api::Release`). **Absent: one revision, replaced in place**, the workload keeps the name `<service>`, and the object serialises as it did. `spec.release` is in no form: an object that carries it is YAML only, and says so with the field. |
-| `release.channels` | Channel name to `{ configRef: { name } }` (`ChannelTarget`), at most 8. A channel is a **pointer** to an `AgentConfig`, so promoting one is editing one line and a rollback is moving it back; it is not a copy of the config. |
+| `AgentService.spec.release` | Optional `{ defaultChannel, channels }` (`aap_api::Release`). **Absent: one revision, replaced in place**, the workload keeps the name `<service>`, and the object serialises as it did. It is in no form: YAML only. |
+| `release.channels` | Channel name to `{ configRef: { name } }` (`ChannelTarget`), at most 8. A channel is a **pointer** to an `AgentConfig`, not a copy: promoting is one edit, a rollback moves it back. |
 | `release.defaultChannel` | The channel a request that names none gets. One of `channels`, at most 32 characters. |
-| `status.revisions[]` | `name` (`<service>-r<n>`, `n` counting the service's digests), `digest` (`sha256:<hex>`, as `status.config.digest`), `epochs` (`min`, `max`: the range adam's ADR 0076 says the image replays), `phase` (`Current`, `Draining`, `Retired`), `readyReplicas`, and `openRuns` (epoch, as text, to a count — **absent is not zero**: no answer from the agent, and a revision is never retired on a missing answer) |
+| `status.revisions[]` | `name` (`<service>-r<n>`, `n` counting the service's digests), `digest` (`sha256:<hex>`, as `status.config.digest`), `epochs` (`min`, `max`: adam's ADR 0076), `phase` (`Current`, `Draining`, `Retired`), `readyReplicas`, and `openRuns` (epoch, as text, to a count; **absent is not zero**) |
+| `status.channels` | Channel name to revision name (`<service>-r<n>`), written by the controller with `status.revisions` (R5b). Every value names a `status.revisions` entry. Absent: no `spec.release`, or not resolved yet |
 
-**The operator applies one workload per live revision (R3b) and never deletes one.** R4a writes `status.revisions` (`name`, `digest`, `phase`) on a pass whose release resolved; any other pass **carries it over**. `epochs` is optional: absent means nobody asked the agent. Draining and retiring are R4b. A service without `spec.release` is byte for byte what it was, and the parity goldens do not move
-([`examples/release.yaml`](../../examples/release.yaml), §10a of the architecture).
+**The operator applies one workload per live revision (R3b) and never deletes one.** R4a and R5b write `status.revisions` and `status.channels` on a pass whose release resolved; a blocked pass **carries them over**. `epochs` is optional: absent means nobody asked the agent. Draining and retiring are R4b. A service without `spec.release` is unchanged, and the parity goldens do not move ([`examples/release.yaml`](../../examples/release.yaml), §10a).
 
 ## K1: the CRDs read what adam-rs's former operator (removed, its ADR 0046) accepted
 
