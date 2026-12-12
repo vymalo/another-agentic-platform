@@ -52,7 +52,7 @@ apiVersion: agents.vymalo.com/v1alpha1
 kind: AgentConfig
 metadata: { name: coder-me, namespace: another-agentic-system }
 spec:
-  harness: { type: adam-rs, adam: { binary: adam-coder, agent: { embedded: {} }, coder: { workers: 2 } } }
+  harness: { type: adam-rs, adam: { binary: adam-agent, agent: { embedded: {} }, coder: { workers: 2 } } }
   model: { endpointRef: { name: gateway }, model: coding-model }
   tools: { mcpServers: { websearch: { providerRef: { name: websearch } } } }
   environment: {}
@@ -79,9 +79,9 @@ spec:
 
 ## The two harnesses
 
-`harness.type: adam-rs` runs the adam-rs agent (`adam-coder` or `adam-agent`) with the settings of §59a: workers, a GitHub App,
-the coder's tunables. `harness.type: a2a` runs **an image that serves A2A itself**, with its own port, card path and health path,
-and no variable the config did not list (AD-054). The operator gives both the same pod hardening, store and registry entry.
+`harness.type: adam-rs` runs the adam-rs agent with the settings of §59a: workers, a GitHub App,
+the coder's tunables. The agent is `adam-agent`, a folder agent or the coder profile. `harness.type: a2a` runs **an image that serves A2A itself**.
+It has its own port, card path and health path, and no variable the config did not list (AD-054). The operator gives both the same pod hardening, store and registry entry.
 
 ## The registry
 

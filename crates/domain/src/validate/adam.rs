@@ -13,29 +13,30 @@ use crate::syntax::{is_env_name, parse_http_url, shown_url};
 pub(super) fn check_adam(v: &mut Issues, cfg: &AgentConfig, adam: &aap_api::Adam) {
     let me = "AgentConfig";
     let coder = adam.coder.as_ref();
-    match adam.binary {
-        Binary::AdamCoder => {
-            if adam.agent.embedded.is_none() || adam.agent.folder.is_some() || coder.is_none() {
-                v.add(
-                    format!("{me} spec.harness.adam"),
-                    "binary adam-coder needs agent.embedded and the coder block, and no folder",
-                );
-            }
-            if adam.max_access_tier.is_some() {
-                v.add(
-                    format!("{me} spec.harness.adam.maxAccessTier"),
-                    "maxAccessTier is for an agent folder; the coder has coder.maxAccessTier",
-                );
-            }
+    // `adam-agent` is a folder agent or, over the embedded agent, the coder profile; `adam-coder` is the earlier name of the
+    // second and is accepted as it (the image has had one binary since adam-rs v0.18).
+    if adam.is_coder() {
+        let name = match adam.binary {
+            Binary::AdamCoder => "adam-coder",
+            Binary::AdamAgent => "adam-agent",
+        };
+        if adam.agent.embedded.is_none() || adam.agent.folder.is_some() || coder.is_none() {
+            v.add(
+                format!("{me} spec.harness.adam"),
+                format!("binary {name} as the coder needs agent.embedded and the coder block, and no folder"),
+            );
         }
-        Binary::AdamAgent => {
-            if adam.agent.folder.is_none() || adam.agent.embedded.is_some() || coder.is_some() {
-                v.add(
-                    format!("{me} spec.harness.adam"),
-                    "binary adam-agent needs agent.folder and no coder block",
-                );
-            }
+        if adam.max_access_tier.is_some() {
+            v.add(
+                format!("{me} spec.harness.adam.maxAccessTier"),
+                "maxAccessTier is for an agent folder; the coder has coder.maxAccessTier",
+            );
         }
+    } else if adam.agent.folder.is_none() || coder.is_some() {
+        v.add(
+            format!("{me} spec.harness.adam"),
+            "binary adam-agent needs agent.folder and no coder block, or agent.embedded and the coder block",
+        );
     }
 
     if let Some(folder) = &adam.agent.folder {

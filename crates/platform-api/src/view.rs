@@ -73,7 +73,16 @@ fn kind_of(agent: &Agent) -> Option<AgentKind> {
         // An image that serves A2A itself (AD-054, K11b): its kind is the harness's, not a binary's.
         "a2a" => Some(AgentKind::A2a),
         "adam-rs" => match config.spec.pointer("/harness/adam/binary")?.as_str()? {
+            // The coder is `adam-agent` over the embedded agent (ADAM_PROFILE=coder) or its earlier name `adam-coder`.
             "adam-coder" => Some(AgentKind::Coder),
+            "adam-agent"
+                if config
+                    .spec
+                    .pointer("/harness/adam/agent/embedded")
+                    .is_some() =>
+            {
+                Some(AgentKind::Coder)
+            }
             "adam-agent" => Some(AgentKind::Folder),
             _ => None,
         },

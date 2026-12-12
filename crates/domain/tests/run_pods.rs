@@ -1099,7 +1099,7 @@ fn run_pods_are_the_coders_alone() {
     assert_issue(
         &issues,
         "spec.harness.adam",
-        "binary adam-agent needs agent.folder and no coder block",
+        "binary adam-agent needs agent.folder and no coder block, or agent.embedded and the coder block",
     );
 }
 

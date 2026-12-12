@@ -126,14 +126,14 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "self.binary != 'adam-coder' || (has(self.agent.embedded) && has(self.coder))",
         "binary adam-coder needs agent.embedded and the coder block",
     ),
-    // binary: adam-agent needs folder and no coder block
+    // binary: adam-agent is a folder agent, or the coder profile (embedded and the coder block)
     (
-        "self.binary != 'adam-agent' || (has(self.agent.folder) && !has(self.coder))",
-        "binary adam-agent needs agent.folder and no coder block",
+        "self.binary != 'adam-agent' || (has(self.agent.folder) && !has(self.coder)) || (has(self.agent.embedded) && has(self.coder))",
+        "binary adam-agent needs agent.folder and no coder block (a folder agent), or agent.embedded and the coder block (the coder profile)",
     ),
     // maxAccessTier of an agent folder is not the coder's
     (
-        "!has(self.maxAccessTier) || self.binary == 'adam-agent'",
+        "!has(self.maxAccessTier) || (self.binary == 'adam-agent' && has(self.agent.folder))",
         "maxAccessTier is for an agent folder; the coder has coder.maxAccessTier",
     ),
     // scaling.front only with topology: split
