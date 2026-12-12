@@ -20,6 +20,7 @@ mod events;
 mod ids;
 mod leader;
 mod objects;
+mod revision_activity;
 mod runtime;
 mod spec;
 mod store;
@@ -58,6 +59,7 @@ pub use objects::{
     Precondition, References, ResourceVersion, SharedDraft, SharedKind, Stored, config_name,
     config_references,
 };
+pub use revision_activity::{Drain, NoRevisionActivity, RevisionActivity, RevisionActivityError};
 pub use runtime::{
     Capabilities, DeleteOutcome, Endpoint, Issue, IssueReason, Phase, RetainedVolumes,
     RuntimeProvider, RuntimeStatus, Surface, is_revision_of,

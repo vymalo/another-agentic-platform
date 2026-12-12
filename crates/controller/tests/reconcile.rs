@@ -60,6 +60,8 @@ struct World {
     store: MemoryStore,
     ctx: Arc<Context<Scripted, MemoryStore>>,
     metrics: Arc<Metrics>,
+    /// What the drain controller is told about each revision; nothing is scripted until a test does.
+    activity: aap_ports::memory::MemoryRevisionActivity,
     name: String,
 }
 
@@ -117,10 +119,12 @@ impl World {
         fake.put(SERVICES, service);
         fake.put(CONFIGS, config);
         let metrics = Arc::new(Metrics::new());
+        let activity = aap_ports::memory::MemoryRevisionActivity::new();
         let ctx = Arc::new(
             Context::new(fake.client(), scripted, store.clone(), owner(), options)
                 .with_clock(clock())
-                .with_metrics(metrics.clone()),
+                .with_metrics(metrics.clone())
+                .with_revision_activity(Arc::new(activity.clone())),
         );
         Self {
             fake,
@@ -128,6 +132,7 @@ impl World {
             store,
             ctx,
             metrics,
+            activity,
             name,
         }
     }
@@ -2439,7 +2444,7 @@ async fn status_revisions_remembers_each_live_revision_newest_first() {
     for r in list {
         assert!(r["digest"].as_str().unwrap().starts_with("sha256:"), "{r}");
         assert_eq!(r["phase"], "Current", "{r}");
-        // Nothing here asked the agent: no epochs and no open runs are claimed.
+        // Deprecated (R4b): never written.
         assert!(r.get("epochs").is_none(), "{r}");
         assert!(r.get("openRuns").is_none(), "{r}");
     }
@@ -2522,7 +2527,7 @@ async fn a_second_pass_writes_nothing_once_status_revisions_is_there() {
 }
 
 #[tokio::test]
-async fn a_revision_that_left_the_live_set_stays_in_status_as_draining_and_is_never_retired() {
+async fn a_revision_that_left_the_live_set_stays_in_status_as_draining_while_nothing_answers() {
     let w = release_world();
     w.settle().await;
     let staging = w.status()["revisions"][0].clone();
@@ -2541,7 +2546,7 @@ async fn a_revision_that_left_the_live_set_stays_in_status_as_draining_and_is_ne
     assert_eq!(r1["phase"], "Current");
     assert!(
         w.runtime.spec(&revision_id(2)).is_some(),
-        "no signal says it is drained, so its workload stays"
+        "nothing says it is drained, so its workload stays"
     );
 
     // The channel goes back: the revision is live again, under its own number.
@@ -2626,4 +2631,141 @@ async fn deleting_a_service_never_removes_the_workload_of_another_service_named_
     w.pass().await.unwrap();
 
     assert_eq!(sorted(w.runtime.ids()), ["chat-r9"], "only chat's own went");
+}
+
+// ------------------------------------------------------------------ the drain controller (R4b)
+
+/// `chat-r2` (staging) left the live set: its channel now names r1's config. It is `Draining`, and the
+/// activity port has not been told anything.
+async fn draining_world() -> World {
+    let w = release_world();
+    w.settle().await;
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["staging"]["configRef"]["name"] = json!("chat-r47");
+    });
+    w.pass().await.unwrap();
+    assert_eq!(phase_of(&w, "chat-r2"), "Draining");
+    w
+}
+
+fn phase_of(w: &World, revision: &str) -> String {
+    w.status()["revisions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == revision)
+        .unwrap_or_else(|| panic!("no {revision} in {}", w.status()))["phase"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn a_drained_revision_is_retired_and_only_its_workload_is_deleted() {
+    let w = draining_world().await;
+    w.activity.set(&revision_id(2), aap_ports::Drain::Drained);
+    w.pass().await.unwrap();
+
+    assert_eq!(phase_of(&w, "chat-r2"), "Retired");
+    assert_eq!(phase_of(&w, "chat-r1"), "Current");
+    assert_eq!(
+        sorted(w.runtime.ids()),
+        ["chat", "chat-r1"],
+        "only the retired revision's workload went"
+    );
+    assert!(w.runtime.spec(&revision_id(1)).is_some());
+}
+
+#[tokio::test]
+async fn a_revision_nobody_answers_for_is_kept() {
+    let w = draining_world().await;
+    w.pass().await.unwrap();
+    assert_eq!(phase_of(&w, "chat-r2"), "Draining");
+    assert!(w.runtime.spec(&revision_id(2)).is_some());
+    assert!(w.activity.asked().contains(&revision_id(2)), "it was asked");
+}
+
+#[tokio::test]
+async fn a_revision_with_open_runs_is_kept() {
+    let w = draining_world().await;
+    w.activity
+        .set(&revision_id(2), aap_ports::Drain::Open { runs: 3 });
+    w.pass().await.unwrap();
+    assert_eq!(phase_of(&w, "chat-r2"), "Draining");
+    assert!(w.runtime.spec(&revision_id(2)).is_some());
+}
+
+#[tokio::test]
+async fn an_error_from_the_activity_port_keeps_the_revision() {
+    let w = draining_world().await;
+    w.activity.set(&revision_id(2), aap_ports::Drain::Drained);
+    w.activity.break_source(&revision_id(2));
+    w.pass().await.expect("the pass itself does not fail");
+    assert_eq!(phase_of(&w, "chat-r2"), "Draining");
+    assert!(w.runtime.spec(&revision_id(2)).is_some());
+}
+
+#[tokio::test]
+async fn the_current_revision_is_never_retired_nor_asked_about() {
+    let w = draining_world().await;
+    // The port says every revision is drained, r1 (live) included.
+    w.activity.set(&revision_id(1), aap_ports::Drain::Drained);
+    w.activity.set(&revision_id(2), aap_ports::Drain::Drained);
+    w.settle().await;
+    assert_eq!(phase_of(&w, "chat-r1"), "Current");
+    assert!(w.runtime.spec(&revision_id(1)).is_some());
+    assert!(w.runtime.spec(&RuntimeId::new(NS, "chat")).is_some());
+    assert!(
+        !w.activity.asked().contains(&revision_id(1)),
+        "a live revision is not asked about"
+    );
+}
+
+#[tokio::test]
+async fn retiring_twice_changes_nothing_and_asks_no_more() {
+    let w = draining_world().await;
+    w.activity.set(&revision_id(2), aap_ports::Drain::Drained);
+    w.pass().await.unwrap();
+    let asked = w.activity.asked().len();
+    let before = w.status()["revisions"].clone();
+
+    w.fake.clear_calls();
+    w.pass().await.unwrap();
+    assert!(w.fake.writes().is_empty(), "{:?}", w.fake.writes());
+    assert_eq!(w.status()["revisions"], before);
+    assert_eq!(
+        w.activity.asked().len(),
+        asked,
+        "a retired one is not asked"
+    );
+    assert_eq!(sorted(w.runtime.ids()), ["chat", "chat-r1"]);
+}
+
+#[tokio::test]
+async fn a_retired_revision_does_not_come_back_as_a_workload() {
+    let w = draining_world().await;
+    w.activity.set(&revision_id(2), aap_ports::Drain::Drained);
+    w.pass().await.unwrap();
+    w.pass().await.unwrap();
+    assert!(w.runtime.spec(&revision_id(2)).is_none());
+    assert_eq!(
+        w.status()["channels"],
+        json!({ "production": "chat-r1", "staging": "chat-r1" })
+    );
+}
+
+#[tokio::test]
+async fn old_epochs_and_open_runs_in_status_are_dropped() {
+    let w = release_world();
+    w.settle().await;
+    w.edit_service(|s| {
+        let r = &mut s["status"]["revisions"][0];
+        r["epochs"] = json!({ "min": 1, "max": 2 });
+        r["openRuns"] = json!({ "1": 4 });
+    });
+    w.pass().await.unwrap();
+    for r in w.status()["revisions"].as_array().unwrap() {
+        assert!(r.get("epochs").is_none(), "{r}");
+        assert!(r.get("openRuns").is_none(), "{r}");
+    }
 }

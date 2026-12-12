@@ -110,6 +110,15 @@ pub trait ActivityUnderTest: crate::ActivitySource + 'static {
     fn break_source(&self, id: &RuntimeId) -> impl Future<Output = ()> + Send;
 }
 
+/// A [`RevisionActivity`](crate::RevisionActivity) the suite can script: what each revision answers, and whether it
+/// can be reached.
+pub trait RevisionActivityUnderTest: crate::RevisionActivity + 'static {
+    /// From now on `revision` answers `drain` and is reachable.
+    fn set(&self, revision: &RuntimeId, drain: crate::Drain) -> impl Future<Output = ()> + Send;
+    /// From now on `revision` cannot be reached (until the next `set`).
+    fn break_source(&self, revision: &RuntimeId) -> impl Future<Output = ()> + Send;
+}
+
 /// How an object that is not the dashboard's came to be (AD-031): the two ways §60a names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Foreign {
@@ -1230,6 +1239,98 @@ macro_rules! activity_source_conformance {
                     return;
                 };
                 $crate::testkit::activity::$case(source).await;
+            }
+        )*
+    };
+}
+
+/// Cases of the revision activity suite (AD-059, R4b).
+#[allow(missing_docs)] // each case is named for what it asserts
+pub mod revision_activity {
+    use super::*;
+    use crate::{Drain, RevisionActivityError};
+
+    fn id() -> RuntimeId {
+        RuntimeId::new(unique("ns"), unique("agent-r1"))
+    }
+
+    /// A revision nobody scripted has no answer, which is not "drained".
+    pub async fn a_revision_nobody_answers_for_has_no_answer<A: RevisionActivityUnderTest>(a: A) {
+        let got = a.drain_of(&id()).await.unwrap();
+        assert_eq!(got, Drain::NoAnswer);
+        assert!(!got.is_drained());
+    }
+
+    pub async fn zero_open_runs_is_drained<A: RevisionActivityUnderTest>(a: A) {
+        let id = id();
+        a.set(&id, Drain::Drained).await;
+        let got = a.drain_of(&id).await.unwrap();
+        assert_eq!(got, Drain::Drained);
+        assert!(got.is_drained());
+    }
+
+    pub async fn open_runs_are_not_drained<A: RevisionActivityUnderTest>(a: A) {
+        let id = id();
+        a.set(&id, Drain::Open { runs: 2 }).await;
+        let got = a.drain_of(&id).await.unwrap();
+        assert_eq!(got, Drain::Open { runs: 2 });
+        assert!(!got.is_drained());
+    }
+
+    pub async fn the_latest_answer_replaces_the_earlier_one<A: RevisionActivityUnderTest>(a: A) {
+        let id = id();
+        a.set(&id, Drain::Open { runs: 1 }).await;
+        a.set(&id, Drain::Drained).await;
+        assert_eq!(a.drain_of(&id).await.unwrap(), Drain::Drained);
+    }
+
+    pub async fn revisions_do_not_mix<A: RevisionActivityUnderTest>(a: A) {
+        let (one, two) = (id(), id());
+        a.set(&one, Drain::Drained).await;
+        a.set(&two, Drain::Open { runs: 1 }).await;
+        assert_eq!(a.drain_of(&one).await.unwrap(), Drain::Drained);
+        assert_eq!(a.drain_of(&two).await.unwrap(), Drain::Open { runs: 1 });
+    }
+
+    /// A source that cannot be asked is an error, never "drained", and the error says a later attempt may succeed.
+    pub async fn an_unreachable_revision_is_an_error_not_drained<A: RevisionActivityUnderTest>(
+        a: A,
+    ) {
+        let id = id();
+        a.set(&id, Drain::Drained).await;
+        a.break_source(&id).await;
+        let err = a.drain_of(&id).await.unwrap_err();
+        assert!(
+            matches!(err, RevisionActivityError::Unavailable(_)),
+            "{err:?}"
+        );
+        assert_eq!(err.class(), ErrorClass::Transient);
+        a.set(&id, Drain::Drained).await;
+        assert!(a.drain_of(&id).await.is_ok());
+    }
+}
+
+/// Generate one `#[tokio::test]` per case of the revision activity suite. `$make` is a path to an
+/// `async fn() -> Option<A>` where `A: RevisionActivityUnderTest`; `None` skips the suite, unless
+/// `AAP_TEST_REQUIRE_BACKEND=1`, which fails it instead.
+#[macro_export]
+macro_rules! revision_activity_conformance {
+    ($make:path) => {
+        $crate::revision_activity_conformance!(@cases $make;
+            a_revision_nobody_answers_for_has_no_answer, zero_open_runs_is_drained,
+            open_runs_are_not_drained, the_latest_answer_replaces_the_earlier_one,
+            revisions_do_not_mix, an_unreachable_revision_is_an_error_not_drained,
+        );
+    };
+    (@cases $make:path; $($case:ident),* $(,)?) => {
+        $(
+            #[tokio::test]
+            async fn $case() {
+                let Some(source) = $make().await else {
+                    $crate::testkit::skipped(&format!("{}: revision activity not configured", stringify!($case)));
+                    return;
+                };
+                $crate::testkit::revision_activity::$case(source).await;
             }
         )*
     };

@@ -6,10 +6,10 @@
 //! id `<service>-r<n>`. The provider applies them with the same server-side apply as the service's own
 //! workload, and owns them by the same owner.
 //!
-//! **Nothing here deletes a revision's workload while its service lives.** A revision that leaves the live set
-//! (its channel moved on) keeps what it has, scaled as it was: retiring it is R4b, the drain controller, which
-//! alone knows that no run still needs it. The one deletion is the service's own, in
-//! [`crate::service`]'s cleanup.
+//! **A revision's workload is deleted in two cases only.** The service is deleted ([`crate::service`]'s cleanup), or
+//! [`retire_drained`] (R4b, the drain controller) got a positive "drained" from the activity port for a `Draining`
+//! revision. A revision that leaves the live set keeps what it has, scaled as it was, until then. No answer, an
+//! error, or open runs all keep it.
 
 use std::collections::BTreeMap;
 
@@ -17,11 +17,13 @@ use aap_api::RevisionPhase;
 use aap_api::{AgentConfig, AgentService, RevisionStatus};
 use aap_domain::{ReleaseIssue, ReleasePlan, name_issue, references, resolve_release};
 use aap_ports::{RuntimeId, RuntimeProvider, RuntimeSpec};
+use aap_trace::{Step, step};
 use kube::{Api, ResourceExt};
 
 use crate::context::Context;
 use crate::derive::ConfigOutcome;
 use crate::error::Error;
+use crate::pass::class_of;
 use crate::service::{base_externals, read_referents};
 
 /// What reading the channels of a service found.
@@ -45,16 +47,18 @@ pub(crate) enum Release {
 ///
 /// * A live revision is `Current` with the digest the plan gave it. What the status already held for it (its epochs,
 ///   ready pods, open runs) stays: this pass did not ask the agent, so it does not overwrite what an answer set.
-/// * A revision the plan no longer names is kept, `Draining`, as it was. Nothing observable says it is drained (the
-///   activity answer has `busy` and `nextDueAt`, no epochs and no runs per revision), so it is never `Retired` here:
-///   that is R4b, and only a drain deletes its workload.
+/// * A revision the plan no longer names is kept, `Draining`, as it was. It is never `Retired` here: that is
+///   [`retire_drained`], on a positive answer.
 /// * A revision already `Retired` stays `Retired`.
+/// * `epochs` and `openRuns` are not written (R4b, Q75.2): per-revision activity is a record, not status (AD-016). An
+///   old value is cleared; the CRD fields stay for one release.
 pub(crate) fn status_after(previous: &[RevisionStatus], plan: &ReleasePlan) -> Vec<RevisionStatus> {
     let mut out: Vec<RevisionStatus> = previous
         .iter()
         .filter(|p| !plan.live.iter().any(|l| l.name == p.name))
         .cloned()
         .map(|mut p| {
+            clear_deprecated(&mut p);
             if p.phase == RevisionPhase::Current {
                 p.phase = RevisionPhase::Draining;
             }
@@ -74,6 +78,7 @@ pub(crate) fn status_after(previous: &[RevisionStatus], plan: &ReleasePlan) -> V
                 ready_replicas: 0,
                 open_runs: BTreeMap::new(),
             });
+        clear_deprecated(&mut entry);
         entry.digest.clone_from(&live.digest);
         entry.phase = RevisionPhase::Current;
         out.push(entry);
@@ -81,6 +86,48 @@ pub(crate) fn status_after(previous: &[RevisionStatus], plan: &ReleasePlan) -> V
     // Newest first: by the number in the name, which `resolve_release` only ever raises.
     out.sort_by_key(|r| std::cmp::Reverse(number_of(&r.name)));
     out
+}
+
+/// `epochs` and `openRuns` are deprecated (R4b): never written, and an old value is dropped.
+fn clear_deprecated(entry: &mut RevisionStatus) {
+    entry.epochs = None;
+    entry.open_runs.clear();
+}
+
+/// The drain controller (R4b): move each `Draining` revision of `revisions` to `Retired` and delete its workload, **only**
+/// when the activity port says `Drained`. Open runs, no answer and an error keep the revision, as does a failed
+/// delete (the pass fails, and the next one asks again). A revision the plan names is never touched. Idempotent: a
+/// `Retired` revision is not asked, and a second delete of a workload that is gone is a no-op.
+///
+/// # Errors
+///
+/// The runtime provider could not delete a drained revision's workload.
+pub(crate) async fn retire_drained<R: RuntimeProvider, S>(
+    ctx: &Context<R, S>,
+    ns: &str,
+    plan: &ReleasePlan,
+    revisions: &mut [RevisionStatus],
+) -> Result<(), Error> {
+    for revision in revisions.iter_mut() {
+        if revision.phase != RevisionPhase::Draining
+            || plan.live.iter().any(|l| l.name == revision.name)
+        {
+            continue;
+        }
+        let id = RuntimeId::new(ns, &revision.name);
+        match ctx.revision_activity.drain_of(&id).await {
+            Ok(drain) if drain.is_drained() => {
+                step(Step::RuntimeDelete, ctx.runtime.delete(&id), class_of).await?;
+                revision.phase = RevisionPhase::Retired;
+                tracing::info!(revision = %revision.name, "revision drained: workload deleted, retired");
+            }
+            Ok(_) => {}
+            Err(e) => {
+                tracing::warn!(revision = %revision.name, "revision activity unavailable, revision kept: {e}");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `status.channels` after a pass (R5b): every channel of the plan, to the name of the live revision that serves it. A pure
@@ -415,16 +462,18 @@ mod tests {
     }
 
     #[test]
-    fn status_keeps_what_an_answer_set_and_never_retires_on_its_own() {
+    fn status_keeps_ready_pods_drops_deprecated_fields_and_never_retires_on_its_own() {
         let plan = plan(&[]);
         let mut kept = was("chat-r1");
         kept.digest = plan.live[0].digest.clone();
         kept.ready_replicas = 2;
+        kept.open_runs.insert("1".to_owned(), 3);
         let mut gone = was("chat-r5");
         gone.phase = RevisionPhase::Retired;
         let out = status_after(&[kept, gone], &plan);
         let r1 = out.iter().find(|r| r.name == "chat-r1").unwrap();
-        assert_eq!(r1.epochs, Some(Epochs { min: 1, max: 1 }));
+        assert_eq!(r1.epochs, None, "deprecated: not written");
+        assert!(r1.open_runs.is_empty(), "deprecated: not written");
         assert_eq!(r1.ready_replicas, 2);
         assert_eq!(r1.phase, RevisionPhase::Current);
         let r5 = out.iter().find(|r| r.name == "chat-r5").unwrap();
