@@ -36,11 +36,17 @@ pub enum Outcome {
     TooLarge,
     /// The request named no agent or could not be forwarded as it was.
     BadRequest,
+    /// The request named a release that is neither a channel nor a revision of the service (R5b). Refused with no wake.
+    UnknownRelease,
+    /// The request named its release in a way that could not be read (R5b). Refused with no wake.
+    BadRelease,
+    /// The service's release channels could not be read, so no channel was picked (R5b). Refused with no wake.
+    ReleasesUnavailable,
 }
 
 impl Outcome {
     /// Every outcome, in declaration order (which is the `Ord` order).
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 14] = [
         Self::Card,
         Self::CardUnavailable,
         Self::Forwarded,
@@ -52,6 +58,9 @@ impl Outcome {
         Self::WakeFailed,
         Self::TooLarge,
         Self::BadRequest,
+        Self::UnknownRelease,
+        Self::BadRelease,
+        Self::ReleasesUnavailable,
     ];
 
     /// The label word.
@@ -68,6 +77,9 @@ impl Outcome {
             Self::WakeFailed => "wake_failed",
             Self::TooLarge => "too_large",
             Self::BadRequest => "bad_request",
+            Self::UnknownRelease => "unknown_release",
+            Self::BadRelease => "bad_release",
+            Self::ReleasesUnavailable => "releases_unavailable",
         }
     }
 }
@@ -127,7 +139,7 @@ impl WakeKind {
 /// taken from synchronous code (a `Drop`, a stream's end) with no lock of any kind.
 #[derive(Debug, Default)]
 pub struct ActivatorMetrics {
-    requests: [AtomicU64; 11],
+    requests: [AtomicU64; 14],
     wakes: [AtomicU64; 2],
     ends: [AtomicU64; 5],
 }

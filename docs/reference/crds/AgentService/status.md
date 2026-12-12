@@ -6,6 +6,7 @@ Only the operator writes `status`; an object a person applies carries none. It i
 
 | Field | Type | Required | Default | Bounds | Description |
 |---|---|---|---|---|---|
+| <code>status.channels</code> | map of string | no | — | — | Which revision each release channel names (AD-059, R5b): channel name to revision name (`<service>-r<n>`). Written by the controller on a pass whose release resolved, so the activator learns where a channel goes without reading the configs. Every value is the… |
 | <code>status.conditions</code> | array of object | no | <code>[]</code> | — | `ConfigResolved`, `StoreReady`, `RuntimeReady`, `Listed` and `Ready`. |
 | <code>status.conditions[].lastTransitionTime</code> | string | yes | — | format <code>date-time</code> | lastTransitionTime is the last time the condition transitioned from one status to another. This should be when the underlying condition changed. If that is not known, then using the time when the API field changed is acceptable. |
 | <code>status.conditions[].message</code> | string | yes | — | — | message is a human readable message indicating details about the transition. This may be an empty string. |

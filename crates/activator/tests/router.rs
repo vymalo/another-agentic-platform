@@ -1260,7 +1260,7 @@ async fn without_max_stream_duration_the_same_stream_runs_past_ten_seconds() {
 mod releases {
     use std::collections::BTreeMap;
 
-    use aap_activator::{Activator, Settings};
+    use aap_activator::{Activator, Outcome, Settings};
     use aap_ports::memory::{MemoryCards, MemoryReleases, MemoryUpstream, MemoryWaker};
     use aap_ports::{RELEASE_CHANNELS_URI, ReleaseMap, Route};
     use axum::Router;
@@ -1274,6 +1274,7 @@ mod releases {
         waker: MemoryWaker,
         upstream: MemoryUpstream,
         releases: MemoryReleases,
+        metrics: std::sync::Arc<aap_activator::ActivatorMetrics>,
         app: Router,
     }
 
@@ -1293,18 +1294,19 @@ mod releases {
         )
         .unwrap();
         releases.put(&agent(), map);
-        let app = Activator::with_releases(
+        let activator = Activator::with_releases(
             waker.clone(),
             upstream.clone(),
             MemoryCards::new(),
             releases.clone(),
             Settings::default(),
-        )
-        .router();
+        );
+        let (metrics, app) = (activator.metrics(), activator.router());
         Rig {
             waker,
             upstream,
             releases,
+            metrics,
             app,
         }
     }
@@ -1396,6 +1398,8 @@ mod releases {
         assert_eq!(body["release"], "canary\"x");
         assert_eq!(r.upstream.calls(), 0, "never replaced by the default");
         assert_eq!(r.waker.calls(), 0);
+        assert_eq!(r.metrics.requests(Outcome::UnknownRelease), 1);
+        assert_eq!(r.metrics.requests(Outcome::BadRequest), 0);
     }
 
     #[tokio::test]
@@ -1408,6 +1412,8 @@ mod releases {
         let (status, _) = routed(&r, call(true, body)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(r.upstream.calls(), 0);
+        assert_eq!(r.metrics.requests(Outcome::BadRelease), 1);
+        assert_eq!(r.metrics.requests(Outcome::BadRequest), 0);
     }
 
     #[tokio::test]
@@ -1423,6 +1429,13 @@ mod releases {
         assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
         assert!(res.headers().contains_key("retry-after"));
         assert_eq!(r.upstream.calls(), 0);
+        assert_eq!(r.metrics.requests(Outcome::ReleasesUnavailable), 1);
+        assert_eq!(r.metrics.requests(Outcome::WakeFailed), 0);
+        let text = r.metrics.render();
+        assert!(
+            text.contains("aap_activator_requests_total{outcome=\"releases_unavailable\"} 1"),
+            "{text}"
+        );
     }
 
     #[tokio::test]

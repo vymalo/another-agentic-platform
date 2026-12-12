@@ -326,6 +326,7 @@ where
         endpoints: previous.endpoints.clone(),
         // AD-059, §10a: what they were, until a pass with a resolved release writes them (R4a).
         revisions: previous.revisions.clone(),
+        channels: previous.channels.clone(),
     };
 
     // 2. The config.
@@ -558,6 +559,12 @@ where
     // R4a: remember the numbers. Written whether or not a revision was refused, because the number is given.
     if let Release::Planned { plan, .. } = &release {
         obs.revisions = revisions::status_after(&previous.revisions, plan);
+        // R5b: which revision each channel names, for the activator. Written with the revisions, so a value is always a name
+        // in `status.revisions`.
+        obs.channels = revisions::channels_of(plan);
+    } else if matches!(release, Release::None) {
+        // No `spec.release` (any more): nothing names a channel, and a reader must not route by an old one.
+        obs.channels.clear();
     }
 
     // Where it is reached, once there is something to reach (and nothing blocks it).

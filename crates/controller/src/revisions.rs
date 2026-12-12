@@ -83,6 +83,15 @@ pub(crate) fn status_after(previous: &[RevisionStatus], plan: &ReleasePlan) -> V
     out
 }
 
+/// `status.channels` after a pass (R5b): every channel of the plan, to the name of the live revision that serves it. A pure
+/// function of the plan, so a channel that moves is rewritten and one that is removed from the spec is dropped.
+pub(crate) fn channels_of(plan: &ReleasePlan) -> BTreeMap<String, String> {
+    plan.live
+        .iter()
+        .flat_map(|r| r.channels.iter().map(|c| (c.clone(), r.name.clone())))
+        .collect()
+}
+
 /// `n` of `<service>-r<n>`; `0` for a name that has none (it sorts last).
 fn number_of(name: &str) -> u64 {
     name.rsplit_once("-r")

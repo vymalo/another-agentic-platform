@@ -2447,6 +2447,70 @@ async fn status_revisions_remembers_each_live_revision_newest_first() {
 }
 
 #[tokio::test]
+async fn status_channels_names_the_revision_each_channel_serves() {
+    let w = release_world();
+    w.settle().await;
+    let status = w.status();
+    assert_eq!(
+        status["channels"],
+        json!({ "production": "chat-r1", "staging": "chat-r2" }),
+        "{status}"
+    );
+    // Every value is a revision that status.revisions lists.
+    let names: Vec<_> = status["revisions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].clone())
+        .collect();
+    for target in status["channels"].as_object().unwrap().values() {
+        assert!(names.contains(target), "{target} is not in {names:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_channel_that_moves_is_rewritten_and_one_that_stops_resolving_keeps_the_last_answer() {
+    let w = release_world();
+    w.settle().await;
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["staging"]["configRef"]["name"] = json!("chat-r47");
+    });
+    w.pass().await.unwrap();
+    assert_eq!(
+        w.status()["channels"],
+        json!({ "production": "chat-r1", "staging": "chat-r1" })
+    );
+
+    // A pass that blocks does not know the channels: what the activator was told stays.
+    w.fake.delete(CONFIGS, NS, "chat-r51");
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["staging"]["configRef"]["name"] = json!("chat-r51");
+    });
+    w.pass().await.unwrap();
+    assert_eq!(w.status()["state"], "Blocked");
+    assert_eq!(
+        w.status()["channels"],
+        json!({ "production": "chat-r1", "staging": "chat-r1" })
+    );
+}
+
+#[tokio::test]
+async fn a_service_that_drops_spec_release_loses_status_channels() {
+    let w = release_world();
+    w.settle().await;
+    assert!(w.status()["channels"].is_object());
+    w.edit_service(|s| {
+        s["spec"].as_object_mut().unwrap().remove("release");
+    });
+    w.pass().await.unwrap();
+    assert!(
+        w.status().get("channels").is_none(),
+        "no channel is named once there is no release: {}",
+        w.status()
+    );
+}
+
+#[tokio::test]
 async fn a_second_pass_writes_nothing_once_status_revisions_is_there() {
     let w = release_world();
     w.settle().await;

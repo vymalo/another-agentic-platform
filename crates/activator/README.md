@@ -85,8 +85,9 @@ streams can shed everyone else. A shared front should set it, and ANR-1068's cha
   An unknown release is `400 unknown_release` naming it, with no wake, and it is never the default.
   A `release` that is not a string is `400 bad_release`.
   A source that cannot be read is `503 releases_unavailable` with `Retry-After`.
-* **Not built yet (R5b and later).** No `ReleaseSource` reads the cluster, so no deployment routes by channel.
-  The task metadata does not echo `{requested, revision}`, and the card has no `release-channels` params.
+  Each refusal has its own `outcome` label value (R5b): `unknown_release`, `bad_release`, `releases_unavailable`.
+* **The `activator` command reads the channels from the cluster (R5b)** through `KubernetesReleases`, which reads `status.channels` of the `AgentService`.
+* **Not built yet.**   The task metadata does not echo `{requested, revision}`, and the card has no `release-channels` params.
   No front Service selects the activator while the agent is awake: today the activator sees requests only while it sleeps.
   The wake is still the service's, not the revision's.
 
