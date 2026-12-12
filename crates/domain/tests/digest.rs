@@ -18,7 +18,7 @@ type Change = Box<dyn Fn(&mut Value, &mut Value)>;
 /// changes, and a change is a rollout of every agent the operator runs, so it is made on purpose:
 /// update these with the change that causes it, and say so in the commit.
 const CODER_DIGEST: &str =
-    "sha256:8a1a94173833a215f4f98130d623a08eed78ee670724c4d47512071932cb850a";
+    "sha256:9d77236c4d5a27e715c2c3066edb16028f6a1c6a3e9eca177cc8d48bc0f479ee";
 
 fn digest_of(name: &str, change: impl FnOnce(&mut Value, &mut Value)) -> String {
     must_resolve(name, change).digest

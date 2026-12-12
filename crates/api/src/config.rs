@@ -112,7 +112,7 @@ pub struct Harness {
 /// The harness types.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum HarnessType {
-    /// adam-rs: `adam-coder` or `adam-agent`, one image.
+    /// adam-rs: the one `adam-agent` binary, with its `chat` or `coder` profile.
     #[serde(rename = "adam-rs")]
     AdamRs,
     /// An image that serves A2A itself: the operator runs it and invents no variable (AD-054).
@@ -192,16 +192,18 @@ pub struct A2aEnv {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
 #[serde(rename_all = "camelCase")]
 #[x_kube(validation = Rule::new("self.binary != 'adam-coder' || (has(self.agent.embedded) && has(self.coder))").message("binary adam-coder needs agent.embedded and the coder block"))]
-#[x_kube(validation = Rule::new("self.binary != 'adam-agent' || (has(self.agent.folder) && !has(self.coder))").message("binary adam-agent needs agent.folder and no coder block"))]
-#[x_kube(validation = Rule::new("!has(self.maxAccessTier) || self.binary == 'adam-agent'").message("maxAccessTier is for an agent folder; the coder has coder.maxAccessTier"))]
+#[x_kube(validation = Rule::new("self.binary != 'adam-agent' || (has(self.agent.folder) && !has(self.coder)) || (has(self.agent.embedded) && has(self.coder))").message("binary adam-agent needs agent.folder and no coder block (a folder agent), or agent.embedded and the coder block (the coder profile)"))]
+#[x_kube(validation = Rule::new("!has(self.maxAccessTier) || (self.binary == 'adam-agent' && has(self.agent.folder))").message("maxAccessTier is for an agent folder; the coder has coder.maxAccessTier"))]
 pub struct Adam {
-    /// The binary the container runs.
+    /// The binary the container runs. Since adam-rs v0.18 the image has one binary, `adam-agent`: with `agent.folder` it
+    /// serves the folder (profile `chat`), with `agent.embedded` and the `coder` block it runs the coder (`ADAM_PROFILE=coder`).
+    /// `adam-coder` is the earlier name of the second, still accepted: the operator runs it as the coder profile.
     pub binary: Binary,
 
     /// Where the agent comes from.
     pub agent: AgentSource,
 
-    /// The coder's settings. Only with `adam-coder`.
+    /// The coder's settings. Only with the coder: `agent.embedded`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coder: Option<Coder>,
 
@@ -262,15 +264,26 @@ pub struct Sessions {
     pub idle_days: Option<i32>,
 }
 
-/// The two binaries of the adam-rs image.
+/// The binary of the adam-rs image, as a config names it. The image has one binary, `adam-agent`, since adam-rs v0.18
+/// (ADR 0109); `adam-coder` is kept as an accepted alias of the coder profile (the owner's decision of 2026-12-12).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum Binary {
-    /// A coding task to a verified pull request.
+    /// Deprecated alias of `adam-agent` with `agent.embedded` and the coder block: a coding task to a verified pull
+    /// request. The operator runs it as the `coder` profile of `adam-agent`.
     #[serde(rename = "adam-coder")]
     AdamCoder,
-    /// Serves any agent folder.
+    /// The one binary: serves an agent folder, or, with `agent.embedded` and the coder block, runs the coder profile.
     #[serde(rename = "adam-agent")]
     AdamAgent,
+}
+
+impl Adam {
+    /// Whether the container runs the coder: the alias `adam-coder`, or `adam-agent` over the embedded agent
+    /// (`ADAM_PROFILE=coder`). A config that mixes the two kinds is refused by `validate` and by the CRD's rules.
+    #[must_use]
+    pub fn is_coder(&self) -> bool {
+        self.binary == Binary::AdamCoder || self.agent.embedded.is_some()
+    }
 }
 
 /// Where the agent comes from: a folder, or the one compiled into the binary.
@@ -282,7 +295,7 @@ pub struct AgentSource {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<Folder>,
 
-    /// The agent compiled into the binary (`adam-coder`). No settings: `{}`.
+    /// The agent compiled into the binary: the coder (`ADAM_PROFILE=coder`). No settings: `{}`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub embedded: Option<Empty>,
 }
@@ -302,7 +315,7 @@ pub struct Folder {
     pub config_map_ref: Option<NameRef>,
 }
 
-/// The settings of `adam-coder`. A field left out is not set, so the binary's own default applies.
+/// The settings of the coder profile. A field left out is not set, so the binary's own default applies.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Coder {

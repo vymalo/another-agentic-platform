@@ -39,7 +39,7 @@ let crds: Vec<CustomResourceDefinition> = aap_api::crds(); // AgentConfig, Agent
 | `GROUP`, `VERSION` | `agents.vymalo.com`, `v1alpha1` |
 | `permission::{AGENTS_READ, AGENTS_WRITE, MODELS_WRITE, TOOLPROVIDERS_WRITE, SECRETS_PICK, ALL, PREFIX}` | The permissions of the Platform API as compile-time constants (slice D4, AD-032): what a route asks of the roles claim of a token. See *Permissions* below |
 
-Optional settings of `adam-coder` are `Option`s: a field left out is not set, and the binary's own
+Optional settings of the coder profile are `Option`s. A field left out is not set, so the binary's own
 default applies (the operator does not copy adam's defaults). The defaults the schema does apply
 are the platform's own: `scaling` (`combined`, 1 worker), `suspend: false`, `deletionPolicy:
 Retain`, `interfaces` (nothing exposed), `githubMcp` (`sidecar: true`, `port: 8082`).

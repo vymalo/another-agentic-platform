@@ -24,7 +24,7 @@ data:
 kind: ConfigMap
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/instance: coder
     app.kubernetes.io/managed-by: aap-operator
@@ -213,7 +213,7 @@ data:
 kind: ConfigMap
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/instance: coder
     app.kubernetes.io/managed-by: aap-operator
@@ -241,7 +241,7 @@ data:
 kind: ConfigMap
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     agents.vymalo.com/run-pods-policy: 'true'
     app.kubernetes.io/instance: coder
@@ -261,7 +261,7 @@ automountServiceAccountToken: false
 kind: ServiceAccount
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/instance: coder
     app.kubernetes.io/managed-by: aap-operator
@@ -279,7 +279,7 @@ apiVersion: v1
 kind: ResourceQuota
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/instance: coder
     app.kubernetes.io/managed-by: aap-operator
@@ -323,7 +323,7 @@ data:
 kind: ConfigMap
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/component: egress-proxy
     app.kubernetes.io/instance: coder
@@ -343,7 +343,7 @@ automountServiceAccountToken: false
 kind: ServiceAccount
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/component: egress-proxy
     app.kubernetes.io/instance: coder
@@ -362,7 +362,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/component: egress-proxy
     app.kubernetes.io/instance: coder
@@ -472,7 +472,7 @@ apiVersion: v1
 kind: Service
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/component: egress-proxy
     app.kubernetes.io/instance: coder
@@ -502,7 +502,7 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/component: egress-proxy
     app.kubernetes.io/instance: coder
@@ -528,7 +528,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/component: egress-proxy
     app.kubernetes.io/instance: coder
@@ -593,7 +593,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/instance: coder
     app.kubernetes.io/managed-by: aap-operator
@@ -645,7 +645,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/instance: coder
     app.kubernetes.io/managed-by: aap-operator
@@ -671,7 +671,7 @@ apiVersion: v1
 kind: Service
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/instance: coder
     app.kubernetes.io/managed-by: aap-operator
@@ -699,7 +699,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
     agents.vymalo.com/deletion-policy: Retain
   labels:
     app.kubernetes.io/component: agent
@@ -728,7 +728,7 @@ spec:
   template:
     metadata:
       annotations:
-        agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+        agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
         agents.vymalo.com/size-weight: '0.5'
       labels:
         app.kubernetes.io/component: agent
@@ -739,6 +739,8 @@ spec:
       automountServiceAccountToken: false
       containers:
       - env:
+        - name: ADAM_PROFILE
+          value: coder
         - name: LISTEN_ADDR
           value: 0.0.0.0:8080
         - name: WORKSPACE_ROOT
@@ -1053,7 +1055,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   annotations:
-    agents.vymalo.com/config-digest: sha256:dcf952e1862c3ad47a3fad42f258bdb8b57b5a929ad732824ba9bc449cc67320
+    agents.vymalo.com/config-digest: sha256:f834790822cf6a059d46780eeedc66fad96747c412fafbb2719dd89bd6977698
   labels:
     app.kubernetes.io/instance: coder
     app.kubernetes.io/managed-by: aap-operator

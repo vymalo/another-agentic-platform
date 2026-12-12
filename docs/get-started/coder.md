@@ -1,8 +1,8 @@
 # Get started: a coder
 
-This page makes a coder agent (`adam-coder`, the agent that turns a coding task into a pull request) on kind, with its model named by
-reference to a Secret key, and reads its state, its conditions and its Events. It runs on the stand-in image that CI uses, so it
-pulls no 3 GB coder image, needs no model key and makes no GitHub request. The coder it runs does nothing: the page is about what the
+This page makes a coder agent on kind (`adam-agent` with `ADAM_PROFILE=coder`, the agent that turns a coding task into a pull request). Its model is a
+reference to a Secret key. The page reads its state, its conditions and its Events. It runs on the stand-in image that CI uses.
+So it pulls no 3 GB coder image, needs no model key and makes no GitHub request. The coder it runs does nothing: the page is about what the
 operator makes of the objects, and how to read it.
 
 Start with [Get started](../get-started.md) if you have not made a cluster with the operator before. This page repeats only what
@@ -104,7 +104,7 @@ spec:
   harness:
     type: adam-rs
     adam:
-      binary: adam-coder
+      binary: adam-agent
       agent:
         embedded: {}
       coder:

@@ -235,6 +235,11 @@ struct Applied(std::collections::BTreeSet<&'static str>);
 /// The chart's `PUBLIC_URL` default names the Service as `<name>.<ns>.svc.cluster.local`; §59a says
 /// `<name>.<ns>.svc` (the status example). Both resolve in a cluster.
 const PUBLIC_URL_DIFFERENCE: &str = "PUBLIC_URL host: svc.cluster.local";
+/// The goldens are the chart at `b5d1c7e`, whose coder is the `adam-coder` binary and reads no profile. Since adam-rs v0.18 the image has
+/// one binary and the chart writes `ADAM_PROFILE=coder` (*verified 2026-12-12*, `deploy/coder/templates/_config.tpl` at v0.29.0); the
+/// operator writes it now. Until the goldens move to a pin that renders it (the pin slice, ANR-1200), it is added to the golden, here.
+const ADAM_PROFILE_DIFFERENCE: &str =
+    "ADAM_PROFILE=coder: written by adam-rs since v0.18, not by the pin of the goldens";
 /// The chart pins an image by tag; the operator's examples pin tag and digest.
 const IMAGE_DIFFERENCE: &str = "image: the digest the chart cannot express";
 
@@ -246,7 +251,9 @@ fn normalise_chart(golden: &mut Value, applied: &mut Applied) {
         let Some(env) = w["agent"]["env"].as_array_mut() else {
             continue;
         };
-        for e in env {
+        env.insert(0, json!({"name": "ADAM_PROFILE", "literal": "coder"}));
+        applied.0.insert(ADAM_PROFILE_DIFFERENCE);
+        for e in env.iter_mut() {
             if e["name"] == "PUBLIC_URL"
                 && let Some(url) = e["literal"].as_str()
                 && url.contains(".svc.cluster.local")
@@ -1059,7 +1066,11 @@ fn the_normalisations_are_the_documented_ones() {
     }
     assert_eq!(
         applied.0.into_iter().collect::<Vec<_>>(),
-        vec![PUBLIC_URL_DIFFERENCE, IMAGE_DIFFERENCE],
+        vec![
+            ADAM_PROFILE_DIFFERENCE,
+            PUBLIC_URL_DIFFERENCE,
+            IMAGE_DIFFERENCE
+        ],
         "tests/golden/README.md lists the intended differences: update it with this list"
     );
 }
@@ -1156,6 +1167,8 @@ fn every_variable_of_the_contract_is_covered_by_a_golden_or_a_test() {
             }
         }
     }
+    // The goldens at `b5d1c7e` lack it; `tests/coder_profile.rs` and ADAM_PROFILE_DIFFERENCE cover it.
+    seen.insert("ADAM_PROFILE".to_owned());
     let unseen: Vec<&&str> = contract::env::OPERATOR_SET
         .iter()
         .filter(|n| !seen.contains(**n))
