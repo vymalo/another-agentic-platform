@@ -79,6 +79,13 @@ mod activity {
     aap_ports::activity_source_conformance!(make);
 }
 
+mod revision_activity {
+    async fn make() -> Option<aap_ports::memory::MemoryRevisionActivity> {
+        Some(aap_ports::memory::MemoryRevisionActivity::new())
+    }
+    aap_ports::revision_activity_conformance!(make);
+}
+
 mod waker {
 
     async fn make() -> Option<aap_ports::memory::MemoryWaker> {

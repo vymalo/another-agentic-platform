@@ -24,11 +24,11 @@ Only the operator writes `status`; an object a person applies carries none. It i
 | <code>status.observedGeneration</code> | integer | no | — | format <code>int64</code> | The `metadata.generation` the controller last reconciled. |
 | <code>status.revisions</code> | array of object | no | — | — | The service's revisions, when `spec.release` is set (AD-059, §10a): one per resolved digest the service has run, newest first, with the epochs its image serves and the runs still open in each. Absent: no `spec.release`, so there is one revision and it is the … |
 | <code>status.revisions[].digest</code> | string | yes | — | — | `sha256:<hex>` of the resolved runtime, as `status.config.digest` gives it. |
-| <code>status.revisions[].epochs</code> | object | no | — | — | The epochs its image serves, as the agent's activity answer reports them. **Absent: nobody asked**, which is not "none": the controller does not guess epochs, and a revision is never retired for want of them. |
+| <code>status.revisions[].epochs</code> | object | no | — | — | Deprecated, and no longer written (R4b): per-revision activity is a record, not status (AD-016). The field stays for one release so old objects still read. |
 | <code>status.revisions[].epochs.max</code> | integer | yes | — | format <code>int64</code> | The newest epoch this revision's image serves. |
 | <code>status.revisions[].epochs.min</code> | integer | yes | — | format <code>int64</code> | The oldest epoch a worker of this revision can replay. |
 | <code>status.revisions[].name</code> | string | yes | — | — | `<service>-r<n>`, `n` counting the service's digests in order. |
-| <code>status.revisions[].openRuns</code> | map of integer | no | — | — | Open runs per epoch, keyed by the epoch's decimal text, as the agent's activity answer reports them. **Absent is not zero**: the agent did not answer, and a revision is never retired on a missing answer (fail closed). |
+| <code>status.revisions[].openRuns</code> | map of integer | no | — | — | Deprecated, and no longer written (R4b): the drain controller asks the activity port for open runs and keeps none in status. The field stays for one release so old objects still read. |
 | <code>status.revisions[].phase</code> | string | yes | — | one of <code>"Current"</code>, <code>"Draining"</code>, <code>"Retired"</code> | Where it is in the drain lifecycle. |
 | <code>status.revisions[].readyReplicas</code> | integer | no | <code>0</code> | format <code>int32</code> | Pods of its workload that are ready. |
 | <code>status.runtime</code> | object | no | — | — | The runtime, as the provider reports it. |

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aap_api::AgentService;
-use aap_ports::{Classify, ErrorClass, OwnerHandle};
+use aap_ports::{Classify, ErrorClass, NoRevisionActivity, OwnerHandle, RevisionActivity};
 use aap_trace::Tracer;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use kube::Client;
@@ -97,6 +97,7 @@ pub struct Context<R, S> {
     pub(crate) retries: Retries,
     pub(crate) tracer: Tracer,
     pub(crate) sleepers: Arc<crate::Sleepers>,
+    pub(crate) revision_activity: Arc<dyn RevisionActivity>,
 }
 
 impl<R, S> Context<R, S> {
@@ -121,7 +122,16 @@ impl<R, S> Context<R, S> {
             retries: Retries::default(),
             tracer: Tracer::off(),
             sleepers: Arc::new(crate::Sleepers::default()),
+            revision_activity: Arc::new(NoRevisionActivity),
         }
+    }
+
+    /// Ask `source` whether a draining revision has open runs (R4b). The default has no answer, so no revision is
+    /// retired until the agent can say so.
+    #[must_use]
+    pub fn with_revision_activity(mut self, source: Arc<dyn RevisionActivity>) -> Self {
+        self.revision_activity = source;
+        self
     }
 
     /// Share the idle loop's proposals (AD-058, P3a-1): its marks are what this reconcile turns into `status.sleep`, and

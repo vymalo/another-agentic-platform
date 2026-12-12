@@ -549,7 +549,7 @@ where
     }
 
     // One workload per live revision (R3b). Applied, never deleted here: a revision that left the live set keeps what
-    // it has until R4's drain controller retires it. A suspended or sleeping service holds them at zero too.
+    // it has until the drain controller retires it (R4b). A suspended or sleeping service holds them at zero too.
     if let Release::Planned { plan, .. } = &release
         && obs.config == ConfigOutcome::Resolved
         && let Some(message) = ensure_revisions(ctx, &ns, plan, agent.runtime.suspend).await?
@@ -559,6 +559,9 @@ where
     // R4a: remember the numbers. Written whether or not a revision was refused, because the number is given.
     if let Release::Planned { plan, .. } = &release {
         obs.revisions = revisions::status_after(&previous.revisions, plan);
+        // R4b: a draining revision whose activity port says "drained" is retired and its workload deleted. Nothing else
+        // retires one.
+        revisions::retire_drained(ctx, &ns, plan, &mut obs.revisions).await?;
         // R5b: which revision each channel names, for the activator. Written with the revisions, so a value is always a name
         // in `status.revisions`.
         obs.channels = revisions::channels_of(plan);

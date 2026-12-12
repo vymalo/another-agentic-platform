@@ -64,8 +64,8 @@ pub struct RevisionStatus {
     /// `sha256:<hex>` of the resolved runtime, as `status.config.digest` gives it.
     pub digest: String,
 
-    /// The epochs its image serves, as the agent's activity answer reports them. **Absent: nobody asked**, which is not
-    /// "none": the controller does not guess epochs, and a revision is never retired for want of them.
+    /// Deprecated, and no longer written (R4b): per-revision activity is a record, not status (AD-016). The field stays
+    /// for one release so old objects still read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub epochs: Option<Epochs>,
 
@@ -76,9 +76,8 @@ pub struct RevisionStatus {
     #[serde(default)]
     pub ready_replicas: i32,
 
-    /// Open runs per epoch, keyed by the epoch's decimal text, as the agent's activity answer reports them.
-    /// **Absent is not zero**: the agent did not answer, and a revision is never retired on a missing answer
-    /// (fail closed).
+    /// Deprecated, and no longer written (R4b): the drain controller asks the activity port for open runs and keeps none in
+    /// status. The field stays for one release so old objects still read.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub open_runs: std::collections::BTreeMap<String, i64>,
 }

@@ -81,10 +81,10 @@ server). [`examples/a2a.yaml`](../../examples/a2a.yaml). The dashboard's forms a
 | `AgentService.spec.release` | Optional `{ defaultChannel, channels }` (`aap_api::Release`). **Absent: one revision, replaced in place**, the workload keeps the name `<service>`, and the object serialises as it did. It is in no form: YAML only. |
 | `release.channels` | Channel name to `{ configRef: { name } }` (`ChannelTarget`), at most 8. A channel is a **pointer** to an `AgentConfig`, not a copy: promoting is one edit, a rollback moves it back. |
 | `release.defaultChannel` | The channel a request that names none gets. One of `channels`, at most 32 characters. |
-| `status.revisions[]` | `name` (`<service>-r<n>`, `n` counting the service's digests), `digest` (`sha256:<hex>`, as `status.config.digest`), `epochs` (`min`, `max`: adam's ADR 0076), `phase` (`Current`, `Draining`, `Retired`), `readyReplicas`, and `openRuns` (epoch, as text, to a count; **absent is not zero**) |
+| `status.revisions[]` | `name` (`<service>-r<n>`, `n` counting the service's digests), `digest` (`sha256:<hex>`, as `status.config.digest`), `phase` (`Current`, `Draining`, `Retired`), `readyReplicas`, and `epochs` and `openRuns`, **deprecated and no longer written** (R4b: per-revision activity is a record, AD-016). They stay for one release |
 | `status.channels` | Channel name to revision name (`<service>-r<n>`), written by the controller with `status.revisions` (R5b). Every value names a `status.revisions` entry. Absent: no `spec.release`, or not resolved yet |
 
-**The operator applies one workload per live revision (R3b) and never deletes one.** R4a and R5b write `status.revisions` and `status.channels` on a pass whose release resolved; a blocked pass **carries them over**. `epochs` is optional: absent means nobody asked the agent. Draining and retiring are R4b. A service without `spec.release` is unchanged, and the parity goldens do not move ([`examples/release.yaml`](../../examples/release.yaml), §10a).
+**The operator applies one workload per live revision (R3b).** It deletes one only when the drain controller retires it (R4b). R4a and R5b write `status.revisions` and `status.channels` on a pass whose release resolved; a blocked pass **carries them over**. A service without `spec.release` is unchanged, and the parity goldens do not move ([`examples/release.yaml`](../../examples/release.yaml), §10a).
 
 ## K1: the CRDs read what adam-rs's former operator (removed, its ADR 0046) accepted
 
