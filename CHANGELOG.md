@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.13.0](https://github.com/vymalo/another-agentic-platform/compare/v0.12.0...v0.13.0) (2026-12-12)
+
+
+### Features
+
+* **activator:** feed the release channels from status.channels (R5b, ANR-965) ([#333](https://github.com/vymalo/another-agentic-platform/issues/333)) ([1bff2fa](https://github.com/vymalo/another-agentic-platform/commit/1bff2fa052dcbd326e4bf0d646cb33dde56b6105))
+* **controller:** retire a drained revision through a per-revision activity port (R4b, ANR-965) ([#334](https://github.com/vymalo/another-agentic-platform/issues/334)) ([b0449e1](https://github.com/vymalo/another-agentic-platform/commit/b0449e105518d1e248b1f000f763995eeb53fac7))
+* **domain:** run the coder as the coder profile of adam-agent (PLAT-3, slice 1) ([#330](https://github.com/vymalo/another-agentic-platform/issues/330)) ([66d5088](https://github.com/vymalo/another-agentic-platform/commit/66d5088fac843695e3fe3239e1ef5d5cc9c49f40))
+* **forms:** write binary adam-agent for a new coder (PLAT-3, slice 2) ([#332](https://github.com/vymalo/another-agentic-platform/issues/332)) ([4623d02](https://github.com/vymalo/another-agentic-platform/commit/4623d022ff7e166078af1f20358a59e8c55d858d))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-1bff2fa ([13f86c6](https://github.com/vymalo/another-agentic-platform/commit/13f86c65932096965a0dfb69cf8a548ab16d72b8))
+* **deploy:** bump operator and api to sha-4623d02 ([60b3be9](https://github.com/vymalo/another-agentic-platform/commit/60b3be91a661c935870173657ae852fc5eccd41f))
+* **deploy:** bump operator and api to sha-66d5088 ([c4de867](https://github.com/vymalo/another-agentic-platform/commit/c4de86769ca81f61285f8c40f59095542406a794))
+* **deploy:** bump operator and api to sha-69725a8 ([bd28ac7](https://github.com/vymalo/another-agentic-platform/commit/bd28ac78aaef4cbb8764caca2b3e1fc4d1a32a26))
+
 ## [0.12.0](https://github.com/vymalo/another-agentic-platform/compare/v0.11.0...v0.12.0) (2026-12-11)
 
 
