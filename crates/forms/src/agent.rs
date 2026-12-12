@@ -23,11 +23,11 @@ use serde::{Deserialize, Serialize};
 use crate::secret::SecretPick;
 
 /// The three kinds of agent the dashboard makes (AD-033, §60a; the third since K11b, AD-054): a coder
-/// (`adam-coder`), a folder agent (`adam-agent`) and an image that serves A2A itself.
+/// (`adam-agent` over the embedded agent), a folder agent (`adam-agent`) and an image that serves A2A itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentKind {
-    /// A coding task to a verified pull request: `adam-coder`, the agent compiled into the binary.
+    /// A coding task to a verified pull request: `adam-agent` with `ADAM_PROFILE=coder`, the agent compiled into the image.
     Coder,
     /// An agent that is only a folder, served by `adam-agent`.
     Folder,

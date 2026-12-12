@@ -45,6 +45,6 @@ flowchart LR
   offers release selection through the
   [release-channels extension](../extensions/release-channels-v1.md).
 - **vymalo/another-adam-rs** — the agent harness (AD-022): `adam-agent`, one binary in one image,
-  with a `chat` and a `coder` profile since adam-rs v0.18. The v0 operator runs it. `adam-coder` was its earlier name.
+  with a `chat` and a `coder` profile since adam-rs v0.18. The v0 operator runs it. `adam-coder` was its earlier name. The forms write `binary: adam-agent` and still read the old name.
 - **vymalo/another-agentic-images** — the toolchain image recipe (Rust, Flutter/Dart,
   Node, agent CLIs under `/opt`) coding runtimes start from.

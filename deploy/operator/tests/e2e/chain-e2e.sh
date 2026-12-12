@@ -684,7 +684,7 @@ expect 201 "create the coder"
 [ "$(jq -r .managedBy "$work/body")" = dashboard ] || die "the created coder is managed by $(jq -r .managedBy "$work/body")"
 [ "$(kubectl -n "$ns" get agentservice "$agent" -o json | jq -c '.spec.access.audience')" = "[\"$agent_role\"]" ] \
   || die "the AgentService's access.audience is not [\"$agent_role\"]: $(kubectl -n "$ns" get agentservice "$agent" -o json | jq -c '.spec.access')"
-[ "$(jp "agentconfig/$agent" '{.spec.harness.adam.binary}')" = adam-coder ] || die "the AgentConfig is not a coder (binary '$(jp "agentconfig/$agent" '{.spec.harness.adam.binary}')')"
+[ "$(jp "agentconfig/$agent" '{.spec.harness.adam.binary}')" = adam-agent ] || die "the AgentConfig is not a coder (binary '$(jp "agentconfig/$agent" '{.spec.harness.adam.binary}')')"
 [ "$(jp "agentconfig/$agent" '{.spec.environment.image.ref}')" = "$agent_image" ] || die "the AgentConfig does not pin the image '$agent_image'"
 ok "the model is created (403 without platform:secrets.pick, then 201) and so is the coder (403, then 201): its AgentService carries access.audience [\"$agent_role\"]"
 
