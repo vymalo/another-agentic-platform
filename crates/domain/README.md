@@ -9,7 +9,7 @@ The pure core of the v0 operator ([§59a](../../docs/architecture/README.md)):
   `RuntimeSpec` of the agent, the `StoreSpec` of its ledger and the sha256 **digest** the pods are
   stamped with. The referenced objects and the operator's default image come in `Externals` and are read into the
   config before anything else (slice D2 of the admin dashboard, AD-029, [§60a](../../docs/architecture/README.md)).
-* **The env contract** of `adam-coder` and `adam-agent`: every variable name, default and rule of
+* **The env contract** of `adam-agent`: every variable, default and rule of
   §59a's table is in this crate and only here ([`src/contract.rs`](src/contract.rs),
   [`src/resolve.rs`](src/resolve.rs)).
 
@@ -105,10 +105,10 @@ replicas); a `split` one has the workers (`<svc>`, role `Worker`) and the front 
   volumes, the sidecar and the key file; the front has `ROLE`, `PUBLIC_URL`, `A2A_BEARER_TOKENS`,
   `DATABASE_URL`, `extraEnv` and (for `adam-agent`) the folder, and nothing else; a worker does not get
   `PUBLIC_URL` or the tokens (§59a, the chart's `statefulset.yaml` and `front-deployment.yaml`).
-* **`adam-coder`** runs the image's entrypoint and has `MCP_ALLOW_STDIO=true`, the coder's variables and
-  `GITHUB_MCP_URL`; **`adam-agent`** runs `tini -- adam-agent`, has `ADAM_AGENT_DIR=/etc/adam/agent`, none
-  of the coder's variables and no `MCP_ALLOW_STDIO` (the image does not set it, and `adam-agent` must refuse
-  local processes unless its deployment opts in).
+* **The coder** runs the entrypoint. It has `ADAM_PROFILE=coder`,
+  `MCP_ALLOW_STDIO=true`, the coder's variables and `GITHUB_MCP_URL`. **A folder agent** runs `tini -- adam-agent` and has `ADAM_AGENT_DIR=/etc/adam/agent`.
+  It has none of the coder's variables and no `MCP_ALLOW_STDIO`. The image does not set it, and `adam-agent`
+  must refuse local processes unless its deployment opts in.
 * **A secret is a reference.** `…secretRef` fields become `EnvValue::Secret`, the GitHub App key a
   `VolumeSource::SecretFile` mounted at `/var/run/secrets/github-app/private-key.pem` (mode `0440`): a key
   is a file and never a variable. An extra MCP server's header is `Authorization: Bearer ${SEARCH_MCP_TOKEN}`

@@ -18,15 +18,15 @@ Part of the schema of [AgentConfig](../AgentConfig.md).
 | <code>spec.harness.a2a.image</code> | object | yes | — | — | The image. The harness's own: `environment.image` is refused with it. |
 | <code>spec.harness.a2a.image.ref</code> | string | yes | — | minLength <code>1</code> | The reference: a tag, or a tag and a digest. |
 | <code>spec.harness.a2a.port</code> | integer | no | <code>8080</code> | format <code>int32</code>; minimum <code>1</code>; maximum <code>65535</code> | The port the image serves on. |
-| <code>spec.harness.adam</code> | object | no | — | rule: binary adam-coder needs agent.embedded and the coder block; rule: binary adam-agent needs agent.folder and no coder block; rule: maxAccessTier is for an agent folder; the coder has coder.maxAccessTier | The adam-rs settings. Only with `type: adam-rs`. |
+| <code>spec.harness.adam</code> | object | no | — | rule: binary adam-coder needs agent.embedded and the coder block; rule: binary adam-agent needs agent.folder and no coder block (a folder agent), or agent.embedded and the coder block (the coder profile); rule: maxAccessTier is for an agent folder; the coder has coder.maxAccessTier | The adam-rs settings. Only with `type: adam-rs`. |
 | <code>spec.harness.adam.agent</code> | object | yes | — | rule: exactly one of agent.folder and agent.embedded | Where the agent comes from. |
-| <code>spec.harness.adam.agent.embedded</code> | object | no | — | — | The agent compiled into the binary (`adam-coder`). No settings: `{}`. |
+| <code>spec.harness.adam.agent.embedded</code> | object | no | — | — | The agent compiled into the binary: the coder (`ADAM_PROFILE=coder`). No settings: `{}`. |
 | <code>spec.harness.adam.agent.folder</code> | object | no | — | rule: exactly one of agent.folder.files and agent.folder.configMapRef | An agent that is only a folder, served by `adam-agent`. |
 | <code>spec.harness.adam.agent.folder.configMapRef</code> | object | no | — | — | A ConfigMap of the same namespace that holds the folder. |
 | <code>spec.harness.adam.agent.folder.configMapRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the referenced object. |
 | <code>spec.harness.adam.agent.folder.files</code> | map of string | no | — | — | The whole folder inline: relative path to content. A ConfigMap holds 1 MiB, which is the folder's size limit in v0. |
-| <code>spec.harness.adam.binary</code> | string | yes | — | one of <code>"adam-coder"</code>, <code>"adam-agent"</code> | The binary the container runs. |
-| <code>spec.harness.adam.coder</code> | object | no | — | — | The coder's settings. Only with `adam-coder`. |
+| <code>spec.harness.adam.binary</code> | string | yes | — | one of <code>"adam-coder"</code>, <code>"adam-agent"</code> | The binary the container runs. Since adam-rs v0.18 the image has one binary, `adam-agent`: with `agent.folder` it serves the folder (profile `chat`), with `agent.embedded` and the `coder` block it runs the coder (`ADAM_PROFILE=coder`). `adam-coder` is the ear… |
+| <code>spec.harness.adam.coder</code> | object | no | — | — | The coder's settings. Only with the coder: `agent.embedded`. |
 | <code>spec.harness.adam.coder.allowedRepoHosts</code> | array of string | no | <code>[]</code> | — | `ALLOWED_REPO_HOSTS`. |
 | <code>spec.harness.adam.coder.checkTimeoutSecs</code> | integer | no | — | format <code>int64</code>; minimum <code>1</code> | `CHECK_TIMEOUT_SECS`. |
 | <code>spec.harness.adam.coder.createRepoOwners</code> | array of string | no | <code>[]</code> | — | `CREATE_REPO_OWNERS`. Empty: the tool stays off. |

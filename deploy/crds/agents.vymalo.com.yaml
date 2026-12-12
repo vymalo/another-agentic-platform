@@ -294,7 +294,7 @@ spec:
                         description: Where the agent comes from.
                         properties:
                           embedded:
-                            description: 'The agent compiled into the binary (`adam-coder`). No settings: `{}`.'
+                            description: 'The agent compiled into the binary: the coder (`ADAM_PROFILE=coder`). No settings: `{}`.'
                             nullable: true
                             type: object
                           folder:
@@ -329,13 +329,16 @@ spec:
                         - message: exactly one of agent.folder and agent.embedded
                           rule: has(self.folder) != has(self.embedded)
                       binary:
-                        description: The binary the container runs.
+                        description: |-
+                          The binary the container runs. Since adam-rs v0.18 the image has one binary, `adam-agent`: with `agent.folder` it
+                          serves the folder (profile `chat`), with `agent.embedded` and the `coder` block it runs the coder (`ADAM_PROFILE=coder`).
+                          `adam-coder` is the earlier name of the second, still accepted: the operator runs it as the coder profile.
                         enum:
                         - adam-coder
                         - adam-agent
                         type: string
                       coder:
-                        description: The coder's settings. Only with `adam-coder`.
+                        description: 'The coder''s settings. Only with the coder: `agent.embedded`.'
                         nullable: true
                         properties:
                           allowedRepoHosts:
@@ -639,10 +642,10 @@ spec:
                     x-kubernetes-validations:
                     - message: binary adam-coder needs agent.embedded and the coder block
                       rule: self.binary != 'adam-coder' || (has(self.agent.embedded) && has(self.coder))
-                    - message: binary adam-agent needs agent.folder and no coder block
-                      rule: self.binary != 'adam-agent' || (has(self.agent.folder) && !has(self.coder))
+                    - message: binary adam-agent needs agent.folder and no coder block (a folder agent), or agent.embedded and the coder block (the coder profile)
+                      rule: self.binary != 'adam-agent' || (has(self.agent.folder) && !has(self.coder)) || (has(self.agent.embedded) && has(self.coder))
                     - message: maxAccessTier is for an agent folder; the coder has coder.maxAccessTier
-                      rule: '!has(self.maxAccessTier) || self.binary == ''adam-agent'''
+                      rule: '!has(self.maxAccessTier) || (self.binary == ''adam-agent'' && has(self.agent.folder))'
                   type:
                     description: The harness type.
                     enum:

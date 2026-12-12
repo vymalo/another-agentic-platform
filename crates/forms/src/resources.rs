@@ -418,8 +418,8 @@ fn extract(
     // A folder agent's variables and deployment files, which are its deployment's part; `None` for the other kinds.
     let mut folder_part = None;
     let kind = match config.harness.kind {
-        HarnessType::AdamRs => match adam?.binary {
-            Binary::AdamCoder => {
+        HarnessType::AdamRs => match adam?.is_coder() {
+            true => {
                 let app = coder.and_then(|c| c.github.app.as_ref());
                 AgentKindForm::Coder(CoderSettings {
                     github: GithubAppForm {
@@ -458,7 +458,7 @@ fn extract(
                     }),
                 })
             }
-            Binary::AdamAgent => {
+            false => {
                 let mut files = adam
                     .and_then(|a| a.agent.folder.as_ref())
                     .and_then(|f| f.files.clone())

@@ -3,9 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use aap_api::{
-    AgentConfig, AgentService, Binary, HarnessType, RunPods, SecretKeyRef, Tools, Volume,
-};
+use aap_api::{AgentConfig, AgentService, HarnessType, RunPods, SecretKeyRef, Tools, Volume};
 
 /// The adam-rs settings of a config, when its harness is adam-rs.
 pub fn adam(config: &AgentConfig) -> Option<&aap_api::Adam> {
@@ -60,9 +58,10 @@ pub fn run_pods(config: &AgentConfig) -> Option<&RunPods> {
         .and_then(|c| c.run_pods.as_ref())
 }
 
-/// Whether the binary is `adam-coder`.
+/// Whether the container runs the coder: `adam-agent` over the embedded agent (`ADAM_PROFILE=coder`), or its earlier name
+/// `adam-coder`.
 pub fn is_coder(config: &AgentConfig) -> bool {
-    adam(config).is_some_and(|a| a.binary == Binary::AdamCoder)
+    adam(config).is_some_and(aap_api::Adam::is_coder)
 }
 
 /// The port the Service listens on and the agent serves: the A2A image's own, or adam's 8080.

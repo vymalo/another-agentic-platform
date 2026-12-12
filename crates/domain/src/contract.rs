@@ -15,6 +15,9 @@ pub const MODEL_EXTRA_BODY_OWNED: [&str; 5] =
 pub mod env {
     /// Where the process listens.
     pub const LISTEN_ADDR: &str = "LISTEN_ADDR";
+    /// The profile `adam-agent` runs (adam-rs ADR 0109): `coder` here. Unset, the default profile, `chat`, serves a folder.
+    /// The adam-rs chart writes it first (*verified 2026-12-12*, `deploy/coder/templates/_config.tpl` at v0.29.0).
+    pub const ADAM_PROFILE: &str = "ADAM_PROFILE";
     /// `all` (unset), `control-plane` or `worker`.
     pub const ROLE: &str = "ROLE";
     /// Where clients reach the JSON-RPC endpoint (the card).
@@ -169,6 +172,7 @@ pub mod env {
     /// Every variable the operator can set on an agent container. `extraEnv` may name none of them,
     /// whether or not the operator sets it for this agent.
     pub const OPERATOR_SET: &[&str] = &[
+        ADAM_PROFILE,
         LISTEN_ADDR,
         ROLE,
         PUBLIC_URL,
@@ -238,8 +242,13 @@ pub const HEALTHZ: &str = "/healthz";
 /// The agent container's name in the pod.
 pub const AGENT_CONTAINER: &str = "agent";
 
-/// The command of `adam-agent`: the image's entrypoint is `tini -- adam-coder`, so a folder agent
-/// overrides it (`docker/coder/Dockerfile`; `bin/adam-agent/README.md`, "Image and compose").
+/// The value of `ADAM_PROFILE` that runs the coder (adam-rs ADR 0109; *verified 2026-12-12*: `docker/coder/Dockerfile` at v0.29.0 says
+/// "`ADAM_PROFILE=coder` runs the coder" and "There is no `adam-coder` binary").
+pub const PROFILE_CODER: &str = "coder";
+
+/// The command of a folder agent. The image's entrypoint is `tini -- adam-agent` since adam-rs v0.18 (*verified 2026-12-12*,
+/// `docker/coder/Dockerfile` at v0.29.0), so the command repeats it; it was `tini -- adam-coder` at the pinned `b5d1c7e`, which
+/// is why a folder agent overrides it. The coder profile sets no command: it runs the image's entrypoint, as the chart does.
 pub const ADAM_AGENT_COMMAND: [&str; 3] = ["tini", "--", "adam-agent"];
 
 /// Where a folder is mounted, and `ADAM_AGENT_DIR`: the directory that is `agent/` itself.

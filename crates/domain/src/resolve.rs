@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use aap_api::{AgentConfig, AgentService, Binary, Coder, FsGroupChangePolicy, Github, Topology};
+use aap_api::{AgentConfig, AgentService, Coder, FsGroupChangePolicy, Github, Topology};
 use aap_ports::{
     CnpgSpec, Container, DeletionPolicy, EnvValue, EnvVar, FileSet, Mount, Network,
     NetworkActivity, OwnerHandle, Peer, PersistentVolume, Probe, ProbeAction, Probes, Resources,
@@ -327,7 +327,7 @@ impl<'a> Cx<'a> {
                 || plan::default_public_url(name, namespace, plan::service_port(config)),
                 str::to_owned,
             ),
-            is_coder: adam.is_some_and(|a| a.binary == Binary::AdamCoder),
+            is_coder: adam.is_some_and(aap_api::Adam::is_coder),
             // `validate` refused a config that asks for run pods the deployment does not give: there is no
             // run, and `run_pods_spec` says so if it is ever asked.
             run: plan::run_pods(config)
@@ -1129,7 +1129,13 @@ impl<'a> Cx<'a> {
         };
         let runs_workers = role.runs_workers();
         let serves_a2a = role != Role::Worker;
-        let mut e: Vec<EnvVar> = vec![lit(env::LISTEN_ADDR, contract::LISTEN_ADDR)];
+        let mut e: Vec<EnvVar> = Vec::new();
+        // The image has one binary, `adam-agent`; this names the coder profile it runs (adam-rs ADR 0109), first, as the
+        // chart does. The coder of an older image (entrypoint `adam-coder`) does not read it.
+        if self.is_coder {
+            e.push(lit(env::ADAM_PROFILE, contract::PROFILE_CODER));
+        }
+        e.push(lit(env::LISTEN_ADDR, contract::LISTEN_ADDR));
 
         // Where the coder works. WORKER_ID is the pod name when runs are pinned to a worker.
         if self.is_coder && runs_workers {
