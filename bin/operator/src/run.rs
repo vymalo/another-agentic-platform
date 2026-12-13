@@ -371,8 +371,15 @@ where
         .with_tracer(tracer.clone())
         .with_leader(leader);
     // The idle loop runs only with a source (AD-058): `activity.enabled` is what makes one.
+    // The drain controller (R4b) asks the revision's own Service, with the same client, timeout and bearer: the activity
+    // token, never the A2A token. Off with the idle loop: no token, no question, so no revision is retired.
     match activity {
-        Some(source) => operator.with_activity(source),
+        Some(source) => {
+            let revisions = aap_activity_http::HttpRevisionActivity::new(&source);
+            operator
+                .with_revision_activity(std::sync::Arc::new(revisions))
+                .with_activity(source)
+        }
         None => operator,
     }
 }
@@ -771,7 +778,7 @@ mod tests {
     }
 
     /// ANR-1030b: the activity source the binary builds is the one the operator is composed with. An operator given none has
-    /// no idle loop; given one, it has. Delete the `with_activity` arm of `compose` and this fails.
+    /// no idle loop; given one, it has. Delete the `with_activity` or `with_revision_activity` arm of `compose` and this fails.
     #[tokio::test]
     async fn the_operator_is_composed_with_the_activity_source_it_was_built() {
         let compose_with = |activity| {
@@ -787,6 +794,10 @@ mod tests {
             )
         };
         assert!(!compose_with(None).has_activity(), "off: no idle loop");
+        assert!(
+            !compose_with(None).has_revision_activity(),
+            "off: no revision is asked, so none is retired"
+        );
 
         let dir = std::env::temp_dir().join(format!("aap-compose-activity-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a directory");
@@ -799,9 +810,14 @@ mod tests {
         let source = activity_source(&on.activity)
             .expect("a source")
             .expect("on builds one");
+        let composed = compose_with(Some(source));
         assert!(
-            compose_with(Some(source)).has_activity(),
+            composed.has_activity(),
             "on: the idle loop is handed the source"
+        );
+        assert!(
+            composed.has_revision_activity(),
+            "on: the drain controller (R4b) is handed the revision source"
         );
         // And the spec side: the options carry what the agents' specs need.
         let options = on.options(

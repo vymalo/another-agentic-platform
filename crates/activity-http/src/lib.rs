@@ -5,7 +5,10 @@
 //! timeout, a refusal, a status other than 200, a body that is too large or is not `{busy, nextDueAt}` are all errors, and
 //! the caller counts an error as busy.
 
+mod revision;
 mod time;
+
+pub use revision::{HttpRevisionActivity, REVISION_ACTIVITY_EXTENSION};
 
 use std::fmt;
 use std::sync::Arc;
@@ -177,6 +180,16 @@ pub fn probe_url(id: &RuntimeId, probe: &ActivityProbe) -> String {
 impl HttpActivity {
     /// Ask `url` for the activity, with `timeout` overriding the client's when given.
     async fn ask(&self, url: String, timeout: Option<Duration>) -> Result<Activity, ActivityError> {
+        parse(&self.fetch(url, timeout).await?)
+    }
+
+    /// `GET url` with the bearer, and the body of a `200` of at most [`MAX_BODY`] bytes. Every other outcome is an error:
+    /// the one place the client, the token, the timeout and the status rules are, shared with the revision adapter.
+    async fn fetch(
+        &self,
+        url: String,
+        timeout: Option<Duration>,
+    ) -> Result<Vec<u8>, ActivityError> {
         let mut request = self.client.get(url);
         if let Some(timeout) = timeout {
             request = request.timeout(timeout);
@@ -214,7 +227,12 @@ impl HttpActivity {
             }
             body.extend_from_slice(&chunk);
         }
-        parse(&body)
+        Ok(body)
+    }
+
+    /// The URL the service's own activity is asked at (`resolve`), for the sibling routes built on it.
+    fn url_of(&self, id: &RuntimeId) -> String {
+        (self.resolve)(id)
     }
 }
 

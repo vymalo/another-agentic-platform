@@ -128,6 +128,7 @@ pub struct Operator<R, S> {
     shards: Vec<Shard>,
     /// Where the idle loop asks what work an agent holds (AD-058); none: no agent sleeps.
     activity: Option<crate::ActivityFn>,
+    revision_activity: Option<Arc<dyn aap_ports::RevisionActivity>>,
     sleepers: Arc<crate::Sleepers>,
     /// The time of a pass, when a test fixes it.
     clock: Option<crate::Clock>,
@@ -168,6 +169,7 @@ where
             leader: Arc::new(AlwaysLeader::default()),
             shards,
             activity: None,
+            revision_activity: None,
             sleepers: Arc::new(crate::Sleepers::default()),
             clock: None,
             meter: None,
@@ -215,6 +217,22 @@ where
     pub fn with_activity<A: aap_ports::ActivitySource + 'static>(mut self, source: A) -> Self {
         self.activity = Some(crate::erase_activity(source));
         self
+    }
+
+    /// Let the drain controller ask `source` whether a `Draining` revision has open runs (R4b). **Without it no revision is
+    /// retired**: the default answers "no answer". Independent of [`with_activity`](Self::with_activity): this is the
+    /// per-revision answer, that one is the idle loop's.
+    #[must_use]
+    pub fn with_revision_activity(mut self, source: Arc<dyn aap_ports::RevisionActivity>) -> Self {
+        self.revision_activity = Some(source);
+        self
+    }
+
+    /// Whether the drain controller has a source ([`with_revision_activity`](Self::with_revision_activity)): what a
+    /// composition root's test asks, so that a source built and never handed over is caught.
+    #[must_use]
+    pub fn has_revision_activity(&self) -> bool {
+        self.revision_activity.is_some()
     }
 
     /// Whether the idle loop has an activity source ([`with_activity`](Self::with_activity)): what a composition root's
@@ -352,6 +370,9 @@ where
             .with_sleepers(self.sleepers.clone());
             if let Some(clock) = &self.clock {
                 context = context.with_clock(clock.clone());
+            }
+            if let Some(source) = &self.revision_activity {
+                context = context.with_revision_activity(source.clone());
             }
             let ctx = Arc::new(context);
             let config_ctx = Arc::new(
