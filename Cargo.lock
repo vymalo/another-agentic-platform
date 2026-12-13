@@ -42,6 +42,7 @@ version = "0.13.0"
 dependencies = [
  "aap-ports",
  "axum",
+ "futures",
  "reqwest",
  "serde_json",
  "thiserror 2.0.21",

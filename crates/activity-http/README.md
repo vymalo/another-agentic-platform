@@ -33,7 +33,67 @@ The cause is the closed `UnavailableCause`; the operator's `warn` for a failed p
 No proxy is used and no redirect is followed. The `Token` has no `Display` and prints nothing of itself in `Debug`; no error
 message holds the URL, the token or the body.
 
+## The revision adapter (AD-059, R4b)
+
+`HttpRevisionActivity::new(&activity)` implements `RevisionActivity` for the drain controller. It is built **from** an
+`HttpActivity`. It shares that client (no proxy, no redirect), its timeout and its token source. The token is the
+**activity** token, never the A2A token. For `HttpActivity::in_cluster` it asks the Service the platform already makes for a revision
+workload, named `<service>-r<n>` (the `RuntimeId` of the revision):
+`http://<service>-r<n>.<namespace>.svc:<activity port>/internal/activity/revision`.
+
+The answer is the agent's `revision-activity/v1`: `{"extension", "replayEpoch", "minReplayEpoch", "openRuns"}`. The
+`extension` must equal `https://agents.vymalo.com/a2a/extensions/revision-activity/v1`. The adapter reads only `extension`
+and `openRuns`. The route exists in adam-rs from PR #962.
+That is *verified* (2026-12-13, the merged PR description). Its behaviour on a running agent is *unverified*: none was run here.
+
+| Answer | Result |
+|---|---|
+| `200`, right `extension`, `openRuns: 0` | `Drain::Drained`, the only answer that retires a revision |
+| `200`, right `extension`, `openRuns: n` with `n > 0` | `Drain::Open { runs: n }` |
+| `200`, right `extension`, no `openRuns` (the agent cannot count) | `Drain::NoAnswer` |
+| `401`, `403` | `RevisionActivityError::Unavailable` |
+| `503`, any other status (also a `2xx` that is not `200`, a redirect) | `RevisionActivityError::Unavailable` |
+| timeout, refused connection, a body that fails mid-read | `RevisionActivityError::Unavailable` |
+| wrong or missing `extension` (the old route's answer included) | `RevisionActivityError::Invalid` |
+| not JSON, longer than 4096 bytes, `openRuns` that is `null`, a string, negative or a fraction | `RevisionActivityError::Invalid` |
+
+The controller keeps the revision on every row but the first.
+
+```mermaid
+sequenceDiagram
+    participant C as drain controller
+    participant H as HttpRevisionActivity
+    participant S as Service of revision r2
+    participant A as agent of revision r2
+    C->>H: drain_of(agents/coder-r2)
+    H->>S: GET /internal/activity/revision, Bearer activity token
+    S->>A: the same request
+    A-->>H: 200 {extension, replayEpoch, minReplayEpoch, openRuns}
+    H-->>C: Drained, Open, NoAnswer, or an error
+    Note over C: only Drained deletes the workload
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> Asked
+    Asked --> Error: not 200, timeout, refusal
+    Asked --> Read: 200
+    Read --> Error: wrong extension, bad body, openRuns not a whole number
+    Read --> NoAnswer: openRuns absent
+    Read --> Open: openRuns above 0
+    Read --> Drained: openRuns is 0
+    Error --> [*]: revision kept
+    NoAnswer --> [*]: revision kept
+    Open --> [*]: revision kept
+    Drained --> [*]: workload deleted
+```
+
+An error message holds neither the URL nor the token. Only an agent with an activity listener answers: the listener is
+rendered for a service that sets `scaling.idleTimeout` on the adam harness (`plan::activity`). A revision without one
+refuses the connection and is kept, which is safe and means it never drains (owner question 1 of the pull request).
+
 ## Tests
 
-`cargo test -p aap-activity-http`: the shared `activity_source_conformance!` suite against a stub agent on a local port, then the
-wire's own cases (the bearer is sent, each refusal and malformed answer, the size limit, a closed port and a silent agent).
+`cargo test -p aap-activity-http` runs the shared `activity_source_conformance!` suite against a stub agent on a local port.
+Then it runs the wire's own cases. They check that the bearer is sent. They check each refusal and malformed answer, the size limit, a closed port and a silent agent.
+`tests/revision.rs` runs `revision_activity_conformance!` against a stub of the revision route, then one case per row of the table above.

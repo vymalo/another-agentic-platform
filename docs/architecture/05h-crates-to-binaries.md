@@ -30,7 +30,7 @@ flowchart LR
     sec["aap-store-secret<br/>[Adapter]<br/>StoreProvisioner, a referenced Secret"]
     lead["aap-leader-kubernetes<br/>[Adapter]<br/>LeaderElection, a Lease"]
     wake["aap-activator and aap-activator-kubernetes<br/>[Library and adapter]<br/>Waker, Upstream and CardSource"]
-    act["aap-activity-http<br/>[Adapter]<br/>ActivitySource"]
+    act["aap-activity-http<br/>[Adapter]<br/>ActivitySource<br/>RevisionActivity"]
     reg["aap-registry<br/>[Adapter]<br/>Serves the agent registry"]
     uotlp["aap-usage-otlp<br/>[Adapter]<br/>UsageSink over OTLP"]
     ubroker["aap-usage-broker and aap-usage-kubernetes<br/>[Adapters]<br/>AccountSource for run pods and agent pods"]
