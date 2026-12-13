@@ -36,15 +36,15 @@ message holds the URL, the token or the body.
 ## The revision adapter (AD-059, R4b)
 
 `HttpRevisionActivity::new(&activity)` implements `RevisionActivity` for the drain controller. It is built **from** an
-`HttpActivity`, so it shares that client (no proxy, no redirect), its timeout and its token source: the **activity** token,
-never the A2A token. For `HttpActivity::in_cluster` it asks the Service the platform already makes for a revision
+`HttpActivity`. It shares that client (no proxy, no redirect), its timeout and its token source. The token is the
+**activity** token, never the A2A token. For `HttpActivity::in_cluster` it asks the Service the platform already makes for a revision
 workload, named `<service>-r<n>` (the `RuntimeId` of the revision):
 `http://<service>-r<n>.<namespace>.svc:<activity port>/internal/activity/revision`.
 
 The answer is the agent's `revision-activity/v1`: `{"extension", "replayEpoch", "minReplayEpoch", "openRuns"}`. The
 `extension` must equal `https://agents.vymalo.com/a2a/extensions/revision-activity/v1`. The adapter reads only `extension`
-and `openRuns`. The route exists in adam-rs from PR #962 (*verified* 2026-12-13, from the merged PR description; *unverified*
-on a running agent: no agent with the route was run here).
+and `openRuns`. The route exists in adam-rs from PR #962.
+That is *verified* (2026-12-13, the merged PR description). Its behaviour on a running agent is *unverified*: none was run here.
 
 | Answer | Result |
 |---|---|
@@ -94,6 +94,6 @@ refuses the connection and is kept, which is safe and means it never drains (own
 
 ## Tests
 
-`cargo test -p aap-activity-http`: the shared `activity_source_conformance!` suite against a stub agent on a local port, then the
-wire's own cases (the bearer is sent, each refusal and malformed answer, the size limit, a closed port and a silent agent).
+`cargo test -p aap-activity-http` runs the shared `activity_source_conformance!` suite against a stub agent on a local port.
+Then it runs the wire's own cases. They check that the bearer is sent. They check each refusal and malformed answer, the size limit, a closed port and a silent agent.
 `tests/revision.rs` runs `revision_activity_conformance!` against a stub of the revision route, then one case per row of the table above.
