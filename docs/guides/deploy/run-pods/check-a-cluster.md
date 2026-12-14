@@ -20,6 +20,23 @@ kubectl auth can-i get secrets         --as system:serviceaccount:<agent-namespa
 
 The script asks the real policy with `--dry-run=server`, as the agent's account. It checks that the pod the coder would build is admitted and that each mutation is refused with its rule's message. It creates nothing that stays: if the cluster has no `RuntimeClass runc`, it makes one (cluster-scoped), because the API server's own admission would otherwise answer before the policy does, and it removes it on exit. It needs `kubectl` and `jq`, and a user who may impersonate service accounts.
 
+### The limits canary
+
+Before you set `runPods.runtimeClassName`, ask the node whether the class enforces memory limits:
+
+```sh
+sh deploy/operator/tests/limits-canary.sh <namespace> <runtime-class>
+```
+
+It makes two pods in the namespace, each with `limits.memory: 64Mi` and a program that holds 256 MiB. The control pod uses the node's own runtime and must be `OOMKilled`. If it is not, the script exits 2, because the cluster cannot show a limit at work. The pod under your class must be `OOMKilled` too. If it completes, the script exits 1. Limits are not enforced under that class on this node, so you do not name it. It deletes both pods on exit. It has run only against a stub of `kubectl`, not on a cluster.
+
+### The real-node run
+
+Two things stay for a node you control. They need a cluster, so they are open until one exists.
+
+- **The handler and the node setting.** Use `runsc`, as AD-052 does, and do not name the platform in the chart: the `RuntimeClass` is yours. The Talos gVisor extension has the handlers `runsc` and `runsc-kvm`, and `runsc-kvm` needs nested virtualization or bare metal. It also needs `user.max_user_namespaces: "11255"`, and the README warns that this turns off a setting of the kernel self-protection project's list. The owner accepts that trade on the nodes that run run pods, and on no others. The gVisor production guide says that in a virtual machine you use the systrap platform. Whether the Talos build you run has systrap as its default is unverified.
+- **The pass line.** One measurement, with the line set before the run. A build is no more than twice as slow as under runc. `exec` and the pod volume work. The canary passes. The twofold figure is a guess, and the owner may change it. No published gVisor overhead figure for I/O-heavy builds was found, so none is cited.
+
 ## What proves it
 
 | CI job | Workflow | What it runs |
@@ -37,7 +54,7 @@ On 2026-11-27, on a throwaway kind cluster (Kubernetes v1.35.8), the operator ch
 
 ### What is unverified
 
-- **The sandbox on a real node.** The sandbox start is proven on a container node only, with `ignore-cgroups` and unenforced limits. A real node, nodes with gVisor installed (for example by a node distribution's extension), and the cost of a real build under runsc are unproven.
+- **The sandbox on a real node.** The sandbox start is proven on a container node only, with `ignore-cgroups` and unenforced limits. A real node, nodes with gVisor installed (for example by a node distribution's extension), and the cost of a real build under runsc are unproven. A real node is one that passes [the limits canary](#the-limits-canary) with runsc started without `ignore-cgroups`.
 - **The agent's pods under the class.** The coder's own pod with its git sandbox, projected token, egress proxy and store's connections under `runsc` is unverified (slice K14d). That is why `agent.runtimeClassName` stays empty.
 - **`hostUsers: false` beside the class.** Untested on a real node.
 - **Kubernetes 1.37.** The match-condition `params` were verified on v1.35.8 only; `run-pods-e2e` on v1.37.0 is unverified until CI has run it.
