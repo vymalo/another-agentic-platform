@@ -433,6 +433,44 @@ async fn suspend_patches_replicas_alone_and_ensure_wakes() {
 }
 
 #[tokio::test]
+async fn resume_raises_a_workload_at_zero_to_one_and_leaves_a_running_one_alone() {
+    let (fake, runtime) = setup();
+    runtime.ensure(&id(), &sample_spec(&id())).await.unwrap();
+    runtime.suspend(&id()).await.unwrap();
+    fake.clear_calls();
+
+    runtime.resume(&id()).await.unwrap();
+    let patches: Vec<Call> = fake
+        .calls()
+        .into_iter()
+        .filter(|c| c.method == "PATCH")
+        .collect();
+    assert_eq!(patches.len(), 1);
+    assert!(patches[0].content_type.contains("merge-patch"));
+    assert_eq!(patches[0].body, Some(json!({"spec": {"replicas": 1}})));
+    assert_eq!(
+        fake.get(K::StatefulSet, NS, "rt").unwrap()["spec"]["replicas"],
+        1
+    );
+
+    // Already running: nothing is written.
+    fake.clear_calls();
+    runtime.resume(&id()).await.unwrap();
+    assert!(
+        fake.writes().is_empty(),
+        "a running workload is not touched"
+    );
+}
+
+#[tokio::test]
+async fn resuming_what_does_not_exist_is_not_found() {
+    let (fake, runtime) = setup();
+    let err = runtime.resume(&id()).await.unwrap_err();
+    assert_eq!(err.class(), ErrorClass::NotFound);
+    assert!(fake.writes().is_empty());
+}
+
+#[tokio::test]
 async fn a_suspended_spec_applies_zero_replicas() {
     let (fake, runtime) = setup();
     let mut spec = sample_spec(&id());

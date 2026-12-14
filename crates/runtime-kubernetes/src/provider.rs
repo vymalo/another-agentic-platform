@@ -909,6 +909,35 @@ impl KubernetesRuntime {
         self.observe(id).await
     }
 
+    /// One replica for each workload that is at zero; a workload that runs is not touched.
+    async fn scale_up_from_zero(&self, id: &RuntimeId) -> Result<RuntimeStatus> {
+        let ns = id.scope();
+        let sts = self.list_ours::<StatefulSet>(id).await?;
+        let deploys = self.list_ours::<Deployment>(id).await?;
+        if sts.is_empty() && deploys.is_empty() {
+            return Err(Error::NotFound {
+                what: format!("runtime {id}"),
+            });
+        }
+        // A merge patch of one field, as `scale_to_zero` does.
+        let patch = json!({"spec": {"replicas": 1}});
+        for s in sts {
+            if s.spec.as_ref().and_then(|s| s.replicas) == Some(0) {
+                let name = s.metadata.name.unwrap_or_default();
+                self.merge_patch::<StatefulSet>(ns, &name, patch.clone())
+                    .await?;
+            }
+        }
+        for d in deploys {
+            if d.spec.as_ref().and_then(|s| s.replicas) == Some(0) {
+                let name = d.metadata.name.unwrap_or_default();
+                self.merge_patch::<Deployment>(ns, &name, patch.clone())
+                    .await?;
+            }
+        }
+        self.observe(id).await
+    }
+
     // ------------------------------------------------------------ delete
 
     async fn delete_objects(&self, id: &RuntimeId) -> Result<DeleteOutcome> {
@@ -1279,6 +1308,12 @@ impl RuntimeProvider for KubernetesRuntime {
 
     async fn suspend(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
         self.scale_to_zero(id).await.map_err(|e| e.into_runtime(id))
+    }
+
+    async fn resume(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
+        self.scale_up_from_zero(id)
+            .await
+            .map_err(|e| e.into_runtime(id))
     }
 
     async fn delete(&self, id: &RuntimeId) -> Result<DeleteOutcome, RuntimeError> {

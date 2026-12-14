@@ -2594,6 +2594,13 @@ activator_settings() {
   dhas NetworkPolicy aap-operator-activator '^          port: 9000$' '^          port: 8090$'
 }
 check "activator on: replicas, ports, host suffix and router settings reach the Deployment, the file and the policy" activator_settings
+# AD-059 (R4b): the drain has its own switch. Off (the default): no key of it. On: `drain.enabled` in the file, and the activity source is required.
+drain_off() { act_on || return 1; dlacks ConfigMap aap-operator '^    drain:'; }
+check "drain off (the default): the file has no drain key, even with the activity source on" drain_off
+drain_on() { act_on --set drain.enabled=true || return 1; dhas ConfigMap aap-operator '^    drain:$' '^      enabled: true$'; }
+check "drain on: the file says drain.enabled" drain_on
+check "drain.enabled without the activity source is refused" refused 'drain.enabled needs the activity source' --set drain.enabled=true
+check "drain must be a map with a boolean enabled" refused 'drain must be a map' --set drain=null
 act_refused() { frag=$1; shift; refused "$frag" --set-json "activity.to=$act_peer" --set-json "activity.activator.allowFrom=$act_callers" --set activity.tokenSecret.name=agent-bearer "$@"; }
 check "activity.activator must be a map" act_refused 'activity.activator must be a map' --set activity.activator=null
 check "activity.activator: a key that is not a setting is refused" act_refused 'activity.activator.foo is not a setting' --set activity.activator.foo=1

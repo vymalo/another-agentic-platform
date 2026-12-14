@@ -61,6 +61,9 @@ pub struct Config {
     /// Asking each agent what work it holds (AD-058 P2c).
     #[serde(default)]
     pub activity: ActivitySection,
+    /// The drain of a release's old revisions (R4b): its own switch, off by default.
+    #[serde(default)]
+    pub drain: DrainSection,
     /// The activator that fronts sleeping agents (AD-058, AD-087): where its pods are. **Required while `activity.enabled`**: an
     /// agent that sleeps must have something to wake it. Absent: no activator, and no agent's Service ever routes to one.
     #[serde(default)]
@@ -335,6 +338,21 @@ pub struct ActivitySection {
     /// `enabled`, refused otherwise.
     #[serde(default)]
     pub operator_pod: Option<OperatorPod>,
+}
+
+/// `drain`: retire a release's old revision once the agent says it has no open runs (AD-059, R4b). **Off by default**, and not
+/// the same switch as `activity.enabled`: that one makes the idle loop, this one makes the drain controller.
+///
+/// On, a revision that left its release (`Draining`) is kept at one ready replica at least, is asked on its own Service
+/// (`GET /internal/activity/revision`, with the activity bearer) and is deleted on a positive "drained" and never on a
+/// guess, and its service is looked at again every `reconcile.resyncPendingSecs`. The agents' listener, bearer and
+/// NetworkPolicy are the `activity` block's, so `activity.enabled` is required.
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DrainSection {
+    /// Run the drain controller. Needs `activity.enabled`: it asks over the activity listener, with its bearer.
+    #[serde(default)]
+    pub enabled: bool,
 }
 
 /// `activator`: the pods of the activator that fronts a sleeping agent, as an agent's NetworkPolicy and Service name them. The
@@ -655,6 +673,8 @@ pub struct Settings {
     pub retention_after_delete_days: u64,
     /// The activity source.
     pub activity: Activity,
+    /// Whether the drain controller runs (`drain.enabled`).
+    pub drain: bool,
     /// The labels of the activator's pods, when the deployment has one (AD-087).
     pub activator: Option<Activator>,
     /// Signing a run's model calls (AD-063, ANR-1656). `None`: this deployment signs nothing.
@@ -972,6 +992,13 @@ impl Config {
             );
         }
 
+        // The drain asks over the activity listener, with its bearer, and under its NetworkPolicy: there is nothing to ask without them.
+        if self.drain.enabled && !self.activity.enabled {
+            bail!(
+                "drain.enabled is set and activity.enabled is not: the drain asks each revision over the activity listener, with its bearer. Set activity.enabled and the keys it requires"
+            );
+        }
+
         let activator = Self::activator_settings(self.activator.as_ref())?;
         // Sleep without a wake is an agent that never answers again: a deployment that lets agents sleep has the activator.
         if self.activity.enabled && activator.is_none() {
@@ -1061,6 +1088,7 @@ impl Config {
                 timeout: Duration::from_secs(self.tool_probe.timeout_secs),
             },
             retention_after_delete_days: self.retention.after_delete_days,
+            drain: self.drain.enabled,
             activity: Activity {
                 enabled: self.activity.enabled,
                 port: self.activity.port,
@@ -1558,6 +1586,33 @@ mod tests {
             Some(serde_json::json!({ "labels": { "app": "a" }, "port": 1 })),
         ));
         assert!(text.contains("port"), "an unknown key is refused: {text}");
+    }
+
+    /// R4b: the drain has its own switch, off by default, and it is refused without the activity source it asks over.
+    #[test]
+    fn the_drain_has_its_own_switch_and_needs_the_activity_source() {
+        assert!(!settings(&minimal()).drain, "off by default");
+        assert!(
+            !settings(&with_activity(|_| {})).drain,
+            "the activity source alone does not start the drain"
+        );
+        let with_drain = |activity: bool| {
+            let mut file: serde_json::Value =
+                serde_json::from_str(&with_activity(|_| {})).expect("JSON");
+            file["drain"] = serde_json::json!({ "enabled": true });
+            if !activity {
+                file.as_object_mut().expect("map").remove("activity");
+            }
+            serde_json::to_string(&file).expect("JSON")
+        };
+        assert!(settings(&with_drain(true)).drain);
+        let text = refused(&with_drain(false));
+        assert!(
+            text.contains("drain.enabled") && text.contains("activity.enabled"),
+            "{text}"
+        );
+        let text = refused(r#"{"version":1,"drain":{"on":true}}"#);
+        assert!(text.contains("on"), "an unknown key is refused: {text}");
     }
 
     /// ANR-1030b (ANR-Q143): 8081 by default; 8080 and below 1024 are refused, enabled or not; the new keys are required while

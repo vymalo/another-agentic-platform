@@ -77,7 +77,7 @@ retention:
 # adam agent with `scaling.idleTimeout` can sleep. Off: no request is made, and no agent gets a listener, a port or a policy rule
 # for one. ONE bearer for the whole deployment: the operator reads it from `token` (a mounted file; it must not contain a comma),
 # and every agent's pod reads the same value from `agentTokensSecret`, a Secret of that name in each watched namespace (the
-# operator never reads a Secret). Enabling it rolls every adam agent that sets `idleTimeout` once. An a2a agent never sleeps.
+# operator never reads a Secret). Enabling it rolls every adam agent once: each gets the listener, `idleTimeout` or not. An a2a agent never gets one.
 activity:
   enabled: false
   # The port the agents serve /internal/activity on: 1024 to 65535, never 8080 (the A2A port).
@@ -92,6 +92,13 @@ activity:
   # operatorPod:
   #   namespace: another-agentic-system
   #   labels: { app.kubernetes.io/name: aap-operator, app.kubernetes.io/instance: aap-operator }
+
+# Retire a release's old revisions (AD-059, R4b): its own switch, off by default, and not `activity.enabled`. On, a revision that left
+# its release is kept at one ready replica at least, asked on its own Service whether it has open runs (the activity bearer) and
+# deleted only on a positive answer, never on a guess. It uses the activity listener, bearer and NetworkPolicy above, so it is refused
+# without `activity.enabled`.
+drain:
+  enabled: false
 
 # The activator that fronts a sleeping agent (AD-058, AD-087): the `operator activator` command, one per namespace, with a file of
 # its own (`activator.config.example.yaml`). Here, the labels every one of its pods carries: while an agent sleeps its Service

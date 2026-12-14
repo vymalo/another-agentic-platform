@@ -362,6 +362,7 @@ fn compose<R, S>(
     tracer: &aap_trace::Tracer,
     leader: std::sync::Arc<dyn aap_ports::LeaderElection>,
     activity: Option<aap_activity_http::HttpActivity>,
+    drain: bool,
 ) -> aap_controller::Operator<R, S>
 where
     R: aap_ports::RuntimeProvider + Clone + 'static,
@@ -371,14 +372,18 @@ where
         .with_tracer(tracer.clone())
         .with_leader(leader);
     // The idle loop runs only with a source (AD-058): `activity.enabled` is what makes one.
-    // The drain controller (R4b) asks the revision's own Service, with the same client, timeout and bearer: the activity
-    // token, never the A2A token. Off with the idle loop: no token, no question, so no revision is retired.
+    // The drain controller (R4b) has its own switch, `drain.enabled`, off by default. On, it asks the revision's own Service
+    // with the same client, timeout and bearer: the activity token, never the A2A token. Off: no question, so no revision
+    // is retired, none is woken, and the idle loop is as it was.
     match activity {
         Some(source) => {
-            let revisions = aap_activity_http::HttpRevisionActivity::new(&source);
-            operator
-                .with_revision_activity(std::sync::Arc::new(revisions))
-                .with_activity(source)
+            let operator = if drain {
+                let revisions = aap_activity_http::HttpRevisionActivity::new(&source);
+                operator.with_revision_activity(std::sync::Arc::new(revisions))
+            } else {
+                operator
+            };
+            operator.with_activity(source)
         }
         None => operator,
     }
@@ -561,6 +566,7 @@ async fn run_with(settings: crate::config::Settings, tracer: aap_trace::Tracer) 
         &tracer,
         election.clone(),
         activity,
+        settings.drain,
     );
     // The meter sends only while this replica leads (`Operator::run` gates it); the sink is kept to flush on the way out.
     let (operator, meter_sink) = compose_meter(operator, meter, meter_client, meter_home);
@@ -770,6 +776,7 @@ mod tests {
                 tracer,
                 std::sync::Arc::new(aap_ports::AlwaysLeader::default()),
                 None,
+                false,
             )
         };
         let (on, _) = aap_trace::Tracer::in_memory(aap_trace::Sampler::AlwaysOn);
@@ -781,7 +788,7 @@ mod tests {
     /// no idle loop; given one, it has. Delete the `with_activity` or `with_revision_activity` arm of `compose` and this fails.
     #[tokio::test]
     async fn the_operator_is_composed_with_the_activity_source_it_was_built() {
-        let compose_with = |activity| {
+        let compose_with = |activity, drain| {
             compose(
                 client(),
                 aap_ports::memory::MemoryRuntime::new(),
@@ -791,12 +798,16 @@ mod tests {
                 &aap_trace::Tracer::off(),
                 std::sync::Arc::new(aap_ports::AlwaysLeader::default()),
                 activity,
+                drain,
             )
         };
-        assert!(!compose_with(None).has_activity(), "off: no idle loop");
         assert!(
-            !compose_with(None).has_revision_activity(),
-            "off: no revision is asked, so none is retired"
+            !compose_with(None, false).has_activity(),
+            "off: no idle loop"
+        );
+        assert!(
+            !compose_with(None, true).has_revision_activity(),
+            "no source: nothing to ask over, whatever drain says"
         );
 
         let dir = std::env::temp_dir().join(format!("aap-compose-activity-{}", std::process::id()));
@@ -810,14 +821,18 @@ mod tests {
         let source = activity_source(&on.activity)
             .expect("a source")
             .expect("on builds one");
-        let composed = compose_with(Some(source));
+        let composed = compose_with(Some(source.clone()), false);
         assert!(
             composed.has_activity(),
             "on: the idle loop is handed the source"
         );
         assert!(
-            composed.has_revision_activity(),
-            "on: the drain controller (R4b) is handed the revision source"
+            !composed.has_revision_activity(),
+            "drain off: the drain has its own switch, so the activity source alone retires nothing"
+        );
+        assert!(
+            compose_with(Some(source), true).has_revision_activity(),
+            "drain on: the drain controller (R4b) is handed the revision source"
         );
         // And the spec side: the options carry what the agents' specs need.
         let options = on.options(
@@ -864,6 +879,7 @@ mod tests {
                 &aap_trace::Tracer::off(),
                 leader,
                 None,
+                false,
             )
         };
         let always = compose_with(std::sync::Arc::new(aap_ports::AlwaysLeader::new(
@@ -1014,6 +1030,7 @@ mod tests {
             &aap_trace::Tracer::off(),
             std::sync::Arc::new(aap_ports::AlwaysLeader::default()),
             None,
+            false,
         )
     }
 

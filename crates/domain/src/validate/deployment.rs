@@ -128,7 +128,7 @@ fn check_activity(
     cfg: &AgentConfig,
     externals: &Externals,
 ) {
-    let Some(activity) = plan::activity(service, cfg, externals) else {
+    let Some(activity) = plan::activity(cfg, externals) else {
         return;
     };
     // With `split` the sidecar runs on the workers and the listener on the front: they never share a pod.
@@ -139,7 +139,7 @@ fn check_activity(
         v.add(
             "AgentConfig spec.tools.githubMcp.port",
             format!(
-                "{} is the port of this operator's activity listener, which an agent with scaling.idleTimeout binds in the same pod: choose another port",
+                "{} is the port of this operator's activity listener, which an adam agent binds in the same pod: choose another port",
                 g.port
             ),
         );

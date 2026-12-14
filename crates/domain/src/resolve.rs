@@ -314,7 +314,7 @@ impl<'a> Cx<'a> {
             max_tier: externals.max_access_tier,
             model_profiles: adam.and_then(|_| model_profiles(config, origins, externals)),
             agent_runtime_class: externals.agent_runtime_class.clone(),
-            activity: plan::activity(service, config, externals),
+            activity: plan::activity(config, externals),
             service,
             config,
             origins,

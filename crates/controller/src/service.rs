@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use aap_api::{
     AgentConfig, AgentService, AgentServiceStatus, ConfigStatus, Endpoints, ModelEndpoint,
-    ServiceState, ToolProvider,
+    RevisionPhase, ServiceState, ToolProvider,
 };
 use aap_domain::{Externals, ResolvedAgent, name_issue, references, resolve};
 use aap_ports::{
@@ -561,6 +561,7 @@ where
         obs.revisions = revisions::status_after(&previous.revisions, plan);
         // R4b: a draining revision whose activity port says "drained" is retired and its workload deleted. Nothing else
         // retires one.
+        revisions::keep_draining_up(ctx, &ns, plan, &mut obs.revisions, svc.spec.suspend).await?;
         revisions::retire_drained(ctx, &ns, plan, &mut obs.revisions).await?;
         // R5b: which revision each channel names, for the activator. Written with the revisions, so a value is always a name
         // in `status.revisions`.
@@ -832,6 +833,18 @@ fn period<R, S>(
             }
         }
         Some(ServiceState::Degraded) | None => r.pending,
+    };
+    // A draining revision is retired when its runs are done, which no event of ours brings (the agent's runs are its own):
+    // look again at the pending period, not at the settled one (Q77.2). Only with the drain on; off, nothing retires.
+    let base = if ctx.drain
+        && status
+            .revisions
+            .iter()
+            .any(|r| r.phase == RevisionPhase::Draining)
+    {
+        base.min(r.pending)
+    } else {
+        base
     };
     // A sleeping agent is woken by a schedule, and a wake is judged late, at moments no event brings.
     obs.sleep_recheck.map_or(base, |at| base.min(at))

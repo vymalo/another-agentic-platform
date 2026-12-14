@@ -204,6 +204,10 @@ impl RuntimeProvider for Harness {
         self.runtime.suspend(id).await
     }
 
+    async fn resume(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
+        self.runtime.resume(id).await
+    }
+
     async fn delete(&self, id: &RuntimeId) -> Result<DeleteOutcome, RuntimeError> {
         self.runtime.delete(id).await
     }

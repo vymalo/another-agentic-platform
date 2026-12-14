@@ -83,6 +83,10 @@ impl RuntimeProvider for Scripted {
         self.inner.suspend(id).await
     }
 
+    async fn resume(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
+        self.inner.resume(id).await
+    }
+
     async fn delete(&self, id: &RuntimeId) -> Result<DeleteOutcome, RuntimeError> {
         self.inner.delete(id).await
     }

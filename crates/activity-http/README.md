@@ -88,9 +88,9 @@ stateDiagram-v2
     Drained --> [*]: workload deleted
 ```
 
-An error message holds neither the URL nor the token. Only an agent with an activity listener answers: the listener is
-rendered for a service that sets `scaling.idleTimeout` on the adam harness (`plan::activity`). A revision without one
-refuses the connection and is kept, which is safe and means it never drains (owner question 1 of the pull request).
+An error message holds neither the URL nor the token. Only an agent with an activity listener answers. Every service on the adam harness gets one while the deployment names one
+(`plan::activity`), whether or not it sets `scaling.idleTimeout`. A revision of an `a2a` image has none. It refuses the
+connection and is kept, so it never drains. `drain.enabled` wires the adapter, not `activity.enabled`.
 
 ## Tests
 
