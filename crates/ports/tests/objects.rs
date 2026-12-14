@@ -582,6 +582,7 @@ fn the_reason_a_token_is_invalid_is_one_of_a_fixed_set_of_words() {
         InvalidToken::WrongIssuer => "wrong issuer",
         InvalidToken::WrongAudience => "wrong audience",
         InvalidToken::MissingClaim => "missing claim",
+        InvalidToken::BoundToken => "bound token",
     };
     let words: BTreeSet<&str> = InvalidToken::ALL.iter().map(|r| r.as_str()).collect();
     assert_eq!(words.len(), InvalidToken::ALL.len(), "one word each");

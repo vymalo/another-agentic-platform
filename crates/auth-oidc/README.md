@@ -8,6 +8,8 @@ person's **permissions** (`agentic_roles` on netcup); the API checks them one by
 It is the checker of another-agentic-system's orchestrator (`orch-auth-jwt`, its ADR 0033), ported: the same algorithms, the same
 claims, the same key cache, the same tests where they apply. **What it leaves out is DPoP** and the user and e-mail claims (below).
 
+A token that carries a `cnf` claim is refused (`InvalidToken::BoundToken`). Without DPoP it would be taken as a plain bearer and lose its binding.
+
 ```rust
 use aap_auth_oidc::{OidcAuthenticator, OidcConfig};
 use aap_ports::Authenticator;

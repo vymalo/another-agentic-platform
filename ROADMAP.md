@@ -16,7 +16,7 @@ On 2026-11-14 the owner set three goals that run beside the launch milestones. T
 "kagent-grade minimum". Its plan is
 [§59c](https://github.com/vymalo/another-agentic-platform/blob/75e2429/docs/architecture/10-control-plane-and-crds.md#59c-operator-increments-kagent-grade-minimum),
 16 increments. *Checked 2026-12-08:* 13 of 16 are merged to `main`, 81 %, as on 2026-11-21. No commit on `main`
-since then (`git log`, 2026-11-21 to 2026-12-08) is a K-increment. The share is a count, not a measure of effort. All of it is proven on tests and mocks, none on a live model or a real cluster.
+since then (`git log`, 2026-11-21 to 2026-12-08) is a K-increment. The share is a count, not effort. All of it is proven on tests and mocks, none on a live model or a real cluster.
 
 **Merged:**
 
@@ -76,7 +76,7 @@ block has its own page in [section 5](docs/architecture/05-building-block-view.m
 | Incomplete: started, or built but unproven | What proves it, or what has never run | Card |
 |---|---|---|
 | The whole operator | Proven on kind, never on a real cluster; a real Keycloak, a browser sign-in with a real browser, a Prometheus scrape and TLS to a collector behind a private CA have not run | [sys#344](https://github.com/vymalo/another-agentic-system/issues/344) |
-| gVisor for run pods | Rendering and admission refusals proven. A start under `runsc` ran only on a container node (a local k3d, and a hosted runner), where memory and CPU limits were not enforced; a real node is unproven (K14b, closed as the admission half) | [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) |
+| gVisor for run pods | Rendering and admission refusals proven. A start under `runsc` ran only on a container node (a local k3d, and a hosted runner), where memory and CPU limits were not enforced; a real node is unproven, and k3d is not one (K14b, closed as the admission half) | [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) |
 | Sleep and wake | The operator stores sleep and wakes by annotation or schedule; it puts an adam agent to sleep only once a coder image has the activity listener, and no real cluster has run it | ANR-1030b, ANR-1067, ANR-1200 |
 | The workload-certificate listener and its revocation list | 26 socket tests; the revocation list is built (ANR-1373: `crates/auth-workload/src/crl.rs`, the fetch loop in `bin/api/src/crl.rs`, the chart's `api.workload.crlUrl` and `crlMaxAgeSecs`) and proven by the store's tests (`crates/auth-workload/tests/crl.rs`), the socket tests in `bin/api/src/mtls.rs` that revoke a leaf and an intermediate and let a list go stale, and the chart's render checks. No kind end-to-end; never run against a real OpenBao CRL endpoint or a real PKI | ANR-1011, ANR-1373 |
 | Pod-minute metering | Built behind a flag, off by default; tested on a test logs collector, not a real one | ANR-673, ANR-1103 |
@@ -148,7 +148,7 @@ Anyone may comment on these in the issue or the pull request. The owner decides.
 [`docs/architecture/09-architecture-decisions.md`](docs/architecture/09-architecture-decisions.md).
 
 - [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) (M1): gVisor for run pods: run pods only at
-  first, required when set, BuildKit and Podman refused with it until proven (plat P-040).
+  first, required when set, BuildKit and Podman refused with it until proven (plat P-040). Decided 2026-12-14: canary first.
 - §60a, the admin dashboard v0: each slice lists its decisions "for the owner to confirm" in the section.
 
 ## How to help

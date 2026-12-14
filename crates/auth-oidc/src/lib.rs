@@ -18,7 +18,8 @@
 //!   too small, for encryption, another curve) is skipped.
 //! - **Signature**, then **claims**, in this order: `exp` required and not past, `nbf` not in the future, both
 //!   with 60 seconds of leeway ([`LEEWAY_SECS`]); `iss` a text equal to the configured issuer; one of the
-//!   configured audiences in `aud`; `sub` required, not blank and without a control character. `iat` is **not**
+//!   configured audiences in `aud`; no `cnf` claim (a bound token is refused: no proof of possession is checked);
+//!   `sub` required, not blank and without a control character. `iat` is **not**
 //!   required. With several claims wrong, the word is the first in this order.
 //! - **Roles**: the values at the configured claim. A claim that is absent or of another shape is no
 //!   permission, and does not refuse the token.
@@ -481,6 +482,11 @@ impl Inner {
         };
         if !named {
             return Err(InvalidToken::WrongAudience);
+        }
+        // `cnf` binds the token to a key or a certificate. No proof of possession is checked here (no DPoP), so a bound
+        // token is refused, whatever the claim holds: taking it as a plain bearer would drop the binding.
+        if claims.contains_key("cnf") {
+            return Err(InvalidToken::BoundToken);
         }
         Ok(())
     }
