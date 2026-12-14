@@ -133,7 +133,7 @@ this repository holds:
 1. Release channels, the rest of R3 and R4, the drain controller among them (ANR-965). R1
    ([plat#198](https://github.com/vymalo/another-agentic-platform/pull/198), commit `f8638a9`) landed, and R2, the pure resolver of the channels, is built, with the workload of each revision (R3a). R3b is built: the controller applies one workload per live revision and never deletes one. R4a is built: the controller writes `status.revisions`, so numbers are kept. The activator has the routing step (R5a). It reads the release from the request, sends it to that revision's workload and refuses an unknown release. R5b is built. The controller writes `status.channels`, the `activator` command reads it, and each refusal has its own metric label.
    R4b and its adapter are built. Left: ANR-1575 in adam-rs (an epoch to count by in the real stores).
-   Also left, the rest of R5: the echo `{requested, revision}` and the card's params. The `<service>` workload is the default channel's revision (no double pods; `network.front`). One more: a permanent activator front Service with a wake per revision.
+   Also left, the rest of R5: the echo `{requested, revision}` and the card's params. The `<service>` workload is the default channel's revision (no double pods; `network.front`). The activator is the permanent front of the name, with a wake per revision (the `woke` switch-back is gone).
 2. Get a real cluster, and prove on it: the chain, gVisor on a real node
    ([plat#54](https://github.com/vymalo/another-agentic-platform/issues/54)).
 3. Then scale to zero end to end (ANR-1068, ANR-1200).

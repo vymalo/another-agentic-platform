@@ -1671,7 +1671,7 @@ fn activator() -> aap_controller::Activator {
 }
 
 #[tokio::test]
-async fn the_service_routes_to_the_activator_until_ready_then_switches_back() {
+async fn the_name_stays_on_the_activator_awake_or_asleep() {
     let source = aap_ports::memory::MemoryActivity::new();
     source.set(&chat_id(), busy());
     let (service, config) = sleepy_chat(json!({}), Value::Null);
@@ -1708,8 +1708,8 @@ async fn the_service_routes_to_the_activator_until_ready_then_switches_back() {
     assert!(spec.network.direct);
     assert!(!spec.suspend, "the scale to zero is lifted");
 
-    // Ready: `<svc>` is back on the workload, `<svc>-direct` stays for the activator's in-flight forwards, and only
-    // then does the record go.
+    // Ready: the name stays on the activator (the permanent front, AD-059), `<svc>-direct` is what it forwards to, and the
+    // record goes.
     source.set(&chat_id(), busy());
     r.runtime.script(None);
     r.runtime.signal(&chat_id());
@@ -1718,7 +1718,11 @@ async fn the_service_routes_to_the_activator_until_ready_then_switches_back() {
     })
     .await;
     let spec = r.runtime.inner.spec(&chat_id()).unwrap();
-    assert_eq!(spec.network.route_to, None, "the switch is back");
+    assert_eq!(
+        spec.network.route_to,
+        Some(activator().selector),
+        "the name is never switched back to the pods"
+    );
     assert_eq!(
         spec.network.activator,
         Some(activator().selector),

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use aap_activator_kubernetes::{FIELD_MANAGER, KubernetesWaker};
 use aap_ports::testkit::WakerUnderTest;
-use aap_ports::{RefusedReason, RuntimeId, WakeError, WakeOutcome, Waker};
+use aap_ports::{RefusedReason, Route, RuntimeId, WakeError, WakeOutcome, Waker};
 use serde_json::json;
 use support::{Fake, agent, ready, sleeping};
 
@@ -123,6 +123,86 @@ async fn an_awake_agent_is_ready_at_once_with_no_patch() {
     assert_eq!(waker.wake(&id()).await.unwrap(), WakeOutcome::Ready);
     assert!(fake.patches().is_empty(), "nothing was written");
     assert_eq!(fake.calls().len(), 1, "one read and nothing else");
+}
+
+/// A released service: `production` (the default) is `coder-r1` and `staging` is `coder-r2`. Both are listed in the status.
+fn released(r1_ready: i32, r2_ready: i32) -> serde_json::Value {
+    let mut o = ready("team-a", "coder");
+    o["spec"]["release"] = json!({
+        "defaultChannel": "production",
+        "channels": {
+            "production": {"configRef": {"name": "a"}},
+            "staging": {"configRef": {"name": "b"}},
+        },
+    });
+    o["status"]["channels"] = json!({"production": "coder-r1", "staging": "coder-r2"});
+    o["status"]["revisions"] = json!([
+        {"name": "coder-r2", "digest": "sha256:b", "phase": "Current", "readyReplicas": r2_ready},
+        {"name": "coder-r1", "digest": "sha256:a", "phase": "Current", "readyReplicas": r1_ready},
+    ]);
+    o
+}
+
+fn revision(name: &str) -> Route {
+    Route::Revision(name.to_owned())
+}
+
+#[tokio::test]
+async fn a_revision_that_has_a_ready_pod_is_ready_at_once_with_no_patch() {
+    let (fake, waker) = setup();
+    fake.put(released(1, 1));
+    for name in ["coder-r1", "coder-r2"] {
+        assert_eq!(
+            waker.wake_route(&id(), &revision(name)).await.unwrap(),
+            WakeOutcome::Ready,
+            "{name}"
+        );
+    }
+    assert!(fake.patches().is_empty(), "nothing was written");
+}
+
+#[tokio::test]
+async fn a_wake_waits_for_the_revision_it_is_for_and_not_for_the_default() {
+    let (fake, waker) = setup();
+    // The default revision is up; `coder-r2` has no ready pod.
+    fake.put(released(1, 0));
+    assert_eq!(
+        waker
+            .wake_route(&id(), &revision("coder-r1"))
+            .await
+            .unwrap(),
+        WakeOutcome::Ready
+    );
+    assert!(fake.patches().is_empty());
+    let wake = tokio::spawn({
+        let waker = waker.clone();
+        async move { waker.wake_route(&id(), &revision("coder-r2")).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!wake.is_finished(), "r2 is not ready: the wake waits");
+    let mut up = released(1, 1);
+    let status = up["status"].take();
+    fake.set_status("team-a", "coder", Some(status));
+    assert_eq!(wake.await.unwrap().unwrap(), WakeOutcome::Ready);
+    assert_eq!(fake.patches().len(), 1, "the wake was asked for once");
+}
+
+#[tokio::test]
+async fn a_revision_of_a_sleeping_service_is_not_ready_whatever_its_pods_say() {
+    let (fake, waker) = setup();
+    let mut object = released(1, 1);
+    object["status"]["sleep"] =
+        json!({"since": "2026-12-09T08:00:00Z", "wakeAtSeen": "2026-12-09T07:00:00Z"});
+    fake.put(object);
+    fake.wakes_after("team-a", "coder", Duration::from_millis(5));
+    assert_eq!(
+        waker
+            .wake_route(&id(), &revision("coder-r2"))
+            .await
+            .unwrap(),
+        WakeOutcome::Ready
+    );
+    assert_eq!(fake.patches().len(), 1, "a sleep record is a wake not over");
 }
 
 #[tokio::test]

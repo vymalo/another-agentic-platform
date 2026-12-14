@@ -88,6 +88,22 @@ pub(crate) fn status_after(previous: &[RevisionStatus], plan: &ReleasePlan) -> V
     out
 }
 
+/// Write the ready pods of each live revision that the pass ensured (`ready` is by revision name). A revision the pass did not
+/// ensure keeps what it had.
+pub(crate) fn write_ready(
+    revisions: &mut [RevisionStatus],
+    plan: &ReleasePlan,
+    ready: &BTreeMap<String, u32>,
+) {
+    for revision in revisions.iter_mut() {
+        if plan.live.iter().any(|l| l.name == revision.name)
+            && let Some(n) = ready.get(&revision.name)
+        {
+            revision.ready_replicas = i32::try_from(*n).unwrap_or(i32::MAX);
+        }
+    }
+}
+
 /// `epochs` and `openRuns` are deprecated (R4b): never written, and an old value is dropped.
 fn clear_deprecated(entry: &mut RevisionStatus) {
     entry.epochs = None;

@@ -23,7 +23,7 @@ let activator = Activator::new(
 | `KubernetesCards::new(client, direct)`, `watch(namespace)`, `ready()`, `with_refresh(d)` | `CardSource`: the card of each agent, kept in memory |
 | `Direct::in_cluster(suffix, port)`, `Direct::with_resolver(f)` | where an agent is reached: `http://<name>-direct.<namespace><suffix>:<port>` (`with_resolver` is for tests) |
 | `KubernetesReleases::new(client)`, `release_map(&AgentService)` | `ReleaseSource` (R5b): the channels from `spec.release.defaultChannel`, `status.channels` and the live `status.revisions`. One `get` per request. A release the controller has not resolved is `Unavailable`, never the default |
-| `is_ready(&AgentService)`, `wake_timeout(&AgentService)` | the two readings of an `AgentService` that the waker and the cards share |
+| `is_ready(&AgentService)`, `is_revision_ready(&AgentService, revision)`, `wake_timeout(&AgentService)` | the readings of an `AgentService` that the waker and the cards share |
 
 ## What the cluster must grant
 
@@ -37,7 +37,7 @@ else: no `status`, no Secret, no Service, no Pod. The activator never writes a w
    * `spec.suspend` is `Refused(Suspended)`. A person chose it, so the agent is never woken and nothing is written.
    * Any other failure is `Unavailable`, and a later attempt may succeed. That covers `401`, `403`, `429`, `5xx`, and a `404` with no such
      details (a resource type the server does not serve).
-2. **Ready** means `status.runtime.phase` is `Ready` and `status.sleep` is absent. A record with `waking` in it is a wake that has not ended.
+2. **Ready** means `status.runtime.phase` is `Ready` and `status.sleep` is absent. A record with `waking` in it is a wake that has not ended. For a request to a revision (`wake_route`), the default channel's revision is judged so, and another live revision is `Ready` when `status.revisions[].readyReplicas` is above zero.
    An agent that is already `Ready` answers `Ready` at once, **with no write**.
 3. **Ask.** One merge patch sets `metadata.annotations["agents.vymalo.com/wake-at"]` to the instant now, in RFC 3339. The field manager is
    `aap-activator`. The annotation is the whole request. It is level-triggered: any value that differs from the one the agent fell asleep with

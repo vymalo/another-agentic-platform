@@ -503,18 +503,16 @@ where
         }
     }
     obs.sleep = planned;
-    // The Service switch (AD-058 P3a-2). While the record holds the agent, asleep or waking, `<svc>` routes to the
-    // activator, which holds a request and forwards it once the agent is Ready. With no activator configured there is
-    // nothing to route to: the record alone holds the workload at zero.
+    // The activator is the permanent front (AD-058, AD-059). With one configured, the service's name always routes to it, awake
+    // or asleep, for a service that has release channels (it routes by channel and wakes per revision) or a sleep policy (it
+    // wakes). The activator holds a request while the agent wakes and forwards it through `<workload>-direct`, so the switch is
+    // never cleared: nothing is routed back to the pods, and a wake has no second apply. A service with neither keeps its name
+    // on its pods. For a released service only the default revision carries it (`front`, set in `revisions::workloads`).
     if let Some(activator) = &ctx.options.activator {
-        // The activator's upstream exists whether the agent is awake or asleep: the switch-back moves `<svc>` back to
-        // the workload while `<svc>-direct` stays, so a forward the activator makes as the agent becomes Ready is never
-        // cut by the name disappearing.
+        // The activator's upstream and the policy that admits its pods exist for every workload, awake or asleep.
         agent.runtime.network.direct = true;
-        // And the policy admits its pods, awake or asleep: a forward through `<svc>-direct` may come after the
-        // switch-back, when `route_to` is already cleared.
         agent.runtime.network.activator = Some(activator.selector.clone());
-        if obs.sleep.is_some() {
+        if policy.is_some() || matches!(release, Release::Planned { .. }) {
             agent.runtime.network.route_to = Some(activator.selector.clone());
         }
     }
@@ -527,29 +525,17 @@ where
         step(Step::RuntimeDelete, ctx.runtime.delete(&id), class_of).await?;
         tracing::info!(service = %id.name(), "the service's own workload is replaced by its default channel's revision");
     }
-    let mut targets = ensure_targets(&release, &ns, &id, &agent.runtime);
-    let mut ensured = step(
+    let targets = ensure_targets(&release, &ns, &id, &agent.runtime);
+    let ensured = step(
         Step::RuntimeEnsure,
         ctx.runtime
             .ensure(&serving, primary_spec(&targets, &serving, &agent.runtime)),
         class_of,
     )
     .await;
-    // The wake is over when the runtime says it is ready: switch `<svc>` back to the workload first, so nothing is
-    // routed to the activator that has nothing left to wake, and only then let the record go.
+    // The wake is over when the runtime says it is ready. The name stays on the activator, so only the record goes.
     let woke = matches!(&ensured, Ok(status) if status.phase == Phase::Ready)
         && obs.sleep.as_ref().is_some_and(|s| s.waking.is_some());
-    if woke && agent.runtime.network.route_to.is_some() {
-        agent.runtime.network.route_to = None;
-        targets = ensure_targets(&release, &ns, &id, &agent.runtime);
-        ensured = step(
-            Step::RuntimeEnsure,
-            ctx.runtime
-                .ensure(&serving, primary_spec(&targets, &serving, &agent.runtime)),
-            class_of,
-        )
-        .await;
-    }
     match ensured {
         Ok(status) => {
             obs.config_status = Some(config);
@@ -581,15 +567,26 @@ where
     // The other live revisions (R3b): one workload each, beside the default's. Applied, never deleted here: a revision that
     // left the live set keeps what it has until the drain controller retires it (R4b). A suspended or sleeping service holds
     // them at zero too.
+    let mut ready_of = std::collections::BTreeMap::new();
     if let Release::Planned { .. } = &release
         && obs.config == ConfigOutcome::Resolved
-        && let Some(message) = ensure_revisions(ctx, &targets, &serving).await?
     {
-        obs.config = ConfigOutcome::Invalid { message };
+        let (refused, ready) = ensure_revisions(ctx, &targets, &serving).await?;
+        ready_of = ready;
+        if let Some(message) = refused {
+            obs.config = ConfigOutcome::Invalid { message };
+        }
+    }
+    // The default revision's ready pods are the service's runtime.
+    if let Some(rt) = &obs.runtime {
+        ready_of.insert(serving.name().to_owned(), rt.replicas);
     }
     // R4a: remember the numbers. Written whether or not a revision was refused, because the number is given.
     if let Release::Planned { plan, .. } = &release {
         obs.revisions = revisions::status_after(&previous.revisions, plan);
+        // A live revision's ready pods, for the activator's wake of that revision. A draining one is written by
+        // `keep_draining_up`.
+        revisions::write_ready(&mut obs.revisions, plan, &ready_of);
         // R4b: a draining revision whose activity port says "drained" is retired and its workload deleted. Nothing else
         // retires one.
         revisions::keep_draining_up(ctx, &ns, plan, &mut obs.revisions, svc.spec.suspend).await?;
@@ -647,18 +644,21 @@ async fn ensure_revisions<R, S>(
     ctx: &Context<R, S>,
     targets: &[(RuntimeId, aap_ports::RuntimeSpec)],
     serving: &RuntimeId,
-) -> Result<Option<String>, Error>
+) -> Result<(Option<String>, std::collections::BTreeMap<String, u32>), Error>
 where
     R: RuntimeProvider,
 {
     let mut refused = Vec::new();
+    let mut ready = std::collections::BTreeMap::new();
     for (id, spec) in targets.iter().filter(|(id, _)| id != serving) {
         match step(Step::RuntimeEnsure, ctx.runtime.ensure(id, spec), class_of).await {
             Ok(status) if status.is_name_conflict() => refused.push(format!(
                 "the revision workload `{}` is held by an object that is not this service's",
                 id.name()
             )),
-            Ok(_) => {}
+            Ok(status) => {
+                ready.insert(id.name().to_owned(), status.replicas);
+            }
             Err(e @ (RuntimeError::InvalidSpec(_) | RuntimeError::Unsupported(_))) => {
                 refused.push(format!(
                     "the runtime provider {} refused the revision `{}`: {e}",
@@ -669,7 +669,7 @@ where
             Err(e) => return Err(e.into()),
         }
     }
-    Ok((!refused.is_empty()).then(|| refused.join("; ")))
+    Ok(((!refused.is_empty()).then(|| refused.join("; ")), ready))
 }
 
 async fn status_of<R: RuntimeProvider, S>(

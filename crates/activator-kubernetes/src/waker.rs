@@ -20,7 +20,7 @@ use std::pin::pin;
 use std::time::Duration;
 
 use aap_api::{AgentService, DEFAULT_WAKE_TIMEOUT, RuntimePhase, WAKE_AT_ANNOTATION};
-use aap_ports::{RefusedReason, RuntimeId, WakeError, WakeOutcome, Waker};
+use aap_ports::{RefusedReason, Route, RuntimeId, WakeError, WakeOutcome, Waker};
 use futures::StreamExt;
 use kube::api::{Patch, PatchParams};
 use kube::runtime::{WatchStreamExt, watcher};
@@ -67,6 +67,32 @@ pub fn is_ready(agent: &AgentService) -> bool {
             .is_some_and(|runtime| runtime.phase == RuntimePhase::Ready)
             && status.sleep.is_none()
     })
+}
+
+/// Whether `revision` of a released service can take a request: the agent is not asleep, and the revision has a ready pod
+/// (AD-059, a wake per revision). The default channel's revision is the service's runtime, so it must be `Ready`; another
+/// live revision is judged by `status.revisions[].readyReplicas`, which the controller writes for every live revision.
+/// A service with no release is judged as [`is_ready`] says.
+#[must_use]
+pub fn is_revision_ready(agent: &AgentService, revision: &str) -> bool {
+    let Some(status) = agent.status.as_ref() else {
+        return false;
+    };
+    if status.sleep.is_some() {
+        return false;
+    }
+    let default = agent
+        .spec
+        .release
+        .as_ref()
+        .and_then(|r| status.channels.get(&r.default_channel));
+    if default.is_none_or(|d| d == revision) {
+        return is_ready(agent);
+    }
+    status
+        .revisions
+        .iter()
+        .any(|r| r.name == revision && r.ready_replicas > 0)
 }
 
 /// How long a wake of `agent` may take: its `scaling.wakeTimeout`, else [`DEFAULT_WAKE_TIMEOUT`]. A value that is no duration is
@@ -117,17 +143,25 @@ fn read_error(e: kube::Error, name: &str) -> WakeError {
 
 impl Waker for KubernetesWaker {
     async fn wake(&self, agent: &RuntimeId) -> Result<WakeOutcome, WakeError> {
+        self.wake_route(agent, &Route::Default).await
+    }
+
+    async fn wake_route(&self, agent: &RuntimeId, route: &Route) -> Result<WakeOutcome, WakeError> {
+        let revision = match route {
+            Route::Revision(name) => Some(name.as_str()),
+            _ => None,
+        };
         let name = agent.name();
         let api: Api<AgentService> = Api::namespaced(self.client.clone(), agent.scope());
         let current = api.get(name).await.map_err(|e| read_error(e, name))?;
         if let Some(refused) = refusal(&current) {
             return Err(refused);
         }
-        if is_ready(&current) {
+        if ready(&current, revision) {
             return Ok(WakeOutcome::Ready);
         }
         let deadline = Instant::now() + wake_timeout(&current);
-        match tokio::time::timeout_at(deadline, ask_and_follow(&api, name)).await {
+        match tokio::time::timeout_at(deadline, ask_and_follow(&api, name, revision)).await {
             Ok(outcome) => outcome,
             Err(_) => Ok(WakeOutcome::TimedOut),
         }
@@ -135,14 +169,22 @@ impl Waker for KubernetesWaker {
 }
 
 /// The verdict of an object seen while waiting, or `None` while the wait goes on.
-fn verdict(agent: &AgentService) -> Option<Result<WakeOutcome, WakeError>> {
+fn ready(agent: &AgentService, revision: Option<&str>) -> bool {
+    revision.map_or_else(|| is_ready(agent), |r| is_revision_ready(agent, r))
+}
+
+fn verdict(agent: &AgentService, revision: Option<&str>) -> Option<Result<WakeOutcome, WakeError>> {
     if let Some(refused) = refusal(agent) {
         return Some(Err(refused));
     }
-    is_ready(agent).then_some(Ok(WakeOutcome::Ready))
+    ready(agent, revision).then_some(Ok(WakeOutcome::Ready))
 }
 
-async fn ask_and_follow(api: &Api<AgentService>, name: &str) -> Result<WakeOutcome, WakeError> {
+async fn ask_and_follow(
+    api: &Api<AgentService>,
+    name: &str,
+    revision: Option<&str>,
+) -> Result<WakeOutcome, WakeError> {
     let now = k8s_openapi::jiff::Timestamp::now().to_string();
     let params = PatchParams {
         field_manager: Some(FIELD_MANAGER.to_owned()),
@@ -153,7 +195,7 @@ async fn ask_and_follow(api: &Api<AgentService>, name: &str) -> Result<WakeOutco
         .patch(name, &params, &patch)
         .await
         .map_err(|e| read_error(e, name))?;
-    if let Some(done) = verdict(&patched) {
+    if let Some(done) = verdict(&patched, revision) {
         return done;
     }
     // The watch lists the object first (the state after the patch), then follows it; the watcher relists on its own when the
@@ -167,7 +209,7 @@ async fn ask_and_follow(api: &Api<AgentService>, name: &str) -> Result<WakeOutco
             Ok(watcher::Event::Apply(object) | watcher::Event::InitApply(object)) => {
                 failures = 0;
                 listed = true;
-                if let Some(done) = verdict(&object) {
+                if let Some(done) = verdict(&object, revision) {
                     return done;
                 }
             }

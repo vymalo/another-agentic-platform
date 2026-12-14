@@ -1451,4 +1451,61 @@ mod releases {
             (StatusCode::OK, Some(Route::Default))
         );
     }
+
+    /// A waker that says which route each wake was for, and takes a moment, so concurrent requests overlap.
+    #[derive(Clone, Default)]
+    struct RouteWaker {
+        calls: std::sync::Arc<tokio::sync::Mutex<Vec<Route>>>,
+    }
+
+    impl aap_ports::Waker for RouteWaker {
+        async fn wake(
+            &self,
+            _agent: &aap_ports::RuntimeId,
+        ) -> Result<aap_ports::WakeOutcome, aap_ports::WakeError> {
+            panic!("the activator wakes by route");
+        }
+
+        async fn wake_route(
+            &self,
+            _agent: &aap_ports::RuntimeId,
+            route: &Route,
+        ) -> Result<aap_ports::WakeOutcome, aap_ports::WakeError> {
+            self.calls.lock().await.push(route.clone());
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            Ok(aap_ports::WakeOutcome::Ready)
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_wake_is_one_per_revision_not_one_per_service() {
+        let base = rig();
+        let waker = RouteWaker::default();
+        let activator = Activator::with_releases(
+            waker.clone(),
+            base.upstream.clone(),
+            MemoryCards::new(),
+            base.releases.clone(),
+            Settings::default(),
+        );
+        let app = activator.router();
+        let (a, b, c) = tokio::join!(
+            app.clone().oneshot(call(true, naming("production"))),
+            app.clone().oneshot(call(true, "{}".to_owned())),
+            app.clone().oneshot(call(true, naming("staging"))),
+        );
+        for res in [a, b, c] {
+            assert_eq!(res.unwrap().status(), StatusCode::OK);
+        }
+        let mut calls = waker.calls.lock().await.clone();
+        calls.sort_by_key(|r| format!("{r:?}"));
+        assert_eq!(
+            calls,
+            [
+                Route::Revision("coder-r1".to_owned()),
+                Route::Revision("coder-r2".to_owned())
+            ],
+            "the default channel and `production` share the wake of r1, `staging` wakes r2 on its own"
+        );
+    }
 }
