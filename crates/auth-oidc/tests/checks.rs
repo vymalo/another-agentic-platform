@@ -13,7 +13,7 @@ use aap_ports::{AuthError, Authenticator, ErrorClass, InvalidToken};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::{ROLES, Rig, SUBJECT, assert_accepted, assert_invalid, seconds_ago};
-use serde_json::json;
+use serde_json::{Value, json};
 
 // ---- the algorithms ----------------------------------------------------------------------------------------
 
@@ -525,15 +525,31 @@ async fn when_several_required_claims_are_missing_the_word_is_always_the_same() 
 }
 
 #[tokio::test]
-async fn a_token_bound_to_a_key_is_accepted_as_a_plain_bearer() {
-    // DPoP is not in D6: a token with `cnf` is a bearer token here (decision 3 of D6, a question for the owner).
+async fn a_token_bound_to_a_key_or_a_certificate_is_refused() {
+    // No DPoP and no certificate check here: a token with `cnf` is not taken as a plain bearer (decision of 2026-12).
     let rig = Rig::new().await;
-    let mut claims = rig.claims();
-    claims.insert(
-        "cnf".into(),
-        json!({"jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"}),
-    );
-    assert_accepted(rig.check_claims(&claims).await, "cnf.jkt");
+    for (what, cnf) in [
+        (
+            "cnf.jkt",
+            json!({"jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"}),
+        ),
+        (
+            "cnf.x5t#S256",
+            json!({"x5t#S256": "bwcK0esc3ACC3DB2Y5_lESsXE8o9ltc05O89jdN-dg2"}),
+        ),
+        ("empty cnf", json!({})),
+        ("null cnf", Value::Null),
+    ] {
+        let mut claims = rig.claims();
+        claims.insert("cnf".into(), cnf);
+        assert_invalid(
+            rig.check_claims(&claims).await,
+            InvalidToken::BoundToken,
+            what,
+        );
+    }
+    // The same token without the claim is accepted: the claim is the only difference.
+    assert_accepted(rig.check_claims(&rig.claims()).await, "no cnf");
 }
 
 #[tokio::test]

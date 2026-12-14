@@ -38,17 +38,23 @@ build (image jobs can finish out of order), and a last job runs `bump-tag.sh` fo
 cannot race: the cost is that the API's image waits for the operator's end-to-end, and that both move together even when a change touches one
 (the workspace is one build, so a change in a shared crate touches both anyway). A deployment pins `sha-<7>`, never `latest`.
 
-**An API failure blocks the operator's release too, and the other way round.** `push` needs every job (`dockerfile-api` and `api-image` as well as
-`image` and `operator-coder-e2e`, `api-e2e`, `namespaces-e2e` and `leader-e2e`), so a red Dockerfile lint, smoke test, `--check` or end-to-end of the API's image on `main` means *no* image is pushed and *no*
-tag is bumped, the operator's included, until the next green build; and the API's image is not pushed while the coder end-to-end (2.9 GB, the
-flakiest job) is red. `api-e2e` is in this workflow, and not in `operator.yml`, because both images are artifacts of this one already and `push` has to wait for it. This is a decision for the owner (one workflow and one commit was chosen, §60a D7b1). The alternative is two pushes, each
-after its own jobs, and a bump that moves each tag only when its own image passed (`bump-tag.sh <file> <tag> operator|api` already moves one key
-alone): an API change would then never hold back the operator, at the price of a bump that has to decide, for each tag, whether its image
-passed, and of the race that one commit avoids (two bumps pushed to `main` by one run each, and the "has main moved on?" test counting the other's).
+**An API failure blocks the operator's release too, and the other way round.** `push` needs every job. That includes `dockerfile-api` and `api-image`, as well as
+`image`, `operator-coder-e2e`, `api-e2e`, `namespaces-e2e` and `leader-e2e`. So a red Dockerfile lint, smoke test, `--check` or end-to-end of the API's image on `main` means *no* image is pushed.
+It also means *no* tag is bumped, the operator's included, until the next green build. The API's image is not pushed while the coder end-to-end (2.9 GB, the
+flakiest job) is red. `api-e2e` is in this workflow, and not in `operator.yml`, because both images are artifacts of this one already and `push` has to wait for it.
 
-**`chain-e2e` does not gate the push (D13).** It pulls two third-party images into kind (the system's orchestrator from `ghcr.io`, Postgres from `mirror.gcr.io`) and reads a pin this repository does not control
-([`tests/e2e/chain-orchestrator.yaml`](../tests/e2e/chain-orchestrator.yaml)), so a flake of a pull, or a pin that has gone bad, would block the operator's release for a reason that is not the operator's. A red run is a reason to look; it passed on its first run (run 38994193619 at `4929e3c`, *verified 2026-10-17*). This is a decision
-for the owner (§60a, D13); to make it gate, add `chain-e2e` to the `needs` of `push`. The chart's registry is the one it reads (`registry.tokenSecret`, `networkPolicy.registry.allowFrom`): that reading, with the system's chart, is D14.
+The owner confirmed on 2026-12-14 (§60a D7b1) that this stays: one workflow and one commit. Revisit it when the coder end-to-end holds back the API's image twice in a month.
+
+The alternative is two pushes, each after its own jobs. A bump would move each tag only when its own image passed (`bump-tag.sh <file> <tag> operator|api` already moves one key
+alone). An API change would then never hold back the operator. The price is a bump that has to decide, for each tag, whether its image
+passed. It also brings back the race that one commit avoids. Two bumps would be pushed to `main`, one by each run, and the "has main moved on?" test would count the other's.
+
+**`chain-e2e` does not gate the push (D13).** It pulls two third-party images into kind (the system's orchestrator from `ghcr.io`, Postgres from `mirror.gcr.io`). It also reads a pin this repository does not control
+([`tests/e2e/chain-orchestrator.yaml`](../tests/e2e/chain-orchestrator.yaml)). A flake of a pull, or a pin that has gone bad, would block the operator's release for a reason that is not the operator's. A red run is a reason to look. It passed on its first run (run 38994193619 at `4929e3c`, *verified 2026-10-17*).
+
+The owner decided on 2026-12-14 (§60a, D13) that it never gates and that it also runs weekly. A red scheduled run opens an issue, or adds a line to the open one. A bad pin then does not go unseen. The weekly run is the whole workflow; `push` and `bump` need a `push` event and do not run.
+
+The chart's registry is the one it reads (`registry.tokenSecret`, `networkPolicy.registry.allowFrom`). That reading, with the system's chart, is D14.
 
 **A new GHCR package is private until it is made public.** After the first push (owner step), for **each** of `operator` and `api`: *Packages → the
 package → Package settings → Change visibility → Public*, then check the anonymous pull, from the images repository's `CLAUDE.md` (for the API, say

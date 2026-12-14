@@ -120,12 +120,12 @@ Two counters in the Prometheus text format, in the style of the controller's (`a
 | `aap_api_requests_total` | `route`, `method`, `status` | every request, once, by the layer outside the guard (a refusal, a `404` and a `405` are counted) |
 | `aap_api_auth_failures_total` | `reason` | a request whose token was refused or could not be checked |
 
-**Every label value is chosen by this crate from a closed set, never copied from a request.** `route` is a template of [`ROUTES`](src/routes.rs) (the
-one `&'static str` of the table, found by `routes::template`) or `unmatched` for a path that matched nothing, so the series are bounded however many names
-and paths clients send; `method` is `GET`, `PUT`, `DELETE`, `POST`, `HEAD`, `OPTIONS` or `other`; `status` is the number; `reason` is `missing`,
-`malformed`, `bad_signature`, `unknown_key`, `expired`, `wrong_issuer`, `wrong_audience`, `missing_claim` (the authenticator's `InvalidToken`, exhaustively
-matched, so a new reason does not compile until it has a word) or `unavailable` (the keys could not be fetched). **No token, header, body, path, user id or
-secret key name is a label or a value.** Two `Authorization` headers are a `400` of the request and not an authentication failure: counted as a request only.
+**Every label value is chosen by this crate from a closed set, never copied from a request.** `route` is a template of [`ROUTES`](src/routes.rs).
+That is the one `&'static str` of the table, found by `routes::template`. A path that matched nothing is `unmatched`, so the series are bounded however many names
+and paths clients send. `method` is `GET`, `PUT`, `DELETE`, `POST`, `HEAD`, `OPTIONS` or `other`. `status` is the number. `reason` is `missing`,
+`malformed`, `bad_signature`, `unknown_key`, `expired`, `wrong_issuer`, `wrong_audience`, `missing_claim`, `bound_token` or `unavailable`. The words from `malformed` to `bound_token`
+come from the authenticator's `InvalidToken`. It is matched exhaustively, so a new reason does not compile until it has a word. `unavailable` means the keys could not be fetched.
+**No token, header, body, path, user id or secret key name is a label or a value.** Two `Authorization` headers are a `400` of the request and not an authentication failure: counted as a request only.
 
 ## Traces (K5)
 
@@ -153,7 +153,7 @@ entry would match nothing. Every answer of the router, a preflight and a refusal
 ## Not here
 
 * The binary, its configuration file, health and shutdown: [`bin/api`](../../bin/api/README.md). The image, the chart's `api` component and the kind end-to-end are D7b.
-* TLS, rate limits and request timeouts: the edge's (§60a, *Clients without a web server*). **DPoP** is not checked (D6's question).
+* TLS, rate limits and request timeouts: the edge's (§60a, *Clients without a web server*). **DPoP** is not checked, and a token with a `cnf` claim is refused (`bound token`).
 * A route for the orphan configs a slow delete leaves (`list_orphans`) and the **Adopt** action of the takeover (D16): the port has them, no route does.
 * The Agents screen's *In chat*: the page's own check.
 

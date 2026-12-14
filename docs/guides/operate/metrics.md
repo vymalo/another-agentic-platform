@@ -100,7 +100,7 @@ Two series, from `crates/platform-api/src/metrics.rs`:
 | Series | Labels | Counts |
 |---|---|---|
 | `aap_api_requests_total` | `route`, `method`, `status` | Requests. `route` is a template of the API's route table (`/v1/agents/{name}`), or `unmatched`. `method` is `GET`, `PUT`, `DELETE`, `POST`, `HEAD`, `OPTIONS` or `other`. `status` is the number |
-| `aap_api_auth_failures_total` | `reason` | Requests refused at authentication. The person's listener (a bearer JWT) reports `missing`, `unavailable`, `malformed`, `bad_signature`, `unknown_key`, `expired`, `wrong_issuer`, `wrong_audience` or `missing_claim`. The workload listener (a client certificate, AD-068) reports `cert_missing`, `cert_malformed`, `cert_bad_chain`, `cert_wrong_use`, `cert_expired`, `cert_unknown_identity`, `cert_no_identity` or `cert_unavailable`. Seventeen words, every one from a closed set |
+| `aap_api_auth_failures_total` | `reason` | Requests refused at authentication. The person's listener (a bearer JWT) reports `missing`, `unavailable`, `malformed`, `bad_signature`, `unknown_key`, `expired`, `wrong_issuer`, `wrong_audience`, `missing_claim` or `bound_token`. The workload listener (a client certificate, AD-068) reports `cert_missing`, `cert_malformed`, `cert_bad_chain`, `cert_wrong_use`, `cert_expired`, `cert_unknown_identity`, `cert_no_identity` or `cert_unavailable`. Eighteen words, every one from a closed set |
 
 Every label value is chosen by the API from a closed set. A path, a token, a name or a user id cannot reach a series. The endpoint has **no authentication**: a scraper learns route templates, status counts and the reasons of failures, and nothing else.
 

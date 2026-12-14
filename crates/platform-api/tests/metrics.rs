@@ -268,6 +268,7 @@ async fn every_auth_reason_has_its_word() {
         "wrong_issuer",
         "wrong_audience",
         "missing_claim",
+        "bound_token",
         "unavailable",
     ];
     for word in words {
