@@ -3,6 +3,14 @@
 This page explains how the controller keeps a `Draining` revision able to answer, and when it looks at the service again.
 It belongs to [aap-controller](../README.md). Release channels are AD-059; the drain is slice R4b.
 
+## How a revision retires
+
+After `status.revisions` is written, each `Draining` revision is put to `RevisionActivity` (`aap_ports`, set with
+`Context::with_revision_activity`). Only a positive `Drained` makes it `Retired` and calls `RuntimeProvider::delete` on its
+workload. Open runs, no answer, an error and a live revision keep it. `Operator::with_revision_activity` sets the source
+and turns the drain on. Without it nothing is retired or woken. `bin/operator` hands it `HttpRevisionActivity` when
+`drain.enabled` is true, and the file refuses `drain.enabled` without `activity.enabled`.
+
 ## Why a draining revision must stay up
 
 A revision that leaves its release keeps the scale of its last apply. That scale is zero when the service was asleep or
