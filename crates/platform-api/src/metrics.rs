@@ -86,6 +86,7 @@ pub(crate) fn reason_label(error: &AuthError) -> &'static str {
             InvalidToken::WrongIssuer => "wrong_issuer",
             InvalidToken::WrongAudience => "wrong_audience",
             InvalidToken::MissingClaim => "missing_claim",
+            InvalidToken::BoundToken => "bound_token",
         },
     }
 }

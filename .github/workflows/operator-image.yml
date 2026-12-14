@@ -53,8 +53,9 @@ name: Operator and API images
 #              question for the owner), carol (the audience's value alone: 403 no_access); then the coder is deleted and the listing empties.
 #              It runs in parallel with api-e2e and **does not gate the push**: it pulls two third-party images (ghcr.io, mirror.gcr.io) into
 #              kind and reads a pin this repository does not control, so a flake or a bad pin of the system's would block the operator's
-#              release for a reason that is not the operator's. That is a decision for the owner (§60a, D13): to make it gate, add it to
-#              the `needs` of `push` below. deploy/operator/tests/e2e/README.md says what it proves and what it does not.
+#              release for a reason that is not the operator's. The owner decided (2026-12-14, §60a D13) that it never gates, and that a
+#              scheduled run (weekly, below) opens or updates an issue when it is red, so a bad pin does not go unseen:
+#              `chain-e2e-alert`. deploy/operator/tests/e2e/README.md says what it proves and what it does not.
 # run-pods-e2e (D15b, D15c, D15d): a kind cluster of its own. The operator's chart installed with THAT image, first WITHOUT run pods and then with them (the same values
 #              file, one flag apart: the upgrade), and the REAL adam-rs coder at or after #136 (the image with `adam-egress` and `adam-git-sandbox`: ghcr.io/vymalo/another-adam-rs/coder, by tag
 #              and digest in deploy/operator/tests/e2e/run-pods.yaml, 3 GB) run by the operator twice: a coder with no run pods, which must be exactly as it was after the
@@ -149,6 +150,10 @@ on:
       - "deploy/crds/**"
       - ".github/workflows/operator-image.yml"
       - ".github/actions/free-disk-space/**"
+  # Weekly, on the default branch (the owner's decision of 2026-12-14, §60a D13): the whole workflow runs, `push` and `bump` do not (they
+  # need a `push` event), and a red `chain-e2e` opens or updates an issue (`chain-e2e-alert`). `changes` turns every area on, as on a dispatch.
+  schedule:
+    - cron: "23 4 * * 1"
   # The recovery path of release.yml: run this on the release tag when its commit's run was replaced or failed, then re-run release.yml.
   workflow_dispatch:
 
@@ -168,7 +173,7 @@ env:
 # 2026-11-27; the same fix as vymalo/another-adam-rs#493). Every merge getting a group of its own would run the end-to-ends of each
 # one in parallel. A tag's commit is reached by its main push, or by a dispatch on the tag (which pushes the images, see `push`).
 concurrency:
-  group: "operator-image-${{ github.event_name == 'pull_request' && github.ref || (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'chore: release')) && github.sha || github.ref }}"
+  group: "operator-image-${{ github.event_name == 'pull_request' && github.ref || (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || startsWith(github.event.head_commit.message, 'chore: release')) && github.sha || github.ref }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -789,6 +794,32 @@ jobs:
           echo "pods reach this machine at $AAP_TEST_HOST_ADDR"
           export AAP_TEST_HOST_ADDR
           sh deploy/operator/tests/e2e/chain-e2e.sh
+
+  # A scheduled run only (D13): `chain-e2e` never gates `push`, so a red run on a pull request or on main is the author's to read. On the weekly run
+  # nobody is looking, so a red `chain-e2e` opens one issue, or adds a line to the one that is open, with the link to the run.
+  chain-e2e-alert:
+    name: chain-e2e alert
+    needs: [chain-e2e]
+    if: ${{ always() && github.event_name == 'schedule' && needs.chain-e2e.result == 'failure' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -eu
+          title="chain-e2e is red on the scheduled run"
+          n="$(gh issue list --state open --search "$title in:title" --json number,title --jq 'map(select(.title == "chain-e2e is red on the scheduled run")) | .[0].number // empty')"
+          body="$(printf '%s\n\n%s\n' "chain-e2e failed on the scheduled run: $RUN_URL" "It pulls two third-party images and reads a pin this repository does not control (deploy/operator/tests/e2e/chain-orchestrator.yaml). Read the job's log first: a failed pull is a flake, a changed answer is a bad pin.")"
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
 
   run-pods-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).

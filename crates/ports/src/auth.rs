@@ -84,11 +84,14 @@ pub enum InvalidToken {
     WrongAudience,
     /// A claim the API needs (`sub`, `exp`) is not there.
     MissingClaim,
+    /// The token carries a `cnf` claim: the issuer bound it to a key or a certificate, and this API checks no proof of
+    /// possession (no DPoP, AD-044), so it will not take the token as a plain bearer.
+    BoundToken,
 }
 
 impl InvalidToken {
     /// Every reason, for a test that has to see each.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Malformed,
         Self::BadSignature,
         Self::UnknownKey,
@@ -96,6 +99,7 @@ impl InvalidToken {
         Self::WrongIssuer,
         Self::WrongAudience,
         Self::MissingClaim,
+        Self::BoundToken,
     ];
 
     /// The word for a log and for the problem detail.
@@ -108,6 +112,7 @@ impl InvalidToken {
             Self::WrongIssuer => "wrong issuer",
             Self::WrongAudience => "wrong audience",
             Self::MissingClaim => "missing claim",
+            Self::BoundToken => "bound token",
         }
     }
 }
