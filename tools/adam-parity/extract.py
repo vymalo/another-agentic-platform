@@ -315,6 +315,8 @@ def settings_env(adam_yaml, mapping):
             continue
         if name is None:
             raise SystemExit(f"adam.yaml: a setting `{path}` the schema does not map to a variable")
+        if value is None:
+            continue  # a null setting is unset: no variable, never the text "None"
         text = env_text(value)
         if "${" in text:
             continue

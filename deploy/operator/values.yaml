@@ -94,7 +94,7 @@ agent:
 runPods:
   enabled: false
   # The run container's image: the workspace image of another-agentic-images (the toolchains, user 10001, /work), by tag AND digest
-  # (*verified 2026-11-27*, as in the coder chart: an anonymous ghcr.io token and a manifest request for the tag returned this digest).
+  # (*verified 2026-12-14*, as in the coder chart: an anonymous ghcr.io token and a manifest request for the tag returned this digest).
   image:
     repository: ghcr.io/vymalo/another-agentic-images/workspace
     tag: 1.100.0-ff349ed
