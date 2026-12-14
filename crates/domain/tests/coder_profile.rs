@@ -1,5 +1,5 @@
 //! The coder is the `coder` profile of `adam-agent` (adam-rs ADR 0109, since v0.18): `binary: adam-agent` over `agent.embedded`
-//! is the new spelling, `binary: adam-coder` its earlier name, and the operator runs both the same way.
+//! is the only spelling: `binary: adam-coder` is gone (PLAT-3, a hard cutover), and the operator writes `ADAM_PROFILE=coder`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -44,14 +44,10 @@ fn the_coder_runs_the_coder_profile_of_the_one_binary() {
 }
 
 #[test]
-fn the_earlier_name_adam_coder_is_accepted_and_runs_the_same() {
-    let new = must_resolve("coder", as_name("adam-agent"));
-    let old = must_resolve("coder", as_name("adam-coder"));
-    assert_eq!(
-        new.digest, old.digest,
-        "one resource, two spellings, one pod"
-    );
-    assert_eq!(agent_env(&new), agent_env(&old));
+fn the_earlier_name_adam_coder_is_refused() {
+    // The binary is an enum of one: a config that names `adam-coder` does not read, and the CRD's enum refuses it first.
+    assert!(serde_json::from_value::<aap_api::Binary>(json!("adam-coder")).is_err());
+    assert!(serde_json::from_value::<aap_api::Binary>(json!("adam-agent")).is_ok());
 }
 
 #[test]
@@ -98,12 +94,21 @@ fn adam_agent_with_a_folder_and_a_coder_block_is_refused() {
 }
 
 #[test]
-fn the_coder_under_either_name_has_no_max_access_tier_of_its_own_at_adam() {
-    for name in ["adam-agent", "adam-coder"] {
-        let i = issues("coder", |s, c| {
-            as_name(name)(s, c);
-            set(c, "/spec/harness/adam/maxAccessTier", json!("edits"));
-        });
-        assert_issue(&i, "maxAccessTier", "maxAccessTier is for an agent folder");
+fn the_coder_has_no_max_access_tier_of_its_own_at_adam() {
+    let i = issues("coder", |_, c| {
+        set(c, "/spec/harness/adam/maxAccessTier", json!("edits"));
+    });
+    assert_issue(&i, "maxAccessTier", "maxAccessTier is for an agent folder");
+}
+
+#[test]
+fn the_coder_gets_no_signing_variable() {
+    // adam-rs ADR 0104: the coder exits 78 on `TURN_SIGNING_*` and `RUN_CERT_*`. The operator renders none of them, for any workload.
+    let r = must_resolve("coder", |_, _| {});
+    for (name, _) in agent_env(&r) {
+        assert!(
+            !name.starts_with("TURN_SIGNING_") && !name.starts_with("RUN_CERT_"),
+            "{name}"
+        );
     }
 }

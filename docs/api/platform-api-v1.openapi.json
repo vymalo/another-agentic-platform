@@ -2050,7 +2050,7 @@
             ]
           },
           "contextWindow": {
-            "description": "The model's context window in tokens (model.contextWindow, MODEL_CONTEXT_WINDOW), 1 to 2^53-1. null: reports carry no window.",
+            "description": "The model's context window in tokens (model.contextWindow, DEFAULT_MODEL_CONTEXT_WINDOW), 1 to 2^53-1. null: reports carry no window.",
             "format": "int64",
             "maximum": 9007199254740991,
             "minimum": 1,

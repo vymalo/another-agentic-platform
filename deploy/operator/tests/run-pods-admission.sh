@@ -56,11 +56,13 @@ fi
 # What the policy says of the claims: "the claim X", or with the package cache (K1) "the claims X and Y" (the work volume's first).
 claims_words=$(printf '%s' "$claims" | awk 'BEGIN{n=0} {a[n++]=$0} END{if(n>1){s="claims "; for(i=0;i<n;i++){s=s (i?" and ":"") a[i]}} else {s="claim " a[0]}; printf "%s", s}')
 
-# The pod the coder builds from the template: the name, the namespace, the labels and the annotations it fills in.
+# The pod the coder builds from the template: the name, the namespace, the labels and the annotations it fills in, and the subPath it gives
+# every mount of the work volume (adam-rs#967: the policy requires one, so each case below breaks its own rule alone).
 printf '%s' "$template" | jq --arg ns "$ns" --arg svc "$svc" --arg by "$managed_by" --arg run "$run_label" '
   .metadata += {name: "rp-admission-probe", namespace: $ns}
   | .metadata.labels += {"app.kubernetes.io/managed-by": $by, "app.kubernetes.io/instance": $svc, ($run): "0123456789ab"}
-  | .metadata.annotations += {"adam.vymalo.com/run-id": "probe", "adam.vymalo.com/worker": ($svc + "-0")}' > "$work/pod.json" \
+  | .metadata.annotations += {"adam.vymalo.com/run-id": "probe", "adam.vymalo.com/worker": ($svc + "-0")}
+  | .spec.containers |= map(.volumeMounts |= map(if .name == "work" then . + {subPath: "probe"} else . end))' > "$work/pod.json" \
   || die "the template is not a Pod in JSON"
 
 # try <name> <allowed|denied> <message fragment> <jq filter>: the pod with the mutation, created as the account.

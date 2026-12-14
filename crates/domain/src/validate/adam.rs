@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use aap_api::{AgentConfig, Binary, Tools};
+use aap_api::{AgentConfig, Tools};
 
 use super::coder::{check_coder, check_folder};
 use super::environment::check_image_ref;
@@ -13,13 +13,9 @@ use crate::syntax::{is_env_name, parse_http_url, shown_url};
 pub(super) fn check_adam(v: &mut Issues, cfg: &AgentConfig, adam: &aap_api::Adam) {
     let me = "AgentConfig";
     let coder = adam.coder.as_ref();
-    // `adam-agent` is a folder agent or, over the embedded agent, the coder profile; `adam-coder` is the earlier name of the
-    // second and is accepted as it (the image has had one binary since adam-rs v0.18).
+    // `adam-agent` is a folder agent or, over the embedded agent, the coder profile (the image has had one binary since adam-rs v0.18).
     if adam.is_coder() {
-        let name = match adam.binary {
-            Binary::AdamCoder => "adam-coder",
-            Binary::AdamAgent => "adam-agent",
-        };
+        let name = "adam-agent";
         if adam.agent.embedded.is_none() || adam.agent.folder.is_some() || coder.is_none() {
             v.add(
                 format!("{me} spec.harness.adam"),

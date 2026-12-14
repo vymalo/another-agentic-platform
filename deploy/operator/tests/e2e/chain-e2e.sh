@@ -11,7 +11,7 @@
 #      coder, the orchestrator's database), the ExternalSecret that offers the two keys, the operator chart with the API and the registry on,
 #      and the orchestrator (chain-orchestrator.yaml: its image by tag and digest, its Postgres) with the configuration this script renders
 #      (the registry of the operator as its source of agents, the issuer, two roles). The orchestrator's pod runs the pin, and is ready;
-#   3. through the deployed API, a model endpoint and a CODER (the stand-in image running `adam-coder`, a GitHub App by reference to the
+#   3. through the deployed API, a model endpoint and a CODER (the stand-in image running `adam-agent`, a GitHub App by reference to the
 #      offered key) with the audience `["agent.use:e2e-coder"]` (403 without platform:secrets.pick, then 201); the AgentService carries
 #      that audience, and the operator makes it Ready;
 #   4. the operator's registry, read from a pod it admits: 401 with no token, and with the token the document lists e2e-coder with its
@@ -401,7 +401,7 @@ model_form() {
   jq -n --arg name "$model" --arg secret "$models_secret" '{name: $name, title: "E2E gateway", baseUrl: {value: "http://model.invalid/v1"},
     apiKey: {secret: $secret, key: "GATEWAY_API_KEY"}, models: ["e2e-model"]}'
 }
-# The coder: the stand-in image (docker.io by its name: the one registry api.values.yaml admits) running `adam-coder`, a GitHub App by id and by
+# The coder: the stand-in image (docker.io by its name: the one registry api.values.yaml admits) running `adam-agent`, a GitHub App by id and by
 # reference to the offered key, and the audience the whole chain is about. The deployment's defaults (chain.values.yaml) give it the rest.
 coder_form() { # coder_form <title>
   jq -n --arg name "$agent" --arg title "$1" --arg model "$model" --arg image "$agent_image" --arg role "$agent_role" --arg secret "$models_secret" '{

@@ -121,11 +121,6 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "has(self.folder) != has(self.embedded)",
         "exactly one of agent.folder and agent.embedded",
     ),
-    // binary: adam-coder needs embedded and the coder block
-    (
-        "self.binary != 'adam-coder' || (has(self.agent.embedded) && has(self.coder))",
-        "binary adam-coder needs agent.embedded and the coder block",
-    ),
     // binary: adam-agent is a folder agent, or the coder profile (embedded and the coder block)
     (
         "self.binary != 'adam-agent' || (has(self.agent.folder) && !has(self.coder)) || (has(self.agent.embedded) && has(self.coder))",

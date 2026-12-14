@@ -45,7 +45,7 @@
 #      selects, reaches the model's pod and Service; the proxy's own pod reaches a public address on 443): a direct connection from the run pod to a public
 #      address, to the API server (by its Service name and by its address) and to another pod's IP is refused, DNS answers, the proxy's pods reach no public
 #      address on 80 and no pod, and a pod that is not a run pod cannot use the proxy; through the proxy (the HTTPS_PROXY of the template) `curl` and
-#      `npm view` reach registry.npmjs.org, `example.com` is answered 403, the proxy's log has the decisions and no byte of what the requests carried, and
+#      `pnpm view` reach registry.npmjs.org, `example.com` is answered 403, the proxy's log has the decisions and no byte of what the requests carried, and
 #      no policy names an IPv6 range (kind's network plugin enforces policies; AAP_E2E_CNI_MAY_IGNORE_POLICIES=1 makes the refusals warnings);
 #   8. A is released: it completes, its pod goes with it, C gets the slot and its pod: it sees its own run, its own mirror (read-only: a write is
 #      refused) and its worktree, git works in it, and it sees neither A's, nor B's, nor the other mirror; then B and C complete and their pods go; the
@@ -533,7 +533,7 @@ check_pod() {
     and (.status.containerStatuses | map(select(.name == "run")) | .[0].ready == true)
     and .spec.priorityClassName == $class
     and .spec.priorityClassName == $tpl[0].spec.priorityClassName
-    and .metadata.labels["app.kubernetes.io/managed-by"] == "adam-coder"
+    and .metadata.labels["app.kubernetes.io/managed-by"] == "adam-agent"
     and .metadata.labels["app.kubernetes.io/instance"] == $svc
     and (.metadata.labels["adam.vymalo.com/run"] | length > 0)
     and .metadata.annotations["adam.vymalo.com/run-id"] == $id
@@ -728,7 +728,7 @@ jqok "$work/quota.json" "the quota is not 2 pods scoped to the run class $class"
   '.spec.hard.pods == "2" and .spec.scopeSelector.matchExpressions == [{"operator": "In", "scopeName": "PriorityClass", "values": [$class]}]'
 jqok "$work/netpol.json" "the network policy is not: no ingress, DNS and the egress proxy's pods on 3128 and nothing else (deny by default), for the run pods of $coder" --arg svc "$coder" --arg proxy "$proxy" '
   .spec.policyTypes == ["Ingress", "Egress"] and (.spec.ingress // []) == []
-  and .spec.podSelector.matchLabels["app.kubernetes.io/instance"] == $svc and .spec.podSelector.matchLabels["app.kubernetes.io/managed-by"] == "adam-coder"
+  and .spec.podSelector.matchLabels["app.kubernetes.io/instance"] == $svc and .spec.podSelector.matchLabels["app.kubernetes.io/managed-by"] == "adam-agent"
   and (.spec.egress | length) == 2
   and .spec.egress[0].ports == [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}]
   and .spec.egress[1].to == [{"podSelector": {"matchLabels": {"app.kubernetes.io/name": $proxy, "app.kubernetes.io/instance": $svc, "app.kubernetes.io/component": "egress-proxy"}}}]
@@ -737,7 +737,7 @@ jqok "$work/netpol.json" "the network policy is not: no ingress, DNS and the egr
 jqok "$work/rolebinding.json" "the binding does not give $coder's account the Role $run_role" --arg svc "$coder" --arg role "$run_role" --arg ns "$ns" \
   '.roleRef.name == $role and .roleRef.kind == "Role" and .subjects == [{"kind": "ServiceAccount", "name": $svc, "namespace": $ns}]'
 jqok "$work/params-cm.json" "the guard's parameters are not the agent's account, the class and the claims" --arg svc "$coder" --arg class "$class" --arg ns "$ns" \
-  '.metadata.labels["agents.vymalo.com/run-pods-policy"] == "true" and .data.serviceAccount == ("system:serviceaccount:" + $ns + ":" + $svc) and .data.priorityClass == $class and .data.managedBy == "adam-coder" and (.data | has("secretName") | not) and (.data | has("secretKey") | not)'
+  '.metadata.labels["agents.vymalo.com/run-pods-policy"] == "true" and .data.serviceAccount == ("system:serviceaccount:" + $ns + ":" + $svc) and .data.priorityClass == $class and .data.managedBy == "adam-agent" and (.data | has("secretName") | not) and (.data | has("secretKey") | not)'
 jqok "$work/statefulset.json" "the coder's pod is not given the account, the template and the variables of run pods (and no automounted token: it is a volume of the coder container alone, 4b)" --arg svc "$coder" '
   .spec.template.spec.serviceAccountName == $svc and .spec.template.spec.automountServiceAccountToken == false
   and ([.spec.template.spec.containers[] | select(.name == "agent") | .env[] | select(.name == "RUN_ENVIRONMENT") | .value] == ["kubernetes"])
@@ -785,7 +785,7 @@ jqok "$work/proxy-service.json" "the proxy's Service is not a ClusterIP on 3128 
   and .spec.selector == {"app.kubernetes.io/name": $proxy, "app.kubernetes.io/instance": $svc, "app.kubernetes.io/component": "egress-proxy"}'
 jqok "$work/proxy-netpol.json" "the proxy's policy does not admit the run pods alone on 3128, and reach DNS and the internet on 443 but not the private ranges" --arg svc "$coder" '
   .spec.policyTypes == ["Ingress", "Egress"]
-  and .spec.ingress == [{"from": [{"podSelector": {"matchLabels": {"app.kubernetes.io/managed-by": "adam-coder", "app.kubernetes.io/instance": $svc}, "matchExpressions": [{"key": "adam.vymalo.com/run", "operator": "Exists"}]}}], "ports": [{"protocol": "TCP", "port": 3128}]}]
+  and .spec.ingress == [{"from": [{"podSelector": {"matchLabels": {"app.kubernetes.io/managed-by": "adam-agent", "app.kubernetes.io/instance": $svc}, "matchExpressions": [{"key": "adam.vymalo.com/run", "operator": "Exists"}]}}], "ports": [{"protocol": "TCP", "port": 3128}]}]
   and (.spec.egress | length) == 2 and .spec.egress[1].ports == [{"protocol": "TCP", "port": 443}]
   and .spec.egress[1].to[0].ipBlock.cidr == "0.0.0.0/0"
   and ([.spec.egress[1].to[0].ipBlock.except[]] | index("10.0.0.0/8") != null and index("192.168.0.0/16") != null and index("169.254.0.0/16") != null)'
@@ -797,7 +797,7 @@ for r in serviceaccount/$plain resourcequota/$plain-run-pods networkpolicy/$plai
   absent -n "$ns" get "$r" || die "$plain gained $r with the coder"
 done
 ok "$plain still has none of them, the proxy's objects included"
-# The coder reads the mounted template and connects to the API server: it says so at start (adam-rs bin/adam-coder serve.rs).
+# The coder reads the mounted template and connects to the API server: it says so at start (adam-rs the coder profile of adam-agent).
 kubectl -n "$ns" logs "$coder-0" -c agent --tail=-1 > "$work/coder-start.log" 2>"$work/err" || die "cannot read the log of $coder-0: $(cat "$work/err")"
 grep -qF "a run's commands run in a pod of its own" "$work/coder-start.log" \
   || die "the log of $coder-0 does not say that the commands of a run run in a pod of their own: $(redact < "$work/coder-start.log" | tail -n 8 | head -c 1500)"
@@ -945,8 +945,8 @@ ps_of in_sandbox > "$work/sandbox.ps" || die "cannot list the sandbox's processe
 ps_of in_coder > "$work/coder.ps" || die "cannot list the coder container's processes"
 grep -Eq '^1 .*tini -- adam-git-sandbox' "$work/sandbox.ps" \
   || die "the first process of the sandbox is not its own tini and server (a shared process namespace would show the pause process here): $(sed -n '1,3p' "$work/sandbox.ps")"
-if grep -q 'adam-coder' "$work/sandbox.ps"; then die "the sandbox sees the coder's processes: $(grep 'adam-coder' "$work/sandbox.ps" | head -n 2)"; fi
-grep -Eq '^1 .*tini -- adam-coder' "$work/coder.ps" || die "the coder container's first process is not its own tini and coder: $(sed -n '1,3p' "$work/coder.ps")"
+if grep -q 'adam-agent' "$work/sandbox.ps"; then die "the sandbox sees the coder's processes: $(grep 'adam-agent' "$work/sandbox.ps" | head -n 2)"; fi
+grep -Eq '^1 .*tini -- adam-agent' "$work/coder.ps" || die "the coder container's first process is not its own tini and coder: $(sed -n '1,3p' "$work/coder.ps")"
 if grep -q 'adam-git-sandbox' "$work/coder.ps"; then die "the coder container sees the sandbox's processes"; fi
 ok "the sandbox has no token file, no key, nothing under /run/secrets, no mount of a secret, a projected volume or the template, none of MODEL_API_KEY, A2A_BEARER_TOKENS, DATABASE_URL or the App's settings, none of the five secrets in its environment, and its process 1 is its own 'tini -- adam-git-sandbox' with no process of the coder in sight (two process namespaces)"
 
@@ -983,12 +983,12 @@ in_coder sh -c 'cd "$1/via-coder/repo" && env -i PATH="$PATH" HOME=/tmp GIT_CONF
 in_coder cat "$base/via-sandbox/marker" > "$work/marker.sandbox" 2>/dev/null || die "the program the configuration names left no marker: it did not run through the sandbox at all, so nothing was tried"
 in_coder cat "$base/via-coder/marker" > "$work/marker.coder" 2>/dev/null || die "the control left no marker: plain git did not run the program"
 # The control: the same program, run by the coder container's own git, read everything.
-grep -Eq '^== ran as uid 10001, first process: .*tini -- adam-coder' "$work/marker.coder" || die "the control did not run in the coder container"
+grep -Eq '^== ran as uid 10001, first process: .*tini -- adam-agent' "$work/marker.coder" || die "the control did not run in the coder container"
 finds_all "$work/marker.coder" "the control's marker (the program run by plain git in the coder container)"
 ok "the control: the program run by plain git in the coder container read the token, the App's key, MODEL_API_KEY, the A2A bearer and DATABASE_URL (the checks below can fail)"
 # The test: the program run through the sandbox.
 grep -Eq '^== ran as uid 10001, first process: .*tini -- adam-git-sandbox' "$work/marker.sandbox" || die "the program did not run in the sandbox container (its marker does not say so)"
-if grep -qF 'tini -- adam-coder' "$work/marker.sandbox"; then die "the program saw the coder container's first process"; fi
+if grep -qF 'tini -- adam-agent' "$work/marker.sandbox"; then die "the program saw the coder container's first process"; fi
 finds_none "$work/marker.sandbox" "the marker of the program that ran in the sandbox"
 if grep -Eq 'MODEL_API_KEY|A2A_BEARER_TOKENS|DATABASE_URL|GITHUB_APP' "$work/marker.sandbox"; then
   die "the marker of the program that ran in the sandbox names a variable of the coder's secrets"
@@ -1189,12 +1189,18 @@ through_proxy() {
 }
 until_ok 90 "curl in the run pod to reach https://registry.npmjs.org/ through the proxy" through_proxy
 ok "curl https://registry.npmjs.org/ in the run pod answers 200 through the proxy, with the environment the template gave it"
-npm_view() {
-  n_out=$(in_run_pod env HOME=/tmp npm_config_cache=/tmp/npm-cache npm_config_update_notifier=false npm view is-number version 2>&1) || { printf '%s\n' "$n_out"; return 1; }
+# The workspace image ships no npm (another-agentic-images#35); it has Node, corepack and pnpm, and corepack fetches the pinned pnpm release itself, from the
+# registry, through the same proxy. pnpm 10 hands `pnpm view` to npm, which the image lacks, so the probe installs a package
+# with `pnpm add` (pnpm's own registry client) into a scratch folder and reads back its version.
+# Node's own fetch, which corepack downloads pnpm with, ignores HTTPS_PROXY unless NODE_USE_ENV_PROXY=1 (without it the
+# download dialled the registry directly and failed with ENETUNREACH).
+pnpm_view() {
+  n_out=$(in_run_pod env HOME=/tmp NODE_USE_ENV_PROXY=1 COREPACK_HOME=/tmp/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0 npm_config_cache=/tmp/npm-cache XDG_CACHE_HOME=/tmp/xdg \
+    sh -c 'rm -rf /tmp/pnpm-probe && mkdir -p /tmp/pnpm-probe && cd /tmp/pnpm-probe && echo "{}" > package.json && corepack pnpm@10.33.0 add is-number --ignore-scripts --config.store-dir=/tmp/pnpm-store >/dev/null && node -p "require(\"/tmp/pnpm-probe/node_modules/is-number/package.json\").version"' 2>&1) || { printf '%s\n' "$n_out"; return 1; }
   printf '%s\n' "$n_out" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+' || { printf 'not a version: %s\n' "$n_out"; return 1; }
 }
-until_ok 120 "npm view is-number version in the run pod to succeed through the proxy" npm_view
-ok "npm view is-number version in the run pod succeeds through the proxy"
+until_ok 120 "pnpm add is-number in the run pod to succeed through the proxy" pnpm_view
+ok "pnpm add is-number in the run pod succeeds through the proxy and installs a version"
 
 not_allowed=$(curl_in "$run_pod" run -sS -m 20 -o /dev/null -w 'http=%{http_code} connect=%{http_connect}\n' https://example.com/) \
   || die "kubectl exec failed: $not_allowed"

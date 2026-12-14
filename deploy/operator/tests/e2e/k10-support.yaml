@@ -7,7 +7,7 @@
 # from k10-model.js. It listens on 8080 and is reached as http://k10-model:8080/v1 by the agent (and, to read its journal, by the script from
 # inside the agent's pod). It holds no secret and asks nothing of anyone.
 #
-# Postgres is Docker Official Images' 17.9 on Alpine 3.23 from mirror.gcr.io, Google's mirror of Docker Hub, pinned by the digest of the index of the
+# Postgres is Docker Official Images' 18.7 on Alpine 3.23 from mirror.gcr.io, Google's mirror of Docker Hub, pinned by the digest of the index of the
 # tag (the pin of run-pods-support.yaml, which verified it; the same line). No volume, a password that is public (it guards nothing), and the
 # database is the image's own POSTGRES_DB.
 apiVersion: apps/v1
@@ -32,7 +32,7 @@ spec:
     spec:
       containers:
         - name: postgres
-          image: mirror.gcr.io/library/postgres:17.9-alpine3.23@sha256:c7526c0f6c3f30260a563d7bcf8ad778effac59a44f8ffa86678c35418338609
+          image: mirror.gcr.io/library/postgres:18.7-alpine3.23@sha256:339a86bf416979bb4d3d2e30a1f9e096e7302564faff4151b804cf53463059d5
           env:
             - name: POSTGRES_PASSWORD
               value: e2e-throwaway

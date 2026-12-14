@@ -225,7 +225,7 @@ struct Cx<'a> {
     coder: Option<&'a Coder>,
     placement: String,
     public_url: String,
-    /// The agent is `adam-coder` (it has the coder's variables and a workspace).
+    /// The agent is the coder (`ADAM_PROFILE=coder`: it has the coder's variables and a workspace).
     is_coder: bool,
     /// The run pods the config asks for, with the deployment's side of them (slice D15).
     run: Option<Run<'a>>,
@@ -1132,7 +1132,7 @@ impl<'a> Cx<'a> {
         let serves_a2a = role != Role::Worker;
         let mut e: Vec<EnvVar> = Vec::new();
         // The image has one binary, `adam-agent`; this names the coder profile it runs (adam-rs ADR 0109), first, as the
-        // chart does. The coder of an older image (entrypoint `adam-coder`) does not read it.
+        // chart does.
         if self.is_coder {
             e.push(lit(env::ADAM_PROFILE, contract::PROFILE_CODER));
         }
@@ -1289,7 +1289,7 @@ impl<'a> Cx<'a> {
                 e.push(lit(env::MODEL_ECHO_REASONING, echo.as_str()));
             }
             if let Some(window) = model.context_window {
-                e.push(lit(env::MODEL_CONTEXT_WINDOW, window.to_string()));
+                e.push(lit(env::DEFAULT_MODEL_CONTEXT_WINDOW, window.to_string()));
             }
             if let Some(key) = model.prompt_cache_key {
                 e.push(lit(env::MODEL_PROMPT_CACHE_KEY, key.as_str()));

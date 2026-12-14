@@ -1035,7 +1035,7 @@ pub struct RunPodQuota {
 /// How the workers label the pods they make: what a policy that selects them reads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunPodLabels {
-    /// The value of `app.kubernetes.io/managed-by` on a run pod (adam's `adam-coder`).
+    /// The value of `app.kubernetes.io/managed-by` on a run pod (adam-rs: `adam-agent`).
     pub managed_by: String,
     /// The label whose presence marks a pod as a run's (adam's `adam.vymalo.com/run`).
     pub run_label: String,

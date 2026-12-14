@@ -130,7 +130,7 @@ fn run_pod_facts(start: i64) -> PodFacts {
     PodFacts {
         uid: "uid-1".into(),
         labels: [
-            ("app.kubernetes.io/managed-by", "adam-coder"),
+            ("app.kubernetes.io/managed-by", "adam-agent"),
             ("app.kubernetes.io/component", "run"),
             ("app.kubernetes.io/name", "coder-run"),
             // The coder's hash label; the run is the annotation.

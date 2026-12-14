@@ -191,13 +191,11 @@ pub struct A2aEnv {
 /// The adam-rs settings: which binary runs, where the agent comes from, and the coder's tunables.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
 #[serde(rename_all = "camelCase")]
-#[x_kube(validation = Rule::new("self.binary != 'adam-coder' || (has(self.agent.embedded) && has(self.coder))").message("binary adam-coder needs agent.embedded and the coder block"))]
 #[x_kube(validation = Rule::new("self.binary != 'adam-agent' || (has(self.agent.folder) && !has(self.coder)) || (has(self.agent.embedded) && has(self.coder))").message("binary adam-agent needs agent.folder and no coder block (a folder agent), or agent.embedded and the coder block (the coder profile)"))]
 #[x_kube(validation = Rule::new("!has(self.maxAccessTier) || (self.binary == 'adam-agent' && has(self.agent.folder))").message("maxAccessTier is for an agent folder; the coder has coder.maxAccessTier"))]
 pub struct Adam {
     /// The binary the container runs. Since adam-rs v0.18 the image has one binary, `adam-agent`: with `agent.folder` it
     /// serves the folder (profile `chat`), with `agent.embedded` and the `coder` block it runs the coder (`ADAM_PROFILE=coder`).
-    /// `adam-coder` is the earlier name of the second, still accepted: the operator runs it as the coder profile.
     pub binary: Binary,
 
     /// Where the agent comes from.
@@ -265,24 +263,21 @@ pub struct Sessions {
 }
 
 /// The binary of the adam-rs image, as a config names it. The image has one binary, `adam-agent`, since adam-rs v0.18
-/// (ADR 0109); `adam-coder` is kept as an accepted alias of the coder profile (the owner's decision of 2026-12-12).
+/// (ADR 0109). The earlier `adam-coder` is gone (PLAT-3: a hard cutover, nothing runs in production): the coder is `adam-agent`
+/// over `agent.embedded` and the coder block, which the operator runs with `ADAM_PROFILE=coder`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum Binary {
-    /// Deprecated alias of `adam-agent` with `agent.embedded` and the coder block: a coding task to a verified pull
-    /// request. The operator runs it as the `coder` profile of `adam-agent`.
-    #[serde(rename = "adam-coder")]
-    AdamCoder,
     /// The one binary: serves an agent folder, or, with `agent.embedded` and the coder block, runs the coder profile.
     #[serde(rename = "adam-agent")]
     AdamAgent,
 }
 
 impl Adam {
-    /// Whether the container runs the coder: the alias `adam-coder`, or `adam-agent` over the embedded agent
-    /// (`ADAM_PROFILE=coder`). A config that mixes the two kinds is refused by `validate` and by the CRD's rules.
+    /// Whether the container runs the coder: `adam-agent` over the embedded agent (`ADAM_PROFILE=coder`). A config
+    /// that mixes the coder and a folder is refused by `validate` and by the CRD's rules.
     #[must_use]
     pub fn is_coder(&self) -> bool {
-        self.binary == Binary::AdamCoder || self.agent.embedded.is_some()
+        self.agent.embedded.is_some()
     }
 }
 
@@ -603,7 +598,7 @@ pub struct Model {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wire: Option<ModelWire>,
 
-    /// The context window of the model `model` names, in tokens (`MODEL_CONTEXT_WINDOW`): what each
+    /// The context window of the model `model` names, in tokens (`DEFAULT_MODEL_CONTEXT_WINDOW`): what each
     /// usage report of a call on that alias says as its window, so a screen shows how full the context
     /// is. Unset: reports carry no window.
     #[serde(default, skip_serializing_if = "Option::is_none")]

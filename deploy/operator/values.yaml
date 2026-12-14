@@ -44,7 +44,7 @@ watchNamespace: ""
 # no agent that pins its own. It is NOT moved by bump-tag.sh (that is the operator's own `image.tag`): move it by hand, or from the
 # GitOps repository's values, after reading the digest from ghcr.io (README "The default agent image"). This pin is the one the kind
 # end-to-end of the coder runs (tests/e2e/coder.yaml), and `cargo test -p aap-operator` fails when the two differ.
-defaultAgentImage: ghcr.io/vymalo/another-adam-rs/coder:sha-b5d1c7e@sha256:5de41376a08d8452ae0c59314e0e34d35da0aae495cdbc72ad6144a9c4235d45
+defaultAgentImage: ghcr.io/vymalo/another-adam-rs/coder:sha-1138537@sha256:35724148614dca725a53735643f547c09799b5ebecea3a78e63bf6b8b8355aec
 
 # K1: the package caches an agent may have (the file's defaults.cacheAllowedClaims). An AgentConfig's `environment.cache.existingClaim` names a claim of its namespace, which
 # the pod mounts read-write and which a run pod may mount too: any claim, another agent's data included, unless the deployment says which.
@@ -94,11 +94,11 @@ agent:
 runPods:
   enabled: false
   # The run container's image: the workspace image of another-agentic-images (the toolchains, user 10001, /work), by tag AND digest
-  # (*verified 2026-11-27*, as in the coder chart: an anonymous ghcr.io token and a manifest request for the tag returned this digest).
+  # (*verified 2026-12-14*, as in the coder chart: an anonymous ghcr.io token and a manifest request for the tag returned this digest).
   image:
     repository: ghcr.io/vymalo/another-agentic-images/workspace
-    tag: 1.98.1-8c297d3
-    digest: sha256:b465808bfb8a1baae5e59a429bf292726b021e3b37322f759dbda3ee2c57ed67
+    tag: 1.100.0-ff349ed
+    digest: sha256:c659c6c6f04de5c47b311662a924a1a8117f2f8e0c0e44c88f470946dedae77a
     pullPolicy: IfNotPresent
   # The container of the template the commands run in (RUN_POD_CONTAINER).
   container: run

@@ -25,7 +25,7 @@ api:
   config:
     defaults:
       # What a new coder gets of the deployment. The GitHub App is the form's (an id and a reference to a key), and there is no work
-      # volume and no GitHub MCP sidecar: the pod is the stand-in image running `adam-coder`, which opens no connection to GitHub, so a
+      # volume and no GitHub MCP sidecar: the pod is the stand-in image running `adam-agent`, which opens no connection to GitHub, so a
       # volume and a sidecar would only be slower to start and prove nothing (the real coder is operator-coder-e2e's).
       coder:
         gitAuthor:

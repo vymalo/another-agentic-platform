@@ -24,7 +24,7 @@ use serde_json::Value;
 pub const BACKFILL_MINUTES: u64 = 24 * 60;
 
 /// `app.kubernetes.io/managed-by` of a run pod (`aap_domain::contract::run_pods::MANAGED_BY`).
-pub const RUN_MANAGED_BY: &str = "adam-coder";
+pub const RUN_MANAGED_BY: &str = "adam-agent";
 /// `app.kubernetes.io/managed-by` of an agent's own pod (`aap_runtime_kubernetes::names::MANAGED_BY_VALUE`).
 pub const AGENT_MANAGED_BY: &str = "aap-operator";
 /// `app.kubernetes.io/managed-by`.
@@ -171,7 +171,7 @@ pub enum Kind {
     Agent,
 }
 
-/// Tells what a pod is from its labels: a run pod is `managed-by=adam-coder` and `component=run`; an agent pod is
+/// Tells what a pod is from its labels: a run pod is `managed-by=adam-agent` and `component=run`; an agent pod is
 /// `managed-by=aap-operator` and a workload component. Everything else, the egress proxy included, is skipped.
 /// **The labels say what a pod claims to be; an agent pod's identity is its owner chain** (ANR-1327), which is read
 /// by the meter and never here.

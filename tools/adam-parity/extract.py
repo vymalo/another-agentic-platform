@@ -28,6 +28,7 @@ ExternalSecret, the CloudNativePG cluster, pull secrets, scheduling hints) are l
 README lists them. Needs PyYAML (`pip install pyyaml`).
 """
 import json
+import os
 import sys
 
 import yaml
@@ -262,7 +263,83 @@ def egress_object(doc, egress):
         raise SystemExit(f"an object of the egress proxy this projection does not know: {kind} {name}")
 
 
+def schema_env_map():
+    """`path -> variable` from the `x-adam-env` of adam-rs's `docs/reference/adam-coder.config.schema.json`.
+
+    Since adam-rs ADR 0099 the chart renders a deployment's settings into `adam.yaml`, not into the pod's
+    environment, and adam reads the environment over the file. The operator renders the environment, so the projection
+    turns each setting of the file back into the variable that carries it (the schema says which). A reference
+    (`${VAR}`) is skipped: the variable is already in the pod's environment, from a Secret."""
+    path = os.environ.get("ADAM_CONFIG_SCHEMA")
+    if not path:
+        raise SystemExit("set ADAM_CONFIG_SCHEMA to adam-rs's docs/reference/adam-coder.config.schema.json")
+    mapping = {}
+
+    def walk(node, trail):
+        if not isinstance(node, dict):
+            return
+        if "x-adam-env" in node:
+            mapping[".".join(trail)] = node["x-adam-env"]
+        for key, child in node.items():
+            walk(child, trail if key == "properties" else trail + [key])
+
+    walk(json.load(open(path)).get("properties", {}), [])
+    return mapping
+
+
+def flatten(node, mapping, trail=()):
+    """The settings of the file as `(path, value)`: a mapped path is a setting whole, even when its value is an object."""
+    if isinstance(node, dict) and ".".join(trail) not in mapping:
+        for k, v in node.items():
+            yield from flatten(v, mapping, trail + (k,))
+    else:
+        yield ".".join(trail), node
+
+
+def env_text(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        return ",".join(env_text(v) for v in value)
+    if isinstance(value, dict):
+        return json.dumps(value, sort_keys=True, separators=(",", ":"))
+    return str(value)
+
+
+def settings_env(adam_yaml, mapping):
+    """The literal variables a deployment's `adam.yaml` stands for, in the file's order."""
+    out = []
+    for path, value in flatten(yaml.safe_load(adam_yaml) or {}, mapping):
+        name = mapping.get(path)
+        if name in NOT_PROJECTED_ENV:
+            continue
+        if name is None:
+            raise SystemExit(f"adam.yaml: a setting `{path}` the schema does not map to a variable")
+        if value is None:
+            continue  # a null setting is unset: no variable, never the text "None"
+        text = env_text(value)
+        if "${" in text:
+            continue
+        out.append({"name": name, "literal": text})
+    return out
+
+
+def fold_settings(workloads, settings, mapping):
+    """Append the settings of each workload's `adam.yaml` to its agent's environment (a variable it already has wins)."""
+    for w in workloads.values():
+        for v in w["volumes"]:
+            if v["name"] == "config" and v["kind"] == "configMap" and v["configMap"] in settings:
+                have = {e["name"] for e in w["agent"]["env"]}
+                w["agent"]["env"] += [e for e in settings_env(settings[v["configMap"]], mapping) if e["name"] not in have]
+                # The file is the chart's way to carry the settings; the operator carries them as variables, so the
+                # volume and its mount are not part of what the operator promises.
+                w["volumes"] = [x for x in w["volumes"] if x["name"] != "config"]
+                w["agent"]["mounts"] = [m for m in w["agent"]["mounts"] if m["name"] != "config"]
+
+
 def main():
+    mapping = schema_env_map()
+    settings = {}
     out = {"workloads": {}, "claims": {}, "configMaps": {}, "podDisruptionBudgets": {}, "service": None}
     run_pods = {}
     egress = {}
@@ -281,12 +358,16 @@ def main():
         elif run_pod_object(doc, run_pods):
             pass
         elif kind == "ConfigMap":
-            out["configMaps"][name] = {k: json.loads(v) for k, v in doc["data"].items()}
+            if "adam.yaml" in doc["data"]:
+                settings[name] = doc["data"]["adam.yaml"]
+            else:
+                out["configMaps"][name] = {k: json.loads(v) for k, v in doc["data"].items()}
         elif kind == "PodDisruptionBudget":
             out["podDisruptionBudgets"][name] = {"minAvailable": doc["spec"]["minAvailable"]}
         elif kind == "Service":
             out["service"] = {"name": name, "port": doc["spec"]["ports"][0]["port"],
                               "selects": doc["spec"]["selector"]["app.kubernetes.io/name"]}
+    fold_settings(out["workloads"], settings, mapping)
     if egress and not run_pods:
         raise SystemExit("an egress proxy without run pods")
     if run_pods:

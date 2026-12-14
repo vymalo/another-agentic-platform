@@ -1,5 +1,5 @@
-# Refused: binary adam-coder with a folder instead of embedded.
-# expect: binary adam-coder needs agent.embedded and the coder block
+# Refused: binary adam-agent with a folder and the coder block (the coder block needs agent.embedded).
+# expect: binary adam-agent needs agent.folder and no coder block (a folder agent), or agent.embedded and the coder block (the coder profile)
 apiVersion: agents.vymalo.com/v1alpha1
 kind: AgentConfig
 metadata:
@@ -9,7 +9,7 @@ spec:
   harness:
     type: adam-rs
     adam:
-      binary: adam-coder
+      binary: adam-agent
       agent:
         folder:
           files:

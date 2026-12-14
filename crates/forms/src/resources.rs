@@ -376,17 +376,6 @@ pub fn load_agent(agent: &Agent) -> Loaded<AgentView> {
     };
 
     let again = to_resources(&form, &deployment, &agent.service.namespace);
-    // `binary: adam-coder` is the coder's earlier spelling (PLAT-3): the operator runs it as the same pod, so
-    // it is not a difference. A form saves the new spelling, so editing an old coder rewrites it.
-    let mut config_spec = config_spec;
-    if let Some(adam) = config_spec
-        .harness
-        .adam
-        .as_mut()
-        .filter(|a| a.binary == Binary::AdamCoder)
-    {
-        adam.binary = Binary::AdamAgent;
-    }
     differences(
         Kind::AgentService,
         &json(&service),

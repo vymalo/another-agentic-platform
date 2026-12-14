@@ -428,7 +428,7 @@ fn schemas() -> Value {
             "wire": { "type": ["string", "null"], "enum": ["responses", "chat", null],
                       "description": "The wire protocol of the gateway (model.wire, AD-083): responses (adam's default) or chat. The operator writes it into adam's configuration file, never a variable. null: adam's default." },
             "contextWindow": { "type": ["integer", "null"], "minimum": 1, "maximum": 9007199254740991i64, "format": "int64",
-                               "description": "The model's context window in tokens (model.contextWindow, MODEL_CONTEXT_WINDOW), 1 to 2^53-1. null: reports carry no window." },
+                               "description": "The model's context window in tokens (model.contextWindow, DEFAULT_MODEL_CONTEXT_WINDOW), 1 to 2^53-1. null: reports carry no window." },
             "reasoningEffort": { "type": ["string", "null"], "enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max", null],
                                  "description": "The reasoning effort (model.reasoningEffort, ADR 0063): one of the levels the ModelEndpoint declares for the model; null: nothing is sent. Stored and validated; it reaches no model yet." },
             "oauth": { "oneOf": [schema("OauthForm"), { "type": "null" }],

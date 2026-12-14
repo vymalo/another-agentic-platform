@@ -9,7 +9,7 @@ spec:
   harness:
     type: adam-rs
     adam:
-      binary: adam-coder
+      binary: adam-agent
       agent:
         embedded: {}
         folder:

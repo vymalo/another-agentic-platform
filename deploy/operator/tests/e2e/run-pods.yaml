@@ -8,19 +8,16 @@
 #
 # THE PIN OF THE CODER IS HERE (the two `ref:` lines, which are one pin: bin/operator/tests/e2e_run_pods_fixture.rs and render-check.sh hold
 # them equal), and in the chart's `defaultAgentImage` and S9's `coder.yaml`, which are the same image since ANR-1200 (render-check.sh holds the
-# three together, with this README, and allows no fifth copy). `sha-b5d1c7e` is
-# adam-rs's main of 2026-11-27, whose chart renders ADR 0038's run pod (a run pod reads no Secret at all: no `MODEL_API_KEY`
-# and no other `secretKeyRef`, and it names no pull secret; the init container copies `adam-exec` alone; the wait for a slot is 1020 s), and it
-# carries #474's activity listener; it has `adam-egress` (#134), `adam-git-sandbox` and its relay `adam-git` (#136), the proxy-only
-# egress (#135), the App-key refusal (#131) and ADR 0041's run pod that sees only its own run (#117). *Verified 2026-11-27* by anonymous
-# requests to ghcr.io: the manifest of the tag is an OCI image manifest (not an index) whose digest is the one below, one linux/amd64 image
-# of 13 layers and 3.11 GB, user 10001, entrypoint `tini -- adam-coder`, label org.opencontainers.image.revision
-# b5d1c7eb56e6162348ac94495be1ba400b7a54eb, whose history has the layer that copies `adam-coder`, `adam-agent`, `adam-kube-exec`,
-# `adam-egress`, `adam-git-sandbox` and `adam-git` into /usr/local/bin; 6 of its layers are the `workspace` image's that the run pods run
-# (the chart's runPods.image, 1.98.1-8c297d3): the kubelet that pulled the coder pulls one layer more for the run pods. The package is public
-# (no credential is needed to pull it). (adam-rs's `deploy/coder/values.yaml` named `sha-05cda7f`, #136, when D15d read it: the bump to the
-# tag of #137 had not been committed yet. Both tags exist and both have the layer above; the pin is the one whose chart the parity goldens are
-# rendered from.)
+# three together, with this README, and allows no fifth copy). `sha-1138537` is the last build of adam-rs before v0.37.0 (2026-12-14): the
+# coder is the `coder` profile of the one binary `adam-agent` (ADR 0109; the entrypoint is `tini -- adam-agent`), run pods carry
+# `app.kubernetes.io/managed-by: adam-agent` (adam-rs#967), the coder exits 78 on `TURN_SIGNING_*` and `RUN_CERT_*` (ADR 0104), and it still has
+# `adam-egress`, `adam-git-sandbox` and its relay `adam-git`, the activity listener and the run pod that reads no Secret. *Verified 2026-12-14* by
+# anonymous requests to ghcr.io: the tag is an OCI index (one linux/amd64 image of 14 layers and 3.2 GB, and an attestation) whose digest is the one
+# below; the image's user is 10001, its entrypoint `tini -- adam-agent`, its label org.opencontainers.image.revision
+# 11385371ef144221ba8a404bb61a2602895b89f3, and its history has the layer that copies `adam-agent`, `adam-kube-exec`, `adam-egress`,
+# `adam-git-sandbox` and `adam-git` into /usr/local/bin. The run pods run the `workspace` image of the chart's runPods.image (1.100.0-ff349ed).
+# The package is public (no credential is needed to pull it). The pin is the one whose chart the parity goldens are rendered from (v0.37.0,
+# `abdbd67`, which differs from it by the version and the changelog alone).
 #
 # The script gives the same image to the scripted model (run-pods-support.yaml's `__CODER_IMAGE__`), which runs a Node script in it.
 #
@@ -63,6 +60,7 @@ spec:
               key: GITHUB_TOKEN
   model:
     model: coding-model
+    wire: chat # e2e: the scripted model serves chat completions; adam defaults to the Responses API
     baseUrl:
       value: http://e2e-model:8080/v1 # the script's own model, in this namespace
     apiKeySecretRef:
@@ -77,7 +75,7 @@ spec:
     mcpServers: {}
   environment:
     image:
-      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-b5d1c7e@sha256:5de41376a08d8452ae0c59314e0e34d35da0aae495cdbc72ad6144a9c4235d45
+      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-1138537@sha256:35724148614dca725a53735643f547c09799b5ebecea3a78e63bf6b8b8355aec
     resources: # a runner, not netcup
       requests:
         cpu: 100m
@@ -98,7 +96,9 @@ spec:
     runAsGroup: 10001
     fsGroup: 10001
     fsGroupChangePolicy: OnRootMismatch
-  extraEnv: {}
+  # e2e: adam-rs ADR 0108 serves no A2A binding unless the deployment names one; the operator renders none
+  extraEnv:
+    A2A_BINDINGS: standard
 ---
 apiVersion: agents.vymalo.com/v1alpha1
 kind: AgentService
@@ -170,6 +170,7 @@ spec:
               key: private-key.pem
   model:
     model: coding-model
+    wire: chat # e2e: the scripted model serves chat completions; adam defaults to the Responses API
     baseUrl:
       value: http://e2e-model:8080/v1
     apiKeySecretRef:
@@ -183,7 +184,7 @@ spec:
     mcpServers: {}
   environment:
     image:
-      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-b5d1c7e@sha256:5de41376a08d8452ae0c59314e0e34d35da0aae495cdbc72ad6144a9c4235d45
+      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-1138537@sha256:35724148614dca725a53735643f547c09799b5ebecea3a78e63bf6b8b8355aec
     resources: # the coder alone: no build runs in it with run pods on
       requests:
         cpu: 100m
@@ -204,7 +205,9 @@ spec:
     runAsGroup: 10001
     fsGroup: 10001
     fsGroupChangePolicy: OnRootMismatch
+  # e2e: adam-rs ADR 0108 serves no A2A binding unless the deployment names one; the operator renders none
   extraEnv:
+    A2A_BINDINGS: standard
     ALLOW_LOCAL_REPOS: "true" # development only: a repository may be a path of the coder's own volume (see the header)
 ---
 apiVersion: agents.vymalo.com/v1alpha1

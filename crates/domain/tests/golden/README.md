@@ -1,6 +1,6 @@
 # Parity goldens
 
-What the adam-rs chart [`deploy/coder`](https://github.com/vymalo/another-adam-rs/tree/b5d1c7eb56e6162348ac94495be1ba400b7a54eb/deploy/coder)
+What the adam-rs chart [`deploy/coder`](https://github.com/vymalo/another-adam-rs/tree/abdbd67e429fd04cd6ed90a54d859a9fbe7d5135/deploy/coder)
 renders, projected onto the shape `tests/parity.rs` reads, so that `aap-domain` can be held equal to it
 (§59a, "Testing", and the risk "adam's env contract is copied into `aap-domain`").
 
@@ -23,15 +23,11 @@ renders, projected onto the shape `tests/parity.rs` reads, so that `aap-domain` 
 | `chat-env.json` | `adam-agent` for `examples/chat.yaml`. **Written by hand, not rendered**: the chart renders `adam-coder` only. Derived from `bin/adam-agent/README.md` and `docker/coder/Dockerfile`; *verified 2026-10-05 by reading them, not by running the binary* | |
 
 Each rendered file records where it came from (`source`: repository, full revision, chart, values file,
-helm version). Revision: `b5d1c7eb56e6162348ac94495be1ba400b7a54eb` (`b5d1c7e`, adam-rs `main` on 2026-11-27, ADR 0038's
-run pod: `OPENCODE_MODEL` is gone from the coder's environment, a run pod reads no Secret at all (`MODEL_API_KEY` out of the
-template, and the admission policy refuses any `secretKeyRef`), the policy gains a rule that a run pod names no pull secret, the
-workspace image is `1.98.1-8c297d3`, the init container copies `adam-exec` alone, and `RUN_POD_WAIT_SECS` is 1020).
-*Verified 2026-11-27*: the diff from the goldens at `4bc6742` is, in the five cases **without** run pods, the revision and the
-removal of `OPENCODE_MODEL` from the coder's environment alone, **so nothing else of a coder with run pods off moved**; in the
-five **with** them it is the revision, `OPENCODE_MODEL`, `RUN_POD_WAIT_SECS` (600 -> 1020), the run container's
-`MODEL_API_KEY` (gone: the pod holds no secret), the workspace image, the init container's command, and the admission policy's
-Secret rule rewritten to refuse any `secretKeyRef` with the pull-secret rule added after it.
+helm version). Revision: `abdbd67e429fd04cd6ed90a54d859a9fbe7d5135` (`abdbd67`, adam-rs v0.37.0, 2026-12-14; PLAT-3, the pin slice). The coder is the
+`coder` profile of `adam-agent` (ADR 0109), so the chart writes `ADAM_PROFILE=coder` and the coder's environment has it. A run pod carries the label
+`app.kubernetes.io/managed-by: adam-agent` (adam-rs#967). The chart renders no `TURN_SIGNING_*` or `RUN_CERT_*` for the coder (ADR 0104): the coder exits 78 on them.
+*Verified 2026-12-14*: `regen.sh` wrote the goldens from the chart at this revision. They differ from the ones at `b5d1c7e` in five ways. These are the revision, `ADAM_PROFILE`,
+the run pod's workspace image (`1.100.0-ff349ed`), the managed-by label, and the settings in `adam.yaml`. The first bullet below says how.
 
 Before it the goldens were at `4bc6742deca699a5e25fb07d892b5ce7d4a42e25` (`4bc6742`, adam-rs `main` on 2026-11-14, the last
 commit of its history to touch `deploy/coder`, a bump of the image tag, after `3eca052`). The goldens were at `581aeed` (adam-rs `main` on 2026-10-27: the coder's local git runs
@@ -54,8 +50,15 @@ three first cases differed by the two keys the projection gained (`serviceAccoun
 
 - **`when` and `files` of an extra MCP server (#73).** The coder chart renders two fixed servers, `mcp.websearch` and `mcp.context7`. It has no key for either field, at the pin or on `main`. `tests/references.rs` and `tests/validate.rs` hold them against adam's `mcp.json` schema (*verified 2026-12-05*).
 - **`ADAM_REFERENCES_FILE` (#76).** The binary reads it at the pin. The chart renders it only from adam-rs [#283](https://github.com/vymalo/another-adam-rs/issues/283) on (`config.references`). The operator names a ConfigMap or Secret key of the deployment's instead, so a golden would say another thing. `tests/examples.rs` holds it. Moving the pin past that change is its own commit.
-- **The pin.** adam-rs `main` has moved far past `b5d1c7e`: settings are keys of `adam.yaml` (ADR 0099), and `adam-coder` is a profile of `adam-agent` (ADR 0109). The operator's contract is still the pin's env, plus `adam.yaml` for `model.auth` and `model.wire` (AD-083). These three changes add env variables only, and adam reads the environment over the file.
-- **`ADAM_PROFILE=coder` (PLAT-3, slice 1).** Since adam-rs v0.18 the coder is the `coder` profile of `adam-agent` (ADR 0109); there is no `adam-coder` binary (*verified 2026-12-12*, `docker/coder/Dockerfile` at v0.29.0). The operator writes `ADAM_PROFILE=coder` first in the environment of every coder pod, as the chart does at v0.29.0. These goldens, rendered at `b5d1c7e`, do not have it. `tests/parity.rs` adds it to the golden (`ADAM_PROFILE_DIFFERENCE`, listed there and asserted) until the goldens move to a revision that renders it. That move is the pin slice: the chart at v0.29.0 also renders `adam.yaml` and drops the signing variables (ADR 0104), so `extract.py` needs work first.
+- **Settings in `adam.yaml` (ADR 0099).** The chart renders a deployment's settings into `adam.yaml`, mounted at `/etc/adam/adam.yaml`. It puts none of them in
+  the pod's environment. The operator renders the environment, and adam reads the environment over the file. So `extract.py` reads the file. It turns each
+  setting back into the variable that the schema names (`docs/reference/adam-coder.config.schema.json`, `x-adam-env`), and it drops the `config` volume and its mount.
+  It skips a `${VAR}` reference: the pod already has that variable from a Secret.
+- **The package cache.** Since adam-rs ADR 0040 (amended 2026-11-26) the chart mounts no cache: `cache.allowedClaims` only widens the admission policy. The operator
+  still mounts the user's claim at `/cache` (K1). `tests/parity.rs` takes the cache's volume and mounts off the operator's side of the two cache cases, and the
+  admission policy of `coder-run-pods-cache` must be equal.
+- **`DEFAULT_MODEL_CONTEXT_WINDOW`.** The chart and the schema use it. `MODEL_CONTEXT_WINDOW` is its deprecated alias (ADR 0088), and the operator writes the new name.
+- **Variables no case sets: `ADAM_AGENT_DIR`, `MODEL_ALIASES_FILE`, `GITHUB_APP_INSTALLATION_ID`, `ACTIVITY_*`.** `tests/examples.rs` and `tests/activity.rs` cover them.
 
 ## K1: the cache and the tiers
 

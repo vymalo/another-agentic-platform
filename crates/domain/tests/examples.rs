@@ -156,7 +156,7 @@ fn the_netcup_coder() {
         SecretRef::new("coder-secrets", "CONTEXT7_API_KEY")
     );
     assert_eq!(lit(w, env::MCP_ALLOW_INSECURE), "true");
-    assert_eq!(lit(w, env::MCP_ALLOW_STDIO), "true", "fixed for adam-coder");
+    assert_eq!(lit(w, env::MCP_ALLOW_STDIO), "true", "fixed for the coder");
     unset(w, env::ADAM_AGENT_DIR);
     // the command: the image's entrypoint
     assert!(w.container.command.is_empty());
@@ -1098,7 +1098,7 @@ fn echo_reasoning_and_context_window_are_variables_of_the_workers() {
     });
     let w = workload(&r.runtime, "coder");
     assert_eq!(lit(w, env::MODEL_ECHO_REASONING), "reasoning_content");
-    assert_eq!(lit(w, env::MODEL_CONTEXT_WINDOW), "128000");
+    assert_eq!(lit(w, env::DEFAULT_MODEL_CONTEXT_WINDOW), "128000");
     let r = must_resolve("coder", |_, c| {
         set(c, "/spec/model/echoReasoning", json!("reasoning"))
     });
@@ -1112,7 +1112,7 @@ fn echo_reasoning_and_context_window_are_variables_of_the_workers() {
     for name in [
         env::MODEL_EXTRA_BODY,
         env::MODEL_ECHO_REASONING,
-        env::MODEL_CONTEXT_WINDOW,
+        env::DEFAULT_MODEL_CONTEXT_WINDOW,
         env::MAX_ACCESS_TIER,
     ] {
         unset(w, name);
@@ -1466,7 +1466,7 @@ fn extra_env_may_not_set_k1_variables() {
         "MAX_ACCESS_TIER",
         "MODEL_EXTRA_BODY",
         "MODEL_ECHO_REASONING",
-        "MODEL_CONTEXT_WINDOW",
+        "DEFAULT_MODEL_CONTEXT_WINDOW",
     ] {
         let found = issues("coder", |_, c| {
             set(c, &format!("/spec/extraEnv/{name}"), json!("x"))

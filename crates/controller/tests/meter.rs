@@ -84,7 +84,7 @@ fn finished_run(name: &str, uid: &str, run: &str, start: i64, end: i64) -> Value
         "metadata": {
             "name": name, "namespace": NS, "uid": uid,
             "labels": {
-                "app.kubernetes.io/managed-by": "adam-coder",
+                "app.kubernetes.io/managed-by": "adam-agent",
                 "app.kubernetes.io/component": "run",
                 "app.kubernetes.io/name": "coder-run",
                 "adam.vymalo.com/run": run_hash(run),
@@ -1149,7 +1149,7 @@ async fn nothing_is_asked_of_pods_the_meter_does_not_select() {
         .map(|c| c.query.clone())
         .collect();
     assert!(
-        selectors.iter().any(|q| q.contains("adam-coder")),
+        selectors.iter().any(|q| q.contains("adam-agent")),
         "{selectors:?}"
     );
     assert!(
@@ -1167,7 +1167,7 @@ use aap_controller::{Meter, Metrics, erase_accounts};
 /// A run pod's facts, Running since `start`.
 fn facts(uid: &str, start: i64) -> PodFacts {
     let labels = [
-        ("app.kubernetes.io/managed-by", "adam-coder"),
+        ("app.kubernetes.io/managed-by", "adam-agent"),
         ("app.kubernetes.io/component", "run"),
         ("app.kubernetes.io/name", "coder-run"),
     ];

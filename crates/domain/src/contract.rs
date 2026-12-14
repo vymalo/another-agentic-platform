@@ -37,7 +37,7 @@ pub mod env {
     /// `reasoning_content` or `reasoning`: send earlier reasoning back under that name.
     pub const MODEL_ECHO_REASONING: &str = "MODEL_ECHO_REASONING";
     /// The model's context window, in tokens: what each usage report says as its window.
-    pub const MODEL_CONTEXT_WINDOW: &str = "MODEL_CONTEXT_WINDOW";
+    pub const DEFAULT_MODEL_CONTEXT_WINDOW: &str = "DEFAULT_MODEL_CONTEXT_WINDOW";
     /// Runs advanced at once, per process.
     pub const WORKERS: &str = "WORKERS";
     /// Failed checks before the coder stops.
@@ -183,7 +183,7 @@ pub mod env {
         MODEL,
         MODEL_EXTRA_BODY,
         MODEL_ECHO_REASONING,
-        MODEL_CONTEXT_WINDOW,
+        DEFAULT_MODEL_CONTEXT_WINDOW,
         WORKERS,
         MAX_CHECK_CYCLES,
         CHECK_TIMEOUT_SECS,
@@ -247,7 +247,7 @@ pub const AGENT_CONTAINER: &str = "agent";
 pub const PROFILE_CODER: &str = "coder";
 
 /// The command of a folder agent. The image's entrypoint is `tini -- adam-agent` since adam-rs v0.18 (*verified 2026-12-12*,
-/// `docker/coder/Dockerfile` at v0.29.0), so the command repeats it; it was `tini -- adam-coder` at the pinned `b5d1c7e`, which
+/// `docker/coder/Dockerfile` at v0.29.0), so the command repeats it; it was `tini -- adam-coder` before adam-rs v0.18, which
 /// is why a folder agent overrides it. The coder profile sets no command: it runs the image's entrypoint, as the chart does.
 pub const ADAM_AGENT_COMMAND: [&str; 3] = ["tini", "--", "adam-agent"];
 
@@ -599,7 +599,7 @@ pub mod run_pods {
 
     /// The value of `app.kubernetes.io/managed-by` on a run pod: the coder sets it, and the policy and the
     /// network policy select by it.
-    pub const MANAGED_BY: &str = "adam-coder";
+    pub const MANAGED_BY: &str = "adam-agent";
     /// The label whose presence marks a pod as a run's.
     pub const RUN_LABEL: &str = "adam.vymalo.com/run";
     /// The annotation of the template that carries the class's size weight (ANR-660, AD-066), in the operator's own domain.

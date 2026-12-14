@@ -91,6 +91,10 @@ spec:
     {{- end }}
     - expression: "!has(object.spec.volumes) || object.spec.volumes.all(v, has(v.emptyDir) || (has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName in (has(params.data.claims) ? params.data.claims.split('\\n') : [params.data.claim])))"
       messageExpression: "'a run pod mounts only emptyDir volumes and the ' + ((has(params.data.claims) ? params.data.claims.split('\\n') : [params.data.claim]).size() > 1 ? 'claims ' : 'claim ') + (has(params.data.claims) ? params.data.claims.split('\\n') : [params.data.claim]).join(' and ') + ': no hostPath, no Secret, no other claim'"
+    {{- /* adam-rs#967 (v0.37.0): every mount of the `work` volume has a subPath, so a run pod sees only the directories the coder planned for it. The
+       coder chart's rule, in the coder chart's place (after the volume rule). */}}
+    - expression: "variables.containers.all(c, !has(c.volumeMounts) || c.volumeMounts.all(m, m.name != 'work' || (has(m.subPath) && m.subPath != '')))"
+      message: "a run pod mounts the work volume only with a subPath on every mount: it sees its planned directories, not the whole volume"
     - expression: "variables.containers.all(c, (!has(c.env) || c.env.all(e, !has(e.valueFrom) || !has(e.valueFrom.secretKeyRef))) && (!has(c.envFrom) || c.envFrom.all(f, !has(f.secretRef))))"
       message: "a run pod references no Secret a container can read: no Secret volume, no secretKeyRef, no envFrom"
     {{- /* adam-rs ADR 0038: a run pod reads no Secret, so it names no pull secret either; the operator's run pod template carries none (its
@@ -106,7 +110,7 @@ spec:
       message: "a run pod uses its own network, PID and IPC namespaces"
     - expression: "has(object.spec.automountServiceAccountToken) && object.spec.automountServiceAccountToken == false"
       message: "a run pod sets automountServiceAccountToken: false: it holds no credential for the cluster"
-    {{- /* AD-061: the one rule this chart has that the coder chart's policy does not. Its place is last, so that the first nine are the coder
+    {{- /* AD-061: the one rule this chart has that the coder chart's policy does not. Its place is last, so that the first ones are the coder
        chart's in the coder chart's order (the parity test compares them one by one and holds this one apart). */}}
     - expression: "variables.containers.all(c, has(c.resources) && has(c.resources.limits) && 'memory' in c.resources.limits && 'cpu' in c.resources.limits && 'ephemeral-storage' in c.resources.limits)"
       message: "a run pod sets limits.memory, limits.cpu and limits.ephemeral-storage on every container"

@@ -425,7 +425,7 @@ while :; do
 done
 kubectl -n "$ns" get "pod/$pod" -o json > "$work/pod.json"
 jq -e --arg run "$run_id" --arg svc "$service" --arg label "$run_label" --arg nk "$node_type_key" --arg nv "$node_type_value" '
-  .metadata.labels["app.kubernetes.io/managed-by"] == "adam-coder"
+  .metadata.labels["app.kubernetes.io/managed-by"] == "adam-agent"
   and .metadata.labels["app.kubernetes.io/component"] == "run"
   and .metadata.labels["app.kubernetes.io/instance"] == $svc
   and .metadata.labels["app.kubernetes.io/name"] == ($svc + "-run")

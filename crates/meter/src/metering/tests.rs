@@ -52,7 +52,7 @@ fn the_agent_service_is_the_group_the_kind_the_uid_and_a_name_a_line_can_carry()
 fn a_run_pod_an_agent_pod_and_the_egress_proxy() {
     let run = PodFacts {
         labels: labels(&[
-            (MANAGED_BY_LABEL, "adam-coder"),
+            (MANAGED_BY_LABEL, "adam-agent"),
             (COMPONENT_LABEL, "run"),
             (NAME_LABEL, "coder-run"),
             (RUN_LABEL, &run_hash("r1")),
@@ -87,7 +87,7 @@ fn a_run_pod_an_agent_pod_and_the_egress_proxy() {
     assert_eq!(classify(&proxy), Kind::Skip);
     // The coder's own manager with another component is not a run pod either.
     let other = PodFacts {
-        labels: labels(&[(MANAGED_BY_LABEL, "adam-coder"), (COMPONENT_LABEL, "x")]),
+        labels: labels(&[(MANAGED_BY_LABEL, "adam-agent"), (COMPONENT_LABEL, "x")]),
         ..PodFacts::default()
     };
     assert_eq!(classify(&other), Kind::Skip);
@@ -112,7 +112,7 @@ fn the_run_is_the_annotation_and_never_the_hash_label() {
         labels: labels(
             &[
                 &[
-                    (MANAGED_BY_LABEL, "adam-coder"),
+                    (MANAGED_BY_LABEL, "adam-agent"),
                     (COMPONENT_LABEL, "run"),
                     (NAME_LABEL, "coder-run"),
                 ],
@@ -157,7 +157,7 @@ fn the_run_is_the_annotation_and_never_the_hash_label() {
 fn a_run_id_the_line_cannot_carry_is_no_identity() {
     let pod = |id: &str| PodFacts {
         labels: labels(&[
-            (MANAGED_BY_LABEL, "adam-coder"),
+            (MANAGED_BY_LABEL, "adam-agent"),
             (COMPONENT_LABEL, "run"),
             (NAME_LABEL, "coder-run"),
             (RUN_LABEL, &run_hash(id)),
