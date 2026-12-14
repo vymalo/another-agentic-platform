@@ -258,14 +258,15 @@ kubectl -n "$ns" get configmap "$svc-run-pod" -o 'jsonpath={.data.pod\.yaml}' > 
 [ "$(kubectl -n "$ns" get configmap "$svc-run-pods-policy" -o jsonpath='{.data.runtimeClassName}')" = "$class" ] || die "the guard's parameters do not name $class"
 ok "the template and the guard's parameters both name runtimeClassName=$class"
 # The pod the coder builds from the template: the name, the labels and the annotations it fills in (what run-pods-admission.sh does), and the three
-# substitutions of the header.
+# substitutions of the header, and the subPath the coder gives every mount of the `work` volume (ADR 0041; the policy requires one, adam-rs#967).
 jq --arg ns "$ns" --arg svc "$svc" --arg alp "$alpine" '
   .metadata += {name: "rp-base", namespace: $ns}
   | .metadata.labels += {"app.kubernetes.io/managed-by": "adam-agent", "app.kubernetes.io/instance": $svc, "adam.vymalo.com/run": "0123456789ab"}
   | .metadata.annotations = {"adam.vymalo.com/run-id": "gvisor", "adam.vymalo.com/worker": ($svc + "-0")}
   | .spec.containers[0].image = $alp
   | .spec.containers[0].command = ["sleep", "infinity"]
-  | .spec.initContainers[0].command = ["true"]' "$work/template.json" > "$work/base.json"
+  | .spec.initContainers[0].command = ["true"]
+  | .spec.containers |= map(.volumeMounts |= map(if .name == "work" then . + {subPath: "gvisor"} else . end))' "$work/template.json" > "$work/base.json"
 [ "$(jq -r '.spec.initContainers[0].image' "$work/base.json")" = "$alpine" ] || die "the template's init container does not run the agent's image (alpine): $(jq -r '.spec.initContainers[0].image' "$work/base.json")"
 
 # ---- pods -------------------------------------------------------------------------------------------------------------------------------
