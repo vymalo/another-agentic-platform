@@ -1508,4 +1508,288 @@ mod releases {
             "the default channel and `production` share the wake of r1, `staging` wakes r2 on its own"
         );
     }
+
+    fn json_ct() -> Vec<(String, String)> {
+        vec![("content-type".into(), "application/json".into())]
+    }
+
+    async fn body_of(res: axum::response::Response) -> Vec<u8> {
+        to_bytes(res.into_body(), 1 << 20).await.unwrap().to_vec()
+    }
+
+    fn echoed(doc: &serde_json::Value) -> &serde_json::Value {
+        &doc["result"]["metadata"][RELEASE_CHANNELS_URI]
+    }
+
+    #[tokio::test]
+    async fn the_answer_says_what_was_asked_and_which_revision_served() {
+        let r = rig();
+        r.upstream.answer(aap_ports::memory::Scripted::whole(
+            200,
+            json_ct(),
+            br#"{"jsonrpc":"2.0","id":1,"result":{"id":"t","status":{"state":"submitted"}}}"#,
+        ));
+        let res = r
+            .app
+            .clone()
+            .oneshot(call(true, naming("staging")))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let doc: serde_json::Value = serde_json::from_slice(&body_of(res).await).unwrap();
+        assert_eq!(
+            echoed(&doc),
+            &serde_json::json!({"requested": "staging", "revision": "coder-r2"})
+        );
+        assert_eq!(doc["result"]["id"], "t", "the agent's own fields stay");
+    }
+
+    #[tokio::test]
+    async fn no_release_named_echoes_the_default_revision_without_requested() {
+        let r = rig();
+        r.upstream.answer(aap_ports::memory::Scripted::whole(
+            200,
+            json_ct(),
+            br#"{"result":{"id":"t"}}"#,
+        ));
+        let res = r
+            .app
+            .clone()
+            .oneshot(call(true, "{}".to_owned()))
+            .await
+            .unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&body_of(res).await).unwrap();
+        assert_eq!(echoed(&doc), &serde_json::json!({"revision": "coder-r1"}));
+    }
+
+    #[tokio::test]
+    async fn nothing_is_added_when_the_extension_is_not_activated_or_the_request_starts_no_task() {
+        let r = rig();
+        let plain = br#"{"result":{"id":"t"}}"#;
+        r.upstream
+            .answer(aap_ports::memory::Scripted::whole(200, json_ct(), plain));
+        let res = r
+            .app
+            .clone()
+            .oneshot(call(false, naming("staging")))
+            .await
+            .unwrap();
+        assert_eq!(body_of(res).await, plain);
+        let get = Request::post("/a2a/v1/tasks/t:cancel")
+            .header("host", HOST)
+            .header("a2a-extensions", RELEASE_CHANNELS_URI)
+            .body(Body::from("{}"))
+            .unwrap();
+        let res = r.app.clone().oneshot(get).await.unwrap();
+        assert_eq!(body_of(res).await, plain);
+    }
+
+    #[tokio::test]
+    async fn an_error_answer_and_a_service_without_channels_are_not_echoed() {
+        let r = rig();
+        let err = br#"{"error":{"code":-32001}}"#;
+        r.upstream
+            .answer(aap_ports::memory::Scripted::whole(200, json_ct(), err));
+        let res = r
+            .app
+            .clone()
+            .oneshot(call(true, naming("staging")))
+            .await
+            .unwrap();
+        assert_eq!(body_of(res).await, err);
+        let ok = br#"{"result":{"id":"t"}}"#;
+        r.upstream
+            .answer(aap_ports::memory::Scripted::whole(200, json_ct(), ok));
+        let req = Request::post("/a2a/v1/message:send")
+            .header("host", "other.team-a")
+            .header("a2a-extensions", RELEASE_CHANNELS_URI)
+            .body(Body::from(naming("staging")))
+            .unwrap();
+        let res = r.app.clone().oneshot(req).await.unwrap();
+        assert_eq!(body_of(res).await, ok);
+    }
+
+    #[tokio::test]
+    async fn a_stream_is_echoed_event_by_event() {
+        let r = rig();
+        r.upstream.answer(aap_ports::memory::Scripted {
+            status: 200,
+            headers: vec![("content-type".into(), "text/event-stream".into())],
+            steps: vec![
+                aap_ports::memory::Step::Chunk(
+                    b"data: {\"result\":{\"id\":\"t\"}}\n\ndata: {\"result\":{\"sta".to_vec(),
+                ),
+                aap_ports::memory::Step::Chunk(b"tusUpdate\":{\"x\":1}}}\n\n".to_vec()),
+            ],
+        });
+        let res = r
+            .app
+            .clone()
+            .oneshot(call(true, naming("staging")))
+            .await
+            .unwrap();
+        let text = String::from_utf8(body_of(res).await).unwrap();
+        let events: Vec<serde_json::Value> = text
+            .split("\n\n")
+            .filter(|e| !e.is_empty())
+            .map(|e| serde_json::from_str(e.strip_prefix("data: ").unwrap()).unwrap())
+            .collect();
+        assert_eq!(events.len(), 2, "{text}");
+        for e in &events {
+            assert_eq!(
+                e.pointer("/result/metadata")
+                    .or_else(|| e.pointer("/result/statusUpdate/metadata"))
+                    .unwrap()[RELEASE_CHANNELS_URI],
+                serde_json::json!({"requested": "staging", "revision": "coder-r2"}),
+                "{e}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_json_answer_over_the_cap_is_502() {
+        let base = rig();
+        let activator = Activator::with_releases(
+            base.waker.clone(),
+            base.upstream.clone(),
+            MemoryCards::new(),
+            base.releases.clone(),
+            Settings {
+                max_echo_bytes: 16,
+                ..Settings::default()
+            },
+        );
+        base.upstream.answer(aap_ports::memory::Scripted::whole(
+            200,
+            json_ct(),
+            br#"{"result":{"id":"a-task-longer-than-sixteen-bytes"}}"#,
+        ));
+        let res = activator
+            .router()
+            .oneshot(call(true, naming("staging")))
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::BAD_GATEWAY);
+    }
+
+    #[tokio::test]
+    async fn the_callers_credentials_reach_the_chosen_revision_unchanged() {
+        // Rule 4: the activator decides nothing about who may call; the revision's own workload checks the token as it does for
+        // the service.
+        let r = rig();
+        let req = Request::post("/a2a/v1/message:send")
+            .header("host", HOST)
+            .header("authorization", "Bearer abc")
+            .header("a2a-extensions", RELEASE_CHANNELS_URI)
+            .body(Body::from(naming("coder-r1")))
+            .unwrap();
+        r.app.clone().oneshot(req).await.unwrap();
+        let seen = r.upstream.seen();
+        let f = seen.last().unwrap();
+        assert_eq!(f.route, Route::Revision("coder-r1".to_owned()));
+        assert!(
+            f.request
+                .headers
+                .iter()
+                .any(|(k, v)| k == "authorization" && v == "Bearer abc")
+        );
+    }
+
+    fn card_rig() -> (Rig, MemoryCards) {
+        let base = rig();
+        let cards = MemoryCards::new();
+        cards.put(
+            &agent(),
+            aap_ports::Card {
+                content_type: "application/json".into(),
+                bytes: br#"{"name":"coder"}"#.to_vec(),
+            },
+        );
+        let activator = Activator::with_releases(
+            base.waker.clone(),
+            base.upstream.clone(),
+            cards.clone(),
+            base.releases.clone(),
+            Settings::default(),
+        );
+        (
+            Rig {
+                app: activator.router(),
+                ..base
+            },
+            cards,
+        )
+    }
+
+    fn get_card(host: &str) -> Request<Body> {
+        Request::get("/.well-known/agent-card.json")
+            .header("host", host)
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_card_carries_the_release_params_and_wakes_nothing() {
+        let (r, _) = card_rig();
+        let res = r.app.clone().oneshot(get_card(HOST)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let doc: serde_json::Value = serde_json::from_slice(&body_of(res).await).unwrap();
+        let ext = &doc["capabilities"]["extensions"][0];
+        assert_eq!(ext["uri"], RELEASE_CHANNELS_URI);
+        assert_eq!(
+            ext["params"],
+            serde_json::json!({
+                "service": "coder",
+                "defaultChannel": "production",
+                "channels": {"production": "coder-r1", "staging": "coder-r2"},
+                "revisions": [{"name": "coder-r2"}, {"name": "coder-r1"}],
+            })
+        );
+        assert_eq!(r.waker.calls(), 0);
+        assert_eq!(r.upstream.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_card_follows_a_moved_channel_and_a_service_without_channels_keeps_its_card() {
+        let (r, cards) = card_rig();
+        cards.put(
+            &aap_ports::RuntimeId::new("team-a", "other"),
+            aap_ports::Card {
+                content_type: "application/json".into(),
+                bytes: br#"{"name":"other"}"#.to_vec(),
+            },
+        );
+        let res = r
+            .app
+            .clone()
+            .oneshot(get_card("other.team-a"))
+            .await
+            .unwrap();
+        assert_eq!(body_of(res).await, br#"{"name":"other"}"#);
+        r.releases.put(
+            &agent(),
+            ReleaseMap::new(
+                "production",
+                BTreeMap::from([("production".to_owned(), "coder-r2".to_owned())]),
+                vec!["coder-r2".to_owned()],
+            )
+            .unwrap(),
+        );
+        let res = r.app.clone().oneshot(get_card(HOST)).await.unwrap();
+        let doc: serde_json::Value = serde_json::from_slice(&body_of(res).await).unwrap();
+        assert_eq!(
+            doc["capabilities"]["extensions"][0]["params"]["channels"],
+            serde_json::json!({"production": "coder-r2"})
+        );
+    }
+
+    #[tokio::test]
+    async fn a_card_is_503_when_the_channels_cannot_be_read() {
+        let (r, _) = card_rig();
+        r.releases.break_source();
+        let res = r.app.clone().oneshot(get_card(HOST)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert!(res.headers().contains_key("retry-after"));
+        assert_eq!(r.metrics.requests(Outcome::ReleasesUnavailable), 0);
+    }
 }

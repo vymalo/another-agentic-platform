@@ -1,9 +1,9 @@
 # A2A extension: release channels (v1)
 
 - **URI:** `https://agents.vymalo.com/a2a/extensions/release-channels/v1`
-- **Status:** draft (2026-09-28)
-- **Build status:** the activator has the routing step (R5a): it reads `release`, picks the revision and refuses an unknown one. The channels come from `status.channels` of the `AgentService` (R5b). Nothing yet serves the card params or echoes the result (see *Implemented by*)
-- **Implemented by:** in part, the activator's routing step (`crates/activator`, R5a, 2026-12-11): rules 1 and 2 of *Resolution*, fed from the cluster by `status.channels` (R5b, 2026-12-12). The echo (rule 3), the card and rule 4 are not built. (*Verified 2026-11-26*, before R5a: no platform code served it; AD-023 kept it out of v0 and [§10a](../architecture/README.md) (AD-059) is the plan). Today only the consumer, another-agentic-system, reads it (proven against a WireMock agent), and adam agents advertise it themselves
+- **Status:** accepted (2026-12-14). Contract of 2026-09-28; built in the activator, R5a to the echo
+- **Build status:** built in the activator (`crates/activator`). It routes (rules 1 and 2), echoes (rule 3), serves the card params and applies rule 4. One gap: a revision's `createdAt` is not given
+- **Implemented by:** the activator, `crates/activator` (2026-12-14). It is the permanent front of a service with release channels. Every request and every card read meets it. The consumer, another-agentic-system, reads the extension. An adam agent may declare it too, and the activator then replaces the entry's `params`. (*Verified 2026-11-26*, before R5a: no platform code served it.)
 - **Consumed by:** any A2A client that wants to select a release — first consumer: another-agentic-system (release dropdown)
 
 ## Purpose
@@ -51,9 +51,13 @@ runtime compute — [architecture §13](../architecture/README.md)) and declares
 }
 ```
 
+The activator adds the entry to the card it answers. If the agent declared the entry, the activator replaces its `params` and
+keeps its `description` and `required`. A service with no release channels gets its card
+unchanged. If the channels cannot be read, the card read is `503` with `Retry-After`, never a card that hides them.
+
 - `channels` maps channel name → revision name. Always contains `defaultChannel`.
 - `revisions` lists invocable revisions, newest first, bounded by the
-  retention policy ([architecture §66](../architecture/README.md)). Each channel's target is always listed.
+  retention policy ([architecture §66](../architecture/README.md)). Each channel's target is always listed. `createdAt` is **optional**. The control plane does not record a creation time, so the activator gives `{ "name": … }` only, still newest first.
 
 ## Invocation: selecting a release
 
@@ -107,9 +111,19 @@ Rules:
 3. **Echo the result.** The task's metadata (same URI key) carries
    `{ "requested": "staging", "revision": "coder-r51" }`, so the client can
    record which revision actually ran without keeping any platform state.
+   The activator adds it when the request activated the extension and starts a task. The
+   methods are `message/send`, `message/stream`, `SendMessage` and `SendStreamingMessage`, and `message:send` and
+   `message:stream` of the HTTP binding.
+   It goes into the `metadata` of the task, message or update the answer carries. That holds for a JSON answer and for every
+   event of a server-sent stream. Other keys of the agent stay. The entry under this URI is the activator's.
+   A request that named no release gets `{ "revision": … }`, with no `requested` key and no `null`.
+   The activator leaves an error answer, a `metadata` that is not an object, and a body that is not JSON as they are.
 4. **Authorization applies per revision.** Selecting a revision is subject to
    the same policy as invoking the service ([architecture §52, §68](../architecture/README.md)); a policy may
-   restrict non-default channels to some callers.
+   restrict non-default channels to some callers. **Built so:** the activator
+   authenticates no one. It forwards `Authorization` and every other header unchanged to the chosen revision's workload, and that
+   workload checks the token as the service does. A policy that restricts non-default channels to some callers needs the
+   caller's identity at the front and is not built.
 
 ## Client flow
 
