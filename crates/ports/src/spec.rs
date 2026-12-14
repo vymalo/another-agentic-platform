@@ -299,7 +299,7 @@ impl RuntimeSpec {
                 || !front
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-                || front.starts_with('-')
+                || !front.starts_with(|c: char| c.is_ascii_lowercase())
                 || front.ends_with('-'))
         {
             return bad(format!(

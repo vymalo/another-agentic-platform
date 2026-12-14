@@ -470,7 +470,7 @@ fn a_front_that_is_not_a_service_name_is_refused_and_the_field_is_absent_when_un
     let mut spec = sample_spec(&id());
     let value = serde_json::to_value(&spec).unwrap();
     assert!(value["network"].get("front").is_none(), "{value}");
-    for bad in ["", "Chat", "-a", "a-", "a_b", &"a".repeat(64)] {
+    for bad in ["", "Chat", "-a", "a-", "a_b", "0agent", &"a".repeat(64)] {
         spec.network.front = Some(bad.to_owned());
         assert!(
             matches!(spec.check(), Err(RuntimeError::InvalidSpec(ref w)) if w.contains("front")),
