@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.15.0](https://github.com/vymalo/another-agentic-platform/compare/v0.14.0...v0.15.0) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* **controller:** the activator is the permanent front of a service name, with a wake per revision (ANR-965) ([#341](https://github.com/vymalo/another-agentic-platform/issues/341))
+* **tls:** move every TLS stack to aws-lc-rs with hybrid X25519MLKEM768 (post-quantum, platform slice) ([#339](https://github.com/vymalo/another-agentic-platform/issues/339))
+
+### Features
+
+* **controller:** the activator is the permanent front of a service name, with a wake per revision (ANR-965) ([#341](https://github.com/vymalo/another-agentic-platform/issues/341)) ([a28bc5c](https://github.com/vymalo/another-agentic-platform/commit/a28bc5cac87a512bcec3c276d8a76315b73b6db5))
+* **controller:** the default channel's revision is the service's workload (ANR-965) ([#338](https://github.com/vymalo/another-agentic-platform/issues/338)) ([65c8a69](https://github.com/vymalo/another-agentic-platform/commit/65c8a6992da608e4d70b6fe37ce451910dfb0cdd))
+* **tls:** move every TLS stack to aws-lc-rs with hybrid X25519MLKEM768 (post-quantum, platform slice) ([#339](https://github.com/vymalo/another-agentic-platform/issues/339)) ([d550314](https://github.com/vymalo/another-agentic-platform/commit/d5503140a8b0178ada515caa2f98198d334a18cd))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-d550314 ([3d35d42](https://github.com/vymalo/another-agentic-platform/commit/3d35d424c4f4555483d1a3ec0eeb31c2994342a8))
+
 ## [0.14.0](https://github.com/vymalo/another-agentic-platform/compare/v0.13.0...v0.14.0) (2026-12-14)
 
 
