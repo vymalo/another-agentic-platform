@@ -17,8 +17,8 @@
 //! it, which is bounded here by [`Settings::max_in_flight`] and by the policy, not prevented.
 //!
 //! **Provisional (ANR-Q135):** which agent a request is for comes from the `Host` header (`<name>.<namespace>`, what a
-//! Kubernetes Service name gives, optionally ending in [`Settings::host_suffix`]); the agent's own Service is what selects
-//! the activator while it sleeps. Both labels are DNS-1123 labels. The way an agent is identified is not decided, and every
+//! Kubernetes Service name gives, optionally ending in [`Settings::host_suffix`]); the service's name selects the activator for good
+//! (AD-059), and a wake is kept per revision. Both labels are DNS-1123 labels. The way an agent is identified is not decided, and every
 //! default of [`Settings`] is provisional and set by the deployment.
 //!
 //! **The deadline is an upper bound.** [`Settings::wake_timeout`] caps every wake; an adapter that knows the agent's own
@@ -140,7 +140,10 @@ enum Flight {
     Refused(RefusedReason),
 }
 
-type Flights = tokio::sync::Mutex<HashMap<RuntimeId, watch::Receiver<Option<Flight>>>>;
+/// One wake per agent and route: a revision is woken, and waited for, on its own.
+type FlightKey = (RuntimeId, Route);
+
+type Flights = tokio::sync::Mutex<HashMap<FlightKey, watch::Receiver<Option<Flight>>>>;
 
 struct Inner<W, U, C, R> {
     waker: Arc<W>,
@@ -287,28 +290,34 @@ where
         }
     }
 
-    /// Wait for the wake of `agent`, making the call to the `Waker` only if no one has.
-    async fn wake(&self, agent: &RuntimeId) -> Flight {
+    /// Wait for the wake of `agent` for `route`, making the call to the `Waker` only if no one has. A wake is kept per revision.
+    async fn wake(&self, agent: &RuntimeId, route: &Route) -> Flight {
+        let key: FlightKey = (agent.clone(), route.clone());
         let mut rx = {
             let mut flights = self.inner.flights.lock().await;
-            if let Some(rx) = flights.get(agent) {
+            if let Some(rx) = flights.get(&key) {
                 self.inner.metrics.wake(WakeKind::Shared);
                 rx.clone()
             } else {
                 self.inner.metrics.wake(WakeKind::Started);
                 let (tx, rx) = watch::channel(None);
-                flights.insert(agent.clone(), rx.clone());
+                flights.insert(key.clone(), rx.clone());
                 let inner = Arc::clone(&self.inner);
                 let agent = agent.clone();
+                let route = route.clone();
                 // The wake runs on a task of its own, and a second task waits for it: a panic in the `Waker` comes back
                 // as a `JoinError` there, so the entry is removed whatever happened (no `Drop` to do it, which could not
                 // await the lock).
                 let work = tokio::spawn({
                     let inner = Arc::clone(&inner);
                     let agent = agent.clone();
+                    let route = route.clone();
                     async move {
-                        tokio::time::timeout(inner.settings.wake_timeout, inner.waker.wake(&agent))
-                            .await
+                        tokio::time::timeout(
+                            inner.settings.wake_timeout,
+                            inner.waker.wake_route(&agent, &route),
+                        )
+                        .await
                     }
                 });
                 tokio::spawn(async move {
@@ -320,7 +329,7 @@ where
                     };
                     // The entry goes first, so a request that arrives after the answer makes a wake of its own; a
                     // request that joined before it reads the value from its receiver.
-                    inner.flights.lock().await.remove(&agent);
+                    inner.flights.lock().await.remove(&key);
                     let _ = tx.send(Some(flight));
                 });
                 rx
@@ -572,7 +581,7 @@ where
         Err(refused) => return *refused,
     };
 
-    match a.wake(&agent).await {
+    match a.wake(&agent, &route).await {
         Flight::Ready => {}
         Flight::TimedOut => {
             return (

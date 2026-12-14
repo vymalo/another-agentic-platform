@@ -15,4 +15,4 @@ pub use cards::{CARD_PATH, DEFAULT_REFRESH, KubernetesCards, MAX_CARD_BYTES};
 pub use direct::Direct;
 pub use releases::{KubernetesReleases, release_map};
 pub use upstream::KubernetesUpstream;
-pub use waker::{FIELD_MANAGER, KubernetesWaker, is_ready, wake_timeout};
+pub use waker::{FIELD_MANAGER, KubernetesWaker, is_ready, is_revision_ready, wake_timeout};

@@ -261,6 +261,13 @@ impl Sleepers {
     }
 }
 
+/// The workload the idle loop asks: the revision the default channel names for a released service (`status.channels`), or the
+/// service's own workload. The service stays the key of the loop's state.
+fn poll_id(service: &AgentService, id: &RuntimeId) -> RuntimeId {
+    crate::revisions::serving_name(service)
+        .map_or_else(|| id.clone(), |n| RuntimeId::new(id.scope(), n))
+}
+
 /// What one step did to one agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -316,7 +323,9 @@ pub async fn step(
             path: p.http_get.path.clone(),
             timeout: Duration::from_secs(u64::try_from(p.timeout_seconds).unwrap_or(2)),
         });
-    let polled = activity(id.clone(), probe.clone()).await;
+    // A released service is served by its default channel's revision (AD-059): that workload is asked.
+    let asked = poll_id(service, &id);
+    let polled = activity(asked.clone(), probe.clone()).await;
     // A failed poll counts as busy, so a wrong token, a missing Secret or a `activity.to` that misses the agents' namespace
     // would keep every agent awake in silence: the first failure of each kind says so, once, at `warn`.
     let failure = polled.as_ref().err().map(failure_kind);
@@ -338,7 +347,7 @@ pub async fn step(
         return Outcome::Stayed;
     }
     // Drain: ask again, and let the same rules say whether it is still idle.
-    let again = activity(id.clone(), probe).await;
+    let again = activity(asked, probe).await;
     let confirmed = decide(&policy, step.state, false, &again, now);
     sleepers.set_idle(&id, confirmed.state);
     if confirmed.decision != Decision::Sleep {
@@ -451,6 +460,31 @@ mod tests {
             }
         }))
         .unwrap()
+    }
+
+    /// The poll asks the workload that serves the name: for a released service the default channel's revision, never the
+    /// name (it routes to the activator), so an activator in front cannot make the poll fail.
+    #[test]
+    fn the_poll_asks_the_revision_that_serves_the_name() {
+        let id = RuntimeId::new(NS, "a");
+        let mut released = service(json!({}), false);
+        assert_eq!(
+            poll_id(&released, &id),
+            id,
+            "no release: the service's own workload"
+        );
+        released.spec.release = Some(aap_api::Release {
+            default_channel: "production".to_owned(),
+            channels: std::collections::BTreeMap::new(),
+        });
+        released.status = Some(aap_api::AgentServiceStatus {
+            channels: std::collections::BTreeMap::from([(
+                "production".to_owned(),
+                "a-r3".to_owned(),
+            )]),
+            ..aap_api::AgentServiceStatus::default()
+        });
+        assert_eq!(poll_id(&released, &id), RuntimeId::new(NS, "a-r3"));
     }
 
     struct Rig {

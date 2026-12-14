@@ -85,11 +85,28 @@ pub trait Waker: Send + Sync {
         &self,
         agent: &RuntimeId,
     ) -> impl Future<Output = Result<WakeOutcome, WakeError>> + Send;
+
+    /// Wake `agent` for a request that goes to `route`, and wait until **that route's workload** is `Ready` (AD-059: a wake per
+    /// revision). The activator is the service's permanent front, so it calls this for every request, awake or not, and keeps
+    /// one wake in flight per `(agent, route)`. The default is [`wake`](Self::wake), the service's own wake, for a waker that
+    /// cannot tell revisions apart. The same cancel-safety applies.
+    ///
+    /// # Errors
+    ///
+    /// [`WakeError`] when the operator cannot be asked or refuses.
+    fn wake_route(
+        &self,
+        agent: &RuntimeId,
+        route: &Route,
+    ) -> impl Future<Output = Result<WakeOutcome, WakeError>> + Send {
+        let _ = route;
+        self.wake(agent)
+    }
 }
 
 /// Where a request goes among the places an agent can be reached. AD-059 (R5) makes the activator the release-channels A2A
 /// front. The activator resolves the route before it forwards, so an [`Upstream`] never learns how a route was chosen.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Route {
     /// The agent's one workload.

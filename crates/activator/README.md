@@ -88,8 +88,8 @@ streams can shed everyone else. A shared front should set it, and ANR-1068's cha
   Each refusal has its own `outcome` label value (R5b): `unknown_release`, `bad_release`, `releases_unavailable`.
 * **The `activator` command reads the channels from the cluster (R5b)** through `KubernetesReleases`, which reads `status.channels` of the `AgentService`.
 * **Not built yet.**   The task metadata does not echo `{requested, revision}`, and the card has no `release-channels` params.
-  No front Service selects the activator while the agent is awake: today the activator sees requests only while it sleeps.
-  The wake is still the service's, not the revision's.
+  **The activator is the permanent front.** The controller points the service's name at the activator, asleep or awake. This holds for a service with release channels or a sleep policy (AD-059). Every request meets the activator, and an awake agent is `Ready` at once.
+  **A wake is per revision.** One wake is in flight for each agent and route, and `Waker::wake_route` is told the route. A request for `staging` does not wait for the default revision, and the reverse.
 
 ## Tests
 

@@ -203,6 +203,8 @@ pub fn activity_source(
     let asked = std::sync::Arc::clone(&live);
     let source =
         aap_activity_http::HttpActivity::in_cluster(activity.port, activity.timeout, None)?
+            // `activity.enabled` requires the activator, which holds the service's name: the poll asks `<name>-direct`.
+            .direct_polls()
             .with_token_source(move || {
                 asked
                     .get()

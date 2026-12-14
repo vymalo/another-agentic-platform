@@ -2296,6 +2296,47 @@ async fn the_default_channels_revision_is_the_workload_of_the_service_name() {
 }
 
 #[tokio::test]
+async fn a_service_with_neither_channels_nor_a_sleep_policy_keeps_its_name_on_its_pods() {
+    let w = World::with_options(
+        "chat",
+        Options {
+            activator: Some(aap_controller::Activator {
+                selector: aap_ports::Selector {
+                    match_labels: std::collections::BTreeMap::from([(
+                        "app.kubernetes.io/name".to_owned(),
+                        "aap-activator".to_owned(),
+                    )]),
+                    match_expressions: Vec::new(),
+                },
+            }),
+            ..Options::default()
+        },
+    );
+    w.settle().await;
+    let spec = w.runtime.spec(&RuntimeId::new(NS, "chat")).unwrap();
+    assert!(spec.network.direct, "the activator may still forward to it");
+    assert_eq!(
+        spec.network.route_to, None,
+        "nothing to wake, nothing to route"
+    );
+}
+
+#[tokio::test]
+async fn every_live_revision_has_its_ready_pods_in_the_status_for_the_activators_wake() {
+    let w = release_world();
+    w.settle().await;
+    let status = w.status();
+    let revisions = status["revisions"].as_array().unwrap();
+    assert_eq!(revisions.len(), 2);
+    for r in revisions {
+        assert!(
+            r["readyReplicas"].as_i64().unwrap_or(0) > 0,
+            "a live revision that runs says so: {r}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn moving_the_default_channel_moves_the_front_and_the_old_revision_drains() {
     let w = release_world();
     w.settle().await;
@@ -2373,7 +2414,7 @@ async fn a_service_that_gains_a_release_gives_up_the_workload_it_had_under_its_o
 }
 
 #[tokio::test]
-async fn the_activator_forwards_to_every_revision_and_the_name_routes_through_the_default() {
+async fn the_activator_forwards_to_every_revision_and_the_name_is_permanently_on_it() {
     let w = release_world_with(Options {
         activator: Some(aap_controller::Activator {
             selector: aap_ports::Selector {
@@ -2397,11 +2438,26 @@ async fn the_activator_forwards_to_every_revision_and_the_name_routes_through_th
             spec.network.activator.is_some(),
             "r{n}: its policy admits the activator"
         );
+        // The front is the default revision's: the activator holds the name, awake or asleep, and only that revision carries it.
+        let front = spec.network.front.is_some();
         assert_eq!(
-            spec.network.route_to, None,
-            "awake: the name is on the pods"
+            spec.network.route_to.is_some(),
+            front,
+            "r{n}: the name routes to the activator, on the default revision only"
         );
     }
+    let fronts = [1, 2]
+        .iter()
+        .filter(|n| {
+            w.runtime
+                .spec(&revision_id(**n))
+                .unwrap()
+                .network
+                .front
+                .is_some()
+        })
+        .count();
+    assert_eq!(fronts, 1, "exactly one revision fronts the name");
 }
 
 #[tokio::test]

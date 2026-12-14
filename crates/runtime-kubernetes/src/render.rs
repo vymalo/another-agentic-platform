@@ -544,13 +544,24 @@ impl Cx<'_> {
             spec: Some(core::ServiceSpec {
                 type_: Some("ClusterIP".to_owned()),
                 selector: Some(names::selector_labels(&network.selects, self.id)),
-                ports: Some(vec![core::ServicePort {
-                    name: Some(PORT_NAME.to_owned()),
-                    port: i32::from(network.port),
-                    target_port: Some(IntOrString::String(PORT_NAME.to_owned())),
-                    protocol: Some("TCP".to_owned()),
-                    ..core::ServicePort::default()
-                }]),
+                ports: Some(
+                    std::iter::once(core::ServicePort {
+                        name: Some(PORT_NAME.to_owned()),
+                        port: i32::from(network.port),
+                        target_port: Some(IntOrString::String(PORT_NAME.to_owned())),
+                        protocol: Some("TCP".to_owned()),
+                        ..core::ServicePort::default()
+                    })
+                    // The operator's idle poll asks the activity listener here, because `<svc>` routes to the activator.
+                    .chain(network.activity.iter().map(|a| core::ServicePort {
+                        name: Some(ACTIVITY_PORT_NAME.to_owned()),
+                        port: i32::from(a.port),
+                        target_port: Some(IntOrString::String(ACTIVITY_PORT_NAME.to_owned())),
+                        protocol: Some("TCP".to_owned()),
+                        ..core::ServicePort::default()
+                    }))
+                    .collect(),
+                ),
                 ..core::ServiceSpec::default()
             }),
             ..core::Service::default()
