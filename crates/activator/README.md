@@ -87,7 +87,15 @@ streams can shed everyone else. A shared front should set it, and ANR-1068's cha
   A source that cannot be read is `503 releases_unavailable` with `Retry-After`.
   Each refusal has its own `outcome` label value (R5b): `unknown_release`, `bad_release`, `releases_unavailable`.
 * **The `activator` command reads the channels from the cluster (R5b)** through `KubernetesReleases`, which reads `status.channels` of the `AgentService`.
-* **Not built yet.**   The task metadata does not echo `{requested, revision}`, and the card has no `release-channels` params.
+* **The echo and the card params (rules 3 and 4, ANR-965).** The request must activate the extension and start a task
+  (`message/send`, `message/stream`, `SendMessage`, `SendStreamingMessage`, `message:send`, `message:stream`). Then a `2xx` answer of a
+  released service gets `{requested, revision}` in the `metadata` of its task, message or update, under the extension's URI.
+  `requested` is left out when the caller named no release. A JSON answer is read whole, up to `max_echo_bytes` (1 MiB). Over it
+  the answer is `502 upstream_invalid_answer`. A server-sent stream is rewritten event by event, and an event over the cap ends the stream. An error answer, other
+  content types and a service with no channels pass as they are. The card, from the source with no wake, gets the extension's
+  `params` (`service`, `defaultChannel`, `channels`, `revisions` as `{name}`); the kept card stays the agent's own. If the channels cannot be read the card is
+  `503 releases_unavailable`. Rule 4: nothing here authenticates; `Authorization` reaches the chosen revision unchanged.
+  `createdAt` of a revision is not given: `status.revisions` does not record it.
   **The activator is the permanent front.** The controller points the service's name at the activator, asleep or awake. This holds for a service with release channels or a sleep policy (AD-059). Every request meets the activator, and an awake agent is `Ready` at once.
   **A wake is per revision.** One wake is in flight for each agent and route, and `Waker::wake_route` is told the route. A request for `staging` does not wait for the default revision, and the reverse.
 

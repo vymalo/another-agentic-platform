@@ -41,6 +41,7 @@
 
 #![warn(missing_docs)]
 
+mod echo;
 mod metrics;
 
 use std::collections::HashMap;
@@ -59,6 +60,8 @@ use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use futures::StreamExt;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+
+use echo::Echo;
 
 pub use metrics::{ActivatorMetrics, Outcome, StreamEnd, WakeKind};
 
@@ -108,6 +111,10 @@ pub struct Settings {
     /// The largest card kept from a card request that took the wake path; a larger answer is `502` (a card is a few kilobytes).
     /// Provisional.
     pub max_card_bytes: usize,
+    /// The largest answer, or server-sent event, that is read whole so the release echo (rule 3 of the release-channels
+    /// extension) can go into its JSON. A JSON answer over it is `502`; an event over it ends the stream. Only answers of a
+    /// released service that was asked for the extension are held. Provisional.
+    pub max_echo_bytes: usize,
     /// When set, the only namespace this activator serves: a `Host` that names another is `400`, with no wake and no call to
     /// the Kubernetes API. The `activator` command always sets it (one activator per namespace, ANR-Q135).
     pub namespace: Option<String>,
@@ -127,6 +134,7 @@ impl Default for Settings {
             retry_after_secs: 10,
             card_paths: DEFAULT_CARD_PATHS.iter().map(|p| (*p).to_owned()).collect(),
             max_card_bytes: 1024 * 1024,
+            max_echo_bytes: 1024 * 1024,
             namespace: None,
         }
     }
@@ -238,12 +246,13 @@ where
     async fn route(
         &self,
         agent: &RuntimeId,
+        path: &str,
         headers: &[(String, String)],
         body: &[u8],
-    ) -> Result<Route, Box<(Response, Outcome)>> {
+    ) -> Result<(Route, Option<Echo>), Box<(Response, Outcome)>> {
         let s = &self.inner.settings;
         let map = match self.inner.releases.releases(agent).await {
-            Ok(None) => return Ok(Route::Default),
+            Ok(None) => return Ok((Route::Default, None)),
             Ok(Some(map)) => map,
             // Not knowing the channels is not a licence to pick one: the caller retries.
             Err(_) => {
@@ -276,7 +285,15 @@ where
             None
         };
         match map.select(requested.as_deref()) {
-            Ok(selection) => Ok(Route::Revision(selection.revision)),
+            Ok(selection) => {
+                // Rule 3: the answer says what was asked and which revision served, when the caller activated the extension and
+                // the request starts a task.
+                let echo = (activated && echo::starts_task(path, body)).then(|| Echo {
+                    requested: selection.requested,
+                    revision: selection.revision.clone(),
+                });
+                Ok((Route::Revision(selection.revision), echo))
+            }
             Err(aap_ports::UnknownRelease(name)) => {
                 // The value is the caller's: JSON-escaped, and cut so the answer stays small.
                 let name: String = name.chars().take(128).collect();
@@ -287,6 +304,28 @@ where
                     .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
                 Err(Box::new((r, Outcome::UnknownRelease)))
             }
+        }
+    }
+
+    /// The card with the release-channels params of `agent`, when it has release channels (rule of *Discovery*). A service with
+    /// none gets its card as it is. Not knowing the channels is `503`, as in routing: a card that hid them would send a client
+    /// to the default channel without saying so.
+    async fn decorated(
+        &self,
+        agent: &RuntimeId,
+        card: Vec<u8>,
+    ) -> Result<Vec<u8>, Box<(Response, Outcome)>> {
+        match self.inner.releases.releases(agent).await {
+            Ok(None) => Ok(card),
+            Ok(Some(map)) => Ok(echo::card_with_params(&card, agent.name(), &map)),
+            Err(_) => Err(Box::new((
+                reply(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "releases_unavailable",
+                    Some(self.inner.settings.retry_after_secs),
+                ),
+                Outcome::ReleasesUnavailable,
+            ))),
         }
     }
 
@@ -489,10 +528,14 @@ where
     if is_card {
         match a.inner.cards.card(&agent).await {
             Ok(Some(card)) => {
+                let bytes = match a.decorated(&agent, card.bytes).await {
+                    Ok(b) => b,
+                    Err(refused) => return *refused,
+                };
                 let mut r = Response::new(if request.method() == Method::HEAD {
                     Body::empty()
                 } else {
-                    Body::from(card.bytes)
+                    Body::from(bytes)
                 });
                 if let Ok(v) = HeaderValue::from_str(&card.content_type) {
                     r.headers_mut().insert(CONTENT_TYPE, v);
@@ -576,8 +619,9 @@ where
     };
 
     // Before any wake: a refused release must not start one.
-    let route = match a.route(&agent, &headers, &body).await {
-        Ok(route) => route,
+    let path = parts.uri.path().to_owned();
+    let (route, echo) = match a.route(&agent, &path, &headers, &body).await {
+        Ok(routed) => routed,
         Err(refused) => return *refused,
     };
 
@@ -665,13 +709,38 @@ where
                 permit,
                 Arc::clone(&a.inner.metrics),
             );
-            let mut r = if keep_card && status == StatusCode::OK {
+            let kind = echo::kind_of(content_type.as_deref());
+            let mut r = if let (Some(e), true, true) =
+                (&echo, status.is_success(), kind != echo::Kind::Other)
+            {
+                if kind == echo::Kind::Json {
+                    let Some(bytes) = collect_card(stream, s.max_echo_bytes).await else {
+                        return (
+                            reply(StatusCode::BAD_GATEWAY, "upstream_invalid_answer", None),
+                            Outcome::UpstreamFailed,
+                        );
+                    };
+                    Response::new(Body::from(echo::echo_json(&bytes, e)))
+                } else {
+                    Response::new(Body::from_stream(echo::echo_events(
+                        stream,
+                        e.clone(),
+                        s.max_echo_bytes,
+                    )))
+                }
+            } else if keep_card && status == StatusCode::OK {
                 // The card is read whole (within its cap) so it can be kept, and then given to the caller.
                 let Some(bytes) = collect_card(stream, s.max_card_bytes).await else {
                     return (
                         reply(StatusCode::BAD_GATEWAY, "upstream_invalid_card", None),
                         Outcome::UpstreamFailed,
                     );
+                };
+                // What is kept is the agent's own card; the params are the control plane's and move with the channels.
+                let seen = bytes.to_vec();
+                let bytes = match a.decorated(&agent, seen.clone()).await {
+                    Ok(b) => axum::body::Bytes::from(b),
+                    Err(refused) => return *refused,
                 };
                 a.inner
                     .cards
@@ -680,7 +749,7 @@ where
                         Card {
                             content_type: content_type
                                 .unwrap_or_else(|| "application/json".to_owned()),
-                            bytes: bytes.to_vec(),
+                            bytes: seen,
                         },
                     )
                     .await;

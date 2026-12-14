@@ -164,6 +164,25 @@ impl ReleaseMap {
         })
     }
 
+    /// The channel a request that names none gets.
+    #[must_use]
+    pub fn default_channel(&self) -> &str {
+        &self.default_channel
+    }
+
+    /// Channel name to revision name: the `channels` of the card params.
+    #[must_use]
+    pub fn channels(&self) -> &std::collections::BTreeMap<String, String> {
+        &self.channels
+    }
+
+    /// The revisions that may be named directly, in the order the source gave them (newest first): the `revisions` of the
+    /// card params.
+    #[must_use]
+    pub fn revisions(&self) -> &[String] {
+        &self.revisions
+    }
+
     /// The revision a request resolves to (extension, *Resolution*). `None` is the default channel. A name that is a channel
     /// goes first, then one that is a listed revision. **Anything else is an error and never the default** (fail closed).
     ///
