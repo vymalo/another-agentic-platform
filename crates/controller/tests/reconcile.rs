@@ -2769,3 +2769,102 @@ async fn old_epochs_and_open_runs_in_status_are_dropped() {
         assert!(r.get("openRuns").is_none(), "{r}");
     }
 }
+
+// ------------------------------------------------------------------ the drain keeps a draining revision up
+
+/// A draining revision at zero replicas (the service was asleep when it left the release) refuses the drain controller's
+/// question, so it would never drain. The pass raises it to one replica, and says how many are ready.
+#[tokio::test]
+async fn a_draining_revision_at_zero_is_raised_to_one_replica() {
+    let w = draining_world().await;
+    w.runtime.suspend(&revision_id(2)).await.unwrap();
+    assert!(w.runtime.spec(&revision_id(2)).is_some());
+
+    w.pass().await.unwrap();
+    assert_eq!(
+        w.runtime.status(&revision_id(2)).await.unwrap().phase,
+        aap_ports::Phase::Ready,
+        "it can answer again"
+    );
+    assert_eq!(phase_of(&w, "chat-r2"), "Draining");
+    let r2 = w.status()["revisions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "chat-r2")
+        .unwrap()
+        .clone();
+    assert!(r2["readyReplicas"].as_i64().unwrap() >= 1, "{r2}");
+    assert!(
+        w.activity.asked().contains(&revision_id(2)),
+        "and it is asked"
+    );
+}
+
+#[tokio::test]
+async fn a_draining_revision_that_runs_is_not_touched() {
+    let w = draining_world().await;
+    let before = w.runtime.spec(&revision_id(2)).unwrap();
+    w.pass().await.unwrap();
+    assert_eq!(w.runtime.spec(&revision_id(2)).unwrap(), before);
+}
+
+/// A person's `suspend` holds every revision at zero, a draining one too: it waits for the service to resume.
+#[tokio::test]
+async fn a_person_who_suspends_the_service_keeps_a_draining_revision_at_zero() {
+    let w = draining_world().await;
+    w.edit_service(|s| s["spec"]["suspend"] = json!(true));
+    w.runtime.suspend(&revision_id(2)).await.unwrap();
+    w.pass().await.unwrap();
+    assert_eq!(
+        w.runtime.status(&revision_id(2)).await.unwrap().phase,
+        aap_ports::Phase::Suspended
+    );
+}
+
+/// The drain has its own switch. Without a source (the default) nothing is woken, nothing is written for the replicas and
+/// the timer is the settled one.
+#[tokio::test]
+async fn with_the_drain_off_a_draining_revision_is_left_at_zero_and_the_timer_is_the_settled_one() {
+    let mut w = release_world();
+    w.settle().await;
+    w.ctx = Arc::new(
+        Context::new(
+            w.fake.client(),
+            Scripted::wrapping(w.runtime.clone()),
+            w.store.clone(),
+            owner(),
+            Options::default(),
+        )
+        .with_clock(clock())
+        .with_metrics(w.metrics.clone()),
+    );
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["staging"]["configRef"]["name"] = json!("chat-r47");
+    });
+    w.pass().await.unwrap();
+    assert_eq!(phase_of(&w, "chat-r2"), "Draining");
+    w.runtime.suspend(&revision_id(2)).await.unwrap();
+    let action = w.pass().await.unwrap();
+    assert_eq!(
+        w.runtime.status(&revision_id(2)).await.unwrap().phase,
+        aap_ports::Phase::Suspended
+    );
+    assert_eq!(requeue_after(&action), Options::default().resync.settled);
+}
+
+/// Q77.2: while a revision drains, the service is looked at again soon, not at the settled period.
+#[tokio::test]
+async fn a_service_with_a_draining_revision_is_looked_at_again_at_the_pending_period() {
+    let w = draining_world().await;
+    let action = w.pass().await.unwrap();
+    assert_eq!(phase_of(&w, "chat-r2"), "Draining");
+    assert_eq!(requeue_after(&action), Options::default().resync.pending);
+
+    // Retired: nothing drains any more, and the timer is the settled one again.
+    w.activity.set(&revision_id(2), aap_ports::Drain::Drained);
+    w.pass().await.unwrap();
+    let action = w.pass().await.unwrap();
+    assert_eq!(phase_of(&w, "chat-r2"), "Retired");
+    assert_eq!(requeue_after(&action), Options::default().resync.settled);
+}

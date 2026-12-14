@@ -130,6 +130,56 @@ pub(crate) async fn retire_drained<R: RuntimeProvider, S>(
     Ok(())
 }
 
+/// The drain keeps a revision that is `Draining` able to answer: at least one ready replica until it is drained. A
+/// revision that left its release keeps the scale of its last apply, and that was zero when the service was asleep or
+/// suspended then. A revision at zero refuses the drain controller's question, so it would never drain.
+///
+/// Only with the drain on ([`Context::with_revision_activity`]). A revision at zero is raised to one replica per workload
+/// with [`RuntimeProvider::resume`], which needs no spec. **A person's `suspend` wins**: a suspended service holds every
+/// revision at zero, and its draining ones wait for it to resume. For each draining revision the ready replicas it has are
+/// written to `status.revisions[].readyReplicas`.
+///
+/// # Errors
+///
+/// The runtime provider could not say how a draining revision is, or could not be reached.
+pub(crate) async fn keep_draining_up<R: RuntimeProvider, S>(
+    ctx: &Context<R, S>,
+    ns: &str,
+    plan: &ReleasePlan,
+    revisions: &mut [RevisionStatus],
+    person_suspended: bool,
+) -> Result<(), Error> {
+    if !ctx.drain {
+        return Ok(());
+    }
+    for revision in revisions.iter_mut() {
+        if revision.phase != RevisionPhase::Draining
+            || plan.live.iter().any(|l| l.name == revision.name)
+        {
+            continue;
+        }
+        let id = RuntimeId::new(ns, &revision.name);
+        let mut status = step(Step::RuntimeStatus, ctx.runtime.status(&id), class_of).await?;
+        if status.phase == aap_ports::Phase::Suspended && !person_suspended {
+            match step(Step::RuntimeEnsure, ctx.runtime.resume(&id), class_of).await {
+                Ok(woken) => {
+                    tracing::info!(revision = %revision.name, "draining revision was at zero: raised to one replica");
+                    status = woken;
+                }
+                Err(
+                    e @ (aap_ports::RuntimeError::NotFound(_)
+                    | aap_ports::RuntimeError::Unsupported(_)),
+                ) => {
+                    tracing::warn!(revision = %revision.name, "draining revision could not be raised, kept as it is: {e}");
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        revision.ready_replicas = i32::try_from(status.replicas).unwrap_or(i32::MAX);
+    }
+    Ok(())
+}
+
 /// `status.channels` after a pass (R5b): every channel of the plan, to the name of the live revision that serves it. A pure
 /// function of the plan, so a channel that moves is rewritten and one that is removed from the spec is dropped.
 pub(crate) fn channels_of(plan: &ReleasePlan) -> BTreeMap<String, String> {

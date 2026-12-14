@@ -42,6 +42,7 @@ trait RuntimeProvider: Send + Sync {
     fn capabilities(&self) -> Capabilities;         // { suspend }
     async fn ensure(&self, id: &RuntimeId, spec: &RuntimeSpec) -> Result<RuntimeStatus, RuntimeError>;
     async fn suspend(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError>;
+    async fn resume(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError>; // default Unsupported: zero to one replica, no spec
     async fn delete(&self, id: &RuntimeId) -> Result<DeleteOutcome, RuntimeError>;
     async fn status(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError>;
     async fn applied_digest(&self, id: &RuntimeId) -> Result<Option<String>, RuntimeError>; // default None

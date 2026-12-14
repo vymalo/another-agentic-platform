@@ -98,6 +98,8 @@ pub struct Context<R, S> {
     pub(crate) tracer: Tracer,
     pub(crate) sleepers: Arc<crate::Sleepers>,
     pub(crate) revision_activity: Arc<dyn RevisionActivity>,
+    /// The drain is on: a source was set. A draining revision is then kept up, and looked at sooner.
+    pub(crate) drain: bool,
 }
 
 impl<R, S> Context<R, S> {
@@ -123,14 +125,17 @@ impl<R, S> Context<R, S> {
             tracer: Tracer::off(),
             sleepers: Arc::new(crate::Sleepers::default()),
             revision_activity: Arc::new(NoRevisionActivity),
+            drain: false,
         }
     }
 
-    /// Ask `source` whether a draining revision has open runs (R4b). The default has no answer, so no revision is
-    /// retired until the agent can say so.
+    /// Ask `source` whether a draining revision has open runs (R4b), and **turn the drain on**: a draining revision is kept
+    /// at one ready replica at least, so that it can answer, and the service is looked at again soon while one drains.
+    /// The default has no answer and the drain is off, so no revision is retired and none is woken.
     #[must_use]
     pub fn with_revision_activity(mut self, source: Arc<dyn RevisionActivity>) -> Self {
         self.revision_activity = source;
+        self.drain = true;
         self
     }
 

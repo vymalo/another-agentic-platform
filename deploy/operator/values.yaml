@@ -350,7 +350,7 @@ retention: {}
 # agents (a namespaceSelector and a podSelector). ONE bearer for the whole deployment (ANR-Q142): the operator reads it from the file the
 # Secret `tokenSecret` is mounted as (never the Secret through the API; it must not contain a comma), and every agent's pod reads the same
 # value from the Secret `agentTokensSecret`, which must EXIST under that name in every namespace the operator watches (a copy, e.g. an
-# ExternalSecret: the chart makes none). Turning it on rolls every adam agent that sets `idleTimeout` once; an a2a agent never sleeps. The
+# ExternalSecret: the chart makes none). Turning it on rolls every adam agent once, `idleTimeout` or not (each gets the listener); an a2a agent gets none and never sleeps. The
 # agents' NetworkPolicy admits the listener to the operator's pods only: the chart gives their namespace (the release's) and selector labels.
 activity:
   to: []
@@ -415,6 +415,13 @@ activity:
       limits:
         cpu: 500m
         memory: 256Mi
+
+# AD-059 (R4b): the drain of a release's old revisions. OFF by default, and its own switch (not the activity source's). On, a revision
+# that left its release is kept at one ready replica at least, asked on its own Service whether it has open runs (`GET
+# /internal/activity/revision`, the activity bearer) and deleted only on a positive "drained". It reuses the activity listener, bearer and
+# NetworkPolicy above, so it needs `activity.to`. Every adam agent gets the listener while the activity source is on, `idleTimeout` or not.
+drain:
+  enabled: false
 
 # ANR-1103 (AD-069): the pod-minute meter. OFF by default, and then not a trace of it in any render (no key of the file, no volume, no rule).
 # On, the leading replica sends one usage line per pod and whole minute to the OpenTelemetry Collector (`collector`), for the account the

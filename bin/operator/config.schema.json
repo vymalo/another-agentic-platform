@@ -23,6 +23,10 @@
       "description": "What an agent gets when its config names nothing.",
       "$ref": "#/$defs/DefaultsSection"
     },
+    "drain": {
+      "description": "The drain of a release's old revisions (R4b): its own switch, off by default.",
+      "$ref": "#/$defs/DrainSection"
+    },
     "leaderElection": {
       "description": "The `Lease` of a leader election (K7a).",
       "$ref": "#/$defs/LeaderElectionSection"
@@ -274,6 +278,18 @@
           "description": "The highest access tier an `AgentConfig` may ask for (K1).",
           "$ref": "#/$defs/AccessTierCap",
           "default": "auto"
+        }
+      },
+      "additionalProperties": false
+    },
+    "DrainSection": {
+      "description": "`drain`: retire a release's old revision once the agent says it has no open runs (AD-059, R4b). **Off by default**, and not\nthe same switch as `activity.enabled`: that one makes the idle loop, this one makes the drain controller.\n\nOn, a revision that left its release (`Draining`) is kept at one ready replica at least, is asked on its own Service\n(`GET /internal/activity/revision`, with the activity bearer) and is deleted on a positive \"drained\" and never on a\nguess, and its service is looked at again every `reconcile.resyncPendingSecs`. The agents' listener, bearer and\nNetworkPolicy are the `activity` block's, so `activity.enabled` is required.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Run the drain controller. Needs `activity.enabled`: it asks over the activity listener, with its bearer.",
+          "type": "boolean",
+          "default": false
         }
       },
       "additionalProperties": false

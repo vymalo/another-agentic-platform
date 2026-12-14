@@ -179,6 +179,22 @@ pub trait RuntimeProvider: Send + Sync {
         id: &RuntimeId,
     ) -> impl Future<Output = Result<RuntimeStatus, RuntimeError>> + Send;
 
+    /// Bring a runtime that is at zero back to one replica of each workload that is, and change nothing else: no spec is
+    /// needed, a workload that already runs is left as it is, and so is its spec. It is for a revision that left its
+    /// release (AD-059): nobody holds its spec any more, and it must still answer the drain controller. The default is
+    /// `Unsupported`, as for a provider without [`Capabilities::suspend`].
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when there is no runtime, `Unsupported` without the capability.
+    fn resume(
+        &self,
+        id: &RuntimeId,
+    ) -> impl Future<Output = Result<RuntimeStatus, RuntimeError>> + Send {
+        let _ = id;
+        async { Err(RuntimeError::Unsupported("resume")) }
+    }
+
     /// Remove the runtime, and its data when the deletion policy is `Delete`. Deleting what is not
     /// there is a success with `existed: false`.
     ///
@@ -305,6 +321,13 @@ impl<T: RuntimeProvider + ?Sized> RuntimeProvider for std::sync::Arc<T> {
         id: &RuntimeId,
     ) -> impl Future<Output = Result<RuntimeStatus, RuntimeError>> + Send {
         (**self).suspend(id)
+    }
+
+    fn resume(
+        &self,
+        id: &RuntimeId,
+    ) -> impl Future<Output = Result<RuntimeStatus, RuntimeError>> + Send {
+        (**self).resume(id)
     }
 
     fn delete(

@@ -256,6 +256,12 @@ the DNS rule is required with the policy on, as the tool probe's is. */ -}}
 {{- if not (kindIs "map" .Values.activity) -}}
 {{- fail "activity must be a map (the defaults of values.yaml are its keys; a null removes them)" -}}
 {{- end -}}
+{{- if not (and (kindIs "map" .Values.drain) (kindIs "bool" .Values.drain.enabled)) -}}
+{{- fail "drain must be a map with a boolean `enabled` (the defaults of values.yaml are its keys; a null removes them)" -}}
+{{- end -}}
+{{- if and .Values.drain.enabled (not (include "aap.activity" .)) -}}
+{{- fail "drain.enabled needs the activity source (activity.to): the drain asks each revision over the activity listener, with its bearer" -}}
+{{- end -}}
 {{- $ac := .Values.activity -}}
 {{- range $k, $_ := $ac -}}
 {{- if not (has $k (list "to" "port" "timeoutSecs" "tokenSecret" "agentTokensSecret" "dns" "activator")) -}}

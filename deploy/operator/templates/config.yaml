@@ -129,6 +129,11 @@ data:
         labels:
           {{- include "aap.selectorLabels" . | nindent 10 }}
     {{- end }}
+    {{- if .Values.drain.enabled }}
+    # AD-059 (R4b): retire a drained revision on the agent's own answer. Needs the activity source above.
+    drain:
+      enabled: true
+    {{- end }}
     {{- if include "aap.activator" . }}
     # AD-087: the labels of the activator's pods (one per watched namespace); the binary requires them while the activity source is on. While an
     # agent sleeps its own `<svc>` Service selects them.

@@ -345,6 +345,22 @@ impl RuntimeProvider for MemoryRuntime {
         Ok(status)
     }
 
+    async fn resume(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
+        let status = self.inner.state.with(|s| {
+            Self::up(s)?;
+            if !s.can_suspend {
+                return Err(RuntimeError::Unsupported("resume"));
+            }
+            let Some(e) = s.runtimes.get_mut(id) else {
+                return Err(RuntimeError::NotFound(id.clone()));
+            };
+            e.suspended = false;
+            Ok(Self::status_of(s, id))
+        })?;
+        self.notify(id);
+        Ok(status)
+    }
+
     async fn delete(&self, id: &RuntimeId) -> Result<DeleteOutcome, RuntimeError> {
         let outcome = self.inner.state.with(|s| {
             Self::up(s)?;
