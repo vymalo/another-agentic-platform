@@ -25,7 +25,7 @@ ran failed, and is the one check to require.
 | `fmt` | `cargo fmt --all --check` |
 | `clippy` | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `test` | `cargo nextest run --workspace --locked` (every test in its own process; the cluster cases skip without a kubeconfig), then `cargo test --doc --workspace --locked` for the doctests, which nextest does not run |
-| `dependencies` | `tools/check-dependencies.sh`: TLS stays rustls with ring, and no second TLS stack or HTTP client enters the lock file |
+| `dependencies` | `tools/check-dependencies.sh`: TLS is rustls on aws-lc-rs with no `ring`, and no second TLS stack or HTTP client enters the lock file |
 | `deny` | `cargo deny check`: licences, advisories, banned crates and unknown sources, as `deny.toml` says |
 | `crds-drift` | `crdgen` prints exactly `deploy/crds`, and the CRDs chart holds the same file |
 | `kind` | A kind cluster takes the previous commit's CRDs and objects first, then the new CRDs over them (the stored objects stay valid), then the examples (accepted) and each file of `examples/invalid` (refused, for the reason it states). It also proves that an explicit null for an optional field is pruned, not refused |

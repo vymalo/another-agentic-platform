@@ -21,7 +21,7 @@ aap-domain.workspace = true
 aap-ports.workspace = true
 futures.workspace = true
 k8s-openapi.workspace = true
-kube = { workspace = true, features = ["client", "rustls-tls", "ring", "runtime"] }
+kube = { workspace = true, features = ["client", "rustls-tls", "aws-lc-rs", "runtime"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

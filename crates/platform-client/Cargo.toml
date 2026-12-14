@@ -11,9 +11,10 @@ authors.workspace = true
 publish.workspace = true
 
 [dependencies]
-# reqwest 0.12 with rustls and ring, never 0.13: see `crates/auth-oidc/README.md` "Dependencies". The workspace's feature list has no
+# reqwest 0.12 on the process-default rustls provider (aws-lc-rs), never 0.13: see `crates/auth-oidc/README.md` "Dependencies". The workspace's feature list has no
 # `json`, `gzip` or `blocking`: bodies are read and written here.
 reqwest.workspace = true
+rustls.workspace = true
 # The sign-in (`oidc`): the S256 challenge, the verifier and the state from the OS, base64url, a constant-time comparison of the state.
 base64.workspace = true
 ciborium.workspace = true

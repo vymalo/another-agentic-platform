@@ -8,8 +8,8 @@
 # ANR-1174: the binary is **static musl** (`file` says "static-pie linked", `ldd` "statically linked"), so the runtime is the
 # distroless `static` image: no libc, no libgcc, the CA certificates and nothing else (no shell, no package
 # manager). The builder is still Debian 13 (trixie): it has `musl-tools` (the `musl-gcc` linker) and `perl`
-# (ring's assembly), and `ring` and `aws-lc-rs` build for `x86_64-unknown-linux-musl` there. TLS is rustls
-# with ring (bin/operator/Cargo.toml), so no libssl.
+# (aws-lc-sys's generators), and `aws-lc-rs` builds for `x86_64-unknown-linux-musl` there. TLS is rustls
+# on aws-lc-rs (bin/operator/Cargo.toml), so no libssl.
 #
 # The default features of the binary are the ones the chart assumes: `runtime-kubernetes`, `store-cnpg` and
 # `registry` (bin/operator/README.md, "Features").
@@ -26,8 +26,7 @@ ARG TARGET=x86_64-unknown-linux-musl
 
 FROM lukemathwalker/cargo-chef:0.1.77-rust-1.94.1-trixie@sha256:d5a1cca12f21de999e5b221b5c6ff5635080f4b8d5e58053241ff169e0fc60f6 AS chef
 ARG TARGET
-# The musl target and the tools the C dependencies need: `musl-gcc` as the linker, `perl` for ring's
-# assembly, and a C compiler for aws-lc-sys (the image has one; the line keeps the layer explicit).
+# The musl target and the tools the C dependencies need: `musl-gcc` as the linker, `perl`, and a C compiler for aws-lc-sys (the image has one; the line keeps the layer explicit).
 # The build stage's base image is pinned by digest; pinning its Debian packages here would break on the image's next digest.
 # hadolint ignore=DL3008
 RUN apt-get update \

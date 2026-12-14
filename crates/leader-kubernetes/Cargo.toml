@@ -19,7 +19,7 @@ testkit = ["aap-ports/testkit"]
 aap-ports.workspace = true
 futures.workspace = true
 k8s-openapi.workspace = true
-kube = { workspace = true, features = ["client", "rustls-tls", "ring"] }
+kube = { workspace = true, features = ["client", "rustls-tls", "aws-lc-rs"] }
 # The renewals, the retries and the bounded wait of the release; `select!` is a macro.
 tokio.workspace = true
 tracing.workspace = true

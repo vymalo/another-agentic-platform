@@ -206,6 +206,8 @@ fn host_of(url: &Url) -> String {
 }
 
 fn http_for(url: &Url, options: &OidcOptions) -> Result<reqwest::Client, OidcError> {
+    // reqwest 0.12 has no provider of its own: it needs the process default (the binaries install it first; a test or a library user may not have).
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let mut builder = reqwest::Client::builder()
         // A redirect would carry the request, and the person's trust, somewhere the person did not name.
         .redirect(reqwest::redirect::Policy::none())

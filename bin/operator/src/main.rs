@@ -71,6 +71,15 @@ struct RunArgs {
 }
 
 fn main() -> ExitCode {
+    // One TLS provider for the process, aws-lc-rs, installed before anything dials: its default groups put the hybrid
+    // X25519MLKEM768 first (tests/pq_tls.rs). reqwest 0.12 (no provider of its own) and kube read it. One already installed is a bug.
+    if rustls::crypto::aws_lc_rs::default_provider()
+        .install_default()
+        .is_err()
+    {
+        eprintln!("operator: a TLS provider was installed before start");
+        return ExitCode::FAILURE;
+    }
     match real_main(Cli::parse()) {
         Ok(code) => code,
         Err(err) => {

@@ -118,6 +118,8 @@ pub async fn probe(url: &str, timeout: Duration) -> ProbeOutcome {
 
 /// `initialize`, the notification, then every `tools/list` page (bounded), then the session's end.
 async fn discover(url: &str) -> Result<(Vec<String>, bool), ProbeReason> {
+    // reqwest 0.12 has no provider of its own: it needs the process default (the binaries install it first; a test or a library user may not have).
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let client = reqwest::Client::builder()
         // A redirect would leave the host the deployment named: never follow one.
         .redirect(reqwest::redirect::Policy::none())

@@ -52,14 +52,21 @@ See [the reference](../../docs/api/api-catalog.md).
 
 ## The workload listener (ANR-1011)
 
-A second listener for a service that calls the API with a **client certificate** and not a token (the orchestrator, AD-068). `src/mtls.rs` is a `tokio-rustls`
-acceptor (rustls with ring, TLS 1.3 and 1.2, HTTP/1.1) served by a hyper `http1` connection of its own (a `TokioTimer`, a 15 s head timeout, a 60 s idle timeout, a connection cap; **the person's listener has none of these and is untouched**): each handshake runs in its own task under 5 s, at most 8 per source address and 256 in all (a connection that finds them taken waits 500 ms), the client certificate is
-verified against the **same CA bundle** `aap_auth_workload::WorkloadAuth` is built from, and the peer's leaf **and the intermediates it sent** are put on each of its requests as the `PeerCertificate`
-the router's guard reads. The router is `aap_platform_api::workload_router`: the owner routes of the table and no other, a `ClientAuthenticator` in place of the bearer
-guard, **no `Authorization` header read**; the person's listener (`listen`) never reads a certificate. **Neither falls back to the other.** The server certificate is
-re-read on renewal (checked at most every 30 s at a handshake; one that cannot be read keeps the one in use and warns once); **the client CA bundle is re-read the same way (inode, length, mtime), so a rotation needs no restart**: the next handshake's verifier and the authenticator take it together, a connection already open is not cut, and a bundle that cannot be used keeps the old one and warns. **A client certificate is always required** (`clientAuth` was removed on 2026-11-27: a file that still says it is refused as an unknown key).
-**The revocation list (ANR-1373)** is the deployment's (`workloadListener.crlUrl`): `src/crl.rs` fetches it every `crlRefreshSecs`, `aap_auth_workload::crl::CrlStore` holds the last list it could adopt, and the authenticator checks every chain against it. A listed leaf **or intermediate** is `401 revoked`; a list that was never read or is past `crlMaxAgeSecs` refuses every certificate as `503 trust-unavailable`; a fetch that fails keeps the list in use, and its age decides. A refusal counts into `aap_api_auth_failures_total{reason}` with a
-`cert_` reason of its own (`cert_revoked`, `cert_unavailable`).
+A second listener for a service that calls the API with a **client certificate** and not a token (the orchestrator, AD-068).
+
+- `src/mtls.rs` is a `tokio-rustls` acceptor (rustls on aws-lc-rs, TLS 1.3 and 1.2, HTTP/1.1).
+- It serves a hyper `http1` connection of its own: a `TokioTimer`, a 15 s head timeout, a 60 s idle timeout and a connection cap. **The person's listener has none of these and is untouched.**
+- Each handshake runs in its own task under 5 s. At most 8 run per source address and 256 in all. A connection that finds them taken waits 500 ms.
+- The client certificate is verified against the **same CA bundle** `aap_auth_workload::WorkloadAuth` is built from.
+- The peer's leaf **and the intermediates it sent** are put on each of its requests as the `PeerCertificate` the router's guard reads.
+- The router is `aap_platform_api::workload_router`. It has the owner routes of the table and no other, and a `ClientAuthenticator` in place of the bearer guard. **No `Authorization` header is read.**
+- The person's listener (`listen`) never reads a certificate. **Neither falls back to the other.**
+- The server certificate is re-read on renewal, checked at most every 30 s at a handshake. One that cannot be read keeps the one in use and warns once.
+- **The client CA bundle is re-read the same way (inode, length, mtime), so a rotation needs no restart.** The next handshake's verifier and the authenticator take it together. A connection already open is not cut. A bundle that cannot be used keeps the old one and warns.
+- **A client certificate is always required.** `clientAuth` was removed on 2026-11-27: a file that still says it is refused as an unknown key.
+- **The revocation list (ANR-1373)** is the deployment's (`workloadListener.crlUrl`). `src/crl.rs` fetches it every `crlRefreshSecs`. `aap_auth_workload::crl::CrlStore` holds the last list it could adopt, and the authenticator checks every chain against it.
+- A listed leaf **or intermediate** is `401 revoked`. A list that was never read or is past `crlMaxAgeSecs` refuses every certificate as `503 trust-unavailable`. A fetch that fails keeps the list in use, and its age decides.
+- A refusal counts into `aap_api_auth_failures_total{reason}` with a `cert_` reason of its own (`cert_revoked`, `cert_unavailable`).
 
 ## `api openapi`
 
