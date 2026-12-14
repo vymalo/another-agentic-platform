@@ -136,11 +136,20 @@ kind: RuntimeClass
 metadata:
   name: gvisor
 handler: runsc
+scheduling:
+  nodeSelector:
+    example.com/sandbox: gvisor   # the label you put on the nodes that have runsc
+overhead:
+  podFixed:                       # the sandbox's own memory and CPU; set both from your own measure
+    memory: 64Mi
+    cpu: 100m
 ```
+
+On a cluster where only some nodes have `runsc`, set `scheduling.nodeSelector`. Without it, Kubernetes assumes every node supports the class, and a run pod can land on a node that does not. A pod whose class the node cannot run ends in the `Failed` phase. `overhead` makes the quota count the sandbox's own memory.
 
 Once named, the class is **required**: the admission policy refuses a run pod of the agent's account that names another class, or none. A class the cluster does not have is a pod that never starts, and the operator cannot tell that from a bad image tag. A size class may name its own: `runPodClasses.<name>.runtimeClassName` replaces the deployment's for the pods of that class.
 
-`agent.runtimeClassName` is the same setting for the agents' own pods. **Leave it empty.** The owner's order is run pods first, and the agents' pods only after a run pod has started under `runsc` on a real node ([AD-052](../../../architecture/09-architecture-decisions.md), amended 2026-11-24). Whether the k3d run below counts as a real node is open for the owner.
+`agent.runtimeClassName` is the same setting for the agents' own pods. **Leave it empty.** The owner's order is run pods first. The agents' pods follow only after a run pod has started under `runsc` on a real node ([AD-052](../../../architecture/09-architecture-decisions.md), amended 2026-11-24). **A real node** is one where runsc starts without `ignore-cgroups` and the [limits canary](check-a-cluster.md#the-limits-canary) shows an over-limit pod `OOMKilled`. The k3d run below does not count (owner, 2026-12-14).
 
 ### What gVisor measured
 
@@ -149,11 +158,11 @@ The record is [§59c, row K14](../../../architecture/README.md) and the paragrap
 - The shim was told `ignore-cgroups = "true"` in a file containerd names in the runtime's options. In the record: "that is how runsc starts at all on this node ... this log does not show a start without it". K14b measured, on a kind node, that runsc's device cgroup is refused (`configuring device cgroup: loading device filter: operation not permitted`) and the pod never starts.
 - With that setting, a run pod made from the operator's own template, as the agent's service account, "was admitted by the policy and ran".
 - **"So a run pod's memory and CPU limits are not enforced under this runsc configuration, and the sandbox start on a container node is not production-equivalent."** A pod with `limits.memory: 64Mi` held 256 MiB and completed under runsc, and was `OOMKilled` under runc. A loop under `limits.cpu: 100m` ran as fast as with 2 CPUs under runsc.
-- On that setup `hostUsers: false` beside the class did not start. The runc control failed there too, so a real node is untested.
+- On that setup `hostUsers: false` beside the class did not start. The runc control failed there too, so a real node is untested. Keep both settings. A start failure on a real node is the signal to act (owner, 2026-12-14).
 
 The node was a container on a rootless Docker. The run was on one machine, and the workflow `gvisor-k3d` also ran on a hosted runner (PR #112, run 45889453084, kernel 7.0.0-1020-azure), with the same results for the start, the admission cases and the limits.
 
-**Read this before you rely on it.** On a node where runsc needs `ignore-cgroups`, the quota's `limits.memory` and the template's limits do not protect you from a run pod. Whether limits are enforced on a node where runsc can use the cgroups is unverified.
+**Read this before you rely on it.** On a node where runsc needs `ignore-cgroups`, the quota's `limits.memory` and the template's limits do not protect you from a run pod. Whether limits are enforced on a node where runsc can use the cgroups is unverified. Run the [limits canary](check-a-cluster.md#the-limits-canary) before you name a class.
 
 ## What the chart refuses
 
