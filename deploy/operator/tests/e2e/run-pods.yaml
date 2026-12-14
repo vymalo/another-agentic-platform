@@ -95,7 +95,9 @@ spec:
     runAsGroup: 10001
     fsGroup: 10001
     fsGroupChangePolicy: OnRootMismatch
-  extraEnv: {}
+  # e2e: adam-rs ADR 0108 serves no A2A binding unless the deployment names one; the operator renders none
+  extraEnv:
+    A2A_BINDINGS: standard
 ---
 apiVersion: agents.vymalo.com/v1alpha1
 kind: AgentService
@@ -201,7 +203,9 @@ spec:
     runAsGroup: 10001
     fsGroup: 10001
     fsGroupChangePolicy: OnRootMismatch
+  # e2e: adam-rs ADR 0108 serves no A2A binding unless the deployment names one; the operator renders none
   extraEnv:
+    A2A_BINDINGS: standard
     ALLOW_LOCAL_REPOS: "true" # development only: a repository may be a path of the coder's own volume (see the header)
 ---
 apiVersion: agents.vymalo.com/v1alpha1
