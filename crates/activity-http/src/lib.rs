@@ -72,6 +72,8 @@ pub struct HttpActivity {
     client: reqwest::Client,
     resolve: Arc<Resolver>,
     token: Option<Arc<TokenSource>>,
+    /// Poll `<name>-direct`, the Service that always selects the pods (the name itself may route to the activator).
+    direct: bool,
 }
 
 impl fmt::Debug for HttpActivity {
@@ -137,7 +139,26 @@ impl HttpActivity {
             client,
             resolve: Arc::new(resolve),
             token,
+            direct: false,
         })
+    }
+
+    /// Ask `<name>-direct` for the idle poll (AD-059): with an activator configured, `<name>` routes to the activator for good,
+    /// and the activator has no activity listener. The drain's question (`HttpRevisionActivity`) is unchanged: it asks the
+    /// revision's own Service, which always selects its pods.
+    #[must_use]
+    pub fn direct_polls(mut self) -> Self {
+        self.direct = true;
+        self
+    }
+
+    /// The service a poll asks: its `-direct` Service when [`direct_polls`](Self::direct_polls) is set.
+    fn polled(&self, id: &RuntimeId) -> RuntimeId {
+        if self.direct {
+            RuntimeId::new(id.scope(), format!("{}-direct", id.name()))
+        } else {
+            id.clone()
+        }
     }
 
     /// The bearer from `source`, asked at each poll (ANR-1192): a rotated Secret needs no restart. It replaces whatever
@@ -154,7 +175,7 @@ impl HttpActivity {
 
 impl ActivitySource for HttpActivity {
     async fn poll(&self, id: &RuntimeId) -> Result<Activity, ActivityError> {
-        self.ask((self.resolve)(id), None).await
+        self.ask((self.resolve)(&self.polled(id)), None).await
     }
 
     async fn poll_at(
@@ -162,7 +183,7 @@ impl ActivitySource for HttpActivity {
         id: &RuntimeId,
         probe: ActivityProbe,
     ) -> Result<Activity, ActivityError> {
-        let url = probe_url(id, &probe);
+        let url = probe_url(&self.polled(id), &probe);
         self.ask(url, Some(probe.timeout)).await
     }
 }
@@ -290,6 +311,37 @@ mod tests {
         assert_eq!(
             probe_url(&id, &probe),
             "http://coder.agents.svc:8081/internal/activity"
+        );
+    }
+
+    /// With an activator the name routes to it for good: the idle poll asks `<name>-direct`, the drain asks the revision's own
+    /// Service.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn the_idle_poll_asks_the_direct_service_and_the_drain_does_not() {
+        let id = RuntimeId::new("agents", "coder-r2");
+        let plain = HttpActivity::in_cluster(8081, Duration::from_secs(3), None).unwrap();
+        let direct = plain.clone().direct_polls();
+        assert_eq!(
+            (plain.resolve)(&plain.polled(&id)),
+            "http://coder-r2.agents.svc:8081/internal/activity"
+        );
+        assert_eq!(
+            (direct.resolve)(&direct.polled(&id)),
+            "http://coder-r2-direct.agents.svc:8081/internal/activity"
+        );
+        let probe = ActivityProbe {
+            port: 8081,
+            path: "/p".to_owned(),
+            timeout: Duration::from_secs(3),
+        };
+        assert_eq!(
+            probe_url(&direct.polled(&id), &probe),
+            "http://coder-r2-direct.agents.svc:8081/p"
+        );
+        assert_eq!(
+            HttpRevisionActivity::new(&direct).url_of(&id),
+            "http://coder-r2.agents.svc:8081/internal/activity/revision"
         );
     }
 }

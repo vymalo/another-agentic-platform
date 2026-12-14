@@ -1179,6 +1179,22 @@ fn an_agent_without_the_listener_has_no_activity_port_anywhere() {
 }
 
 #[test]
+fn the_direct_service_carries_the_listener_too_for_the_idle_poll() {
+    // With an activator the name routes to it for good (AD-059); the operator's idle poll asks `<svc>-direct`.
+    let (id, mut spec) = coder_activity();
+    spec.network.direct = true;
+    let docs = rendered(&(id, spec)).documents();
+    let svc = find(&docs, "Service", "coder-direct");
+    assert_eq!(
+        svc["spec"]["ports"],
+        json!([
+            {"name": "http", "port": 8080, "protocol": "TCP", "targetPort": "http"},
+            {"name": "activity", "port": 8081, "protocol": "TCP", "targetPort": "activity"},
+        ])
+    );
+}
+
+#[test]
 fn the_listener_is_a_container_port_and_a_service_port_and_nothing_else_moves() {
     let docs = rendered(&coder_activity()).documents();
     let svc = find(&docs, "Service", "coder");
