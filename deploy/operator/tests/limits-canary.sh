@@ -29,11 +29,7 @@ prog='x=$(head -c 268435456 /dev/zero | tr "\0" a); echo "held ${#x} bytes"'
 suffix=$(date +%s)
 control=limits-canary-control-$suffix
 sandbox=limits-canary-sandbox-$suffix
-# shellcheck disable=SC2317 # called by the trap
-cleanup() {
-  kubectl -n "$ns" delete pod "$control" "$sandbox" --ignore-not-found --wait=false >/dev/null 2>&1 || true
-}
-trap cleanup EXIT
+trap 'kubectl -n "$ns" delete pod "$control" "$sandbox" --ignore-not-found --wait=false >/dev/null 2>&1 || true' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
