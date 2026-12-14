@@ -60,6 +60,7 @@ spec:
               key: GITHUB_TOKEN
   model:
     model: coding-model
+    wire: chat # e2e: the scripted model serves chat completions; adam defaults to the Responses API
     baseUrl:
       value: http://e2e-model:8080/v1 # the script's own model, in this namespace
     apiKeySecretRef:
@@ -169,6 +170,7 @@ spec:
               key: private-key.pem
   model:
     model: coding-model
+    wire: chat # e2e: the scripted model serves chat completions; adam defaults to the Responses API
     baseUrl:
       value: http://e2e-model:8080/v1
     apiKeySecretRef:

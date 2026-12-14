@@ -55,6 +55,7 @@ spec:
     endpointRef:
       name: k10-model
     model: k10-model
+    wire: chat # e2e: the scripted model serves chat completions; adam defaults to the Responses API
   tools:
     mcpServers:
       # The key is the prefix of the server's tools: `kubernetes__pods_list_in_namespace`. The URL and the allow-list come from the
