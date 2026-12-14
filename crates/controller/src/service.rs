@@ -303,6 +303,10 @@ where
         .namespace()
         .ok_or(Error::Malformed("an AgentService has no namespace"))?;
     let id = RuntimeId::new(&ns, svc.name_any());
+    // What serves the service's name: its own workload, or, for a released service, the default channel's revision (AD-059).
+    // Until a pass has resolved the release it is the one the status last named.
+    let mut serving =
+        revisions::serving_name(svc).map_or_else(|| id.clone(), |n| RuntimeId::new(&ns, n));
     let previous = svc.status.clone().unwrap_or_default();
     let mut obs = Observed {
         generation: svc.metadata.generation,
@@ -334,7 +338,7 @@ where
         match step(Step::ConfigRead, fetch_and_resolve(svc, ctx), class_of).await? {
             Resolution::Blocked(outcome) => {
                 obs.config = outcome;
-                obs.runtime = Some(status_of(ctx, &id).await?);
+                obs.runtime = Some(status_of(ctx, &serving).await?);
                 return finish(svc, ctx, &previous, obs).await;
             }
             Resolution::Resolved { agent, config } => (agent, config),
@@ -350,11 +354,17 @@ where
     {
         Release::Blocked(outcome) => {
             obs.config = outcome;
-            obs.runtime = Some(status_of(ctx, &id).await?);
+            obs.runtime = Some(status_of(ctx, &serving).await?);
             return finish(svc, ctx, &previous, obs).await;
         }
         other => other,
     };
+    // The default channel's revision is the service's workload: no `<service>` workload runs beside it.
+    if let Release::Planned { plan, .. } = &release
+        && let Some(default) = plan.default_revision()
+    {
+        serving = RuntimeId::new(&ns, &default.name);
+    }
 
     // 3. The store. A store that is not ready blocks the service: the agent would only crash-loop
     // with exit code 69, and what runs is left as it is.
@@ -388,7 +398,7 @@ where
         StoreOutcome::Answered(StoreState::SecretReferenced | StoreState::ClusterReady)
     );
     if !store_ready || obs.config != ConfigOutcome::Resolved {
-        obs.runtime = Some(status_of(ctx, &id).await?);
+        obs.runtime = Some(status_of(ctx, &serving).await?);
         return finish(svc, ctx, &previous, obs).await;
     }
 
@@ -400,9 +410,16 @@ where
     let policy = crate::sleep::SleepPolicy::from_scaling(&svc.spec.scaling);
     // An agent that asks to sleep, under an operator that polls, and whose pod serves no listener (the a2a harness: nothing
     // of it says how busy it is) never sleeps: the idle loop skips it and the person is told once.
-    let listenerless = policy.is_some()
-        && ctx.options.activity.is_some()
-        && agent.runtime.network.activity.is_none();
+    let serves_activity = match &release {
+        Release::Planned { plan, .. } => plan
+            .default_revision()
+            .map_or(&agent.runtime, |r| &r.workload.runtime)
+            .network
+            .activity
+            .is_some(),
+        _ => agent.runtime.network.activity.is_some(),
+    };
+    let listenerless = policy.is_some() && ctx.options.activity.is_some() && !serves_activity;
     if ctx.sleepers.set_listenerless(&id, listenerless) {
         let event = KubeEvent {
             type_: EventType::Normal,
@@ -501,9 +518,20 @@ where
             agent.runtime.network.route_to = Some(activator.selector.clone());
         }
     }
+    // A service that gained `spec.release` may still run the workload it had under its own name: the default channel's
+    // revision replaces it, so it goes (once: `Absent` afterwards). Its Service goes with it and the front, applied below,
+    // makes the name again.
+    if matches!(release, Release::Planned { .. })
+        && status_of(ctx, &id).await?.phase != Phase::Absent
+    {
+        step(Step::RuntimeDelete, ctx.runtime.delete(&id), class_of).await?;
+        tracing::info!(service = %id.name(), "the service's own workload is replaced by its default channel's revision");
+    }
+    let mut targets = ensure_targets(&release, &ns, &id, &agent.runtime);
     let mut ensured = step(
         Step::RuntimeEnsure,
-        ctx.runtime.ensure(&id, &agent.runtime),
+        ctx.runtime
+            .ensure(&serving, primary_spec(&targets, &serving, &agent.runtime)),
         class_of,
     )
     .await;
@@ -513,9 +541,11 @@ where
         && obs.sleep.as_ref().is_some_and(|s| s.waking.is_some());
     if woke && agent.runtime.network.route_to.is_some() {
         agent.runtime.network.route_to = None;
+        targets = ensure_targets(&release, &ns, &id, &agent.runtime);
         ensured = step(
             Step::RuntimeEnsure,
-            ctx.runtime.ensure(&id, &agent.runtime),
+            ctx.runtime
+                .ensure(&serving, primary_spec(&targets, &serving, &agent.runtime)),
             class_of,
         )
         .await;
@@ -543,16 +573,17 @@ where
                     ctx.runtime.name()
                 ),
             };
-            obs.runtime = Some(status_of(ctx, &id).await?);
+            obs.runtime = Some(status_of(ctx, &serving).await?);
         }
         Err(e) => return Err(e.into()),
     }
 
-    // One workload per live revision (R3b). Applied, never deleted here: a revision that left the live set keeps what
-    // it has until the drain controller retires it (R4b). A suspended or sleeping service holds them at zero too.
-    if let Release::Planned { plan, .. } = &release
+    // The other live revisions (R3b): one workload each, beside the default's. Applied, never deleted here: a revision that
+    // left the live set keeps what it has until the drain controller retires it (R4b). A suspended or sleeping service holds
+    // them at zero too.
+    if let Release::Planned { .. } = &release
         && obs.config == ConfigOutcome::Resolved
-        && let Some(message) = ensure_revisions(ctx, &ns, plan, agent.runtime.suspend).await?
+        && let Some(message) = ensure_revisions(ctx, &targets, &serving).await?
     {
         obs.config = ConfigOutcome::Invalid { message };
     }
@@ -581,26 +612,48 @@ where
     finish(svc, ctx, &previous, obs).await
 }
 
-/// Ensure the workload of every live revision of `plan`. `Some(message)`: the provider refused a spec, or an object
-/// that is not ours holds a name, and nothing was changed for that revision; the others were still applied.
+/// What one pass ensures: the service's own workload, or, for a released service, a workload per live revision, the default
+/// channel's carrying the service's name as its `front`. The sleep and the activator's switch are the service's, set on
+/// `runtime` (the resolved spec of `spec.configRef`).
+fn ensure_targets(
+    release: &Release,
+    ns: &str,
+    id: &RuntimeId,
+    runtime: &aap_ports::RuntimeSpec,
+) -> Vec<(RuntimeId, aap_ports::RuntimeSpec)> {
+    match release {
+        Release::Planned { plan, .. } => {
+            revisions::workloads(plan, ns, id.name(), &revisions::Overlay::of(runtime))
+        }
+        _ => vec![(id.clone(), runtime.clone())],
+    }
+}
+
+/// The spec of the workload that serves the service's name.
+fn primary_spec<'a>(
+    targets: &'a [(RuntimeId, aap_ports::RuntimeSpec)],
+    serving: &RuntimeId,
+    fallback: &'a aap_ports::RuntimeSpec,
+) -> &'a aap_ports::RuntimeSpec {
+    targets
+        .iter()
+        .find(|(id, _)| id == serving)
+        .map_or(fallback, |(_, spec)| spec)
+}
+
+/// Ensure the other workloads of `targets` (the one that serves the name is done). `Some(message)`: the provider refused a
+/// spec, or an object that is not ours holds a name, and nothing was changed for that revision; the others were still applied.
 async fn ensure_revisions<R, S>(
     ctx: &Context<R, S>,
-    ns: &str,
-    plan: &aap_domain::ReleasePlan,
-    suspend: bool,
+    targets: &[(RuntimeId, aap_ports::RuntimeSpec)],
+    serving: &RuntimeId,
 ) -> Result<Option<String>, Error>
 where
     R: RuntimeProvider,
 {
     let mut refused = Vec::new();
-    for (id, spec) in revisions::workloads(plan, ns, suspend) {
-        match step(
-            Step::RuntimeEnsure,
-            ctx.runtime.ensure(&id, &spec),
-            class_of,
-        )
-        .await
-        {
+    for (id, spec) in targets.iter().filter(|(id, _)| id != serving) {
+        match step(Step::RuntimeEnsure, ctx.runtime.ensure(id, spec), class_of).await {
             Ok(status) if status.is_name_conflict() => refused.push(format!(
                 "the revision workload `{}` is held by an object that is not this service's",
                 id.name()
@@ -918,7 +971,9 @@ where
     let revision_ids = revisions::ids_to_remove(&ns, &previous.revisions, plan.as_ref(), &held);
     if let Some(plan) = &plan {
         // The policy a provider honours is the one of its last `ensure`, for a revision as for the service.
-        for (rid, spec) in revisions::workloads(plan, &ns, false) {
+        for (rid, spec) in
+            revisions::workloads(plan, &ns, &svc.name_any(), &revisions::Overlay::default())
+        {
             if status_of(ctx, &rid).await?.phase != Phase::Absent {
                 match ctx.runtime.ensure(&rid, &spec).await {
                     Ok(_) | Err(RuntimeError::InvalidSpec(_) | RuntimeError::Unsupported(_)) => {}

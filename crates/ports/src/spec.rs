@@ -293,6 +293,19 @@ impl RuntimeSpec {
                 return bad(format!("file set {:?} is empty or repeated", f.name));
             }
         }
+        if let Some(front) = &self.network.front
+            && (front.is_empty()
+                || front.len() > 63
+                || !front
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                || !front.starts_with(|c: char| c.is_ascii_lowercase())
+                || front.ends_with('-'))
+        {
+            return bad(format!(
+                "the network's front {front:?} is not a Service name"
+            ));
+        }
         if !workloads.contains(self.network.selects.as_str()) {
             return bad(format!(
                 "the network selects {:?}, which is no workload",
@@ -883,6 +896,14 @@ pub struct Network {
     /// spec, so the digest of a spec that never sets it is what it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activator: Option<Selector>,
+    /// The name of the service this workload is the front of (AD-059, default channel): a Service of that name, besides the
+    /// workload's own, that selects this workload's pods (or [`route_to`](Self::route_to) while it is set). A released service
+    /// has no workload of its own: the default channel's revision `<service>-r<n>` sets this to `<service>`, so the name that
+    /// callers know reaches its pods. The Service belongs to the service, not to the revision, so it is the same object
+    /// whichever revision is the default. `None`: the workload's own Service is the public one, and `route_to` applies to it.
+    /// Off unless set, and then not in the serialised spec, so the digest of a spec that never sets it is what it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front: Option<String>,
 }
 
 /// The activity listener's side of [`Network`]: its port, and who may reach it.

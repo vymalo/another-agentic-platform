@@ -380,6 +380,57 @@ async fn a_direct_service_goes_when_the_spec_no_longer_asks_for_it() {
 }
 
 #[tokio::test]
+async fn the_front_service_passes_from_one_revision_to_the_next_and_is_never_pruned() {
+    let (fake, runtime) = setup();
+    let (r1, r2) = (RuntimeId::new(NS, "rt-r1"), RuntimeId::new(NS, "rt-r2"));
+    let mut spec1 = sample_spec(&r1);
+    spec1.network.front = Some("rt".to_owned());
+    runtime.ensure(&r1, &spec1).await.unwrap();
+    assert!(
+        fake.get(K::Service, NS, "rt").is_some(),
+        "the service's name answers"
+    );
+    assert!(fake.get(K::Service, NS, "rt-r1").is_some());
+
+    // r1 stops being the default and is applied again without the front: the name is not its to remove.
+    let spec1_plain = sample_spec(&r1);
+    runtime.ensure(&r1, &spec1_plain).await.unwrap();
+    assert!(
+        fake.get(K::Service, NS, "rt").is_some(),
+        "a revision that stops fronting does not prune the service's Service"
+    );
+
+    // r2 becomes the default, and r1 is never applied again (it left the release): the name moves to r2's pods.
+    let mut spec2 = sample_spec(&r2);
+    spec2.network.front = Some("rt".to_owned());
+    let status = runtime.ensure(&r2, &spec2).await.unwrap();
+    assert!(!status.is_name_conflict(), "{status:?}");
+    let service = fake.get(K::Service, NS, "rt").unwrap();
+    assert_eq!(
+        service["spec"]["selector"]["app.kubernetes.io/instance"],
+        "rt-r2"
+    );
+
+    // The name is the service's: the endpoint of the service answers through it.
+    let endpoint = runtime
+        .endpoint(&RuntimeId::new(NS, "rt"), Surface::A2a)
+        .await
+        .unwrap();
+    assert_eq!(endpoint.url, format!("http://rt.{NS}.svc:8080/"));
+}
+
+#[tokio::test]
+async fn a_front_name_held_by_a_foreign_service_is_a_name_conflict() {
+    let (fake, runtime) = setup();
+    fake.put(K::Service, NS, "rt", helm("rt"));
+    let r1 = RuntimeId::new(NS, "rt-r1");
+    let mut spec = sample_spec(&r1);
+    spec.network.front = Some("rt".to_owned());
+    let status = runtime.ensure(&r1, &spec).await.unwrap();
+    assert!(status.is_name_conflict(), "{status:?}");
+}
+
+#[tokio::test]
 async fn a_workload_of_the_other_kind_is_replaced() {
     let (fake, runtime) = setup();
     fake.put(

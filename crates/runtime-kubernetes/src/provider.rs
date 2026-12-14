@@ -335,6 +335,12 @@ impl KubernetesRuntime {
             );
         }
         note(first_role, self.foreign::<Service>(id, id.name()).await?);
+        if let Some(front) = &r.front_service {
+            // The service's own object, labelled by the service: the owner of the name is the service, not this revision.
+            let name = front.metadata.name.clone().unwrap_or_default();
+            let service = RuntimeId::new(id.scope(), name.as_str());
+            note(first_role, self.foreign::<Service>(&service, &name).await?);
+        }
         if r.direct_service.is_some() {
             note(
                 first_role,
@@ -475,6 +481,9 @@ impl KubernetesRuntime {
             self.apply(ns, o).await?;
         }
         self.apply(ns, &r.service).await?;
+        if let Some(front) = &r.front_service {
+            self.apply(ns, front).await?;
+        }
         if let Some(direct) = &r.direct_service {
             self.apply(ns, direct).await?;
         }

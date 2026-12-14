@@ -623,6 +623,58 @@ fn the_service_selects_the_activator_and_direct_selects_the_workload() {
 }
 
 #[test]
+fn a_front_is_a_second_service_under_the_services_name_selecting_the_revisions_pods() {
+    let (base, mut spec) = chat();
+    let id = RuntimeId::new(base.scope(), "chat-r1");
+    let selects = spec.network.selects.clone();
+    spec.network.front = Some("svc".to_owned());
+    let docs = render(&id, &spec).unwrap().documents();
+
+    let own = find(&docs, "Service", "chat-r1");
+    let front = find(&docs, "Service", "svc");
+    assert_eq!(
+        own["spec"]["selector"],
+        json!(names::selector_labels(&selects, &id)),
+        "the revision keeps its own name"
+    );
+    assert_eq!(front["spec"]["selector"], own["spec"]["selector"]);
+    assert_eq!(front["spec"]["ports"], own["spec"]["ports"]);
+    // The front is the service's object: its instance is the service, so no revision prunes it.
+    assert_eq!(
+        front["metadata"]["labels"]["app.kubernetes.io/instance"],
+        "svc"
+    );
+    assert_eq!(
+        own["metadata"]["labels"]["app.kubernetes.io/instance"],
+        "chat-r1"
+    );
+
+    // While the agent sleeps, the name goes to the activator and the revision's own Service does not.
+    spec.network.route_to = Some(activator_selector());
+    spec.network.direct = true;
+    let docs = render(&id, &spec).unwrap().documents();
+    assert_eq!(
+        find(&docs, "Service", "svc")["spec"]["selector"],
+        json!({"app.kubernetes.io/name": "aap-activator"})
+    );
+    assert_eq!(
+        find(&docs, "Service", "chat-r1")["spec"]["selector"],
+        json!(names::selector_labels(&selects, &id))
+    );
+    assert_eq!(
+        find(&docs, "Service", "chat-r1-direct")["spec"]["selector"],
+        json!(names::selector_labels(&selects, &id))
+    );
+}
+
+#[test]
+fn no_front_renders_no_front() {
+    let (id, spec) = chat();
+    let r = render(&id, &spec).unwrap();
+    assert!(r.front_service.is_none());
+}
+
+#[test]
 fn the_network_policy_admits_the_activator() {
     // The agent's own ingress is restricted (`allowFrom`), so a policy is made and the activator's pods must be in it.
     let r = resolved("chat", |s, _| {

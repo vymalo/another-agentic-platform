@@ -466,6 +466,46 @@ fn an_activator_that_names_no_pod_is_refused() {
 }
 
 #[test]
+fn a_front_that_is_not_a_service_name_is_refused_and_the_field_is_absent_when_unset() {
+    let mut spec = sample_spec(&id());
+    let value = serde_json::to_value(&spec).unwrap();
+    assert!(value["network"].get("front").is_none(), "{value}");
+    for bad in ["", "Chat", "-a", "a-", "a_b", "0agent", &"a".repeat(64)] {
+        spec.network.front = Some(bad.to_owned());
+        assert!(
+            matches!(spec.check(), Err(RuntimeError::InvalidSpec(ref w)) if w.contains("front")),
+            "{bad:?}"
+        );
+    }
+    spec.network.front = Some("chat".to_owned());
+    spec.check().unwrap();
+    let value = serde_json::to_value(&spec).unwrap();
+    assert_eq!(serde_json::from_value::<RuntimeSpec>(value).unwrap(), spec);
+}
+
+#[tokio::test]
+async fn the_endpoint_of_a_service_name_is_answered_by_the_revision_that_fronts_it() {
+    let runtime = MemoryRuntime::new();
+    let revision = RuntimeId::new("ns", "chat-r1");
+    let mut spec = sample_spec(&revision);
+    spec.network.front = Some("chat".to_owned());
+    runtime.ensure(&revision, &spec).await.unwrap();
+    let url = runtime
+        .endpoint(&RuntimeId::new("ns", "chat"), Surface::A2a)
+        .await
+        .unwrap()
+        .url;
+    assert_eq!(url, "http://chat.ns.svc:8080/");
+    assert!(
+        runtime
+            .endpoint(&RuntimeId::new("other", "chat"), Surface::A2a)
+            .await
+            .is_err(),
+        "another namespace's name is not this one's"
+    );
+}
+
+#[test]
 fn worker_replicas_counts_the_roles_that_step_runs() {
     use aap_ports::Role;
     let mut spec = sample_spec(&id());

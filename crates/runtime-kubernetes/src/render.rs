@@ -113,6 +113,10 @@ pub struct Rendered {
     pub claims: Vec<core::PersistentVolumeClaim>,
     /// The Service.
     pub service: core::Service,
+    /// The Service of the service this workload is the front of (`Network::front`): the same pods and ports under the
+    /// service's name, which no revision's id names. It carries the service's labels, not the workload's, so it is one object
+    /// whichever revision fronts it.
+    pub front_service: Option<core::Service>,
     /// `<svc>-direct`: the workload's selector under a name of its own, while the deployment fronts the agent with an
     /// activator (AD-058 P3a-2), so the activator has a stable name to forward to whether `<svc>` selects its own pods
     /// or the workload's.
@@ -207,6 +211,7 @@ impl Rendered {
         }
         out.extend(self.claims.iter().map(doc));
         out.push(doc(&self.service));
+        out.extend(self.front_service.iter().map(doc));
         if let Some(direct) = &self.direct_service {
             out.push(doc(direct));
         }
@@ -325,6 +330,7 @@ pub fn render(id: &RuntimeId, spec: &RuntimeSpec) -> Result<Rendered, Error> {
         config_maps,
         claims: claims.into_values().collect(),
         service: cx.service()?,
+        front_service: cx.front_service()?,
         direct_service: cx.direct_service(),
         workloads,
         disruption_budgets,
@@ -430,16 +436,48 @@ impl Cx<'_> {
         })
     }
 
+    /// The workload's own Service `<id>`. While [`Network::route_to`] is set it sends to the activator, unless the workload is
+    /// the front of a service: then the front is the public name and the own Service keeps selecting the workload.
     fn service(&self) -> Result<core::Service, Error> {
+        let network = &self.spec.network;
+        let route = if network.front.is_none() {
+            network.route_to.as_ref()
+        } else {
+            None
+        };
+        self.public_service(self.id.name(), service_labels(self.id), route)
+    }
+
+    /// `<service>`, the name callers know, for a workload that is the default channel's revision (`Network::front`). It is
+    /// labelled as the service's own object (the instance is the service, not the revision), so the revision that stops being
+    /// the default does not prune it and the one that becomes the default adopts it. While `route_to` is set it sends there.
+    fn front_service(&self) -> Result<Option<core::Service>, Error> {
+        let Some(front) = &self.spec.network.front else {
+            return Ok(None);
+        };
+        let owner = RuntimeId::new(self.id.scope(), front.as_str());
+        self.public_service(
+            front,
+            service_labels(&owner),
+            self.spec.network.route_to.as_ref(),
+        )
+        .map(Some)
+    }
+
+    fn public_service(
+        &self,
+        name: &str,
+        labels: BTreeMap<String, String>,
+        route: Option<&aap_ports::Selector>,
+    ) -> Result<core::Service, Error> {
         let Network {
             port,
             selects,
             card_path,
             activity,
-            route_to,
             ..
         } = &self.spec.network;
-        let mut metadata = self.meta(self.id.name(), service_labels(self.id), true, false);
+        let mut metadata = self.meta(name, labels, true, false);
         if let Some(path) = card_path {
             metadata
                 .annotations
@@ -449,7 +487,7 @@ impl Cx<'_> {
         // While it is set, `<svc>` sends to the activator's pods, which hold a request and wake the agent (AD-058
         // P3a-2). A Service selector is a flat map: an expression cannot be expressed, and the spec is refused rather
         // than silently routed somewhere else.
-        let selector = match route_to {
+        let selector = match route {
             Some(route) => {
                 if !route.match_expressions.is_empty() {
                     return Err(invalid(
