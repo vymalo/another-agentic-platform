@@ -1714,6 +1714,7 @@ mod releases {
         );
         (
             Rig {
+                metrics: activator.metrics(),
                 app: activator.router(),
                 ..base
             },
@@ -1747,6 +1748,7 @@ mod releases {
         );
         assert_eq!(r.waker.calls(), 0);
         assert_eq!(r.upstream.calls(), 0);
+        assert_eq!(r.metrics.requests(Outcome::Card), 1);
     }
 
     #[tokio::test]
@@ -1790,6 +1792,7 @@ mod releases {
         let res = r.app.clone().oneshot(get_card(HOST)).await.unwrap();
         assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
         assert!(res.headers().contains_key("retry-after"));
-        assert_eq!(r.metrics.requests(Outcome::ReleasesUnavailable), 0);
+        assert_eq!(r.metrics.requests(Outcome::ReleasesUnavailable), 1);
+        assert_eq!(r.metrics.requests(Outcome::Card), 0);
     }
 }
