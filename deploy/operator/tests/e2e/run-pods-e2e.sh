@@ -45,7 +45,7 @@
 #      selects, reaches the model's pod and Service; the proxy's own pod reaches a public address on 443): a direct connection from the run pod to a public
 #      address, to the API server (by its Service name and by its address) and to another pod's IP is refused, DNS answers, the proxy's pods reach no public
 #      address on 80 and no pod, and a pod that is not a run pod cannot use the proxy; through the proxy (the HTTPS_PROXY of the template) `curl` and
-#      `npm view` reach registry.npmjs.org, `example.com` is answered 403, the proxy's log has the decisions and no byte of what the requests carried, and
+#      `pnpm view` reach registry.npmjs.org, `example.com` is answered 403, the proxy's log has the decisions and no byte of what the requests carried, and
 #      no policy names an IPv6 range (kind's network plugin enforces policies; AAP_E2E_CNI_MAY_IGNORE_POLICIES=1 makes the refusals warnings);
 #   8. A is released: it completes, its pod goes with it, C gets the slot and its pod: it sees its own run, its own mirror (read-only: a write is
 #      refused) and its worktree, git works in it, and it sees neither A's, nor B's, nor the other mirror; then B and C complete and their pods go; the
@@ -1189,12 +1189,14 @@ through_proxy() {
 }
 until_ok 90 "curl in the run pod to reach https://registry.npmjs.org/ through the proxy" through_proxy
 ok "curl https://registry.npmjs.org/ in the run pod answers 200 through the proxy, with the environment the template gave it"
-npm_view() {
-  n_out=$(in_run_pod env HOME=/tmp npm_config_cache=/tmp/npm-cache npm_config_update_notifier=false npm view is-number version 2>&1) || { printf '%s\n' "$n_out"; return 1; }
+# The workspace image ships no npm (another-agentic-images#35); it has Node, corepack and pnpm, and corepack fetches the pinned pnpm release itself, from the
+# registry, through the same proxy. `pnpm view` is the registry client the image has.
+pnpm_view() {
+  n_out=$(in_run_pod env HOME=/tmp COREPACK_HOME=/tmp/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0 npm_config_cache=/tmp/npm-cache XDG_CACHE_HOME=/tmp/xdg corepack pnpm@10.33.0 view is-number version 2>&1) || { printf '%s\n' "$n_out"; return 1; }
   printf '%s\n' "$n_out" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+' || { printf 'not a version: %s\n' "$n_out"; return 1; }
 }
-until_ok 120 "npm view is-number version in the run pod to succeed through the proxy" npm_view
-ok "npm view is-number version in the run pod succeeds through the proxy"
+until_ok 120 "pnpm view is-number version in the run pod to succeed through the proxy" pnpm_view
+ok "pnpm view is-number version in the run pod succeeds through the proxy"
 
 not_allowed=$(curl_in "$run_pod" run -sS -m 20 -o /dev/null -w 'http=%{http_code} connect=%{http_connect}\n' https://example.com/) \
   || die "kubectl exec failed: $not_allowed"
