@@ -10,7 +10,8 @@
 #             a limit being enforced, and the answer for the class means nothing: the script exits 2.
 #   sandbox   the class you pass. It must be killed the same way. If it completes, the class does not enforce limits on this node
 #             (the case of a runsc that needs `ignore-cgroups`), and the quota and the template's limits do not protect the node from
-#             a run pod: the script exits 1 and you do not name the class.
+#             a run pod: the script exits 1 and you do not name the class. Any other end (a pull error, a handler that fails, an eviction)
+#             also exits 1, with a message that the class could not be checked.
 #
 # Exit 0: both were OOMKilled. It needs `kubectl` and the image below (the one gvisor-k3d.sh pins, by tag and digest); the pods are
 # deleted on exit. <namespace> must exist and must not be one where the admission policy of run pods guards your own account.
@@ -28,6 +29,7 @@ prog='x=$(head -c 268435456 /dev/zero | tr "\0" a); echo "held ${#x} bytes"'
 suffix=$(date +%s)
 control=limits-canary-control-$suffix
 sandbox=limits-canary-sandbox-$suffix
+# shellcheck disable=SC2317 # called by the trap
 cleanup() {
   kubectl -n "$ns" delete pod "$control" "$sandbox" --ignore-not-found --wait=false >/dev/null 2>&1 || true
 }
@@ -71,10 +73,15 @@ if ! verdict "$control"; then
 fi
 
 run_pod "$sandbox" "$class"
-finished "$sandbox" 180 || { echo "FAIL the pod under $class did not finish in 180 s (the class may not start here)" >&2; exit 1; }
+finished "$sandbox" 180 || { echo "FAIL the pod under $class did not finish in 180 s: the class could not be checked (it may not start here)" >&2; exit 1; }
 if verdict "$sandbox"; then
   echo "ok   memory limits are enforced under $class on this node"
-else
-  echo "FAIL a pod under $class held 256 MiB against a 64Mi limit: limits are not enforced here, so do not name this class" >&2
-  exit 1
+  exit 0
 fi
+phase=$(kubectl -n "$ns" get pod "$sandbox" -o jsonpath='{.status.phase}' 2>/dev/null || true)
+if [ "$phase" = Succeeded ]; then
+  echo "FAIL a pod under $class held 256 MiB against a 64Mi limit and completed: limits are not enforced here, so do not name this class" >&2
+else
+  echo "FAIL the pod under $class ended for another reason than the limit (see the reason above): the class could not be checked" >&2
+fi
+exit 1
