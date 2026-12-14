@@ -112,6 +112,7 @@ implementation.
 * **`status` of what does not exist is `Phase::Absent`**, not `NotFound`.
 * **`RuntimeStatus.replicas`** are the ready replicas of the workloads that step runs (`Role::All` and
   `Role::Worker`), so `split` does not count the front.
+* **`Network::front` names the service a workload fronts (AD-059).** A released service has no workload of its own. The default channel's revision `<service>-r<n>` sets `front` to `<service>`, so the name callers know reaches its pods. `endpoint(<service>)` answers for the revision that fronts it. A provider renders the name as one object of the service, not of the revision. Absent unless set, and not in the digest.
 * **`watch` is a hint** ("a notification is never the truth"): ids of runtimes whose state changed since
   the stream was taken, at most once, possibly also for runtimes the caller does not care about. The
   controller still reconciles on a timer and reads `status`.

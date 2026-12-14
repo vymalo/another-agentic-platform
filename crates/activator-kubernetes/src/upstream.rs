@@ -78,7 +78,7 @@ impl Upstream for KubernetesUpstream {
         request: UpstreamRequest,
     ) -> Result<UpstreamResponse, UpstreamError> {
         // A revision is a workload of its own with its own `-direct` Service, named `<service>-r<n>` in the service's namespace
-        // (AD-059, R3a). Any other route is the agent's own workload.
+        // (AD-059, R3a). `Route::Default` is a service without a release: its one workload.
         let revision;
         let target = match route {
             Route::Revision(name) => {

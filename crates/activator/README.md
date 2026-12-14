@@ -77,7 +77,7 @@ streams can shed everyone else. A shared front should set it, and ANR-1068's cha
   `host_suffix` only `<name>.<namespace>` is accepted (a port is ignored); with `host_suffix` (for example `.svc.cluster.local`)
   the host must be `<name>.<namespace>` followed by exactly that suffix, so another suffix is `400`.
 * **The routing step (R5a, AD-059)** is `Activator::route`. It runs after the body is read and before any wake.
-  Without a `ReleaseSource` (`Activator::new`) every request is `Route::Default`.
+  Without a `ReleaseSource` (`Activator::new`) every request is `Route::Default`. So is a service that has no `spec.release`: `<service>-direct` is its one workload. **A released service never gets `Route::Default`.** It has no workload of its own. A request that names no channel goes to `Route::Revision` of the default channel's revision.
   With one (`Activator::with_releases`), a service that has release channels goes to `Route::Revision(<service>-r<n>)`.
   The revision is the one a channel or an exact revision names in `message.metadata[<release-channels URI>].release`.
   The release is read only when `A2A-Extensions` lists the URI, bare or inside JSON-RPC `params`.

@@ -428,7 +428,17 @@ impl RuntimeProvider for MemoryRuntime {
     async fn endpoint(&self, id: &RuntimeId, surface: Surface) -> Result<Endpoint, RuntimeError> {
         self.inner.state.with(|s| {
             Self::up(s)?;
-            let Some(e) = s.runtimes.get(id) else {
+            // A service's public name is the front of its default revision's workload (`Network::front`): the name has no
+            // workload of its own, and the Service answers for the revision that fronts it.
+            let Some(e) = s.runtimes.get(id).or_else(|| {
+                s.runtimes
+                    .iter()
+                    .find(|(rid, e)| {
+                        rid.scope() == id.scope()
+                            && e.spec.network.front.as_deref() == Some(id.name())
+                    })
+                    .map(|(_, e)| e)
+            }) else {
                 return Err(RuntimeError::NotFound(id.clone()));
             };
             let base = format!(

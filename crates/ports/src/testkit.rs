@@ -444,6 +444,7 @@ pub fn sample_spec(id: &RuntimeId) -> RuntimeSpec {
             route_to: None,
             direct: false,
             activator: None,
+            front: None,
         },
         run_pods: None,
     }

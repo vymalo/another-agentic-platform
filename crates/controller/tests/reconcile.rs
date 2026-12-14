@@ -2211,7 +2211,11 @@ async fn a_status_subresource_the_api_server_does_not_serve_is_backed_off_and_sa
 
 /// `examples/release.yaml`: the service `chat` with `production` on `chat-r47` and `staging` on `chat-r51`.
 fn release_world() -> World {
-    let w = World::new("release");
+    release_world_with(Options::default())
+}
+
+fn release_world_with(options: Options) -> World {
+    let w = World::with_options("release", options);
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/release.yaml");
     let text = std::fs::read_to_string(path).unwrap();
     for doc in serde_yaml::Deserializer::from_str(&text) {
@@ -2234,14 +2238,14 @@ fn sorted(ids: Vec<RuntimeId>) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn each_live_revision_gets_its_own_workload_beside_the_services() {
+async fn each_live_revision_gets_its_own_workload_and_the_service_has_none() {
     let w = release_world();
     w.settle().await;
 
     assert_eq!(
         sorted(w.runtime.ids()),
-        ["chat", "chat-r1", "chat-r2"],
-        "the service's own workload and one per live revision"
+        ["chat-r1", "chat-r2"],
+        "one workload per live revision and none for the service: the default channel's revision is its workload"
     );
     let (r1, r2) = (
         w.runtime.spec(&revision_id(1)).unwrap(),
@@ -2261,6 +2265,143 @@ async fn each_live_revision_gets_its_own_workload_beside_the_services() {
         "a revision has no store of its own"
     );
     assert_eq!(w.status()["state"], "Ready");
+}
+
+#[tokio::test]
+async fn the_default_channels_revision_is_the_workload_of_the_service_name() {
+    let w = release_world();
+    w.settle().await;
+
+    // No second set of pods: `chat` is not a workload, and the revision `production` names fronts the name.
+    assert!(w.runtime.spec(&RuntimeId::new(NS, "chat")).is_none());
+    let status = w.status();
+    let default = status["channels"]["production"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(default, "chat-r1");
+    let r1 = w.runtime.spec(&revision_id(1)).unwrap();
+    let r2 = w.runtime.spec(&revision_id(2)).unwrap();
+    assert_eq!(r1.network.front.as_deref(), Some("chat"));
+    assert_eq!(
+        r2.network.front, None,
+        "only the default revision fronts the name"
+    );
+    // The name callers know answers, and it is the service's, not the revision's.
+    assert_eq!(
+        status["endpoints"]["a2a"],
+        format!("http://chat.{NS}.svc:8080/")
+    );
+    assert_eq!(status["state"], "Ready");
+}
+
+#[tokio::test]
+async fn moving_the_default_channel_moves_the_front_and_the_old_revision_drains() {
+    let w = release_world();
+    w.settle().await;
+    let r1_before = w.runtime.spec(&revision_id(1)).unwrap();
+
+    // `production` now points at the config `staging` has: one digest, so `chat-r2` serves both, and `chat-r1` leaves the
+    // release with the workload it has.
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["production"]["configRef"]["name"] = json!("chat-r51");
+    });
+    w.pass().await.unwrap();
+
+    let status = w.status();
+    assert_eq!(status["channels"]["production"], "chat-r2");
+    assert_eq!(
+        w.runtime
+            .spec(&revision_id(2))
+            .unwrap()
+            .network
+            .front
+            .as_deref(),
+        Some("chat"),
+        "the name follows the default channel"
+    );
+    assert_eq!(
+        w.runtime.spec(&revision_id(1)).unwrap(),
+        r1_before,
+        "the old default is not applied again: it keeps its pods while it drains"
+    );
+    assert!(w.runtime.spec(&RuntimeId::new(NS, "chat")).is_none());
+    assert_eq!(phase_of(&w, "chat-r1"), "Draining");
+    assert_eq!(
+        status["endpoints"]["a2a"],
+        format!("http://chat.{NS}.svc:8080/")
+    );
+}
+
+#[tokio::test]
+async fn a_service_that_gains_a_release_gives_up_the_workload_it_had_under_its_own_name() {
+    let w = release_world();
+    let released = w.service();
+    w.edit_service(|s| {
+        s["spec"].as_object_mut().unwrap().remove("release");
+    });
+    w.settle().await;
+    assert_eq!(sorted(w.runtime.ids()), ["chat"], "one workload, as before");
+
+    w.fake.put(SERVICES, {
+        let mut s = w.service();
+        s["spec"]["release"] = released["spec"]["release"].clone();
+        s
+    });
+    w.pass().await.unwrap();
+
+    assert_eq!(
+        sorted(w.runtime.ids()),
+        ["chat-r1", "chat-r2"],
+        "no workload of the service's own beside the revisions: no double pods"
+    );
+    assert_eq!(
+        w.runtime
+            .spec(&revision_id(1))
+            .unwrap()
+            .network
+            .front
+            .as_deref(),
+        Some("chat")
+    );
+    assert_eq!(w.status()["state"], "Ready");
+    // And it stays so.
+    w.fake.clear_calls();
+    w.pass().await.unwrap();
+    assert!(w.fake.writes().is_empty(), "{:?}", w.fake.writes());
+    assert_eq!(sorted(w.runtime.ids()), ["chat-r1", "chat-r2"]);
+}
+
+#[tokio::test]
+async fn the_activator_forwards_to_every_revision_and_the_name_routes_through_the_default() {
+    let w = release_world_with(Options {
+        activator: Some(aap_controller::Activator {
+            selector: aap_ports::Selector {
+                match_labels: std::collections::BTreeMap::from([(
+                    "app.kubernetes.io/name".to_owned(),
+                    "aap-activator".to_owned(),
+                )]),
+                match_expressions: Vec::new(),
+            },
+        }),
+        ..Options::default()
+    });
+    w.settle().await;
+    for n in [1, 2] {
+        let spec = w.runtime.spec(&revision_id(n)).unwrap();
+        assert!(
+            spec.network.direct,
+            "r{n}: `<revision>-direct` is what the activator forwards to"
+        );
+        assert!(
+            spec.network.activator.is_some(),
+            "r{n}: its policy admits the activator"
+        );
+        assert_eq!(
+            spec.network.route_to, None,
+            "awake: the name is on the pods"
+        );
+    }
 }
 
 #[tokio::test]
@@ -2297,7 +2438,7 @@ async fn a_revision_that_leaves_the_live_set_keeps_its_workload() {
 
     assert_eq!(
         sorted(w.runtime.ids()),
-        ["chat", "chat-r1", "chat-r2"],
+        ["chat-r1", "chat-r2"],
         "nothing is deleted: retiring a revision is the drain controller's"
     );
     assert_eq!(
@@ -2373,7 +2514,7 @@ async fn a_revision_name_held_by_a_foreign_object_blocks_the_service_and_names_i
 async fn deleting_a_released_service_removes_the_workload_of_every_revision() {
     let w = release_world();
     w.settle().await;
-    assert_eq!(w.runtime.ids().len(), 3);
+    assert_eq!(w.runtime.ids().len(), 2);
 
     w.fake.delete(SERVICES, NS, "chat");
     w.pass().await.unwrap();
@@ -2412,16 +2553,13 @@ async fn a_channel_moved_to_a_new_config_never_overwrites_the_workload_of_anothe
     assert_eq!(w.runtime.spec(&revision_id(1)).unwrap(), r1);
     let r3 = w.runtime.spec(&revision_id(3)).expect("a new number");
     assert_ne!(r3.digest, r2.digest);
-    assert_eq!(
-        sorted(w.runtime.ids()),
-        ["chat", "chat-r1", "chat-r2", "chat-r3"]
-    );
+    assert_eq!(sorted(w.runtime.ids()), ["chat-r1", "chat-r2", "chat-r3"]);
 
     // The next pass finds the same numbers: r3 keeps its number, and nothing is written.
     w.fake.clear_calls();
     w.pass().await.unwrap();
     assert_eq!(w.runtime.spec(&revision_id(3)).unwrap(), r3);
-    assert_eq!(sorted(w.runtime.ids()).len(), 4, "no r4");
+    assert_eq!(sorted(w.runtime.ids()).len(), 3, "no r4");
     assert!(w.fake.writes().is_empty(), "{:?}", w.fake.writes());
 
     // The old config comes back: its workload is still r2, and no new one is made.
@@ -2430,7 +2568,7 @@ async fn a_channel_moved_to_a_new_config_never_overwrites_the_workload_of_anothe
     });
     w.pass().await.unwrap();
     assert_eq!(w.runtime.spec(&revision_id(2)).unwrap(), r2);
-    assert_eq!(sorted(w.runtime.ids()).len(), 4);
+    assert_eq!(sorted(w.runtime.ids()).len(), 3);
 }
 
 #[tokio::test]
@@ -2597,7 +2735,7 @@ async fn deleting_a_service_whose_release_no_longer_resolves_still_removes_every
     // that is not passed to `delete` leaks its volumes.
     let w = release_world();
     w.settle().await;
-    assert_eq!(w.runtime.ids().len(), 3);
+    assert_eq!(w.runtime.ids().len(), 2);
     w.fake.delete(CONFIGS, NS, "chat-r47");
     w.fake.delete(CONFIGS, NS, "chat-r51");
 
@@ -2670,7 +2808,7 @@ async fn a_drained_revision_is_retired_and_only_its_workload_is_deleted() {
     assert_eq!(phase_of(&w, "chat-r1"), "Current");
     assert_eq!(
         sorted(w.runtime.ids()),
-        ["chat", "chat-r1"],
+        ["chat-r1"],
         "only the retired revision's workload went"
     );
     assert!(w.runtime.spec(&revision_id(1)).is_some());
@@ -2714,7 +2852,10 @@ async fn the_current_revision_is_never_retired_nor_asked_about() {
     w.settle().await;
     assert_eq!(phase_of(&w, "chat-r1"), "Current");
     assert!(w.runtime.spec(&revision_id(1)).is_some());
-    assert!(w.runtime.spec(&RuntimeId::new(NS, "chat")).is_some());
+    assert!(
+        w.runtime.spec(&RuntimeId::new(NS, "chat")).is_none(),
+        "no workload of the service's own"
+    );
     assert!(
         !w.activity.asked().contains(&revision_id(1)),
         "a live revision is not asked about"
@@ -2738,7 +2879,7 @@ async fn retiring_twice_changes_nothing_and_asks_no_more() {
         asked,
         "a retired one is not asked"
     );
-    assert_eq!(sorted(w.runtime.ids()), ["chat", "chat-r1"]);
+    assert_eq!(sorted(w.runtime.ids()), ["chat-r1"]);
 }
 
 #[tokio::test]

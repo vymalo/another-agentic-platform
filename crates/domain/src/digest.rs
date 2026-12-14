@@ -90,6 +90,8 @@ pub fn spec_digest(spec: &RuntimeSpec) -> String {
         direct: false,
         // The activator's pods the policy admits: who may reach the port, as `allow_from` is.
         activator: None,
+        // The public Service of a revision that is the front of its service: applied, and no pod runs differently for it.
+        front: None,
         ..pods.network
     };
     pods.run_pods = None;

@@ -3,8 +3,8 @@
 //! `aap_domain::resolve_release` says which revisions are live and gives each one a `workload`, the config
 //! resolved as the service `<service>-r<n>`. This module reads what that needs from the API server, and turns
 //! the plan into the calls the controller makes: one [`RuntimeProvider::ensure`] per live revision, under the
-//! id `<service>-r<n>`. The provider applies them with the same server-side apply as the service's own
-//! workload, and owns them by the same owner.
+//! id `<service>-r<n>`. The provider applies them with the same server-side apply, and owns them by the same owner.
+//! A released service has no workload of its own: the default channel's revision is its workload and fronts its name.
 //!
 //! **A revision's workload is deleted in two cases only.** The service is deleted ([`crate::service`]'s cleanup), or
 //! [`retire_drained`] (R4b, the drain controller) got a positive "drained" from the activity port for a `Draining`
@@ -28,7 +28,7 @@ use crate::service::{base_externals, read_referents};
 
 /// What reading the channels of a service found.
 pub(crate) enum Release {
-    /// The service has no `spec.release`: one workload, the service's own.
+    /// The service has no `spec.release`: one workload, the service's own (`<service>`).
     None,
     /// The channels resolved. `held` are the names of the revision workloads the provider already holds for this
     /// service that the plan uses or had to number around.
@@ -196,23 +196,67 @@ fn number_of(name: &str) -> u64 {
         .unwrap_or(0)
 }
 
+/// What the service as a whole asks of each workload it runs: the parts of the spec that the sleep and the activator set
+/// on the service's workload, and that every revision's workload follows.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Overlay {
+    /// A suspended or sleeping service holds every revision at zero.
+    pub suspend: bool,
+    /// Render `<id>-direct`, which the activator forwards to (`Route::Revision`).
+    pub direct: bool,
+    /// The activator's pods, which each revision's policy admits.
+    pub activator: Option<aap_ports::Selector>,
+    /// Where the service's public name sends while the agent sleeps: the default revision's front only.
+    pub route_to: Option<aap_ports::Selector>,
+}
+
+impl Overlay {
+    /// What the sleep and the activator set on the service's resolved spec.
+    pub(crate) fn of(spec: &RuntimeSpec) -> Self {
+        Self {
+            suspend: spec.suspend,
+            direct: spec.network.direct,
+            activator: spec.network.activator.clone(),
+            route_to: spec.network.route_to.clone(),
+        }
+    }
+}
+
 /// The ids and specs a plan asks the provider to ensure, in revision order. A pure function of the plan, so the
-/// decision is tested without a cluster: one entry per live revision, none for a revision that is not live.
-///
-/// `suspend` is the service's own: a suspended or sleeping service holds every revision at zero.
+/// decision is tested without a cluster: one entry per live revision, none for a revision that is not live. A released
+/// service has **no workload of its own**: the default channel's revision is its workload, and its spec names `service` as the
+/// `front`, so the Service `<service>` reaches its pods (and the activator while the agent sleeps).
 pub(crate) fn workloads(
     plan: &ReleasePlan,
     namespace: &str,
-    suspend: bool,
+    service: &str,
+    overlay: &Overlay,
 ) -> Vec<(RuntimeId, RuntimeSpec)> {
+    let default = plan.default_revision().map(|r| r.name.as_str());
     plan.live
         .iter()
         .map(|revision| {
             let mut spec = revision.workload.runtime.clone();
-            spec.suspend = suspend;
+            spec.suspend = overlay.suspend;
+            spec.network.direct = overlay.direct;
+            spec.network.activator.clone_from(&overlay.activator);
+            if default == Some(revision.name.as_str()) {
+                spec.network.front = Some(service.to_owned());
+                spec.network.route_to.clone_from(&overlay.route_to);
+            }
             (RuntimeId::new(namespace, &revision.name), spec)
         })
         .collect()
+}
+
+/// The revision that serves the service's name: the one the default channel names. `None` for a service without a release.
+pub(crate) fn serving_name(svc: &AgentService) -> Option<String> {
+    let release = svc.spec.release.as_ref()?;
+    svc.status
+        .as_ref()?
+        .channels
+        .get(&release.default_channel)
+        .cloned()
 }
 
 /// The ids to remove when the service is deleted: every revision it has numbered (`status.revisions`) and every one
@@ -469,7 +513,7 @@ mod tests {
     #[test]
     fn one_workload_is_asked_for_per_live_revision_under_its_own_id() {
         let plan = plan(&[]);
-        let asked = workloads(&plan, "team", false);
+        let asked = workloads(&plan, "team", "chat", &Overlay::default());
         let names: Vec<_> = asked.iter().map(|(id, _)| id.name().to_owned()).collect();
         assert_eq!(names, ["chat-r1", "chat-r2"]);
         for ((id, spec), revision) in asked.iter().zip(&plan.live) {
@@ -487,7 +531,7 @@ mod tests {
         // r3 was numbered before and its digest is no channel's any more: the plan has two revisions and the
         // decision names two. Nothing says "delete r3" here.
         let plan = plan(&[was("chat-r3")]);
-        let names: Vec<_> = workloads(&plan, "team", false)
+        let names: Vec<_> = workloads(&plan, "team", "chat", &Overlay::default())
             .iter()
             .map(|(id, _)| id.name().to_owned())
             .collect();
@@ -534,15 +578,75 @@ mod tests {
     fn suspend_is_the_services_for_every_revision() {
         let plan = plan(&[]);
         assert!(
-            workloads(&plan, "team", true)
-                .iter()
-                .all(|(_, s)| s.suspend)
+            workloads(
+                &plan,
+                "team",
+                "chat",
+                &Overlay {
+                    suspend: true,
+                    ..Overlay::default()
+                }
+            )
+            .iter()
+            .all(|(_, s)| s.suspend)
         );
         assert!(
-            workloads(&plan, "team", false)
+            workloads(&plan, "team", "chat", &Overlay::default())
                 .iter()
                 .all(|(_, s)| !s.suspend)
         );
+    }
+
+    #[test]
+    fn the_default_revision_fronts_the_service_name_and_no_workload_has_the_services_own_id() {
+        let plan = plan(&[]);
+        let asked = workloads(&plan, "team", "chat", &Overlay::default());
+        let default = plan.default_revision().unwrap().name.clone();
+        for (id, spec) in &asked {
+            assert_ne!(id.name(), "chat", "the service has no workload of its own");
+            assert_eq!(
+                spec.network.front.as_deref(),
+                (id.name() == default).then_some("chat"),
+                "{}",
+                id.name()
+            );
+        }
+    }
+
+    #[test]
+    fn the_sleep_switch_follows_every_revision_and_the_route_only_the_front() {
+        let plan = plan(&[]);
+        let activator = aap_ports::Selector {
+            match_labels: BTreeMap::from([("app".to_owned(), "activator".to_owned())]),
+            match_expressions: Vec::new(),
+        };
+        let overlay = Overlay {
+            suspend: true,
+            direct: true,
+            activator: Some(activator.clone()),
+            route_to: Some(activator.clone()),
+        };
+        let default = plan.default_revision().unwrap().name.clone();
+        for (id, spec) in workloads(&plan, "team", "chat", &overlay) {
+            assert!(spec.suspend && spec.network.direct, "{}", id.name());
+            assert_eq!(spec.network.activator, Some(activator.clone()));
+            assert_eq!(
+                spec.network.route_to.is_some(),
+                id.name() == default,
+                "{}: the name goes to the activator, a revision's own Service does not",
+                id.name()
+            );
+        }
+    }
+
+    #[test]
+    fn a_revision_workload_digest_does_not_move_with_the_front() {
+        let plan = plan(&[]);
+        let plain = workloads(&plan, "team", "chat", &Overlay::default());
+        for ((_, spec), revision) in plain.iter().zip(&plan.live) {
+            assert_eq!(spec.digest, revision.workload.digest);
+            assert_eq!(aap_domain::spec_digest(spec), revision.workload.digest);
+        }
     }
 
     #[test]
