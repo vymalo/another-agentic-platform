@@ -17,8 +17,8 @@
 //! it, which is bounded here by [`Settings::max_in_flight`] and by the policy, not prevented.
 //!
 //! **Provisional (ANR-Q135):** which agent a request is for comes from the `Host` header (`<name>.<namespace>`, what a
-//! Kubernetes Service name gives, optionally ending in [`Settings::host_suffix`]); the agent's own Service is what selects
-//! the activator while it sleeps. Both labels are DNS-1123 labels. The way an agent is identified is not decided, and every
+//! Kubernetes Service name gives, optionally ending in [`Settings::host_suffix`]); the service's name selects the activator for good
+//! (AD-059), and a wake is kept per revision. Both labels are DNS-1123 labels. The way an agent is identified is not decided, and every
 //! default of [`Settings`] is provisional and set by the deployment.
 //!
 //! **The deadline is an upper bound.** [`Settings::wake_timeout`] caps every wake; an adapter that knows the agent's own
