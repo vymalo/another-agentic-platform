@@ -1,13 +1,14 @@
 #!/bin/sh
-# The dependency gates of the workspace (K5, §48a): TLS stays rustls with ring (kube's provider) and nothing else brings a second TLS
-# stack or a second HTTP client into the lock file. Needs `cargo`. In CI (operator.yml, job `dependencies`) with --locked; here
+# The dependency gates of the workspace (K5, §48a): TLS is rustls on aws-lc-rs (draft AD of the post-quantum epic: its default groups
+# list the hybrid X25519MLKEM768 first), `ring` is nowhere, and nothing else brings a second TLS stack or a second HTTP client into
+# the lock file. Needs `cargo`. In CI (operator.yml, job `dependencies`) with --locked; here
 # offline is fine:
 #
 #   CARGO_FLAGS=--offline sh tools/check-dependencies.sh
 #   CARGO_FLAGS=--offline BASE_REF=origin/main ALLOW_NEW_PACKAGES="a-package another" sh tools/check-dependencies.sh   # gate 5, local
 #
-# 1. rustls has exactly the features log, logging, ring, std, tls12: never aws_lc_rs.
-# 2. The operator has no aws-lc-rs at all, and aws-lc-rs has one reason to be there: jsonwebtoken, through aap-auth-oidc.
+# 1. rustls has exactly the features aws-lc-rs, aws_lc_rs, log, logging, std, tls12: never ring, never prefer-post-quantum (obsolete).
+# 2. `ring` is not in the graph (deny.toml bans it too), and aws-lc-rs is the provider of rustls.
 # 3. No native-tls and no openssl-sys.
 # 4. One reqwest, 0.12 (0.13's `rustls` feature is aws-lc-rs).
 # 5. (opt-in, local use: only when BASE_REF is given; NOT run in CI, where a standing list of packages would fail every later pull
@@ -18,7 +19,7 @@
 # returns for a package that is not in the graph). Any other failure (a --locked refusal, a bad flag, a package the command cannot
 # find) is a failure of the gate, never a pass. The same message answers a misspelt name, so each "absent" gate also names a package
 # it must find (the positive controls below) to show the command works on this graph, and the function `absent` itself is run on
-# a package that IS in the graph (`ring`: it must answer "present") and on a name that is surely not (it must answer "absent"), so
+# a package that IS in the graph (`aws-lc-rs`: it must answer "present") and on a name that is surely not (it must answer "absent"), so
 # that in this very run it is shown to detect both.
 #
 # What remains: the script cannot know that a name it asks about is spelt as crates.io spells it. A misspelt name in an "absent"
@@ -67,12 +68,12 @@ absent() {
   return 2
 }
 
-# The function `absent` is shown, in this run, to see a package that is there (`ring`: rustls's provider, in every build of this
+# The function `absent` is shown, in this run, to see a package that is there (`aws-lc-rs`: rustls's provider, in every build of this
 # workspace) and one that is not.
 control_absent() {
   rc=0
-  absent ring || rc=$?
-  if [ "$rc" -eq 1 ]; then say "ok   control: absent() says ring is present"; else bad "control: absent() answered $rc for ring, which is in the graph"; fi
+  absent aws-lc-rs || rc=$?
+  if [ "$rc" -eq 1 ]; then say "ok   control: absent() says aws-lc-rs is present"; else bad "control: absent() answered $rc for aws-lc-rs, which is in the graph"; fi
   rc=0
   absent aap-surely-not-a-package-zz || rc=$?
   if [ "$rc" -eq 0 ]; then say "ok   control: absent() says a name that is not there is absent"; else bad "control: absent() answered $rc for a made-up name ($(head -c 300 "$err"))"; fi
@@ -87,32 +88,29 @@ control() {
 if run -e features,normal -i rustls; then
   tree=$out
   features=$(printf '%s\n' "$tree" | grep -Eo '(^|[^-a-z_])rustls feature "[^"]*"' | sed 's/.*feature "\(.*\)"/\1/' | sort -u | tr '\n' ' ')
-  want='log logging ring std tls12 '
+  want='aws-lc-rs aws_lc_rs log logging std tls12 '
   if [ "$features" = "$want" ]; then say "ok   rustls has exactly the features: $features"; else bad "rustls features are '$features', expected '$want'"; fi
-  if printf '%s\n' "$tree" | grep -Eq 'aws_lc_rs|aws-lc-rs'; then bad "rustls reaches aws-lc-rs"; else say "ok   rustls does not reach aws-lc-rs"; fi
+  if printf '%s\n' "$tree" | grep -Eq '(^|[^-a-z_])ring( |$)'; then bad "rustls reaches ring"; else say "ok   rustls does not reach ring"; fi
 else
   bad "cargo tree for rustls failed: $(head -c 300 "$err")"
 fi
 
 # 2
-if run -p aap-operator -e normal --depth 0; then
-  if absent aws-lc-rs -p aap-operator -e normal; then
-    say "ok   the operator has no aws-lc-rs"
-  else
-    case $? in
-      1) bad "the operator has aws-lc-rs" ;;
-      *) bad "the check for aws-lc-rs in the operator failed: $(head -c 300 "$err")" ;;
-    esac
-  fi
+control aws-lc-rs
+# `ring` stays in Cargo.lock as an optional dependency of rustls-webpki that no feature turns on, so the name is "in the lock file"
+# and `cargo tree` answers "nothing to print" (exit 0, empty output) instead of "did not match any packages". Both are "absent".
+# Every feature and every target are in the graph asked about.
+if run --workspace --all-features --target all -e all -i ring; then
+  if [ -z "$out" ]; then say "ok   no ring (in no feature and no target)"; else bad "ring is in the dependency graph: $out"; fi
+elif absent ring --workspace --all-features --target all -e all; then
+  say "ok   no ring"
 else
-  bad "the operator package is not found: $(head -c 300 "$err")"
+  bad "the check for ring failed: $(head -c 300 "$err")"
 fi
 if run -e normal -i aws-lc-rs; then
-  paths=$out
-  if printf '%s\n' "$paths" | grep -Eq 'tokio-rustls|hyper-rustls|rustls v'; then bad "aws-lc-rs is reached through a TLS crate"; else say "ok   aws-lc-rs is reached through no TLS crate"; fi
-  if printf '%s\n' "$paths" | grep -q 'jsonwebtoken' && printf '%s\n' "$paths" | grep -q 'aap-auth-oidc'; then say "ok   aws-lc-rs: jsonwebtoken, through aap-auth-oidc"; else bad "aws-lc-rs has another reason to be here: $paths"; fi
+  if printf '%s\n' "$out" | grep -Eq 'rustls v'; then say "ok   aws-lc-rs is rustls's provider"; else bad "aws-lc-rs is not reached through rustls: $out"; fi
 else
-  bad "cargo tree for aws-lc-rs failed (it is expected in the graph, through jsonwebtoken): $(head -c 300 "$err")"
+  bad "cargo tree for aws-lc-rs failed: $(head -c 300 "$err")"
 fi
 
 # 3

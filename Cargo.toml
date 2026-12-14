@@ -82,8 +82,8 @@ http = "1"
 http-body = "1"
 http-body-util = "0.1"
 futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
-# One crypto library for JWS, `aws-lc-rs`, as the system's orchestrator has (jsonwebtoken has no `ring` backend);
-# TLS stays rustls with ring (kube), which is why reqwest is 0.12: 0.13's `rustls` feature is aws-lc-rs.
+# One crypto library everywhere, `aws-lc-rs` (draft AD, owner decision of 2026-12-13; `ring` is banned by deny.toml): JWS, TLS
+# (rustls, kube) and the generated test PKI. reqwest stays 0.12 on purpose (auth-oidc README), without its own provider.
 jsonwebtoken = { version = "12.0", default-features = false, features = ["aws_lc_rs"] }
 k8s-openapi = { version = "0.28.0", default-features = false, features = ["v1_32", "schemars"] }
 kube = { version = "4.0.0", default-features = false, features = ["derive"] }
@@ -91,19 +91,22 @@ proptest = "1"
 # Only `aapctl`'s safe read of its 0600 file: `geteuid` and `O_NOFOLLOW` without `unsafe` (already in the lock file through tempfile).
 rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }
 regex = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+# `-no-provider`: reqwest 0.12's plain `rustls-tls-native-roots` turns on `ring`; this one builds its config from the process default,
+# the aws-lc-rs provider every binary installs first (`main` of `api`, `operator` and `aapctl`).
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots-no-provider"] }
 # The workload authenticator (ANR-1010, AD-065): rustls-webpki is already in the lock through rustls,
-# with ring as its provider, so this adds no TLS stack; x509-parser reads the URI SAN, which webpki does not expose.
+# with aws-lc-rs as its provider, so this adds no TLS stack; x509-parser reads the URI SAN, which webpki does not expose.
 rustls-pki-types = "1"
-rustls-webpki = { version = "0.103", default-features = false, features = ["std", "ring"] }
-x509-parser = { version = "0.18", features = ["verify"] }
-# The workload listener (ANR-1011): rustls with ring, as everywhere in the lock (gate 1 of tools/check-dependencies.sh), and a PKI minted by
-# the tests of the crate that has one (never in a binary). Neither adds a TLS stack; rcgen is a dev-only, ring-backed generator.
-rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
+rustls-webpki = { version = "0.103", default-features = false, features = ["std", "aws-lc-rs"] }
+x509-parser = { version = "0.18", features = ["verify-aws"] }
+# The workload listener (ANR-1011): rustls with aws-lc-rs, as everywhere in the lock (gate 1 of tools/check-dependencies.sh), and a PKI minted by
+# the tests of the crate that has one (never in a binary). Neither adds a TLS stack; rcgen is a dev-only, aws-lc-rs-backed generator.
+# rustls 0.23.48 and later list the hybrid X25519MLKEM768 group first in the aws-lc-rs provider, so `prefer-post-quantum` (obsolete) stays off.
+rustls = { version = "0.23.48", default-features = false, features = ["logging", "aws_lc_rs", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "aws_lc_rs", "tls12"] }
 hyper = { version = "1", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio", "service"] }
-rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

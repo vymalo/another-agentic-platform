@@ -182,6 +182,8 @@ pub(crate) fn client(
     timeout: Duration,
     use_system_proxy: bool,
 ) -> Result<reqwest::Client, reqwest::Error> {
+    // reqwest 0.12 has no provider of its own: it needs the process default (the binaries install it first; a test or a library user may not have).
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let builder = reqwest::Client::builder()
         .timeout(timeout)
         .connect_timeout(timeout)

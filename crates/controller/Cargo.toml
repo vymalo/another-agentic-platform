@@ -22,7 +22,7 @@ futures.workspace = true
 k8s-openapi.workspace = true
 # `unstable-runtime` is for `Controller::reconcile_on`: it is how the ids of `RuntimeProvider::watch()` reach the
 # reconciler. The version is pinned by Cargo.lock; see the README ("kube-rs").
-kube = { workspace = true, features = ["client", "rustls-tls", "ring", "runtime", "unstable-runtime"] }
+kube = { workspace = true, features = ["client", "rustls-tls", "aws-lc-rs", "runtime", "unstable-runtime"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

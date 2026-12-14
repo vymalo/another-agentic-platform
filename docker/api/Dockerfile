@@ -8,8 +8,8 @@
 # This is docker/operator/Dockerfile with the package and the binary changed: the same builder and runtime images (the same tags
 # and digests), the same layers, the same user. ANR-1174: the binary is **static musl** (`file` says "static-pie linked", `ldd` "statically linked"),
 # so the runtime is the distroless `static` image: no libc, no libgcc, the CA certificates and nothing else (no shell, no package
-# manager). The builder is still Debian 13 (trixie): it has `musl-tools` (the `musl-gcc` linker) and `perl`, and both TLS stacks
-# build for `x86_64-unknown-linux-musl` there: rustls with ring (bin/api/Cargo.toml) and aws-lc-rs through `jsonwebtoken`
+# manager). The builder is still Debian 13 (trixie): it has `musl-tools` (the `musl-gcc` linker) and `perl`, and the one crypto
+# provider builds for `x86_64-unknown-linux-musl` there: aws-lc-rs under rustls (bin/api/Cargo.toml) and `jsonwebtoken`
 # (crates/auth-oidc/README.md), whose C sources are compiled here by the builder's `cc` (aws-lc-sys builds with the C compiler
 # alone on x86_64 and aarch64 Linux, where it ships pre-generated bindings: no cmake, no clang).
 #

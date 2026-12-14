@@ -135,6 +135,6 @@ list stale without a checked-in CRL.
 ## The `testkit` feature
 
 `aap_auth_workload::testkit` (feature `testkit`, in no image) mints a CA and leaves **with** private keys at run time
-(`TestPki`, `LeafSpec`, `Leaf`, on `rcgen` with `ring`). The checked-in fixtures have no key, so they cannot complete a TLS
+(`TestPki`, `LeafSpec`, `Leaf`, on `rcgen` with `aws_lc_rs`). The checked-in fixtures have no key, so they cannot complete a TLS
 handshake; the socket tests of `bin/api` use this instead. `parse_bundle` reads a PEM bundle into DER in the one way the
 authenticator and the TLS verifier both use.

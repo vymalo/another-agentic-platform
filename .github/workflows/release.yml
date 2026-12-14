@@ -38,7 +38,7 @@ name: release
 #
 # The binaries are BUILT here, unlike the images (AD-071). There is no earlier tested run to copy a tarball from, and four
 # targets are not one image. Linux is musl (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`): `aapctl` links rustls
-# and ring, and a static binary runs on any distribution, including the alpine images people put it in. macOS is built on a
+# and aws-lc-rs, and a static binary runs on any distribution, including the alpine images people put it in. macOS is built on a
 # GitHub-hosted macOS runner of each architecture, because a cross build from Linux needs the SDK; its two binaries are
 # ordinary dynamically linked ones (the static check below is Linux's alone). Apple notarisation is out of scope, and a
 # formula download is not quarantined. Each tarball and `SHA256SUMS` get a cosign keyless signature (a `.bundle` beside it)
@@ -557,7 +557,7 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           rustup default "$RUST_TOOLCHAIN"
           rustup target add "$TARGET"
-      - name: musl's C toolchain (ring has C and assembly)
+      - name: musl's C toolchain (aws-lc-sys has C and assembly)
         if: matrix.os == 'linux'
         run: |
           set -euo pipefail
@@ -650,7 +650,7 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           rustup default "$RUST_TOOLCHAIN"
           rustup target add "$TARGET"
-      - name: musl's C toolchain (ring has C and assembly)
+      - name: musl's C toolchain (aws-lc-sys has C and assembly)
         if: matrix.os == 'linux'
         run: |
           set -euo pipefail

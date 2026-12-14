@@ -33,7 +33,7 @@ hyper-util.workspace = true
 rustls.workspace = true
 rustls-pki-types.workspace = true
 reqwest.workspace = true
-kube = { workspace = true, features = ["client", "rustls-tls", "ring"] }
+kube = { workspace = true, features = ["client", "rustls-tls", "aws-lc-rs"] }
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
@@ -50,6 +50,7 @@ aap-trace = { workspace = true, features = ["testkit"] }
 aap-trace-otlp = { workspace = true, features = ["testkit"] }
 aap-auth-oidc = { workspace = true, features = ["testkit"] }
 aap-ports = { workspace = true, features = ["testkit"] }
+rcgen.workspace = true
 tokio.workspace = true
 tower = { workspace = true, features = ["util"] }
 

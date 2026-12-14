@@ -286,7 +286,7 @@ impl Trust {
         recheck: Duration,
         crl: Option<&CrlSettings>,
     ) -> Result<(Arc<Self>, Option<CrlSource>)> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let stamp = file_id(ca_file);
         let store =
             crl.map(|settings| Arc::new(CrlStore::new(Box::new(FixedAge::new(settings.max_age)))));
@@ -462,7 +462,7 @@ impl ClientCertVerifier for TrustVerifier {
     }
 }
 
-/// The TLS configuration of the listener: ring, the default protocol versions (1.3 and 1.2), HTTP/1.1, the live client verifier (a
+/// The TLS configuration of the listener: aws-lc-rs, the default protocol versions (1.3 and 1.2), HTTP/1.1, the live client verifier (a
 /// client certificate is required) and the reloading server certificate.
 ///
 /// # Errors
@@ -483,7 +483,7 @@ fn server_config_rechecking(
     trust: &Arc<Trust>,
     recheck: Duration,
 ) -> Result<Arc<ServerConfig>> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let resolver = Reloading::new(cert_file, key_file, provider.clone(), recheck)?;
     let mut config = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
@@ -993,7 +993,7 @@ mod tests {
             for der in aap_auth_workload::parse_bundle(&self.server_pki.ca_pem()).unwrap() {
                 roots.add(der).unwrap();
             }
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
             let builder = ClientConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()
                 .unwrap()
@@ -1280,7 +1280,7 @@ mod tests {
         for der in aap_auth_workload::parse_bundle(&server_ca.ca_pem()).unwrap() {
             roots.add(der).unwrap();
         }
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .unwrap()
@@ -1652,16 +1652,17 @@ mod tests {
         for der in aap_auth_workload::parse_bundle(&rig.server_pki.ca_pem()).unwrap() {
             roots.add(der).unwrap();
         }
-        let config =
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_safe_default_protocol_versions()
-                .unwrap()
-                .with_root_certificates(roots)
-                .with_client_auth_cert(
-                    chain_of(leaf),
-                    PrivateKeyDer::from_pem_slice(leaf.key_pem.as_bytes()).unwrap(),
-                )
-                .unwrap();
+        let config = ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_client_auth_cert(
+            chain_of(leaf),
+            PrivateKeyDer::from_pem_slice(leaf.key_pem.as_bytes()).unwrap(),
+        )
+        .unwrap();
         TlsConnector::from(Arc::new(config))
             .connect(
                 ServerName::try_from("localhost").unwrap(),

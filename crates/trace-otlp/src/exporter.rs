@@ -62,6 +62,8 @@ impl OtlpJson {
                 Headers::parse(text).map_err(|reason| bad(var, reason))?
             }
         };
+        // reqwest 0.12 has no provider of its own: it needs the process default (the binaries install it first; a test or a library user may not have).
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let mut builder = Client::builder()
             .redirect(Policy::none())
             .no_proxy()

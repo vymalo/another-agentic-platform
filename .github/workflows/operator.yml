@@ -124,7 +124,7 @@ jobs:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
     needs: changes
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.rust == 'true' }}
-    # K5: TLS stays rustls with ring and no second TLS stack or HTTP client enters the lock file (tools/check-dependencies.sh, gates 1 to 4).
+    # K5: TLS is rustls on aws-lc-rs, no ring, and no second TLS stack or HTTP client enters the lock file (tools/check-dependencies.sh, gates 1 to 4).
     # There is no gate on the packages a pull request adds: that is review's, and the script's opt-in gate 5 is for local use.
     runs-on: ubuntu-latest
     steps:

@@ -16,8 +16,9 @@ testkit = ["tokio/net", "tokio/io-util", "aap-usage/testkit"]
 
 [dependencies]
 aap-usage.workspace = true
-# The client: the workspace's reqwest 0.12 with its one feature (rustls with ring), as aap-trace-otlp. No new package.
+# The client: the workspace's reqwest 0.12 with its one feature (rustls on aws-lc-rs), as aap-trace-otlp. No new package.
 reqwest.workspace = true
+rustls.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

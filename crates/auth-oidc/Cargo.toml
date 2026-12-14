@@ -30,9 +30,10 @@ aap-ports.workspace = true
 # The crypto backend of the signatures is aws-lc-rs: jsonwebtoken has `aws_lc_rs` and `rust_crypto` and no `ring`.
 # `use_pem` is off: keys come from a JWKS, never from a PEM.
 jsonwebtoken.workspace = true
-# Fetching the keys. reqwest 0.12 with `rustls-tls-native-roots` is rustls with ring, the provider kube already
+# Fetching the keys. reqwest 0.12 with `rustls-tls-native-roots-no-provider` is rustls on the process default, aws-lc-rs, the provider kube already
 # brings: this crate adds no second TLS stack.
 reqwest.workspace = true
+rustls.workspace = true
 base64.workspace = true
 serde.workspace = true
 serde_json.workspace = true

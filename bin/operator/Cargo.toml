@@ -46,7 +46,8 @@ aap-store-secret.workspace = true
 anyhow.workspace = true
 axum.workspace = true
 clap.workspace = true
-kube = { workspace = true, features = ["client", "rustls-tls", "ring"] }
+kube = { workspace = true, features = ["client", "rustls-tls", "aws-lc-rs"] }
+rustls.workspace = true
 serde.workspace = true
 schemars.workspace = true
 serde_json.workspace = true

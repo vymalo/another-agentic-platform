@@ -241,6 +241,8 @@ impl Client {
         if base.query().is_some() || base.fragment().is_some() {
             return Err(bad("it holds a query or a fragment"));
         }
+        // reqwest 0.12 has no provider of its own: it needs the process default (the binaries install it first; a test or a library user may not have).
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let mut builder = reqwest::Client::builder()
             // A redirect would carry the request, and the person's trust, somewhere the person did not name.
             .redirect(reqwest::redirect::Policy::none())

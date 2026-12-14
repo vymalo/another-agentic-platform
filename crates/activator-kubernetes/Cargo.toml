@@ -15,9 +15,10 @@ aap-api.workspace = true
 aap-ports.workspace = true
 futures.workspace = true
 k8s-openapi.workspace = true
-kube = { workspace = true, features = ["client", "rustls-tls", "ring", "runtime"] }
-# reqwest 0.12 with rustls and ring, as every HTTP client of the workspace (see crates/auth-oidc/README.md).
+kube = { workspace = true, features = ["client", "rustls-tls", "aws-lc-rs", "runtime"] }
+# reqwest 0.12 on the process-default rustls provider (aws-lc-rs), as every HTTP client of the workspace (see crates/auth-oidc/README.md).
 reqwest.workspace = true
+rustls.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
