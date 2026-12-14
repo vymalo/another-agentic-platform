@@ -1,6 +1,6 @@
-//! The activity listener of an agent that may sleep (AD-058, ANR-1030a): what `resolve` makes of it, and, as
-//! much, what it leaves alone. Inert unless the deployment names it, the service sets `scaling.idleTimeout` and
-//! the harness is adam-rs.
+//! The activity listener of an adam agent (AD-058, ANR-1030a): what `resolve` makes of it, and, as much, what it
+//! leaves alone. Inert unless the deployment names it and the harness is adam-rs. `scaling.idleTimeout` is not
+//! needed: the drain controller asks a draining revision on the same port.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -57,15 +57,8 @@ fn has_activity_env(env: &[aap_ports::EnvVar]) -> bool {
 }
 
 #[test]
-fn nothing_moves_without_the_settings_the_sleep_and_adam() {
-    for name in ["coder", "chat", "a2a"] {
-        let plain = must_resolve(name, |_, _| {});
-        // The deployment names a listener, the service never sleeps.
-        let a = must_resolve_with(name, &externals(), |_, _| {});
-        assert_eq!(a, plain, "{name}: no idleTimeout");
-        assert!(a.runtime.network.activity.is_none());
-    }
-    // The service sleeps, the deployment names no listener: the same agent as one that never sleeps.
+fn nothing_moves_without_the_settings_and_adam() {
+    // The deployment names no listener: the same agent, whether it sleeps or not.
     let plain = must_resolve("coder", |_, _| {});
     let asleep = must_resolve("coder", sleeps);
     assert_eq!(asleep, plain);
@@ -78,6 +71,28 @@ fn nothing_moves_without_the_settings_the_sleep_and_adam() {
             w.container.activity_port.is_none() && !has_activity_env(&w.container.env)
         })
     );
+}
+
+#[test]
+fn every_adam_agent_gets_the_listener_with_or_without_a_sleep() {
+    for name in ["coder", "chat"] {
+        let never_sleeps = must_resolve_with(name, &externals(), |_, _| {});
+        let sleeps = must_resolve_with(name, &externals(), sleeps);
+        assert_eq!(
+            never_sleeps, sleeps,
+            "{name}: idleTimeout changes nothing of the listener"
+        );
+        assert!(never_sleeps.runtime.network.activity.is_some(), "{name}");
+        assert!(
+            never_sleeps
+                .runtime
+                .workloads
+                .iter()
+                .any(|w| w.container.activity_port == Some(8081)
+                    && has_activity_env(&w.container.env)),
+            "{name}"
+        );
+    }
 }
 
 #[test]

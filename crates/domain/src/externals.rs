@@ -43,7 +43,7 @@ pub struct Externals {
     /// agents once, as a new image would.
     pub agent_runtime_class: Option<String>,
     /// How the operator polls an agent's activity (AD-058, ANR-1030a). `None` (the default): the operator does not,
-    /// and an agent gets no listener, no port and no rule for it, whatever its `scaling.idleTimeout`.
+    /// and an agent gets no listener, no port and no rule for it.
     pub activity: Option<ActivityExternals>,
 }
 
