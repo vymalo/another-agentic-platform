@@ -1191,8 +1191,10 @@ until_ok 90 "curl in the run pod to reach https://registry.npmjs.org/ through th
 ok "curl https://registry.npmjs.org/ in the run pod answers 200 through the proxy, with the environment the template gave it"
 # The workspace image ships no npm (another-agentic-images#35); it has Node, corepack and pnpm, and corepack fetches the pinned pnpm release itself, from the
 # registry, through the same proxy. `pnpm view` is the registry client the image has.
+# Node's own fetch, which corepack downloads pnpm with, ignores HTTPS_PROXY unless NODE_USE_ENV_PROXY=1 (without it the
+# download dialled the registry directly and failed with ENETUNREACH).
 pnpm_view() {
-  n_out=$(in_run_pod env HOME=/tmp COREPACK_HOME=/tmp/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0 npm_config_cache=/tmp/npm-cache XDG_CACHE_HOME=/tmp/xdg corepack pnpm@10.33.0 view is-number version 2>&1) || { printf '%s\n' "$n_out"; return 1; }
+  n_out=$(in_run_pod env HOME=/tmp NODE_USE_ENV_PROXY=1 COREPACK_HOME=/tmp/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0 npm_config_cache=/tmp/npm-cache XDG_CACHE_HOME=/tmp/xdg corepack pnpm@10.33.0 view is-number version 2>&1) || { printf '%s\n' "$n_out"; return 1; }
   printf '%s\n' "$n_out" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+' || { printf 'not a version: %s\n' "$n_out"; return 1; }
 }
 until_ok 120 "pnpm view is-number version in the run pod to succeed through the proxy" pnpm_view
