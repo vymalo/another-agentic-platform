@@ -235,11 +235,6 @@ struct Applied(std::collections::BTreeSet<&'static str>);
 /// The chart's `PUBLIC_URL` default names the Service as `<name>.<ns>.svc.cluster.local`; §59a says
 /// `<name>.<ns>.svc` (the status example). Both resolve in a cluster.
 const PUBLIC_URL_DIFFERENCE: &str = "PUBLIC_URL host: svc.cluster.local";
-/// The goldens are the chart at `b5d1c7e`, whose coder is the `adam-coder` binary and reads no profile. Since adam-rs v0.18 the image has
-/// one binary and the chart writes `ADAM_PROFILE=coder` (*verified 2026-12-12*, `deploy/coder/templates/_config.tpl` at v0.29.0); the
-/// operator writes it now. Until the goldens move to a pin that renders it (the pin slice, ANR-1200), it is added to the golden, here.
-const ADAM_PROFILE_DIFFERENCE: &str =
-    "ADAM_PROFILE=coder: written by adam-rs since v0.18, not by the pin of the goldens";
 /// The chart pins an image by tag; the operator's examples pin tag and digest.
 const IMAGE_DIFFERENCE: &str = "image: the digest the chart cannot express";
 
@@ -251,8 +246,6 @@ fn normalise_chart(golden: &mut Value, applied: &mut Applied) {
         let Some(env) = w["agent"]["env"].as_array_mut() else {
             continue;
         };
-        env.insert(0, json!({"name": "ADAM_PROFILE", "literal": "coder"}));
-        applied.0.insert(ADAM_PROFILE_DIFFERENCE);
         for e in env.iter_mut() {
             if e["name"] == "PUBLIC_URL"
                 && let Some(url) = e["literal"].as_str()
@@ -466,11 +459,44 @@ fn compare(case: &str, chart: &Value, mine: &Value) {
     }
 }
 
+/// The operator mounts the user's package cache claim at `/cache` in the coder pod and in every run pod (K1, `environment.cache`).
+/// The chart mounts none since adam-rs ADR 0040 as amended on 2026-11-26: it only lists the claims a run pod may mount
+/// (`cache.allowedClaims`, which the golden's admission policy holds), and leaves the mount to the platform.
+const CACHE_DIFFERENCE: &str =
+    "cache: the claim's volume and mount, which the chart no longer makes";
+
+/// Drop the cache's volume and mounts from the operator's side of a case that has a cache.
+fn without_the_cache(projection: &mut Value) {
+    fn drop_named(list: &mut Value) {
+        if let Some(items) = list.as_array_mut() {
+            items.retain(|i| i["name"] != "cache");
+        }
+    }
+    if let Some(workloads) = projection["workloads"].as_object_mut() {
+        for w in workloads.values_mut() {
+            drop_named(&mut w["volumes"]);
+            drop_named(&mut w["agent"]["mounts"]);
+        }
+    }
+    if let Some(pod) = projection.pointer_mut("/runPods/template/pod/spec") {
+        drop_named(&mut pod["volumes"]);
+        if let Some(containers) = pod["containers"].as_array_mut() {
+            for c in containers {
+                drop_named(&mut c["volumeMounts"]);
+            }
+        }
+    }
+}
+
 fn parity(case: &str, mine: &Value, applied: &mut Applied) {
     let mut chart = golden(case);
     normalise_chart(&mut chart, applied);
     let mut mine = mine.clone();
     strip_digest(&mut mine);
+    if case.ends_with("-cache") {
+        without_the_cache(&mut mine);
+        applied.0.insert(CACHE_DIFFERENCE);
+    }
     compare(case, &chart, &mine);
 }
 
@@ -1066,11 +1092,7 @@ fn the_normalisations_are_the_documented_ones() {
     }
     assert_eq!(
         applied.0.into_iter().collect::<Vec<_>>(),
-        vec![
-            ADAM_PROFILE_DIFFERENCE,
-            PUBLIC_URL_DIFFERENCE,
-            IMAGE_DIFFERENCE
-        ],
+        vec![PUBLIC_URL_DIFFERENCE, IMAGE_DIFFERENCE],
         "tests/golden/README.md lists the intended differences: update it with this list"
     );
 }
@@ -1096,7 +1118,7 @@ fn the_goldens_say_where_they_came_from() {
         let g = golden(case);
         let s = &g["source"];
         assert_eq!(s["repository"], "https://github.com/vymalo/another-adam-rs");
-        assert_eq!(s["revision"], "b5d1c7eb56e6162348ac94495be1ba400b7a54eb");
+        assert_eq!(s["revision"], "abdbd67e429fd04cd6ed90a54d859a9fbe7d5135");
         assert_eq!(s["chart"], "deploy/coder");
         assert!(
             repo_root().join(s["values"].as_str().unwrap()).is_file(),
@@ -1167,8 +1189,6 @@ fn every_variable_of_the_contract_is_covered_by_a_golden_or_a_test() {
             }
         }
     }
-    // The goldens at `b5d1c7e` lack it; `tests/coder_profile.rs` and ADAM_PROFILE_DIFFERENCE cover it.
-    seen.insert("ADAM_PROFILE".to_owned());
     let unseen: Vec<&&str> = contract::env::OPERATOR_SET
         .iter()
         .filter(|n| !seen.contains(**n))

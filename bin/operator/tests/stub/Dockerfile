@@ -1,9 +1,9 @@
 # A stand-in for the adam-rs image, for the operator's kind end-to-end (`tests/cluster.rs`): the pods the
-# operator makes need something that answers `/healthz` on port 8080 as `adam-agent` and `adam-coder`
+# operator makes need something that answers `/healthz` on port 8080 as `adam-agent`
 # would, and the real image is not what is being tested.
 #
 # What it keeps of the real image, because the operator depends on it:
-#   * `adam-coder` is the ENTRYPOINT (the operator sets no command for the coder);
+#   * `adam-agent` is the ENTRYPOINT (the operator sets no command for the coder, which runs as `ADAM_PROFILE=coder`);
 #   * `tini -- adam-agent` is how the operator starts the folder agent, so `tini` and `adam-agent` exist
 #     and `tini` drops the `--` and runs the rest;
 #   * the agent listens on 8080 and serves `/healthz` (the probes), and a card at the usual path. The card is a **valid A2A 1.0 card**
@@ -24,8 +24,7 @@ RUN mkdir -p /www/.well-known /usr/local/bin \
  && printf '#!/bin/sh\nexec httpd -f -p 8080 -h /www\n' > /usr/local/bin/stub-agent \
  && printf '#!/bin/sh\nshift\nexec "$@"\n' > /usr/local/bin/tini \
  && chmod 0755 /usr/local/bin/stub-agent /usr/local/bin/tini \
- && ln -s stub-agent /usr/local/bin/adam-agent \
- && ln -s stub-agent /usr/local/bin/adam-coder
+ && ln -s stub-agent /usr/local/bin/adam-agent
 
 USER 10001:10001
-ENTRYPOINT ["/usr/local/bin/adam-coder"]
+ENTRYPOINT ["/usr/local/bin/adam-agent"]

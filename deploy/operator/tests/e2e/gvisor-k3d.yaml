@@ -2,7 +2,7 @@
 # template (ConfigMap `gv-coder-run-pod`), the account, the quota, the policy's parameters and the egress proxy, all of which the script reads.
 #
 # THE CODER IS NOT THE REAL ONE. `environment.image.ref` is __ALPINE__, a placeholder the script replaces with its pinned alpine (tag and digest):
-# the coder's pod, its git sandbox and the egress proxy therefore crash-loop (alpine has no `adam-coder`), and the service is `Degraded`. That is
+# the coder's pod, its git sandbox and the egress proxy therefore crash-loop (alpine has no `adam-agent`), and the service is `Degraded`. That is
 # on purpose and is said in the script's output: this measurement is about the RUN POD (what the kubelet does with a `runtimeClassName: runsc` pod
 # the operator's template describes), and the 2.9 GB coder is run-pods-e2e.sh's. The operator still makes everything it makes from the
 # AgentService, the claim `work-gv-coder-0` is bound when the coder's pod is scheduled, and the template's init container, which names the agent's

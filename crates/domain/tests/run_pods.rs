@@ -500,7 +500,7 @@ fn the_neutral_spec_holds_what_the_provider_makes() {
     assert_eq!((rp.quota.pods, rp.quota.limits_memory.as_str()), (4, "8Gi"));
     assert_eq!(
         (rp.pods.managed_by.as_str(), rp.pods.run_label.as_str()),
-        ("adam-coder", "adam.vymalo.com/run")
+        ("adam-agent", "adam.vymalo.com/run")
     );
     // The guard: the run image, the coder's own, the claim of the first worker. A run pod reads no Secret (adam-rs ADR 0038).
     assert_eq!(rp.guard.images.len(), 2);
@@ -1085,7 +1085,7 @@ fn the_template_volume_and_its_directory_are_the_operators_when_run_pods_are_on(
 
 #[test]
 fn run_pods_are_the_coders_alone() {
-    // `runPods` sits under `coder`, which only adam-coder has: an adam-agent that has it is refused, as any coder block is.
+    // `runPods` sits under `coder`, which only the coder has: a folder agent that has it is refused, as any coder block is.
     let issues = issues_with("chat", &externals(), |_, c| {
         set(
             c,

@@ -460,7 +460,7 @@ fn the_network_policy_selects_the_coders_run_pods_and_denies_all_but_dns_and_the
     assert_eq!(
         np["podSelector"],
         json!({
-            "matchLabels": {"app.kubernetes.io/managed-by": "adam-coder", "app.kubernetes.io/instance": "coder"},
+            "matchLabels": {"app.kubernetes.io/managed-by": "adam-agent", "app.kubernetes.io/instance": "coder"},
             "matchExpressions": [{"key": "adam.vymalo.com/run", "operator": "Exists"}],
         })
     );
@@ -503,7 +503,7 @@ fn the_network_policy_selects_the_coders_run_pods_and_denies_all_but_dns_and_the
             "the run pods' policy has {open}: {text}"
         );
     }
-    // The agent's own ingress policy (`coder`) does not select a run pod: they are managed by adam-coder, not by us.
+    // The agent's own ingress policy (`coder`) does not select a run pod: they are managed by adam-agent, not by us.
     let own = &find(&docs, "NetworkPolicy", "coder")["spec"]["podSelector"]["matchLabels"];
     assert_eq!(own[MANAGED_BY_LABEL], MANAGED_BY_VALUE);
 }
@@ -700,7 +700,7 @@ fn the_proxys_policy_admits_the_run_pods_only_and_reaches_dns_and_the_internet_o
         np["ingress"],
         json!([{
             "from": [{"podSelector": {
-                "matchLabels": {"app.kubernetes.io/managed-by": "adam-coder", "app.kubernetes.io/instance": "coder"},
+                "matchLabels": {"app.kubernetes.io/managed-by": "adam-agent", "app.kubernetes.io/instance": "coder"},
                 "matchExpressions": [{"key": "adam.vymalo.com/run", "operator": "Exists"}],
             }}],
             "ports": [{"protocol": "TCP", "port": 3128}],
@@ -753,7 +753,7 @@ fn the_policys_parameters_are_what_the_guard_checks() {
         "system:serviceaccount:another-agentic-system:coder"
     );
     assert_eq!(params["priorityClass"], "coder-run");
-    assert_eq!(params["managedBy"], "adam-coder");
+    assert_eq!(params["managedBy"], "adam-agent");
     assert_eq!(params["runLabel"], "adam.vymalo.com/run");
     assert_eq!(params["claim"], "work-coder-0");
     assert_eq!(

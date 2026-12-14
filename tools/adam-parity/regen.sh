@@ -13,7 +13,8 @@
 # the diff of the goldens (that diff is the change of the env contract), and fix `aap-domain`.
 set -eu
 
-# adam-rs `main` at b5d1c7e (2026-11-27: ADR 0038's run pod — `OPENCODE_MODEL` gone everywhere, `MODEL_API_KEY` out of
+# adam-rs v0.37.0 at abdbd67 (2026-12-14; PLAT-3, the pin slice): the `coder` profile of `adam-agent`, settings in `adam.yaml` (ADR 0099, which
+# extract.py turns back into variables), run pods labelled `managed-by: adam-agent`, no cache mount. Before it the goldens were at b5d1c7e (2026-11-27: ADR 0038's run pod — `OPENCODE_MODEL` gone everywhere, `MODEL_API_KEY` out of
 # the run pod, the admission rule refuses a `secretKeyRef`, an `imagePullSecrets` rule, the workspace pin e6a528f → 8c297d3,
 # no `opencode` copied, `RUN_POD_WAIT_SECS` 600 → 1020, #474's activity listener; the newest image that has #474 but not
 # adam's PostgreSQL 18 floor). Before it, the goldens were at 4bc6742 (2026-11-14, the last commit of adam-rs's history to
@@ -21,7 +22,7 @@ set -eu
 # open decision 6; `deploy/coder` did not change after it; 7598255 was D15c's: run pods reach the internet only through the egress
 # proxy, #134 and #135, ADR 0042; 3f714d0 was D15a's, the coder refuses a GitHub App key file beside local commands, #131; §59a cites
 # 0391809, the revision of the goldens before). Full hash read from git.
-ADAM_RS_REV="b5d1c7eb56e6162348ac94495be1ba400b7a54eb"
+ADAM_RS_REV="abdbd67e429fd04cd6ed90a54d859a9fbe7d5135"
 NAMESPACE="another-agentic-system"
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -35,7 +36,8 @@ command -v helm >/dev/null 2>&1 || { echo "helm is not on PATH" >&2; exit 2; }
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-git -C "$ADAM_RS_DIR" archive "$ADAM_RS_REV" deploy/coder | tar -x -C "$work"
+git -C "$ADAM_RS_DIR" archive "$ADAM_RS_REV" deploy/coder docs/reference/adam-coder.config.schema.json | tar -x -C "$work"
+export ADAM_CONFIG_SCHEMA="$work/docs/reference/adam-coder.config.schema.json"
 helm_version=$(helm version --short)
 
 status=0

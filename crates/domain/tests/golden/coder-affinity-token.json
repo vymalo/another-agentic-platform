@@ -22,7 +22,7 @@
     "namespace": "another-agentic-system",
     "release": "coder",
     "repository": "https://github.com/vymalo/another-adam-rs",
-    "revision": "b5d1c7eb56e6162348ac94495be1ba400b7a54eb",
+    "revision": "abdbd67e429fd04cd6ed90a54d859a9fbe7d5135",
     "values": "tools/adam-parity/cases/coder-affinity-token.yaml"
   },
   "workloads": {
@@ -32,88 +32,12 @@
         "command": [],
         "env": [
           {
-            "literal": "0.0.0.0:8080",
-            "name": "LISTEN_ADDR"
-          },
-          {
-            "literal": "/work",
-            "name": "WORKSPACE_ROOT"
-          },
-          {
-            "literal": "affinity",
-            "name": "WORKSPACE_PLACEMENT"
+            "literal": "coder",
+            "name": "ADAM_PROFILE"
           },
           {
             "field": "metadata.name",
             "name": "WORKER_ID"
-          },
-          {
-            "literal": "https://coder.example.com/",
-            "name": "PUBLIC_URL"
-          },
-          {
-            "literal": "https://gateway.example.com/v1",
-            "name": "MODEL_BASE_URL"
-          },
-          {
-            "literal": "coding-model",
-            "name": "MODEL"
-          },
-          {
-            "literal": "4",
-            "name": "WORKERS"
-          },
-          {
-            "literal": "3",
-            "name": "MAX_CHECK_CYCLES"
-          },
-          {
-            "literal": "900",
-            "name": "CHECK_TIMEOUT_SECS"
-          },
-          {
-            "literal": "300",
-            "name": "WORKSPACE_SWEEP_SECS"
-          },
-          {
-            "literal": "true",
-            "name": "MCP_ALLOW_STDIO"
-          },
-          {
-            "literal": "http://127.0.0.1:9090",
-            "name": "GITHUB_MCP_URL"
-          },
-          {
-            "literal": "github.com,ghe.example.com",
-            "name": "ALLOWED_REPO_HOSTS"
-          },
-          {
-            "literal": "https://ghe.example.com/api/v3",
-            "name": "GITHUB_API_URL"
-          },
-          {
-            "literal": "vymalo,acme",
-            "name": "CREATE_REPO_OWNERS"
-          },
-          {
-            "literal": "false",
-            "name": "PR_DRAFT"
-          },
-          {
-            "literal": "bored-giant-panda[bot]",
-            "name": "GIT_AUTHOR_NAME"
-          },
-          {
-            "literal": "337696346+bored-giant-panda[bot]@users.noreply.github.com",
-            "name": "GIT_AUTHOR_EMAIL"
-          },
-          {
-            "literal": "bar",
-            "name": "FOO"
-          },
-          {
-            "literal": "debug",
-            "name": "RUST_LOG"
           },
           {
             "name": "DATABASE_URL",
@@ -142,6 +66,86 @@
               "key": "A2A_BEARER_TOKENS",
               "name": "coder-secrets"
             }
+          },
+          {
+            "literal": "bar",
+            "name": "FOO"
+          },
+          {
+            "literal": "debug",
+            "name": "RUST_LOG"
+          },
+          {
+            "literal": "0.0.0.0:8080",
+            "name": "LISTEN_ADDR"
+          },
+          {
+            "literal": "https://coder.example.com/",
+            "name": "PUBLIC_URL"
+          },
+          {
+            "literal": "github.com,ghe.example.com",
+            "name": "ALLOWED_REPO_HOSTS"
+          },
+          {
+            "literal": "3",
+            "name": "MAX_CHECK_CYCLES"
+          },
+          {
+            "literal": "900",
+            "name": "CHECK_TIMEOUT_SECS"
+          },
+          {
+            "literal": "vymalo,acme",
+            "name": "CREATE_REPO_OWNERS"
+          },
+          {
+            "literal": "337696346+bored-giant-panda[bot]@users.noreply.github.com",
+            "name": "GIT_AUTHOR_EMAIL"
+          },
+          {
+            "literal": "bored-giant-panda[bot]",
+            "name": "GIT_AUTHOR_NAME"
+          },
+          {
+            "literal": "false",
+            "name": "PR_DRAFT"
+          },
+          {
+            "literal": "affinity",
+            "name": "WORKSPACE_PLACEMENT"
+          },
+          {
+            "literal": "/work",
+            "name": "WORKSPACE_ROOT"
+          },
+          {
+            "literal": "300",
+            "name": "WORKSPACE_SWEEP_SECS"
+          },
+          {
+            "literal": "https://ghe.example.com/api/v3",
+            "name": "GITHUB_API_URL"
+          },
+          {
+            "literal": "http://127.0.0.1:9090",
+            "name": "GITHUB_MCP_URL"
+          },
+          {
+            "literal": "true",
+            "name": "MCP_ALLOW_STDIO"
+          },
+          {
+            "literal": "coding-model",
+            "name": "MODEL"
+          },
+          {
+            "literal": "https://gateway.example.com/v1",
+            "name": "MODEL_BASE_URL"
+          },
+          {
+            "literal": "4",
+            "name": "WORKERS"
           }
         ],
         "image": "ghcr.io/vymalo/another-adam-rs/coder:sha-0391809",

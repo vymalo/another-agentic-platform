@@ -90,33 +90,26 @@ fn the_coder_me_example_is_a_form_whoever_owns_it() {
 }
 
 #[test]
-fn a_coder_loads_under_both_spellings_and_a_form_saves_the_new_one() {
-    // PLAT-3 slice 2: `binary: adam-coder` is the coder's earlier name. The operator runs it as the same pod,
-    // so the form still understands it; a form writes `adam-agent`.
+fn a_coder_loads_and_a_form_saves_it_as_adam_agent() {
+    // PLAT-3: the coder is `adam-agent` over `agent.embedded`; `adam-coder` is gone.
     let new = coder_agent();
     assert_eq!(
         new.config.as_ref().unwrap().spec["harness"]["adam"]["binary"],
         "adam-agent",
-        "a new coder is saved in the new spelling"
+        "a new coder is saved as adam-agent"
     );
-    let mut old = new.clone();
-    old.config.as_mut().unwrap().spec["harness"]["adam"]["binary"] = json!("adam-coder");
-    for (label, agent) in [("adam-agent", &new), ("adam-coder", &old)] {
-        let loaded = load_agent(agent);
-        let view = loaded
-            .form()
-            .unwrap_or_else(|| panic!("{label}: {:?}", loaded.reasons()));
-        assert_eq!(view.kind(), AgentKind::Coder, "{label}");
-        // Saving what was loaded gives the new spelling, whichever the object held.
-        let again = to_resources(&view.form, &view.deployment, NS);
-        assert_eq!(
-            serde_json::to_value(&again.config.spec).unwrap()["harness"]["adam"]["binary"],
-            "adam-agent",
-            "{label}"
-        );
-    }
-    // A change the form cannot say is still found under the old spelling.
-    let mut odd = old.clone();
+    let loaded = load_agent(&new);
+    let view = loaded
+        .form()
+        .unwrap_or_else(|| panic!("{:?}", loaded.reasons()));
+    assert_eq!(view.kind(), AgentKind::Coder);
+    let again = to_resources(&view.form, &view.deployment, NS);
+    assert_eq!(
+        serde_json::to_value(&again.config.spec).unwrap()["harness"]["adam"]["binary"],
+        "adam-agent",
+    );
+    // A change the form cannot say is found.
+    let mut odd = new.clone();
     odd.config.as_mut().unwrap().spec["harness"]["adam"]["coder"]["maxCheckCycles"] = json!(3);
     assert!(
         paths(&reasons_of(&odd))

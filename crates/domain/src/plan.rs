@@ -58,8 +58,7 @@ pub fn run_pods(config: &AgentConfig) -> Option<&RunPods> {
         .and_then(|c| c.run_pods.as_ref())
 }
 
-/// Whether the container runs the coder: `adam-agent` over the embedded agent (`ADAM_PROFILE=coder`), or its earlier name
-/// `adam-coder`.
+/// Whether the container runs the coder: `adam-agent` over the embedded agent (`ADAM_PROFILE=coder`).
 pub fn is_coder(config: &AgentConfig) -> bool {
     adam(config).is_some_and(aap_api::Adam::is_coder)
 }

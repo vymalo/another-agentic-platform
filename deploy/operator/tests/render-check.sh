@@ -1239,7 +1239,7 @@ chain_policy() {
 }
 check "chain: the operator's policy admits the pods labelled aap-e2e/registry-reader on 8080 and not the API end-to-end's clients" chain_policy
 # A new coder gets the deployment's coder defaults: an author, the hosts, the API URL; no GitHub MCP sidecar and no work volume, so the pod is
-# the stand-in running `adam-coder` and a Deployment (a work volume per replica would make it a StatefulSet with a claim to wait for).
+# the stand-in running `adam-agent` and a Deployment (a work volume per replica would make it a StatefulSet with a claim to wait for).
 chain_coder() {
   dhas ConfigMap aap-operator-api '^      coder:$' '^        allowedRepoHosts:$' '^        - github.com$' 'email: e2e-coder@example.invalid' \
     'githubApiUrl: https://api.github.com' '^          sidecar: false$' && dlacks ConfigMap aap-operator-api 'workVolume'
@@ -1472,9 +1472,9 @@ check "run pods on: the PriorityClass has value 0, never preempts and is not the
 run_pods_policy() {
   dhas ValidatingAdmissionPolicy aap-operator-agents-run-pods 'failurePolicy: Fail' 'paramKind:' 'kind: ConfigMap' 'operations: \["CREATE"\]' 'resources: \["pods"\]' \
     'request.userInfo.username == params.data.serviceAccount' \
-    && [ "$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -c '^    - expression:')" -eq 11 ]
+    && [ "$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -c '^    - expression:')" -eq 12 ]
 }
-check "run pods on: the policy fails closed, takes a ConfigMap of parameters, judges the pods CREATED by the account its parameters name, and has eleven rules (the coder chart's ten, ADR 0038's pull-secret rule among them, and AD-061's limits rule)" run_pods_policy
+check "run pods on: the policy fails closed, takes a ConfigMap of parameters, judges the pods CREATED by the account its parameters name, and has twelve rules (the coder chart's eleven, ADR 0038's pull-secret rule and adam-rs#967's subPath rule among them, and AD-061's limits rule)" run_pods_policy
 run_pods_binding() {
   dhas ValidatingAdmissionPolicyBinding aap-operator-agents-run-pods 'policyName: aap-operator-agents-run-pods' 'validationActions: \["Deny"\]' \
     'agents.vymalo.com/run-pods-policy: "true"' 'parameterNotFoundAction: Allow' 'key: kubernetes.io/metadata.name' 'operator: In' '- agents' \
@@ -1517,19 +1517,19 @@ check "run pods on: the claims rule admits the claims of the parameter 'claims' 
 check "the admission test is a shell script sh can read" sh -n "$here/run-pods-admission.sh"
 
 # ---- ANR-660 (AD-066): node types for run pods, empty by default and then not a trace --------------------------------------------------
-# Off (the goldens, and run pods on with no node type): no key in the settings, no variable, no eleventh rule, no parameter name in any object.
+# Off (the goldens, and run pods on with no node type): no key in the settings, no variable, no thirteenth rule, no parameter name in any object.
 render -f "$here/runpods.values.yaml"
 check "no node type named: not a trace of nodeType in the settings or the policy" lacks 'nodeType|nodeTypeKey|nodeTypeAdmitted|admittedNodeTypes'
-check "no node type named: the policy keeps its eleven rules" run_pods_policy
+check "no node type named: the policy keeps its twelve rules" run_pods_policy
 render -f "$here/runpods.values.yaml" --set runPods.nodeType.labelKey=example.com/node-type --set 'runPods.nodeType.admitted={a,b}'
 nodetype_on() {
   dhas ConfigMap aap-operator '^      nodeType:$' '^        labelKey: example.com/node-type$' '^        - a$' '^        - b$' \
     && dhas ValidatingAdmissionPolicy aap-operator-agents-run-pods 'name: admittedNodeTypes' "params.data.nodeTypeAdmitted.split" \
       "has\\(params.data.nodeTypeKey\\) \\? params.data.nodeTypeKey : 'example.com/node-type'" "\\['a', 'b'\\]" \
       '^    - expression: "!has\(object.spec.nodeName\) && ' "e.operator == 'In'" 'a run pod is pinned to the node types' \
-    && [ "$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -c '^    - expression:')" -eq 12 ]
+    && [ "$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -c '^    - expression:')" -eq 13 ]
 }
-check "nodeType named: the settings carry it, and the policy has twelve rules, the node-type rule last and reading the parameters' key and values" nodetype_on
+check "nodeType named: the settings carry it, and the policy has thirteen rules, the node-type rule last and reading the parameters' key and values" nodetype_on
 nodetype_rule_is_last() {
   last=$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep '^    - expression:' | tail -n 1)
   printf '%s\n' "$last" | grep -qF 'variables.nodeTypeKey' \
@@ -1595,7 +1595,7 @@ repository_images_on() {
     && doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -qF "variables.containers.all(c, c.image in params.data.images.split(" \
     && doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -qF ") || (c.name == 'run' && (c.image.startsWith('ghcr.io/acme/') || c.image.startsWith('registry.example:5000/team/tool:'))))" \
     && doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -qF 'a run pod uses only the images the chart allows, or (the run container alone) an image under one of the repository prefixes ghcr.io/acme/,registry.example:5000/team/tool:' \
-    && [ "$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -c '^    - expression:')" -eq 11 ]
+    && [ "$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -c '^    - expression:')" -eq 12 ]
 }
 check "repository image prefixes named: the settings carry them once each, and the images rule admits the run container alone under them, the other rules and their count unmoved" repository_images_on
 repository_images_rule_keeps_its_place() {
@@ -1644,9 +1644,9 @@ k14a_class_checks() {
       'variables.runtimeClass' \
       'object.spec.runtimeClassName == variables.runtimeClass' \
       'a run pod runs under the RuntimeClass' \
-    && [ "$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -c '^    - expression:')" -eq 12 ]
+    && [ "$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -c '^    - expression:')" -eq 13 ]
 }
-check "runPods.runtimeClassName: the settings name the class, the policy has twelve rules and requires it" k14a_class_checks
+check "runPods.runtimeClassName: the settings name the class, the policy has thirteen rules and requires it" k14a_class_checks
 check "the class is never an object: the chart renders no RuntimeClass, as the administrator makes it" lacks '^kind: RuntimeClass$'
 check "refused: a run class that is not the name of a RuntimeClass" refused "runPods.runtimeClassName must be the name of a RuntimeClass" --set runPods.enabled=true --set 'runPods.runtimeClassName=Not A Class'
 check "refused: an agent class that is not the name of a RuntimeClass" refused "agent.runtimeClassName must be the name of a RuntimeClass" --set 'agent.runtimeClassName=Not A Class'
@@ -1660,7 +1660,7 @@ anr402_class_only() {
       "has\\(params.data.runtimeClassName\\) \\? params.data.runtimeClassName : ''" \
       "variables.runtimeClass == '' \\|\\| \\(has\\(object.spec.runtimeClassName\\)" \
       'its size class sandboxes run pods' \
-    && [ "$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -c '^    - expression:')" -eq 12 ]
+    && [ "$(doc ValidatingAdmissionPolicy aap-operator-agents-run-pods | grep -c '^    - expression:')" -eq 13 ]
 }
 check "runPodClasses.<name>.runtimeClassName alone: the settings carry it under the class, the deployment's key is absent, and the policy judges only a pod whose parameters name a class" anr402_class_only
 render -f "$here/runpods.values.yaml" --set runPods.runtimeClassName=gvisor --set runPodClasses.large.runtimeClassName=gvisor-large
@@ -1981,7 +1981,7 @@ check "meter e2e: the stubs' readiness and port lines are the ones the script wa
 meter_run_pod() {
   pod="$here/e2e/meter-run.yaml"
   grep -q '^    aap-e2e/made-by: meter-e2e$' "$pod" \
-    && grep -q '^    app.kubernetes.io/managed-by: adam-coder$' "$pod" && grep -q '^    app.kubernetes.io/component: run$' "$pod" \
+    && grep -q '^    app.kubernetes.io/managed-by: adam-agent$' "$pod" && grep -q '^    app.kubernetes.io/component: run$' "$pod" \
     && grep -q '^    app.kubernetes.io/instance: e2e-meter$' "$pod" && grep -q '^    app.kubernetes.io/name: e2e-meter-run$' "$pod" \
     && grep -q '^    adam.vymalo.com/run: "0123456789ab"$' "$pod" && grep -q '^    adam.vymalo.com/run-id: e2e-meter-run-1$' "$pod" \
     && grep -q '^    agents.vymalo.com/size-weight: "1"$' "$pod" && grep -q '^              - key: aap-e2e/node-type$' "$pod" \

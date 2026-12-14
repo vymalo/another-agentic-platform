@@ -11,7 +11,7 @@
 //! the shared objects (`ModelEndpoint`, `ToolProvider`) relies on: every other manifest names its image.
 //!
 //! **No real adam image is needed.** The pods run `stub/Dockerfile`: busybox that answers `/healthz` on 8080,
-//! with `adam-coder` as its entrypoint and `tini` and `adam-agent` where the operator expects them. CI builds
+//! with `adam-agent` as its entrypoint and `tini` and `adam-agent` where the operator expects them. CI builds
 //! it and loads it into kind (`AAP_TEST_STUB_IMAGE`, default `aap-stub:ci`).
 //!
 //! **Opt in.** Without `AAP_TEST_KUBECONFIG` the cases skip, and with `AAP_TEST_REQUIRE_CLUSTER=1` (CI) a skip
@@ -85,7 +85,7 @@ fn chat(name: &str, image: &str) -> (Value, Value) {
     )
 }
 
-/// The coder: `adam-coder`, a token, no sidecar, and one claim per replica, so a StatefulSet.
+/// The coder: `adam-agent` with the coder profile, a token, no sidecar, and one claim per replica, so a StatefulSet.
 fn coder(name: &str, image: &str, policy: &str) -> (Value, Value) {
     let mut svc = service(name, name);
     svc["spec"]["deletionPolicy"] = json!(policy);
@@ -101,7 +101,7 @@ fn coder(name: &str, image: &str, policy: &str) -> (Value, Value) {
             "metadata": {"name": name},
             "spec": {
                 "harness": {"type": "adam-rs", "adam": {
-                    "binary": "adam-coder",
+                    "binary": "adam-agent",
                     "agent": {"embedded": {}},
                     "coder": {
                         "workers": 1,

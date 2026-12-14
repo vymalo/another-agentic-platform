@@ -30,6 +30,12 @@ const INTENDED: &[(&str, &str, &str, &str)] = &[
         "one environment string of the pod is limited: extraBody has at most 64 members here and 16 KiB of JSON (`validate`), and none there (K1 review)",
     ),
     (
+        "AgentConfig",
+        ".spec.harness.adam.binary",
+        "enum",
+        "adam-rs's CRD still lists `adam-coder`; the image has had one binary, `adam-agent`, since adam-rs v0.18 (ADR 0109), and PLAT-3 removed the alias for good (the owner's decision, Q24: nothing runs in production, so no grace period)",
+    ),
+    (
         "AgentService",
         ".spec.interfaces.a2a.enabled",
         "default",

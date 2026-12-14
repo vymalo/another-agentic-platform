@@ -103,7 +103,7 @@ fn affinity(values: &[&str]) -> Value {
 /// A run pod's facts, Running since `start`.
 fn facts(uid: &str, start: i64) -> PodFacts {
     let labels = [
-        ("app.kubernetes.io/managed-by", "adam-coder"),
+        ("app.kubernetes.io/managed-by", "adam-agent"),
         ("app.kubernetes.io/component", "run"),
         ("app.kubernetes.io/name", "coder-run"),
     ];

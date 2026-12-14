@@ -1,5 +1,5 @@
 //! The pure core of the v0 operator (§59a): `validate`, `resolve`, and the env contract of
-//! `adam-coder` and `adam-agent`.
+//! `adam-agent` (the coder profile and the folder agent).
 //!
 //! No async, no I/O, no Kubernetes client, and no `k8s-openapi` type in the public API: the inputs
 //! are `aap-api`'s objects and the outputs are `aap-ports`' neutral types. The same input always

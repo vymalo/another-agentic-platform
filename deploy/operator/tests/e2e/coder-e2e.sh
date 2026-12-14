@@ -180,7 +180,7 @@ kubectl -n "$ns" wait pod/curl pod/stranger --for=condition=Ready --timeout=180s
 
 step "   the card, through the Service, from a pod"
 [ "$(req curl "$card_url")" = 200 ] || die "GET $card_url is not 200"
-# The card's `name` is the harness's (the pinned coder serves "Adam"; it was "Coder" before adam-rs b5d1c7e), so
+# The card's `name` is the harness's (the pinned coder serves "Adam"), so
 # the identity is its skill, not a name this repository does not own.
 card_name=$(body curl | jq -r .name)
 [ -n "$card_name" ] && [ "$card_name" != null ] || die "the card has no name: $(body curl | head -c 300)"

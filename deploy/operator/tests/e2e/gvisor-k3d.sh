@@ -261,7 +261,7 @@ ok "the template and the guard's parameters both name runtimeClassName=$class"
 # substitutions of the header.
 jq --arg ns "$ns" --arg svc "$svc" --arg alp "$alpine" '
   .metadata += {name: "rp-base", namespace: $ns}
-  | .metadata.labels += {"app.kubernetes.io/managed-by": "adam-coder", "app.kubernetes.io/instance": $svc, "adam.vymalo.com/run": "0123456789ab"}
+  | .metadata.labels += {"app.kubernetes.io/managed-by": "adam-agent", "app.kubernetes.io/instance": $svc, "adam.vymalo.com/run": "0123456789ab"}
   | .metadata.annotations = {"adam.vymalo.com/run-id": "gvisor", "adam.vymalo.com/worker": ($svc + "-0")}
   | .spec.containers[0].image = $alp
   | .spec.containers[0].command = ["sleep", "infinity"]

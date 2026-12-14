@@ -62,10 +62,10 @@ fn writes(calls: &[Call], method: &str) -> Vec<(K, String)> {
         .collect()
 }
 
-/// A run pod as the coder makes it: managed by `adam-coder`, of the release, with the run label.
+/// A run pod as the coder makes it: managed by `adam-agent`, of the release, with the run label.
 fn run_pod(instance: &str) -> Value {
     json!({"metadata": {"labels": {
-        "app.kubernetes.io/managed-by": "adam-coder",
+        "app.kubernetes.io/managed-by": "adam-agent",
         "app.kubernetes.io/instance": instance,
         "adam.vymalo.com/run": "0123456789ab",
     }}})

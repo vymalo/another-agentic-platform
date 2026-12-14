@@ -217,7 +217,6 @@ fn the_picks_of_a_form_are_the_references_of_its_objects() {
 /// The strings the converters write that no input gave them: constants of the schema.
 const CONSTANTS: &[&str] = &[
     "adam-rs",
-    "adam-coder",
     "adam-agent",
     "Retain",
     "combined",

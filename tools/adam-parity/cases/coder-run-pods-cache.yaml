@@ -77,4 +77,4 @@ networkPolicy:
   enabled: true
   allowedNamespace: another-agentic-system
 cache:
-  existingClaim: package-cache
+  allowedClaims: [package-cache]
