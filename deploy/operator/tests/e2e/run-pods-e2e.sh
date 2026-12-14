@@ -1190,15 +1190,17 @@ through_proxy() {
 until_ok 90 "curl in the run pod to reach https://registry.npmjs.org/ through the proxy" through_proxy
 ok "curl https://registry.npmjs.org/ in the run pod answers 200 through the proxy, with the environment the template gave it"
 # The workspace image ships no npm (another-agentic-images#35); it has Node, corepack and pnpm, and corepack fetches the pinned pnpm release itself, from the
-# registry, through the same proxy. `pnpm view` is the registry client the image has.
+# registry, through the same proxy. pnpm 10 hands `pnpm view` to npm, which the image lacks, so the probe installs a package
+# with `pnpm add` (pnpm's own registry client) into a scratch folder and reads back its version.
 # Node's own fetch, which corepack downloads pnpm with, ignores HTTPS_PROXY unless NODE_USE_ENV_PROXY=1 (without it the
 # download dialled the registry directly and failed with ENETUNREACH).
 pnpm_view() {
-  n_out=$(in_run_pod env HOME=/tmp NODE_USE_ENV_PROXY=1 COREPACK_HOME=/tmp/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0 npm_config_cache=/tmp/npm-cache XDG_CACHE_HOME=/tmp/xdg corepack pnpm@10.33.0 view is-number version 2>&1) || { printf '%s\n' "$n_out"; return 1; }
+  n_out=$(in_run_pod env HOME=/tmp NODE_USE_ENV_PROXY=1 COREPACK_HOME=/tmp/corepack COREPACK_ENABLE_DOWNLOAD_PROMPT=0 npm_config_cache=/tmp/npm-cache XDG_CACHE_HOME=/tmp/xdg \
+    sh -c 'rm -rf /tmp/pnpm-probe && mkdir -p /tmp/pnpm-probe && cd /tmp/pnpm-probe && echo "{}" > package.json && corepack pnpm@10.33.0 add is-number --ignore-scripts --config.store-dir=/tmp/pnpm-store >/dev/null && node -p "require(\"/tmp/pnpm-probe/node_modules/is-number/package.json\").version"' 2>&1) || { printf '%s\n' "$n_out"; return 1; }
   printf '%s\n' "$n_out" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+' || { printf 'not a version: %s\n' "$n_out"; return 1; }
 }
-until_ok 120 "pnpm view is-number version in the run pod to succeed through the proxy" pnpm_view
-ok "pnpm view is-number version in the run pod succeeds through the proxy"
+until_ok 120 "pnpm add is-number in the run pod to succeed through the proxy" pnpm_view
+ok "pnpm add is-number in the run pod succeeds through the proxy and installs a version"
 
 not_allowed=$(curl_in "$run_pod" run -sS -m 20 -o /dev/null -w 'http=%{http_code} connect=%{http_connect}\n' https://example.com/) \
   || die "kubectl exec failed: $not_allowed"
