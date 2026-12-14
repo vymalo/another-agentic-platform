@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.14.0](https://github.com/vymalo/another-agentic-platform/compare/v0.13.0...v0.14.0) (2026-12-14)
+
+
+### Features
+
+* **activity-http:** retire a drained revision on the agent's per-revision answer (R4b adapter, ANR-965) ([#335](https://github.com/vymalo/another-agentic-platform/issues/335)) ([6c6dd4d](https://github.com/vymalo/another-agentic-platform/commit/6c6dd4d0e1ec774afe9283ac01bc23e29261e9c9))
+* **controller:** keep a draining revision up, drain behind its own switch, listener for every adam service (R4b, ANR-965) ([#337](https://github.com/vymalo/another-agentic-platform/issues/337)) ([7e4b6a4](https://github.com/vymalo/another-agentic-platform/commit/7e4b6a43146b4cd3c882fd6244b7d0a18fae11fa))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-e54035c ([13df3a0](https://github.com/vymalo/another-agentic-platform/commit/13df3a09d60b6ec925cf4dad137da0d03f425749))
+
 ## [0.13.0](https://github.com/vymalo/another-agentic-platform/compare/v0.12.0...v0.13.0) (2026-12-12)
 
 
