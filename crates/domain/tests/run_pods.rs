@@ -2414,3 +2414,154 @@ fn an_agent_pod_weighs_the_larger_request_rounded_up_to_the_grid_and_a_run_pod_n
         None
     );
 }
+
+// ---------------------------------------------------------------- the CPU guard (draft, mining detection)
+
+const GUARD_VARIABLES: [&str; 9] = [
+    "RUN_POD_CPU_GUARD",
+    "RUN_POD_CPU_GUARD_ACTION",
+    "RUN_POD_CPU_GUARD_SOURCE",
+    "RUN_POD_CPU_GUARD_SAMPLE_SECS",
+    "RUN_POD_CPU_GUARD_HIGH_FRACTION",
+    "RUN_POD_CPU_GUARD_QUIET_SECS",
+    "RUN_POD_CPU_GUARD_SUSTAINED_SECS",
+    "RUN_POD_CPU_GUARD_WARMUP_SECS",
+    "RUN_POD_CPU_GUARD_WARN_SECS",
+];
+
+fn guard_env(over: Value) -> Vec<(String, EnvValue)> {
+    let r = must_resolve_with(
+        "coder",
+        &Externals::default().with_run_pods(settings_with(json!({"cpuGuard": over}))),
+        on,
+    );
+    r.runtime.workloads[0]
+        .container
+        .env
+        .iter()
+        .filter(|e| e.name.starts_with("RUN_POD_CPU_GUARD"))
+        .map(|e| (e.name.clone(), e.value.clone()))
+        .collect()
+}
+
+#[test]
+fn with_the_cpu_guard_off_no_variable_and_no_key_is_made() {
+    // The chart's default is off, and so is a guard with every number set.
+    assert!(guard_env(json!({})).is_empty());
+    assert!(guard_env(json!({"enabled": false, "action": "flag", "sampleSecs": 10})).is_empty());
+    let json = serde_json::to_string(&settings()).unwrap();
+    assert!(
+        !json.contains("cpuGuard"),
+        "the file the operator reads does not name it"
+    );
+    let r = resolved_on();
+    assert!(
+        r.runtime.workloads[0]
+            .container
+            .env
+            .iter()
+            .all(|e| !e.name.starts_with("RUN_POD_CPU_GUARD"))
+    );
+}
+
+#[test]
+fn with_the_cpu_guard_on_the_coder_is_told_every_value_in_the_order_its_chart_writes_them() {
+    let lit = |s: &str| EnvValue::Literal(s.to_owned());
+    let got = guard_env(json!({"enabled": true}));
+    let want = [
+        ("RUN_POD_CPU_GUARD", "true"),
+        ("RUN_POD_CPU_GUARD_ACTION", "stop"),
+        ("RUN_POD_CPU_GUARD_SOURCE", "metrics-api"),
+        ("RUN_POD_CPU_GUARD_SAMPLE_SECS", "30"),
+        ("RUN_POD_CPU_GUARD_HIGH_FRACTION", "0.8"),
+        ("RUN_POD_CPU_GUARD_QUIET_SECS", "300"),
+        ("RUN_POD_CPU_GUARD_SUSTAINED_SECS", "600"),
+        ("RUN_POD_CPU_GUARD_WARMUP_SECS", "120"),
+        ("RUN_POD_CPU_GUARD_WARN_SECS", "0"),
+    ];
+    assert_eq!(
+        got,
+        want.iter()
+            .map(|(n, v)| ((*n).to_owned(), lit(v)))
+            .collect::<Vec<_>>()
+    );
+    let got =
+        guard_env(json!({"enabled": true, "action": "flag", "highFraction": 1.0, "warnSecs": 600}));
+    assert!(got.contains(&("RUN_POD_CPU_GUARD_ACTION".into(), lit("flag"))));
+    assert!(got.contains(&("RUN_POD_CPU_GUARD_HIGH_FRACTION".into(), lit("1"))));
+    assert!(got.contains(&("RUN_POD_CPU_GUARD_WARN_SECS".into(), lit("600"))));
+}
+
+#[test]
+fn an_agent_cannot_set_a_variable_of_the_cpu_guard() {
+    for name in GUARD_VARIABLES {
+        assert!(
+            aap_domain::contract::run_pods::SET.contains(&name),
+            "{name}"
+        );
+        let issues = issues_with("coder", &externals(), |s, c| {
+            on(s, c);
+            set(c, &format!("/spec/extraEnv/{name}"), json!("0"));
+        });
+        assert_issue(
+            &issues,
+            &format!("spec.extraEnv.{name}"),
+            "the operator sets this variable itself when run pods are on",
+        );
+    }
+}
+
+#[test]
+fn the_cpu_guard_bounds_are_the_coders_and_a_disabled_guard_is_not_checked() {
+    let on = |o: Value| {
+        let mut v = json!({"enabled": true});
+        helm_merge(&mut v, &o);
+        json!({"cpuGuard": v})
+    };
+    for (key, bad) in [
+        ("sampleSecs", json!([9, 301])),
+        ("quietSecs", json!([59, 3601])),
+        ("sustainedSecs", json!([119, 7201])),
+        ("warmupSecs", json!([901])),
+        ("highFraction", json!([0.49, 1.01])),
+        ("warnSecs", json!([1, 599, 86_401])),
+    ] {
+        for b in bad.as_array().unwrap() {
+            says(&refused(on(json!({ key: b }))), &format!("cpuGuard.{key}"));
+        }
+    }
+    for good in [10, 300] {
+        settings_with(on(json!({"sampleSecs": good, "sustainedSecs": 600})))
+            .validate()
+            .unwrap_or_else(|p| panic!("{good}: {p:?}"));
+    }
+    settings_with(on(json!({"quietSecs": 60, "sustainedSecs": 120, "sampleSecs": 60, "highFraction": 0.5, "warmupSecs": 0, "warnSecs": 86_400})))
+        .validate()
+        .unwrap();
+    says(&refused(on(json!({"action": "kill"}))), "cpuGuard.action");
+    says(&refused(on(json!({"source": "cgroup"}))), "cpuGuard.source");
+    says(
+        &refused(on(json!({"sampleSecs": 100, "sustainedSecs": 150}))),
+        "at least 2 x sampleSecs",
+    );
+    says(
+        &refused(on(
+            json!({"action": "stop", "quietSecs": 900, "sustainedSecs": 600}),
+        )),
+        "quietSecs must not be larger than sustainedSecs",
+    );
+    // `flag` may hold a longer quiet time than the window: only `stop` is refused (as the coder's chart does).
+    settings_with(on(
+        json!({"action": "flag", "quietSecs": 900, "sustainedSecs": 600}),
+    ))
+    .validate()
+    .unwrap();
+    // Off, the numbers are not read (the chart's own rule): nothing is checked and nothing is made.
+    settings_with(json!({"cpuGuard": {"enabled": false, "sampleSecs": 1}}))
+        .validate()
+        .unwrap();
+    // An unknown key is refused, as everywhere in the file.
+    let mut v = chart_run_pod_settings();
+    v["cpuGuard"] = json!({"enabled": true, "surprise": 1});
+    assert!(serde_json::from_value::<RunPodSettings>(v).is_err());
+}

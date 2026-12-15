@@ -543,16 +543,19 @@ the CIDRs, a toleration or an egress rule, which the operator checks at start an
 {{- if not (kindIs "map" .Values.runPodClasses) -}}
 {{- fail "runPodClasses must be a map of size classes (a name -> requests and limits)" -}}
 {{- end -}}
+{{- if and (not .Values.runPods.enabled) (kindIs "map" .Values.runPods.cpuGuard) .Values.runPods.cpuGuard.enabled -}}
+{{- fail "runPods.cpuGuard.enabled needs runPods.enabled: the guard looks at run pods, and with them off there is nothing to look at" -}}
+{{- end -}}
 {{- if .Values.runPods.enabled -}}
 {{- $r := .Values.runPods -}}
 {{- $quantity := `^([0-9]+\.?[0-9]*|\.[0-9]+)(Ki|Mi|Gi|Ti|Pi|Ei|n|u|m|k|M|G|T|P|E|[eE][+-]?[0-9]+)?$` -}}
 {{- $label := `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$` -}}
 {{- range $k, $v := $r -}}
-{{- if not (has $k (list "enabled" "image" "container" "cargoBuildJobs" "extraEnv" "priorityClassName" "runtimeClassName" "quota" "idleSecs" "readyTimeoutSecs" "waitSecs" "nodeSelector" "nodeType" "tolerations" "nodeAffinity" "extraAllowedImages" "repositoryImages" "networkPolicy" "egressProxy" "gitSandbox")) -}}
-{{- fail (printf "runPods.%s is not a setting: enabled, image, container, cargoBuildJobs, extraEnv, priorityClassName, runtimeClassName, quota, idleSecs, readyTimeoutSecs, waitSecs, nodeSelector, nodeType, tolerations, nodeAffinity, extraAllowedImages, repositoryImages, networkPolicy, egressProxy or gitSandbox (the operator refuses an unknown key at start)" $k) -}}
+{{- if not (has $k (list "enabled" "image" "container" "cargoBuildJobs" "extraEnv" "priorityClassName" "runtimeClassName" "quota" "idleSecs" "readyTimeoutSecs" "waitSecs" "nodeSelector" "nodeType" "tolerations" "nodeAffinity" "extraAllowedImages" "repositoryImages" "networkPolicy" "egressProxy" "gitSandbox" "cpuGuard")) -}}
+{{- fail (printf "runPods.%s is not a setting: enabled, image, container, cargoBuildJobs, extraEnv, priorityClassName, runtimeClassName, quota, idleSecs, readyTimeoutSecs, waitSecs, nodeSelector, nodeType, tolerations, nodeAffinity, extraAllowedImages, repositoryImages, networkPolicy, egressProxy, gitSandbox or cpuGuard (the operator refuses an unknown key at start)" $k) -}}
 {{- end -}}
 {{- end -}}
-{{- range $k := list "image" "quota" "networkPolicy" "egressProxy" "gitSandbox" "extraEnv" "nodeSelector" "nodeType" "repositoryImages" -}}
+{{- range $k := list "image" "quota" "networkPolicy" "egressProxy" "gitSandbox" "extraEnv" "nodeSelector" "nodeType" "repositoryImages" "cpuGuard" -}}
 {{- if not (kindIs "map" (get $r $k)) -}}
 {{- fail (printf "runPods.%s must be a map (the defaults of values.yaml are its keys; a null removes them all)" $k) -}}
 {{- end -}}
@@ -837,6 +840,50 @@ the CIDRs, a toleration or an egress rule, which the operator checks at start an
 {{- end -}}
 {{- if or (not (regexMatch "^[0-9]+$" (toString $gs.maxCommands))) (lt (int64 $gs.maxCommands) 1) (gt (int64 $gs.maxCommands) 4096) -}}
 {{- fail (printf "runPods.gitSandbox.maxCommands must be a whole number from 1 to 4096 (GIT_SANDBOX_MAX_COMMANDS), got %q" (toString $gs.maxCommands)) -}}
+{{- end -}}
+{{- /* The CPU guard (draft, mining detection): the checks of the coder chart's _validate.tpl (adam-rs `runPods.cpuGuard`, whose bounds these are), which
+   CpuGuardSettings::problems repeats. Off, the numbers are not read: nothing is rendered of it. */ -}}
+{{- $cg := $r.cpuGuard -}}
+{{- range $k, $v := $cg -}}
+{{- if not (has $k (list "enabled" "action" "source" "sampleSecs" "highFraction" "quietSecs" "sustainedSecs" "warmupSecs" "warnSecs")) -}}
+{{- fail (printf "runPods.cpuGuard.%s is not a setting: enabled, action, source, sampleSecs, highFraction, quietSecs, sustainedSecs, warmupSecs or warnSecs (the operator refuses an unknown key at start)" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (kindIs "bool" $cg.enabled) -}}
+{{- fail "runPods.cpuGuard.enabled must be true or false" -}}
+{{- end -}}
+{{- if $cg.enabled -}}
+{{- if not (has (toString $cg.action) (list "flag" "stop")) -}}
+{{- fail (printf "runPods.cpuGuard.action must be flag or stop, got %q" (toString $cg.action)) -}}
+{{- end -}}
+{{- if ne (toString $cg.source) "metrics-api" -}}
+{{- fail (printf "runPods.cpuGuard.source must be metrics-api, got %q" (toString $cg.source)) -}}
+{{- end -}}
+{{- range $name := list "sampleSecs" "quietSecs" "sustainedSecs" "warmupSecs" "highFraction" "warnSecs" -}}
+{{- if not (has (kindOf (get $cg $name)) (list "float64" "int" "int64")) -}}
+{{- fail (printf "runPods.cpuGuard.%s must be a number, not text (the operator reads a number)" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- range $name, $b := dict "sampleSecs" (list 10 300) "quietSecs" (list 60 3600) "sustainedSecs" (list 120 7200) "warmupSecs" (list 0 900) -}}
+{{- $v := toString (get $cg $name) -}}
+{{- if or (not (regexMatch "^[0-9]+$" $v)) (lt (int64 $v) (int64 (index $b 0))) (gt (int64 $v) (int64 (index $b 1))) -}}
+{{- fail (printf "runPods.cpuGuard.%s must be a whole number from %d to %d, got %q" $name (int64 (index $b 0)) (int64 (index $b 1)) $v) -}}
+{{- end -}}
+{{- end -}}
+{{- $high := toString $cg.highFraction -}}
+{{- if or (not (regexMatch "^[0-9]+([.][0-9]+)?$" $high)) (lt (float64 $high) 0.5) (gt (float64 $high) 1.0) -}}
+{{- fail (printf "runPods.cpuGuard.highFraction must be a number from 0.5 to 1.0, got %q" $high) -}}
+{{- end -}}
+{{- $warn := toString $cg.warnSecs -}}
+{{- if or (not (regexMatch "^[0-9]+$" $warn)) (and (ne $warn "0") (or (lt (int64 $warn) 600) (gt (int64 $warn) 86400))) -}}
+{{- fail (printf "runPods.cpuGuard.warnSecs must be 0 (off) or a whole number from 600 to 86400, got %q" $warn) -}}
+{{- end -}}
+{{- if lt (int64 $cg.sustainedSecs) (mul 2 (int64 $cg.sampleSecs)) -}}
+{{- fail "runPods.cpuGuard.sustainedSecs must be at least 2 x sampleSecs" -}}
+{{- end -}}
+{{- if and (eq (toString $cg.action) "stop") (gt (int64 $cg.quietSecs) (int64 $cg.sustainedSecs)) -}}
+{{- fail "runPods.cpuGuard.quietSecs must not be larger than sustainedSecs with the stop action" -}}
+{{- end -}}
 {{- end -}}
 {{- /* The size classes: at least one, and every one with the memory limit the quota counts. */ -}}
 {{- if not .Values.runPodClasses -}}

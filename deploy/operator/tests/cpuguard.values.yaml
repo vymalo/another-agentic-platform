@@ -1,0 +1,15 @@
+# Run pods on with the CPU guard on (runPods.cpuGuard, draft, mining detection): the render tests/golden/cpuguard.yaml. Every number is moved off its
+# default, so that each key of the guard is seen in the operator's settings. It is the render tests/golden/runpods.yaml with the guard added: a diff of
+# the two is the whole change of turning it on (the settings, and the one rule of the Role).
+watchNamespace: agents
+runPods:
+  enabled: true
+  cpuGuard:
+    enabled: true
+    action: flag
+    sampleSecs: 20
+    highFraction: 0.9
+    quietSecs: 240
+    sustainedSecs: 900
+    warmupSecs: 60
+    warnSecs: 1800

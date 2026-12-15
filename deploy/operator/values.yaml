@@ -258,6 +258,33 @@ runPods:
     tmpSize: 64Mi
     # GIT_SANDBOX_MAX_COMMANDS: git commands run at once (1 to 4096); the next waits.
     maxCommands: 64
+  # The CPU guard (draft, mining detection; the coder's `runPods.cpuGuard` of adam-rs, whose keys, defaults and bounds these are): the coder
+  # looks at the CPU of each of its run pods, from the metrics API and so from outside the pod. A pod at or above `highFraction` of its CPU
+  # limit (its request, with no limit) that no tool has used for `quietSecs`, for `sustainedSecs`, is flagged; with `action: stop` the run is
+  # cancelled (reason `cpu_guard`) and the pod deleted. A build inside a tool call is activity and is never flagged. **metrics-server must be
+  # installed in the cluster: this chart does not ship it.** Without it nothing is judged and nothing is stopped. Off by default, and then
+  # nothing of it is written to the operator's file, set on a coder or added to the Role (the render is byte for byte what it was). On, the
+  # run pods' Role gains one rule: `get` and `list` on `pods` of `metrics.k8s.io`. The thresholds are the deployment's: an AgentConfig cannot
+  # lower them, and `extraEnv` may not name their variables. The chart refuses a value out of bounds, and the coder checks them again at
+  # start. Needs `runPods.enabled`. Run `flag` first and read the coder's logs before turning `stop` on: docs/guides/deploy/run-pods/cpu-guard.md.
+  cpuGuard:
+    enabled: false
+    # `stop` or `flag` (log and count only).
+    action: stop
+    # Where the CPU is read: `metrics-api`, the only one.
+    source: metrics-api
+    # How often each pod is looked at, 10 to 300.
+    sampleSecs: 30
+    # The fraction of the CPU limit that counts as high, 0.5 to 1.0.
+    highFraction: 0.8
+    # How long no tool may have used the pod for it to be quiet, 60 to 3600. With `stop`, at most `sustainedSecs`.
+    quietSecs: 300
+    # How long the pod must be high and quiet, with no gap in the samples, to be flagged, 120 to 7200, at least twice `sampleSecs`.
+    sustainedSecs: 600
+    # Samples this long after the pod is ready are ignored (the image's pull and unpack), 0 to 900.
+    warmupSecs: 120
+    # Rule R2, warn only: CPU high for this long, even with tool activity, is logged and counted and never stops a run. 0 is off, else 600 to 86400.
+    warnSecs: 0
 
 # The size classes an AgentConfig picks by name (`coder.runPods.sizeClass`, AD-031): the resources of the run container. A class whose
 # memory limit is above `runPods.quota.limitsMemory` is refused (no pod of it could ever be made). `GET /v1/info` offers the names.

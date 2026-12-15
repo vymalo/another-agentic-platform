@@ -95,6 +95,152 @@ pub struct RunPodSettings {
     /// The git sandbox of the coder's pod (slice D15d; adam-rs ADR 0041, open decision 6): the sidecar the coder's local git
     /// runs in. There is no switch that turns it off while run pods are on.
     pub git_sandbox: GitSandboxSettings,
+    /// The CPU guard of run pods (draft, mining detection; adam-rs `runPods.cpuGuard`): the coder looks at the CPU of each run pod from
+    /// the metrics API and flags, or stops, a quiet pod that stays high. Off (the default): the field is not written, so no file,
+    /// variable, Role rule or digest moves.
+    #[serde(default, skip_serializing_if = "CpuGuardSettings::is_off")]
+    pub cpu_guard: CpuGuardSettings,
+}
+
+/// The CPU guard of run pods (draft; the coder chart's `runPods.cpuGuard`, adam-rs `RUN_POD_CPU_GUARD*`, *verified 2026-12-15*:
+/// `deploy/coder/templates/_validate.tpl` and `values.yaml` of adam-rs PR 990). The thresholds are the deployment's: an `AgentConfig`
+/// cannot lower them, and `extraEnv` may not name their variables. It needs metrics-server in the cluster, which no chart here ships.
+/// The bounds are the coder's own, which it checks again at start.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct CpuGuardSettings {
+    /// On or off (`RUN_POD_CPU_GUARD`).
+    pub enabled: bool,
+    /// `flag` (log and count) or `stop` (cancel the run with reason `cpu_guard`, delete the pod).
+    pub action: String,
+    /// Where the CPU is read: `metrics-api`, the only one.
+    pub source: String,
+    /// Seconds between looks at a pod, 10 to 300.
+    pub sample_secs: u32,
+    /// The fraction of the CPU limit that counts as high, 0.5 to 1.0.
+    pub high_fraction: f64,
+    /// Seconds with no tool activity that make a pod quiet, 60 to 3600; with `stop`, at most `sustainedSecs`.
+    pub quiet_secs: u32,
+    /// Seconds a pod must be high and quiet to be flagged, 120 to 7200, at least twice `sampleSecs`.
+    pub sustained_secs: u32,
+    /// Seconds after a pod is ready whose samples are ignored, 0 to 900.
+    pub warmup_secs: u32,
+    /// Rule R2, warn only: seconds of high CPU, even with tool activity, that are logged and never stop a run. 0 is off, else 600 to 86400.
+    pub warn_secs: u32,
+}
+
+impl Default for CpuGuardSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            action: "stop".to_owned(),
+            source: "metrics-api".to_owned(),
+            sample_secs: 30,
+            high_fraction: 0.8,
+            quiet_secs: 300,
+            sustained_secs: 600,
+            warmup_secs: 120,
+            warn_secs: 0,
+        }
+    }
+}
+
+impl CpuGuardSettings {
+    /// Whether the guard is off: nothing of it is written or rendered.
+    #[must_use]
+    pub fn is_off(&self) -> bool {
+        !self.enabled
+    }
+
+    /// Every mistake of an enabled guard, each as a sentence that names the key (the coder's own bounds, which the chart refuses at
+    /// render). Empty while the guard is off.
+    #[must_use]
+    pub fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if !self.enabled {
+            return out;
+        }
+        if !matches!(self.action.as_str(), "flag" | "stop") {
+            out.push(format!(
+                "cpuGuard.action must be flag or stop, got {:?}",
+                self.action
+            ));
+        }
+        if self.source != "metrics-api" {
+            out.push(format!(
+                "cpuGuard.source must be metrics-api, got {:?}",
+                self.source
+            ));
+        }
+        for (name, value, lo, hi) in [
+            ("sampleSecs", self.sample_secs, 10, 300),
+            ("quietSecs", self.quiet_secs, 60, 3600),
+            ("sustainedSecs", self.sustained_secs, 120, 7200),
+            ("warmupSecs", self.warmup_secs, 0, 900),
+        ] {
+            if !(lo..=hi).contains(&value) {
+                out.push(format!(
+                    "cpuGuard.{name} must be a whole number from {lo} to {hi}, got {value}"
+                ));
+            }
+        }
+        if !(0.5..=1.0).contains(&self.high_fraction) {
+            out.push(format!(
+                "cpuGuard.highFraction must be a number from 0.5 to 1.0, got {}",
+                self.high_fraction
+            ));
+        }
+        if self.warn_secs != 0 && !(600..=86_400).contains(&self.warn_secs) {
+            out.push(format!(
+                "cpuGuard.warnSecs must be 0 (off) or a whole number from 600 to 86400, got {}",
+                self.warn_secs
+            ));
+        }
+        if u64::from(self.sustained_secs) < 2 * u64::from(self.sample_secs) {
+            out.push("cpuGuard.sustainedSecs must be at least 2 x sampleSecs".to_owned());
+        }
+        if self.action == "stop" && self.quiet_secs > self.sustained_secs {
+            out.push(
+                "cpuGuard.quietSecs must not be larger than sustainedSecs with the stop action"
+                    .to_owned(),
+            );
+        }
+        out
+    }
+
+    /// The variables the coder reads, in the order its chart writes them. Empty while the guard is off.
+    #[must_use]
+    pub fn variables(&self) -> Vec<(&'static str, String)> {
+        if !self.enabled {
+            return Vec::new();
+        }
+        vec![
+            (rp::RUN_POD_CPU_GUARD, "true".to_owned()),
+            (rp::RUN_POD_CPU_GUARD_ACTION, self.action.clone()),
+            (rp::RUN_POD_CPU_GUARD_SOURCE, self.source.clone()),
+            (
+                rp::RUN_POD_CPU_GUARD_SAMPLE_SECS,
+                self.sample_secs.to_string(),
+            ),
+            (
+                rp::RUN_POD_CPU_GUARD_HIGH_FRACTION,
+                self.high_fraction.to_string(),
+            ),
+            (
+                rp::RUN_POD_CPU_GUARD_QUIET_SECS,
+                self.quiet_secs.to_string(),
+            ),
+            (
+                rp::RUN_POD_CPU_GUARD_SUSTAINED_SECS,
+                self.sustained_secs.to_string(),
+            ),
+            (
+                rp::RUN_POD_CPU_GUARD_WARMUP_SECS,
+                self.warmup_secs.to_string(),
+            ),
+            (rp::RUN_POD_CPU_GUARD_WARN_SECS, self.warn_secs.to_string()),
+        ]
+    }
 }
 
 /// The image prefixes a repository may name for its run pod (adam-rs ADR 0052; the coder chart's `runPods.repositoryImages`). The
@@ -558,6 +704,7 @@ impl RunPodSettings {
                 tmp_size: "64Mi".to_owned(),
                 max_commands: 64,
             },
+            cpu_guard: CpuGuardSettings::default(),
         }
     }
 
@@ -871,6 +1018,9 @@ impl RunPodSettings {
                 "gitSandbox.maxCommands: {} is not a whole number from 1 to {MAX_SANDBOX_COMMANDS} (GIT_SANDBOX_MAX_COMMANDS)",
                 sandbox.max_commands
             ));
+        }
+        for why in self.cpu_guard.problems() {
+            bad(why);
         }
         if problems.is_empty() {
             Ok(())

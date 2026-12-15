@@ -1415,6 +1415,10 @@ impl<'a> Cx<'a> {
             if let Some(prefixes) = s.repository_images.variable() {
                 e.push(lit(rp::RUN_POD_REPOSITORY_IMAGES, prefixes));
             }
+            // The CPU guard (draft): the deployment's thresholds, only when it is on, in the order the coder chart writes them.
+            for (name, value) in s.cpu_guard.variables() {
+                e.push(lit(name, value));
+            }
             // The coder's local git commands that carry no credential run in the git sandbox, never here instead.
             e.push(self.run_service(run)?.agent_env());
         }

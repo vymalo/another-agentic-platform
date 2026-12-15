@@ -476,6 +476,26 @@ pub mod run_pods {
     /// coder chart at `b5d1c7e` renders it after `RUN_POD_WAIT_SECS` from the same value that its admission policy reads.
     pub const RUN_POD_REPOSITORY_IMAGES: &str = "RUN_POD_REPOSITORY_IMAGES";
 
+    /// The CPU guard of run pods (draft, mining detection; adam-rs PR 990, *verified 2026-12-15*: `deploy/coder/templates/_config.tpl`).
+    /// Set only when the deployment turns the guard on (`runPods.cpuGuard.enabled`), and then all nine.
+    pub const RUN_POD_CPU_GUARD: &str = "RUN_POD_CPU_GUARD";
+    /// `flag` or `stop`.
+    pub const RUN_POD_CPU_GUARD_ACTION: &str = "RUN_POD_CPU_GUARD_ACTION";
+    /// Where the CPU is read: `metrics-api`.
+    pub const RUN_POD_CPU_GUARD_SOURCE: &str = "RUN_POD_CPU_GUARD_SOURCE";
+    /// Seconds between looks at a pod.
+    pub const RUN_POD_CPU_GUARD_SAMPLE_SECS: &str = "RUN_POD_CPU_GUARD_SAMPLE_SECS";
+    /// The fraction of the CPU limit that counts as high.
+    pub const RUN_POD_CPU_GUARD_HIGH_FRACTION: &str = "RUN_POD_CPU_GUARD_HIGH_FRACTION";
+    /// Seconds with no tool activity that make a pod quiet.
+    pub const RUN_POD_CPU_GUARD_QUIET_SECS: &str = "RUN_POD_CPU_GUARD_QUIET_SECS";
+    /// Seconds a pod must be high and quiet to be flagged.
+    pub const RUN_POD_CPU_GUARD_SUSTAINED_SECS: &str = "RUN_POD_CPU_GUARD_SUSTAINED_SECS";
+    /// Seconds after a pod is ready whose samples are ignored.
+    pub const RUN_POD_CPU_GUARD_WARMUP_SECS: &str = "RUN_POD_CPU_GUARD_WARMUP_SECS";
+    /// Rule R2: seconds of high CPU that are only logged; 0 is off.
+    pub const RUN_POD_CPU_GUARD_WARN_SECS: &str = "RUN_POD_CPU_GUARD_WARN_SECS";
+
     /// Every variable the operator sets for run pods (`WORKER_ID` is set already for pinned runs). With run pods
     /// on, `extraEnv` may name none of them. Not part of [`super::env::OPERATOR_SET`]: that would make an
     /// `extraEnv` that names one invalid for every agent, run pods or not.
@@ -489,6 +509,15 @@ pub mod run_pods {
         RUN_POD_IDLE_SECS,
         RUN_POD_WAIT_SECS,
         RUN_POD_REPOSITORY_IMAGES,
+        RUN_POD_CPU_GUARD,
+        RUN_POD_CPU_GUARD_ACTION,
+        RUN_POD_CPU_GUARD_SOURCE,
+        RUN_POD_CPU_GUARD_SAMPLE_SECS,
+        RUN_POD_CPU_GUARD_HIGH_FRACTION,
+        RUN_POD_CPU_GUARD_QUIET_SECS,
+        RUN_POD_CPU_GUARD_SUSTAINED_SECS,
+        RUN_POD_CPU_GUARD_WARMUP_SECS,
+        RUN_POD_CPU_GUARD_WARN_SECS,
         git_sandbox::SOCKET_ENV,
     ];
 

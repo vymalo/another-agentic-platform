@@ -25,5 +25,12 @@ rules:
   - apiGroups: [""]
     resources: ["pods/exec"]
     verbs: ["create", "get"]
+{{- if $.Values.runPods.cpuGuard.enabled }}
+  # runPods.cpuGuard.enabled: the coder's CPU guard reads what a run pod uses from the metrics API (metrics-server, which this chart does not
+  # ship). Read only: `get` and `list` on the pods of that group, and nothing else.
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+{{- end }}
 {{- end }}
 {{- end }}
