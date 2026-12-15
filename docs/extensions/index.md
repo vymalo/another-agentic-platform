@@ -5,7 +5,7 @@ The platform defines three contracts that other systems and the platform itself 
 | Contract | What it is | Build status | Page |
 |---|---|---|---|
 | `agent-registry/v1` | A linkset of agent cards, read over HTTP | ✅ built (the operator serves it, the system's orchestrator reads it, proven together in the kind job `chain-e2e`) | [Agent registry](agent-registry-v1.md) |
-| `release-channels/v1` | An A2A extension: an agent card lists its release channels and revisions | ✅ built, draft contract: the activator routes, echoes and adds the card params; the system reads it | [Release channels](release-channels-v1.md) |
+| `release-channels/v1` | An A2A extension: an agent card lists its release channels and revisions | ✅ built, accepted contract (2026-12-15): the activator routes, echoes and adds the card params; the system reads it | [Release channels](release-channels-v1.md) |
 | `activity/v1` | An agent says over HTTP whether it holds work and when its next parked schedule fires, so it may scale to zero | 🚧 planned (the operator's client and adam's listener exist; the CRD field is ANR-1177) | [Activity](activity-v1.md) |
 
 A status says what is built and by whom, as [the system's extensions index](https://vymalo.github.io/another-agentic-system/api/extensions) writes

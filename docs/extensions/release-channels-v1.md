@@ -1,7 +1,7 @@
 # A2A extension: release channels (v1)
 
 - **URI:** `https://agents.vymalo.com/a2a/extensions/release-channels/v1`
-- **Status:** draft (2026-09-28); acceptance is the owner's. Contract of 2026-09-28; built in the activator, R5a to the echo
+- **Status:** accepted (owner, 2026-12-15). Contract of 2026-09-28; built in the activator, R5a to the echo
 - **Build status:** built in the activator (`crates/activator`). It routes (rules 1 and 2), echoes (rule 3), serves the card params and applies rule 4. One gap: a revision's `createdAt` is not given
 - **Implemented by:** the activator, `crates/activator` (2026-12-14). It is the permanent front of a service with release channels. Every request and every card read meets it. The consumer, another-agentic-system, reads the extension. An adam agent may declare it too, and the activator then replaces the entry's `params`. (*Verified 2026-11-26*, before R5a: no platform code served it.)
 - **Consumed by:** any A2A client that wants to select a release — first consumer: another-agentic-system (release dropdown)
