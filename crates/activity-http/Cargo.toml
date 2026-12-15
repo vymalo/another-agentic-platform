@@ -13,7 +13,7 @@ publish.workspace = true
 [dependencies]
 aap-ports.workspace = true
 futures.workspace = true
-# reqwest 0.13 on the process-default rustls provider (aws-lc-rs), as every HTTP client of the workspace (see crates/auth-oidc/README.md).
+# reqwest 0.13 on the process-default rustls provider (aws-lc-rs), as every HTTP client of the workspace (see the workspace Cargo.toml).
 reqwest.workspace = true
 rustls.workspace = true
 serde_json.workspace = true
