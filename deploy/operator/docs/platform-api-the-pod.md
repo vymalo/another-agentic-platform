@@ -19,14 +19,14 @@ selector, Services and NetworkPolicy, which select on `name` and `instance`, nev
 
 #### An issuer behind a private CA or a proxy
 
-The API fetches the issuer's keys with `reqwest`, and the file has no key for the certificates it trusts or for a proxy: both come from the environment, so
-the chart passes one through (`api.extraEnv`, `api.extraVolumes`, `api.extraVolumeMounts`). **What the binary reads** (*verified 2026-10-16* by reading the
+The API fetches the issuer's keys with `reqwest`. The file has no key for trusted certificates or for a proxy. Both come from the environment, so
+the chart passes one through (`api.extraEnv`, `api.extraVolumes`, `api.extraVolumeMounts`). **What the binary reads** (*verified 2026-12-15* by reading the
 sources at the versions in `Cargo.lock`, **not by running it**):
 
 | | |
 |---|---|
-| **Roots** | `reqwest` 0.12.28, built with `rustls-tls-native-roots` only (no `webpki-roots` in the build), fills its root store from `rustls_native_certs::load_native_certs()` (`src/async_impl/client.rs`). `rustls-native-certs` 0.8.4 (`src/lib.rs`): **if `SSL_CERT_FILE` or `SSL_CERT_DIR` is set, certificates are loaded only from there, not from the platform store**; otherwise from the platform store (on Linux, where `openssl-probe` finds `ca-certificates.crt`). So the bundle must hold every CA the issuer's certificate chain needs |
-| **A wrong path** | loads no certificate and is no error: `reqwest` fails only when it found certificates and none was valid. Every fetch then fails with a certificate error, and `/readyz` stays *not ready* |
+| **Roots** | `reqwest` 0.13.5, built with `rustls-no-provider` only (no `webpki-roots` in the build), verifies with `rustls-platform-verifier` 0.7.1, which on Linux fills its root store from `rustls_native_certs::load_native_certs()` (`src/verification/others.rs`). `rustls-native-certs` 0.8.5 (`src/lib.rs`): **if `SSL_CERT_FILE` or `SSL_CERT_DIR` is set, certificates are loaded only from there, not from the platform store**; otherwise from the platform store (on Linux, where `openssl-probe` finds `ca-certificates.crt`). So the bundle must hold every CA the issuer's certificate chain needs |
+| **A wrong path** | loads no certificate. With reqwest 0.13 that is an error when the client is built (`No CA certificates were loaded from the system`, `rustls-platform-verifier` `others.rs`), not at the first fetch, because the verifier is made with the client. If some certificates load and none is valid for the issuer, every fetch fails with a certificate error. Either way `/readyz` stays *not ready* |
 | **Proxy** | `Tuning::default()` has `use_system_proxy: true`, so `reqwest` reads `ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, and their lower-case names (`hyper-util` 0.1.21, `client/proxy/matcher.rs`) |
 | **What they do not reach** | The cluster client of the API (`kube` 4.0.0, `Client::try_default`) trusts the service account's CA, and its in-cluster configuration has no proxy (`proxy_url: None`; `HTTPS_PROXY` is read only when a kubeconfig file is loaded, which the pod has none of). So `SSL_CERT_FILE` and a proxy affect the issuer's keys and nothing else |
 

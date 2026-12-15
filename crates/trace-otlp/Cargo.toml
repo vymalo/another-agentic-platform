@@ -1,6 +1,6 @@
 [package]
 name = "aap-trace-otlp"
-description = "The OTLP/HTTP JSON exporter of the operator and the Platform API traces (K5): the OTEL_* settings, the encoding, an exporter on reqwest 0.12 (rustls on aws-lc-rs) and a test collector"
+description = "The OTLP/HTTP JSON exporter of the operator and the Platform API traces (K5): the OTEL_* settings, the encoding, an exporter on reqwest 0.13 (rustls on aws-lc-rs) and a test collector"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true
@@ -16,8 +16,8 @@ testkit = ["dep:axum", "tokio/net", "aap-trace/testkit"]
 
 [dependencies]
 aap-trace.workspace = true
-# The exporter's client: the workspace's reqwest 0.12 with its one feature (rustls on aws-lc-rs). Nothing else is turned on:
-# `rustls-tls` would add webpki-roots and the defaults native-tls, and 0.13's `rustls` is aws-lc-rs.
+# The exporter's client: the workspace's reqwest 0.13 with its one feature, `rustls-no-provider` (rustls on aws-lc-rs). Nothing else is turned on:
+# the defaults would add native-tls, and `rustls` (with its own provider) is not the process default.
 reqwest.workspace = true
 rustls.workspace = true
 serde.workspace = true

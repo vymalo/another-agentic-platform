@@ -2,7 +2,7 @@
 
 The `aap_usage::UsageSink` adapter (ANR-1102, [AD-069](../../docs/architecture/09-architecture-decisions.md)): the pod-minute events the
 operator's meter makes go to the OpenTelemetry Collector as **OTLP/HTTP JSON logs**. The platform provides OpenTelemetry
-only; routing, enrichment and dedupe are the Collector's. Written by hand on the workspace's reqwest 0.12 (rustls on
+only; routing, enrichment and dedupe are the Collector's. Written by hand on the workspace's reqwest 0.13 (rustls on
 aws-lc-rs): **no SDK and no new package**.
 
 ## What it does

@@ -278,7 +278,7 @@ impl TestIdp {
         public_host: &str,
         without_login: bool,
     ) -> std::io::Result<Self> {
-        // The clients a test builds against this issuer (reqwest 0.12 has no provider of its own) need the process default.
+        // The clients a test builds against this issuer (reqwest 0.13 has no provider of its own) need the process default.
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         // The keys are made before the first request needs them.
         let _ = generations();

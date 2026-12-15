@@ -31,6 +31,13 @@ allow = [
 ]
 confidence-threshold = 0.9
 
+# One crate, one licence, by name (not the whole licence for every crate): `webpki-root-certs` (CDLA-Permissive-2.0, a permissive
+# data licence for the root list) comes with reqwest 0.13's `rustls-platform-verifier`, which uses it only on `wasm32`. This graph
+# resolves every target, so deny sees it; no shipped binary compiles it. Reviewed 2026-12-15.
+exceptions = [
+    { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+]
+
 [bans]
 multiple-versions = "warn"
 # One crypto provider, aws-lc-rs (owner decision of 2026-12-13, draft AD in the pull request): `ring` has no hybrid

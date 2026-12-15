@@ -2,7 +2,7 @@
 
 The OTLP/HTTP **JSON** exporter of the traces of the operator and the Platform API (slice K5,
 [§48a](../../docs/architecture/README.md)). It implements the `SpanExporter` seam of
-[`aap-trace`](../trace/README.md). It runs on the workspace's reqwest 0.12 (rustls on aws-lc-rs, one feature, nothing else turned on).
+[`aap-trace`](../trace/README.md). It runs on the workspace's reqwest 0.13 (rustls on aws-lc-rs, one feature, nothing else turned on).
 
 ## Settings
 
