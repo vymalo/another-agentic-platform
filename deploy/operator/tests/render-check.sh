@@ -3125,6 +3125,8 @@ check "the CPU guard on with the defaults: stop, 30, 0.8, 300, 600, 120, 0" \
   dhas ConfigMap aap-operator '^        action: stop$' '^        sampleSecs: 30$' '^        highFraction: 0.8$' '^        quietSecs: 300$' '^        sustainedSecs: 600$' '^        warmupSecs: 120$' '^        warnSecs: 0$'
 cg="--set runPods.enabled=true --set runPods.cpuGuard.enabled=true"
 # shellcheck disable=SC2086  # $cg is a list of --set arguments
+cg_helm() { helm template aap-operator "$chart" --namespace "$ns" $cg "$@"; }
+# shellcheck disable=SC2086  # $cg is a list of --set arguments
 cg_refused() { frag=$1; shift; refused "$frag" $cg "$@"; }
 check "refused: the guard on with run pods off (nothing to look at)" refused "runPods.cpuGuard.enabled needs runPods.enabled" --set runPods.cpuGuard.enabled=true
 check "refused: an unknown key of the guard" cg_refused "runPods.cpuGuard.surprise is not a setting" --set runPods.cpuGuard.surprise=1
@@ -3142,10 +3144,10 @@ for bad in 1 599 86401; do check "refused: warnSecs $bad (0, or 600 to 86400)" c
 check "refused: a number given as text (the operator reads a number)" cg_refused "runPods.cpuGuard.sampleSecs must be a number, not text" --set-string runPods.cpuGuard.sampleSecs=30
 check "refused: sustainedSecs under twice sampleSecs" cg_refused "runPods.cpuGuard.sustainedSecs must be at least 2 x sampleSecs" --set runPods.cpuGuard.sampleSecs=100 --set runPods.cpuGuard.sustainedSecs=150
 check "refused: quietSecs above sustainedSecs with stop" cg_refused "runPods.cpuGuard.quietSecs must not be larger than sustainedSecs with the stop action" --set runPods.cpuGuard.quietSecs=900 --set runPods.cpuGuard.sustainedSecs=600
-check "quietSecs above sustainedSecs renders with flag (only stop is refused)" helm template aap-operator "$chart" --namespace "$ns" $cg --set runPods.cpuGuard.action=flag --set runPods.cpuGuard.quietSecs=900 --set runPods.cpuGuard.sustainedSecs=600
+check "quietSecs above sustainedSecs renders with flag (only stop is refused)" cg_helm --set runPods.cpuGuard.action=flag --set runPods.cpuGuard.quietSecs=900 --set runPods.cpuGuard.sustainedSecs=600
 check "the bounds themselves render (10, 0.5, 60, 120, 0, 600 and 300, 1.0, 3600, 7200, 900, 86400)" \
-  helm template aap-operator "$chart" --namespace "$ns" $cg --set runPods.cpuGuard.sampleSecs=10 --set-json runPods.cpuGuard.highFraction=0.5 --set runPods.cpuGuard.quietSecs=60 --set runPods.cpuGuard.sustainedSecs=120 --set runPods.cpuGuard.warmupSecs=0 --set runPods.cpuGuard.warnSecs=600 \
-  && helm template aap-operator "$chart" --namespace "$ns" $cg --set runPods.cpuGuard.sampleSecs=300 --set-json runPods.cpuGuard.highFraction=1.0 --set runPods.cpuGuard.quietSecs=3600 --set runPods.cpuGuard.sustainedSecs=7200 --set runPods.cpuGuard.warmupSecs=900 --set runPods.cpuGuard.warnSecs=86400
+  cg_helm --set runPods.cpuGuard.sampleSecs=10 --set-json runPods.cpuGuard.highFraction=0.5 --set runPods.cpuGuard.quietSecs=60 --set runPods.cpuGuard.sustainedSecs=120 --set runPods.cpuGuard.warmupSecs=0 --set runPods.cpuGuard.warnSecs=600 \
+  && cg_helm --set runPods.cpuGuard.sampleSecs=300 --set-json runPods.cpuGuard.highFraction=1.0 --set runPods.cpuGuard.quietSecs=3600 --set runPods.cpuGuard.sustainedSecs=7200 --set runPods.cpuGuard.warmupSecs=900 --set runPods.cpuGuard.warnSecs=86400
 render
 
 if [ "$fail" -eq 0 ]; then echo "operator chart checks passed"; else echo "operator chart checks FAILED"; exit 1; fi
