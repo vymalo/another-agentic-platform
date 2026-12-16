@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.0](https://github.com/vymalo/another-agentic-platform/compare/v0.16.0...v0.17.0) (2026-12-16)
+
+
+### Features
+
+* **chart:** the CPU guard of run pods (S6) ([#349](https://github.com/vymalo/another-agentic-platform/issues/349)) ([352d92f](https://github.com/vymalo/another-agentic-platform/commit/352d92f331e9b3ae282391f30e03fe2e9de2333e))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-3e978f8 ([41db3f0](https://github.com/vymalo/another-agentic-platform/commit/41db3f00991b909c14f878b913c7207ab2833448))
+
 ## [0.16.0](https://github.com/vymalo/another-agentic-platform/compare/v0.15.0...v0.16.0) (2026-12-16)
 
 
