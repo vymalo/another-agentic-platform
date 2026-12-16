@@ -1,7 +1,7 @@
 # The shared PostgreSQL cluster
 
-`sharedPostgres.enabled` (off by default, and then not a trace of it is in any render) lets a service ask for a database of its own on **one** PostgreSQL cluster
-(`spec.store.postgres.shared: {}`, AD-024 amended). The chart then adds, and nothing else:
+`sharedPostgres.enabled` lets a service ask for a database of its own on **one** PostgreSQL cluster (`spec.store.postgres.shared: {}`, AD-024
+amended). It is off by default, and then no render holds a trace of it. When it is on, the chart adds this and nothing else:
 
 | What | Where |
 |---|---|
@@ -11,8 +11,8 @@
 | Two egress rules | DNS, and `sharedPostgres.to` on `sharedPostgres.port` |
 | The file's `sharedPostgres` section | the host and port agents use, and each agent's `sslmode` and `sslrootcert` |
 
-The administrator needs `CREATEDB` and `CREATEROLE`, and in PostgreSQL 16 or later must be allowed to make a database owned by a role it made: the
-cluster's superuser is, and so is a role with `createrole_self_grant = 'set, inherit'`. `agentSslMode: verify-full` needs a root
+The administrator needs `CREATEDB` and `CREATEROLE`. In PostgreSQL 16 or later it must also be allowed to make a database owned by a role it made.
+The cluster's superuser is, and so is a role with `createrole_self_grant = 'set, inherit'`. `agentSslMode: verify-full` needs a root
 certificate the **agent's** pod can read (`agentSslRootCert`, a path in the pod, or `system`); the chart mounts none into agent pods.
 A service whose store is `shared` while the section is off is `StoreReady: False`, reason `CNPGNotInstalled`, with the message that this operator
 cannot make it.
