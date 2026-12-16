@@ -30,6 +30,7 @@ ran failed, and is the one check to require.
 | `crds-drift` | `crdgen` prints exactly `deploy/crds`, and the CRDs chart holds the same file |
 | `kind` | A kind cluster takes the previous commit's CRDs and objects first, then the new CRDs over them (the stored objects stay valid), then the examples (accepted) and each file of `examples/invalid` (refused, for the reason it states). It also proves that an explicit null for an optional field is pruned, not refused |
 | `runtime-kubernetes` | The provider against a real API server: the conformance suite of `aap-ports` and the crate's cluster cases, with skipping forbidden |
+| `store-postgres` | Its statements as text (quoting, reserved names, the connection string), its steps against a fake cluster and fake Secrets (what a retry leaves alone, what a failure undoes, what a release keeps), and the two cases against a real PostgreSQL server named by `AAP_TEST_PG_ADMIN_URI` (CI job `store-postgres`) |
 | `store-cnpg` | The provisioner against a cluster with CloudNativePG installed (the release manifest, pinned by version and checked by sha256) |
 | `objects-kubernetes` | The Platform API's store as an identity that holds the crate's `Role` and nothing else, with no right on Secrets |
 | `operator-e2e` | The `operator` binary against a kind cluster with a stand-in image: Ready, deletion and the registry. It also runs the leader election's cases, and a case with the CRDs of the shared kinds missing |

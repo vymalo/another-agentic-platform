@@ -479,6 +479,44 @@ metering:
             k8s-app: kube-dns
     ports: [53]
 
+# AD-024, amended: ONE shared PostgreSQL cluster, and a database and a role of their own for each agent whose `AgentService` says
+# `store.postgres.shared: {}`. **Off by default, and then not a trace of it is in any render**: no key of the file, no volume, no mount, no
+# egress rule, and no right on Secrets. On, the operator gets the right to `create` and `delete` Secrets in the namespaces it watches (the
+# Secret `<name>-db` of each such agent, owned by its AgentService) and none to `get`, `list` or `watch` one: it reads nothing back, and
+# the administrator's connection string is a file of its own pod, from the Secret named below.
+sharedPostgres:
+  enabled: false
+  # The Secret key that holds the administrator's connection string (`postgresql://user:password@host:5432/postgres`), mounted as a file
+  # at `/var/run/secrets/aap/shared-postgres/uri` and read at each connection, so a rotated credential is picked up. The role needs
+  # `CREATEDB` and `CREATEROLE`, and in PostgreSQL 16 or later may make a database owned by a role it made: the cluster's superuser does
+  # (with CloudNativePG, the `<cluster>-superuser` Secret, whose `uri` key is that string, when `enableSuperuserAccess` is on).
+  adminSecret:
+    name: ""
+    key: uri
+  # Optional, for TLS on the operator's own connection: a ConfigMap key that holds a PEM bundle, the only trust of that connection
+  # (mounted at `/etc/aap/shared-postgres/ca/ca.pem`). Both `configMap` and `key`, or neither: neither is no TLS.
+  caFile:
+    configMap: ""
+    key: ""
+  # The host of the cluster's read-write service as an AGENT's pod resolves it, and its port: they are written in each agent's string.
+  host: ""
+  port: 5432
+  # `disable`, or `verify-full` with `agentSslRootCert` (a path in the agent's pod, or `system`): the pod must be able to read it.
+  agentSslMode: disable
+  agentSslRootCert: ""
+  # Who the operator may reach: the cluster's pods (a namespaceSelector and a podSelector) or its addresses (an ipBlock), on `port`.
+  to: []
+  # How the operator resolves the host above: the cluster's DNS.
+  dns:
+    to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            k8s-app: kube-dns
+    ports: [53]
+
 # AD-063 (ANR-1656): signing a run's model calls with a certificate of that run. **Nothing renders it yet** (slice G4
 # renders the sidecar); the block exists so a deployment states the broker and the image once, and so that `operator run
 # --check` and this chart's own checks refuse a half-set one. `issuer.url` empty: this deployment signs nothing, and not a

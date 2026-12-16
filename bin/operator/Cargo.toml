@@ -42,6 +42,7 @@ aap-activity-http.workspace = true
 aap-leader-kubernetes = { workspace = true, optional = true }
 aap-runtime-kubernetes = { workspace = true, optional = true }
 aap-store-cnpg = { workspace = true, optional = true }
+aap-store-postgres.workspace = true
 aap-store-secret.workspace = true
 anyhow.workspace = true
 axum.workspace = true

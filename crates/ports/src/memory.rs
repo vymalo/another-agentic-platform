@@ -558,6 +558,7 @@ impl StoreProvisioner for MemoryStore {
     fn capabilities(&self) -> StoreCapabilities {
         StoreCapabilities {
             cnpg: self.state.with(|s| s.can_cnpg),
+            shared_postgres: true,
         }
     }
 
@@ -568,6 +569,10 @@ impl StoreProvisioner for MemoryStore {
                 StoreKind::Secret(secret) => StoreStatus {
                     state: StoreState::SecretReferenced,
                     connection: secret.clone(),
+                },
+                StoreKind::SharedPostgres(shared) => StoreStatus {
+                    state: StoreState::DatabaseReady,
+                    connection: shared.secret.clone(),
                 },
                 StoreKind::Cnpg(_) => {
                     if !s.can_cnpg {
@@ -601,8 +606,9 @@ impl StoreProvisioner for MemoryStore {
                 None => ReleaseOutcome::default(),
                 Some(spec) => {
                     // Only an operator-owned cluster holds data of ours.
-                    let retained = matches!(spec.kind, StoreKind::Cnpg(_))
-                        && spec.deletion == crate::DeletionPolicy::Retain;
+                    let retained =
+                        matches!(spec.kind, StoreKind::Cnpg(_) | StoreKind::SharedPostgres(_))
+                            && spec.deletion == crate::DeletionPolicy::Retain;
                     if retained {
                         s.retained.insert(id.clone(), now);
                     }
@@ -649,6 +655,7 @@ impl crate::testkit::StoreUnderTest for MemoryStore {
                 .get(id)
                 .map(|spec| match &spec.kind {
                     StoreKind::Secret(_) => Vec::new(),
+                    StoreKind::SharedPostgres(_) => vec![id.name().to_owned()],
                     StoreKind::Cnpg(c) => {
                         let mut v = vec![format!("{}-db", id.name()), c.size.clone()];
                         v.extend(c.storage_class.clone());

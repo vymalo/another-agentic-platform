@@ -285,6 +285,27 @@ fn an_operator_owned_cluster_is_the_database() {
 }
 
 #[test]
+fn a_database_on_the_shared_cluster_is_named_for_the_service() {
+    let r = must_resolve("coder", |s, _| {
+        remove(s, "/spec/store/postgres/secretRef");
+        set(s, "/spec/store/postgres/shared", json!({}));
+    });
+    let w = workload(&r.runtime, "coder");
+    // The agent reads the Secret the operator makes: `<name>-db`, key `uri`.
+    assert_eq!(
+        secret(w, env::DATABASE_URL),
+        SecretRef::new("coder-db", "uri")
+    );
+    let StoreKind::SharedPostgres(shared) = &r.store.kind else {
+        panic!("a shared database")
+    };
+    assert_eq!(
+        shared.secret,
+        aap_ports::shared_postgres_connection("coder")
+    );
+}
+
+#[test]
 fn a_pinned_installation_instead_of_owners() {
     let r = must_resolve("coder", |_, c| {
         let app = "/spec/harness/adam/coder/github/app";

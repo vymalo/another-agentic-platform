@@ -422,10 +422,11 @@ pub struct Store {
     pub postgres: PostgresStore,
 }
 
-/// A PostgreSQL ledger: a Secret someone else owns, or an operator-owned CloudNativePG cluster.
+/// A PostgreSQL ledger: a Secret someone else owns, an operator-owned CloudNativePG cluster, or a database of its own on the
+/// one shared PostgreSQL cluster the operator is configured with.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
 #[serde(rename_all = "camelCase")]
-#[x_kube(validation = Rule::new("has(self.secretRef) != has(self.cnpg)").message("exactly one of store.postgres.secretRef and store.postgres.cnpg"))]
+#[x_kube(validation = Rule::new("[has(self.secretRef), has(self.cnpg), has(self.shared)].filter(x, x).size() == 1").message("exactly one of store.postgres.secretRef, store.postgres.cnpg and store.postgres.shared"))]
 pub struct PostgresStore {
     /// The Secret key that holds the connection string (`DATABASE_URL`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -434,7 +435,20 @@ pub struct PostgresStore {
     /// An operator-owned CloudNativePG `Cluster` `<name>-db`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cnpg: Option<Cnpg>,
+
+    /// A database and a role named `<name>` on the shared PostgreSQL cluster the operator is configured with. The operator
+    /// makes both, and the Secret `<name>-db` (key `uri`) that holds the connection string. The deletion policy decides
+    /// whether the database and role outlive the service (`Retain`) or are dropped (`Delete`). Set it to `{}`: the cluster is
+    /// the operator's, not the service's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<SharedPostgres>,
 }
+
+/// A database on the shared PostgreSQL cluster. It has no member: where the cluster is, and how the operator reaches it, is
+/// the operator's own configuration, not a service's.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SharedPostgres {}
 
 /// An operator-owned CloudNativePG cluster.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

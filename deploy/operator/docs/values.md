@@ -85,6 +85,8 @@ With `runPods.enabled` the table gains these rows, and no other (`tests/render-c
 **No right on Secrets** (a Secret an agent names is read by the kubelet; the operator never sees a value), none on
 `agentservices/finalizers`, none on `databases`, `poolers` or `clusters/status`, and nothing outside the namespaces it watches.
 
+One exception: [`sharedPostgres`](shared-postgres.md).
+
 ### The activator's role
 
 With the activity source on, each watched namespace also holds a `Role` and `RoleBinding` named `<fullname>-activator`, bound to the activator's own service account (AD-087). It is separate from the operator's `Role` above, and it holds only this:

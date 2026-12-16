@@ -17,6 +17,16 @@ pub fn cnpg_connection(service: &str) -> SecretRef {
     SecretRef::new(format!("{service}-db-app"), CNPG_URI_KEY)
 }
 
+/// The key of the connection string in the Secret the operator makes for a shared-Postgres store.
+pub const SHARED_POSTGRES_URI_KEY: &str = "uri";
+
+/// The Secret the operator makes for the database of a service on the shared PostgreSQL cluster:
+/// `<service>-db`, key `uri` (AD-024, amended). One definition, used by `aap-domain` for `DATABASE_URL` and by the
+/// provisioner for the Secret it creates.
+pub fn shared_postgres_connection(service: &str) -> SecretRef {
+    SecretRef::new(format!("{service}-db"), SHARED_POSTGRES_URI_KEY)
+}
+
 /// What the controller asks of a provisioner.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoreSpec {
@@ -39,6 +49,11 @@ impl StoreSpec {
             StoreKind::Secret(s) if s.name.is_empty() || s.key.is_empty() => Err(
                 StoreError::InvalidSpec("the Secret reference needs a name and a key".into()),
             ),
+            StoreKind::SharedPostgres(s) if s.secret.name.is_empty() || s.secret.key.is_empty() => {
+                Err(StoreError::InvalidSpec(
+                    "the Secret of a shared-Postgres store needs a name and a key".into(),
+                ))
+            }
             StoreKind::Cnpg(c) if c.instances == 0 => Err(StoreError::InvalidSpec(
                 "a cluster needs at least one instance".into(),
             )),
@@ -57,6 +72,16 @@ pub enum StoreKind {
     Secret(SecretRef),
     /// An operator-owned CloudNativePG cluster `<service>-db`.
     Cnpg(CnpgSpec),
+    /// A database and a role of the service's own on the one shared PostgreSQL cluster the operator is configured with.
+    /// The operator makes them and the Secret that holds the connection string (AD-024, amended).
+    SharedPostgres(SharedPostgresSpec),
+}
+
+/// A database and role of one service on the shared PostgreSQL cluster. Both are named for the service.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedPostgresSpec {
+    /// The Secret key the operator writes the connection string to, and the service reads (`DATABASE_URL`).
+    pub secret: SecretRef,
 }
 
 /// An operator-owned CloudNativePG cluster.
@@ -94,6 +119,9 @@ pub enum StoreState {
     ClusterReady,
     /// The cluster exists and is not ready yet (`ClusterNotReady`).
     ClusterNotReady,
+    /// The service's database and role exist on the shared cluster and the Secret holds its connection string
+    /// (`DatabaseReady`).
+    DatabaseReady,
 }
 
 /// What a provisioner says of a store.
@@ -112,6 +140,9 @@ pub struct StoreCapabilities {
     /// [`StoreError::Unsupported`]; a provisioner whose backend lacks the CloudNativePG API at run
     /// time fails with [`StoreError::NotInstalled`] instead.
     pub cnpg: bool,
+    /// [`StoreKind::SharedPostgres`] is served. Without it `ensure` of that kind fails with
+    /// [`StoreError::Unsupported`].
+    pub shared_postgres: bool,
 }
 
 /// What a release left behind.

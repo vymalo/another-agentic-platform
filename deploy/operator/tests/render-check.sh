@@ -158,6 +158,7 @@ check "the run pods render (tests/runpods.values.yaml) equals tests/golden/runpo
 check "the leader election render (tests/leader.values.yaml) equals tests/golden/leader.yaml" golden leader -f "$here/leader.values.yaml"
 check "the workload listener render (tests/workload.values.yaml) equals tests/golden/workload.yaml" golden workload -f "$here/workload.values.yaml"
 check "the pod-minute meter render (tests/metering.values.yaml) equals tests/golden/metering.yaml" golden metering -f "$here/metering.values.yaml"
+check "the shared PostgreSQL render (tests/shared-postgres.values.yaml) equals tests/golden/shared-postgres.yaml" golden shared-postgres -f "$here/shared-postgres.values.yaml"
 
 # ---- The configuration file the chart renders is one the operator accepts (ANR-962, AD-064) ---------------------------------
 # The chart renders the operator's file from its values; the binary refuses a key it does not have or a value it cannot work with.
@@ -193,6 +194,7 @@ check_config "tests/leader.values.yaml" -f "$here/leader.values.yaml"
 check_config "tests/api-full.values.yaml" -f "$here/api-full.values.yaml"
 check_config "tests/metrics.values.yaml" -f "$here/metrics.values.yaml"
 check_config "tests/metering.values.yaml" -f "$here/metering.values.yaml"
+check_config "tests/shared-postgres.values.yaml" -f "$here/shared-postgres.values.yaml"
 check_config "tests/e2e/run-pods.values.yaml" -f "$here/e2e/run-pods.values.yaml"
 # ANR-763 P4a: the sleep/wake end-to-end, with the activity source on. The chart's render of the operator's file is what `operator run`
 # reads at start; `operator run --check` says whether the configuration is one the binary accepts.
@@ -2661,6 +2663,64 @@ metering_no_token_in_render() {
   refused 'metering.broker.tokenSecret.value is not a setting' -f "$here/metering.values.yaml" --set metering.broker.tokenSecret.value=hunter2
 }
 check "metering on: the Secret's key is the one named, no key or name is in the file, and a token value has no place" metering_no_token_in_render
+
+# ---- The shared PostgreSQL cluster (AD-024, amended) -----------------------------------------------------------------------
+# `sharedPostgres.enabled` is off by default and then not a trace of it is in any render: no key of the file, no volume, no mount, no egress
+# rule and, above all, no right on Secrets (every golden but tests/golden/shared-postgres.yaml is the proof that nothing moved). On, the
+# operator may `create` and `delete` Secrets in each namespace it watches and `get`, `list`, `watch` or `patch` none.
+sp_values="$here/shared-postgres.values.yaml"
+sp_refused() { frag=$1; shift; refused "$frag" -f "$sp_values" "$@"; }
+sp_on() { render -f "$sp_values" "$@"; }
+shared_postgres_off() {
+  render || return 1
+  lacks 'shared-postgres' && lacks 'sharedPostgres' && dlacks Role aap-operator 'secrets' && [ "$(op_egress_rules)" -eq 1 ]
+}
+check "sharedPostgres off (the default): no key of the file, volume, mount, egress rule or right on Secrets" shared_postgres_off
+shared_postgres_role() {
+  sp_on || return 1
+  d=$(doc Role aap-operator)
+  # The one rule on Secrets: create and delete, and no other verb anywhere on them.
+  printf '%s\n' "$d" | awk '/resources: \[secrets\]/ { f = 1; next } f { print; exit }' | grep -Fqx '    verbs: [create, delete]' || return 1
+  [ "$(printf '%s\n' "$d" | grep -c 'secrets')" -eq 1 ]
+}
+check "sharedPostgres on: the operator's Role may create and delete Secrets, and no verb else on them" shared_postgres_role
+shared_postgres_file_and_mounts() {
+  sp_on || return 1
+  dhas ConfigMap aap-operator '^    sharedPostgres:$' '^      adminUriFile: /var/run/secrets/aap/shared-postgres/uri$' \
+    '^      adminCaFile: /etc/aap/shared-postgres/ca/ca.pem$' '^      host: "shared-pg-rw.databases.svc"$' '^      port: 5432$' \
+    '^      agentSslMode: "verify-full"$' '^      agentSslRootCert: "system"$' || return 1
+  dlacks ConfigMap aap-operator 'shared-pg-superuser|postgresql://' || return 1
+  dhas Deployment aap-operator 'name: shared-postgres-admin' 'secretName: shared-pg-superuser' 'mountPath: /var/run/secrets/aap/shared-postgres' \
+    'path: uri' 'name: shared-postgres-ca' 'name: shared-pg-ca' 'mountPath: /etc/aap/shared-postgres/ca' 'defaultMode: 288'
+}
+check "sharedPostgres on: the file's section holds no credential, and the administrator's string is a mounted file of the named Secret key" shared_postgres_file_and_mounts
+shared_postgres_egress() {
+  sp_on || return 1
+  [ "$(op_egress_rules)" -eq 3 ] || return 1
+  all_of "$(op_egress_rule 2)" 'port: 53' 'k8s-app: kube-dns' || return 1
+  all_of "$(op_egress_rule 3)" 'port: 5432$' '^      to:' 'kubernetes.io/metadata.name: databases' 'cnpg.io/cluster: shared-pg' || return 1
+  none_of "$(op_egress_rule 3)" 'port: 53|ipBlock|0\.0\.0\.0/0'
+}
+check "sharedPostgres on: egress is DNS and the cluster's peers on its port, nothing wider" shared_postgres_egress
+shared_postgres_without_tls_has_no_ca() {
+  sp_on --set sharedPostgres.caFile.configMap= --set sharedPostgres.caFile.key= --set sharedPostgres.agentSslMode=disable --set sharedPostgres.agentSslRootCert= || return 1
+  dlacks ConfigMap aap-operator 'adminCaFile|agentSslRootCert' && dlacks Deployment aap-operator 'shared-postgres-ca'
+}
+check "sharedPostgres on, without TLS: no CA file and no root certificate anywhere" shared_postgres_without_tls_has_no_ca
+sp_refusals() {
+  sp_refused 'sharedPostgres.adminSecret.name and sharedPostgres.adminSecret.key are required' --set sharedPostgres.adminSecret.name= || return 1
+  sp_refused 'sharedPostgres.host is required' --set sharedPostgres.host= || return 1
+  sp_refused 'sharedPostgres.host is required' --set sharedPostgres.host=postgres://x@y/z || return 1
+  sp_refused 'sharedPostgres.port: 0 is not a port number' --set sharedPostgres.port=0 || return 1
+  sp_refused 'sharedPostgres.agentSslMode must be disable or verify-full' --set sharedPostgres.agentSslMode=require || return 1
+  sp_refused 'sharedPostgres.agentSslRootCert means nothing with agentSslMode disable' --set sharedPostgres.agentSslMode=disable || return 1
+  sp_refused 'sharedPostgres.caFile needs both configMap and key, or neither' --set sharedPostgres.caFile.key= || return 1
+  sp_refused 'sharedPostgres.to is required' --set-json 'sharedPostgres.to=[]' || return 1
+  sp_refused 'sharedPostgres.to' --set-json 'sharedPostgres.to=[{"ipBlock":{"cidr":"0.0.0.0/0"}}]' || return 1
+  sp_refused 'sharedPostgres.password is not a setting' --set sharedPostgres.password=hunter2 || return 1
+  sp_refused 'sharedPostgres.enabled must be true or false' --set sharedPostgres.enabled=maybe
+}
+check "sharedPostgres: an incomplete, odd or credential-carrying section is refused" sp_refusals
 # ANR-1194: `metering.collector.caFile` is a ConfigMap reference (mirror of `otel.certificate`). Empty by default and then no trace of
 # it; both `configMap` and `key` together, both are names, an `http://` endpoint is refused (a CA bundle for `http` is a mistake).
 metering_cafile_defaults() {

@@ -91,10 +91,10 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "self == false",
         "v0 serves A2A only: this interface cannot be enabled",
     ),
-    // exactly one of store.postgres.secretRef and store.postgres.cnpg
+    // exactly one of store.postgres.secretRef, store.postgres.cnpg and store.postgres.shared
     (
-        "has(self.secretRef) != has(self.cnpg)",
-        "exactly one of store.postgres.secretRef and store.postgres.cnpg",
+        "[has(self.secretRef), has(self.cnpg), has(self.shared)].filter(x, x).size() == 1",
+        "exactly one of store.postgres.secretRef, store.postgres.cnpg and store.postgres.shared",
     ),
     // exactly one of github.app and github.token
     (

@@ -264,7 +264,10 @@ fn unix_now() -> i64 {
 
 impl StoreProvisioner for CnpgStore {
     fn capabilities(&self) -> StoreCapabilities {
-        StoreCapabilities { cnpg: true }
+        StoreCapabilities {
+            cnpg: true,
+            shared_postgres: false,
+        }
     }
 
     async fn ensure(&self, id: &StoreId, spec: &StoreSpec) -> Result<StoreStatus, StoreError> {
@@ -272,6 +275,9 @@ impl StoreProvisioner for CnpgStore {
         match &spec.kind {
             StoreKind::Secret(_) => self.secrets.ensure(id, spec).await,
             StoreKind::Cnpg(cnpg) => self.ensure_cluster(id, spec, cnpg).await,
+            StoreKind::SharedPostgres(_) => Err(StoreError::Unsupported(
+                "a database on the shared PostgreSQL cluster (it is served by aap-store-postgres, which wraps this store)",
+            )),
         }
     }
 

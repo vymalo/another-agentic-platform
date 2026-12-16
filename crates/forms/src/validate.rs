@@ -995,6 +995,7 @@ fn probe_deployment() -> Deployment {
                     key: "uri".to_owned(),
                 }),
                 cnpg: None,
+                shared: None,
             },
         },
         a2a_bearer: Some(SecretKeyRef {
