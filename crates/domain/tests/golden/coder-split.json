@@ -41,7 +41,7 @@
     "namespace": "another-agentic-system",
     "release": "coder",
     "repository": "https://github.com/vymalo/another-adam-rs",
-    "revision": "abdbd67e429fd04cd6ed90a54d859a9fbe7d5135",
+    "revision": "b6ff2ba6d7e65e8050f7430ff7342ca66744962e",
     "values": "tools/adam-parity/cases/coder-split.yaml"
   },
   "workloads": {

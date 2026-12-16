@@ -13,7 +13,7 @@ image:
   repository: ghcr.io/vymalo/another-agentic-platform/operator
   # Bumped on every green build of main by .github/workflows/operator-image.yml (`sha-<7 hex>`), with
   # deploy/operator/bump-tag.sh: a plain key, written by that script only. `latest` is refused.
-  tag: sha-e3741b6
+  tag: sha-3e978f8
   # Optional `sha256:...`: when set the image is `repository:tag@digest`.
   digest: ""
   pullPolicy: IfNotPresent
@@ -44,7 +44,7 @@ watchNamespace: ""
 # no agent that pins its own. It is NOT moved by bump-tag.sh (that is the operator's own `image.tag`): move it by hand, or from the
 # GitOps repository's values, after reading the digest from ghcr.io (README "The default agent image"). This pin is the one the kind
 # end-to-end of the coder runs (tests/e2e/coder.yaml), and `cargo test -p aap-operator` fails when the two differ.
-defaultAgentImage: ghcr.io/vymalo/another-adam-rs/coder:sha-1138537@sha256:35724148614dca725a53735643f547c09799b5ebecea3a78e63bf6b8b8355aec
+defaultAgentImage: ghcr.io/vymalo/another-adam-rs/coder:sha-b6ff2ba@sha256:40455550ae416be0a36057a583a6a310ec3e012395bd58e1a4116c6bf418d55f
 
 # K1: the package caches an agent may have (the file's defaults.cacheAllowedClaims). An AgentConfig's `environment.cache.existingClaim` names a claim of its namespace, which
 # the pod mounts read-write and which a run pod may mount too: any claim, another agent's data included, unless the deployment says which.
@@ -94,11 +94,11 @@ agent:
 runPods:
   enabled: false
   # The run container's image: the workspace image of another-agentic-images (the toolchains, user 10001, /work), by tag AND digest
-  # (*verified 2026-12-14*, as in the coder chart: an anonymous ghcr.io token and a manifest request for the tag returned this digest).
+  # (*verified 2026-12-16*, as in the coder chart: an anonymous ghcr.io token and a manifest request for the tag returned this digest).
   image:
     repository: ghcr.io/vymalo/another-agentic-images/workspace
-    tag: 1.100.0-ff349ed
-    digest: sha256:c659c6c6f04de5c47b311662a924a1a8117f2f8e0c0e44c88f470946dedae77a
+    tag: 1.100.0-ad9df5b
+    digest: sha256:b7cb08718ab9e960d0b3e5af253d34ea9cef4156c0962eca01dfd786c3b7f507
     pullPolicy: IfNotPresent
   # The container of the template the commands run in (RUN_POD_CONTAINER).
   container: run
@@ -506,6 +506,44 @@ metering:
             k8s-app: kube-dns
     ports: [53]
 
+# AD-024, amended: ONE shared PostgreSQL cluster, and a database and a role of their own for each agent whose `AgentService` says
+# `store.postgres.shared: {}`. **Off by default, and then not a trace of it is in any render**: no key of the file, no volume, no mount, no
+# egress rule, and no right on Secrets. On, the operator gets the right to `create` and `delete` Secrets in the namespaces it watches (the
+# Secret `<name>-db` of each such agent, owned by its AgentService) and none to `get`, `list` or `watch` one: it reads nothing back, and
+# the administrator's connection string is a file of its own pod, from the Secret named below.
+sharedPostgres:
+  enabled: false
+  # The Secret key that holds the administrator's connection string (`postgresql://user:password@host:5432/postgres`), mounted as a file
+  # at `/var/run/secrets/aap/shared-postgres/uri` and read at each connection, so a rotated credential is picked up. The role needs
+  # `CREATEDB` and `CREATEROLE`, and in PostgreSQL 16 or later may make a database owned by a role it made: the cluster's superuser does
+  # (with CloudNativePG, the `<cluster>-superuser` Secret, whose `uri` key is that string, when `enableSuperuserAccess` is on).
+  adminSecret:
+    name: ""
+    key: uri
+  # Optional, for TLS on the operator's own connection: a ConfigMap key that holds a PEM bundle, the only trust of that connection
+  # (mounted at `/etc/aap/shared-postgres/ca/ca.pem`). Both `configMap` and `key`, or neither: neither is no TLS.
+  caFile:
+    configMap: ""
+    key: ""
+  # The host of the cluster's read-write service as an AGENT's pod resolves it, and its port: they are written in each agent's string.
+  host: ""
+  port: 5432
+  # `disable`, or `verify-full` with `agentSslRootCert` (a path in the agent's pod, or `system`): the pod must be able to read it.
+  agentSslMode: disable
+  agentSslRootCert: ""
+  # Who the operator may reach: the cluster's pods (a namespaceSelector and a podSelector) or its addresses (an ipBlock), on `port`.
+  to: []
+  # How the operator resolves the host above: the cluster's DNS.
+  dns:
+    to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
+        podSelector:
+          matchLabels:
+            k8s-app: kube-dns
+    ports: [53]
+
 # AD-063 (ANR-1656): signing a run's model calls with a certificate of that run. **Nothing renders it yet** (slice G4
 # renders the sidecar); the block exists so a deployment states the broker and the image once, and so that `operator run
 # --check` and this chart's own checks refuse a half-set one. `issuer.url` empty: this deployment signs nothing, and not a
@@ -671,7 +709,7 @@ api:
     # Bumped on every green build of main by .github/workflows/operator-image.yml (`sha-<7 hex>`), with
     # `deploy/operator/bump-tag.sh <file> <tag> api`: a plain key, written by that script only, in step with `image.tag`
     # (one workflow builds both images from one commit). `latest` is refused. `sha-0000000` is a placeholder: no image has that tag.
-    tag: sha-e3741b6
+    tag: sha-3e978f8
     # Optional `sha256:...`: when set the image is `repository:tag@digest`.
     digest: ""
     pullPolicy: IfNotPresent

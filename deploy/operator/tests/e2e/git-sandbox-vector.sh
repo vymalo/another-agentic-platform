@@ -1,6 +1,6 @@
 #!/bin/sh
-# VENDORED from vymalo/another-adam-rs, deploy/coder/tests/git-sandbox-vector.sh at abdbd67e429fd04cd6ed90a54d859a9fbe7d5135 (re-vendor it, do not edit it):
-#   https://github.com/vymalo/another-adam-rs/blob/abdbd67e429fd04cd6ed90a54d859a9fbe7d5135/deploy/coder/tests/git-sandbox-vector.sh
+# VENDORED from vymalo/another-adam-rs, deploy/coder/tests/git-sandbox-vector.sh at b6ff2ba6d7e65e8050f7430ff7342ca66744962e (re-vendor it, do not edit it):
+#   https://github.com/vymalo/another-adam-rs/blob/b6ff2ba6d7e65e8050f7430ff7342ca66744962e/deploy/coder/tests/git-sandbox-vector.sh
 # Everything below this block is the upstream file from its second line on, byte for byte; its sha256 is 07bc8372c7b236c853d019c11f9ee9ef93bcfcc8a5e54f8aebe5b18a3a514408 (render-check.sh holds it).
 # A scratch project whose own configuration runs a program, the vector the git sandbox exists for (ADR 0041, open decision 6;
 # issue vymalo/another-adam-rs#118). tests/kind-run-pods.sh feeds this to `sh -s` in the coder container of a pod shaped like the

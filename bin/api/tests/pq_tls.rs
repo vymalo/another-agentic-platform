@@ -1,7 +1,7 @@
 //! Draft AD (post-quantum epic, 2026-12-13): every TLS client of the platform offers the hybrid X25519MLKEM768 group first, on
 //! aws-lc-rs.
 //!
-//! reqwest 0.12 (built without a provider of its own) and `tokio-rustls` build their `ClientConfig` from the process-wide provider
+//! reqwest 0.13 (built without a provider of its own) and `tokio-rustls` build their `ClientConfig` from the process-wide provider
 //! that `main` installs, so these tests pin that provider and handshake against a server that accepts the hybrid group only.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]

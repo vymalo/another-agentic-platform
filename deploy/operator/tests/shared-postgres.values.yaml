@@ -1,0 +1,21 @@
+# The tenth golden render (AD-024, amended): the shared PostgreSQL cluster on. The default render is the others, and it is not a trace
+# of any of them.
+sharedPostgres:
+  enabled: true
+  adminSecret:
+    name: shared-pg-superuser
+    key: uri
+  caFile:
+    configMap: shared-pg-ca
+    key: ca.crt
+  host: shared-pg-rw.databases.svc
+  port: 5432
+  agentSslMode: verify-full
+  agentSslRootCert: system
+  to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: databases
+      podSelector:
+        matchLabels:
+          cnpg.io/cluster: shared-pg

@@ -8,8 +8,9 @@ use aap_api::{AgentConfig, AgentService, Coder, FsGroupChangePolicy, Github, Top
 use aap_ports::{
     CnpgSpec, Container, DeletionPolicy, EnvValue, EnvVar, FileSet, Mount, Network,
     NetworkActivity, OwnerHandle, Peer, PersistentVolume, Probe, ProbeAction, Probes, Resources,
-    Role, RuntimeId, RuntimeSpec, SecretRef, Security, Selector, Sharing, StoreId, StoreKind,
-    StoreSpec, VolumeSource, VolumeSpec, Workload, cnpg_connection,
+    Role, RuntimeId, RuntimeSpec, SecretRef, Security, Selector, SharedPostgresSpec, Sharing,
+    StoreId, StoreKind, StoreSpec, VolumeSource, VolumeSpec, Workload, cnpg_connection,
+    shared_postgres_connection,
 };
 use serde_json::json;
 
@@ -88,12 +89,13 @@ pub(crate) fn resolve_as(
     let (store_kind, database) = match (
         &service.spec.store.postgres.secret_ref,
         &service.spec.store.postgres.cnpg,
+        &service.spec.store.postgres.shared,
     ) {
-        (Some(r), _) => {
+        (Some(r), _, _) => {
             let r = SecretRef::new(&r.name, &r.key);
             (StoreKind::Secret(r.clone()), r)
         }
-        (None, Some(c)) => (
+        (None, Some(c), _) => (
             StoreKind::Cnpg(CnpgSpec {
                 instances: u32::try_from(c.instances).unwrap_or(1),
                 size: c.storage.size.0.clone(),
@@ -112,11 +114,20 @@ pub(crate) fn resolve_as(
             }),
             cnpg_connection(store_name),
         ),
-        // `validate` refused an object with neither.
-        (None, None) => {
+        (None, None, Some(_)) => {
+            let secret = shared_postgres_connection(store_name);
+            (
+                StoreKind::SharedPostgres(SharedPostgresSpec {
+                    secret: secret.clone(),
+                }),
+                secret,
+            )
+        }
+        // `validate` refused an object with none.
+        (None, None, None) => {
             return Err(vec![ConfigIssue {
                 field: "AgentService spec.store.postgres".to_owned(),
-                message: "exactly one of secretRef and cnpg".to_owned(),
+                message: "exactly one of secretRef, cnpg and shared".to_owned(),
             }]);
         }
     };

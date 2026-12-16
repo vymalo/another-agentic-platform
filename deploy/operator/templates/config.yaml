@@ -169,6 +169,22 @@ data:
         caFile: /etc/aap/metering/ca/ca.pem
         {{- end }}
     {{- end }}
+    {{- if include "aap.sharedPostgres" . }}
+    {{- $sp := .Values.sharedPostgres }}
+    # AD-024 (amended): the shared PostgreSQL cluster. The administrator's connection string is the mounted Secret's file, read at each
+    # connection; nothing of a credential is in this file.
+    sharedPostgres:
+      adminUriFile: /var/run/secrets/aap/shared-postgres/uri
+      {{- if and (kindIs "map" $sp.caFile) $sp.caFile.configMap }}
+      adminCaFile: /etc/aap/shared-postgres/ca/ca.pem
+      {{- end }}
+      host: {{ $sp.host | quote }}
+      port: {{ $sp.port | int }}
+      agentSslMode: {{ $sp.agentSslMode | quote }}
+      {{- if $sp.agentSslRootCert }}
+      agentSslRootCert: {{ $sp.agentSslRootCert | quote }}
+      {{- end }}
+    {{- end }}
     {{- if hasKey (default dict .Values.retention) "afterDeleteDays" }}
     retention:
       # ANR-770: days a deleted agent's retained database and volumes are kept (0: for ever).

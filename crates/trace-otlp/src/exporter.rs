@@ -1,4 +1,4 @@
-//! The exporter: one POST per batch, on the workspace's reqwest 0.12.
+//! The exporter: one POST per batch, on the workspace's reqwest 0.13.
 
 use std::fmt;
 
@@ -62,7 +62,7 @@ impl OtlpJson {
                 Headers::parse(text).map_err(|reason| bad(var, reason))?
             }
         };
-        // reqwest 0.12 has no provider of its own: it needs the process default (the binaries install it first; a test or a library user may not have).
+        // reqwest (`rustls-no-provider`) has no provider of its own: it needs the process default (the binaries install it first; a test or a library user may not have).
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let mut builder = Client::builder()
             .redirect(Policy::none())
@@ -76,10 +76,8 @@ impl OtlpJson {
                 .ok()
                 .filter(|c| !c.is_empty())
                 .ok_or(bad(var, "the file holds no PEM certificate"))?;
-            builder = builder.tls_built_in_root_certs(false);
-            for cert in certs {
-                builder = builder.add_root_certificate(cert);
-            }
+            // Only these roots, none of the platform's (reqwest `tls_certs_only`).
+            builder = builder.tls_certs_only(certs);
         }
         let client = builder.build().map_err(|_| {
             bad(

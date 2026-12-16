@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.16.0](https://github.com/vymalo/another-agentic-platform/compare/v0.15.0...v0.16.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **operator:** pin adam-rs v0.37.0, drop binary adam-coder, label run pods managed-by adam-agent ([#345](https://github.com/vymalo/another-agentic-platform/issues/345))
+* **auth:** refuse a token that carries cnf; weekly chain-e2e with an alert ([#343](https://github.com/vymalo/another-agentic-platform/issues/343))
+
+### Features
+
+* **activator:** echo the release and serve the card params of release-channels/v1 (ANR-965) ([#346](https://github.com/vymalo/another-agentic-platform/issues/346)) ([559347b](https://github.com/vymalo/another-agentic-platform/commit/559347ba07a011f9592a567233ad84f435544c5f))
+* **auth:** refuse a token that carries cnf; weekly chain-e2e with an alert ([#343](https://github.com/vymalo/another-agentic-platform/issues/343)) ([8349b60](https://github.com/vymalo/another-agentic-platform/commit/8349b605ce5eaf5453843ffef094252a582d086c))
+* **operator:** pin adam-rs v0.37.0, drop binary adam-coder, label run pods managed-by adam-agent ([#345](https://github.com/vymalo/another-agentic-platform/issues/345)) ([e3741b6](https://github.com/vymalo/another-agentic-platform/commit/e3741b6bfb7d2483a29c9ad0d50d48c6dab705c6))
+* **store-postgres:** a database and a role of an agent's own on one shared PostgreSQL cluster (AD-024 amendment proposed) ([#350](https://github.com/vymalo/another-agentic-platform/issues/350)) ([58c56fd](https://github.com/vymalo/another-agentic-platform/commit/58c56fd5da4287f998ec72b5438ab08e15821c6b))
+
+
+### Bug Fixes
+
+* **operator:** simplify the shared PostgreSQL host check for clippy nonminimal_bool ([#352](https://github.com/vymalo/another-agentic-platform/issues/352)) ([40eedba](https://github.com/vymalo/another-agentic-platform/commit/40eedbaa277bb454b71793bfe5be6ce4d386a136))
+
+
+### Documentation
+
+* **extensions:** release-channels/v1 is accepted ([#347](https://github.com/vymalo/another-agentic-platform/issues/347)) ([51873d3](https://github.com/vymalo/another-agentic-platform/commit/51873d3679ed8bf4c9657281ea399019599e1197))
+* **operator:** decide the gVisor policy of P-040 and add the limits canary ([#342](https://github.com/vymalo/another-agentic-platform/issues/342)) ([beaaeb4](https://github.com/vymalo/another-agentic-platform/commit/beaaeb4d0daad49538078e53ff440736397258e7))
+
+
+### Build System
+
+* **deps:** move reqwest to 0.13 ([#348](https://github.com/vymalo/another-agentic-platform/issues/348)) ([2124744](https://github.com/vymalo/another-agentic-platform/commit/21247447ec6175f6a6aaca8ed75de19a97ff265f))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-58c56fd ([d077c15](https://github.com/vymalo/another-agentic-platform/commit/d077c15977afa46303f6e9efd50448266cac8ce7))
+* **deploy:** bump operator and api to sha-beaaeb4 ([0610c19](https://github.com/vymalo/another-agentic-platform/commit/0610c192b354b765bd213045adae4f4230187c33))
+* **deploy:** bump operator and api to sha-e3741b6 ([2ac08b6](https://github.com/vymalo/another-agentic-platform/commit/2ac08b644112b0a86862ee67371d25f7f53a0f85))
+
 ## [0.15.0](https://github.com/vymalo/another-agentic-platform/compare/v0.14.0...v0.15.0) (2026-12-14)
 
 

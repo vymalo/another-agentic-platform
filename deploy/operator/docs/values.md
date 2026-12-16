@@ -16,7 +16,7 @@ This page is part of [aap-operator (the chart)](../README.md).
 | `watchNamespace` | empty | One namespace, the shorthand, and the primary. Not with `watchNamespaces`: one or the other. A name, never a wildcard: **there is no value that gives the operator a `ClusterRole`** |
 | `cacheAllowedClaims` | `[]` | **K1:** the claims an `AgentConfig` may name as its package cache; the file's `defaults.cacheAllowedClaims` (was `CACHE_ALLOWED_CLAIMS`). Empty: no agent may have a cache. Names the operator makes are refused whatever is listed (AD-049) |
 | `maxAccessTier` | `auto` | **K1:** the highest access tier a config or a dashboard form may ask for; the file's `defaults.maxAccessTier` (was `AGENT_MAX_ACCESS_TIER`) and, with the API on, its `defaults.maxAccessTier`. `auto` renders nothing (AD-050) |
-| `defaultAgentImage` | `ghcr.io/vymalo/another-adam-rs/coder:sha-1138537@sha256:35724148614dca725a53735643f547c09799b5ebecea3a78e63bf6b8b8355aec` | The image of an agent whose `AgentConfig` names none (the file's `defaults.agentImage`; AD-029): the coder image, **by tag and digest** (the chart refuses a value without both, and `latest`). Empty: no key, no default, and such an agent is `ConfigInvalid`. **Not** moved by `bump-tag.sh`: [below](leader-election-and-releases.md#the-default-agent-image) |
+| `defaultAgentImage` | `ghcr.io/vymalo/another-adam-rs/coder:sha-b6ff2ba@sha256:40455550ae416be0a36057a583a6a310ec3e012395bd58e1a4116c6bf418d55f` | The image of an agent whose `AgentConfig` names none (the file's `defaults.agentImage`; AD-029): the coder image, **by tag and digest** (the chart refuses a value without both, and `latest`). Empty: no key, no default, and such an agent is `ConfigInvalid`. **Not** moved by `bump-tag.sh`: [below](leader-election-and-releases.md#the-default-agent-image) |
 | `agent.runtimeClassName` | `""` | **K14a (AD-052):** the `RuntimeClass` of every agent's own pod (the file's `defaults.agentRuntimeClass`, was `AGENT_RUNTIME_CLASS`). Empty: no key and the pods are as they were. Named: the operator writes it into the pod template of every workload (both harnesses) and it is in the digest, so naming it rolls the agents once. The `RuntimeClass` object is the **administrator's** and this chart never makes one: [below](run-pods-what-a-person-must-know.md#the-sandboxed-runtime-k14a) |
 | `runPods.enabled` and the rest of `runPods.*`, `runPodClasses.*` | off | The operator sets up run pods for a coder that asks for them (`coder.runPods.sizeClass`): [its own section](run-pods.md#run-pods) lists every value. On, the operator reads them from the `runPods` block of its configuration file, and the chart refuses what the operator would refuse at start |
 | `storeCnpg` | `true` | The right on CloudNativePG `Cluster`s (`get patch create delete`). The image is built with the `store-cnpg` feature; `false` is for a cluster that has no CloudNativePG |
@@ -84,6 +84,8 @@ With `runPods.enabled` the table gains these rows, and no other (`tests/render-c
 
 **No right on Secrets** (a Secret an agent names is read by the kubelet; the operator never sees a value), none on
 `agentservices/finalizers`, none on `databases`, `poolers` or `clusters/status`, and nothing outside the namespaces it watches.
+
+One exception: [`sharedPostgres`](shared-postgres.md).
 
 ### The activator's role
 

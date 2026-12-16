@@ -32,7 +32,7 @@ questions.
 | AD-021 | The fleet's agents are listed as a linkset of agent cards |
 | AD-022 | The harness is adam-rs |
 | AD-023 | The first operator runs adam-rs agents from AgentService + AgentConfig |
-| AD-024 | Secrets are references |
+| AD-024 | Secrets are references (amendment **Proposed**: an operator may create and delete one Secret for each agent that asks for a shared-Postgres store; see below) |
 | AD-025 | Agents are configured from a dashboard over a Platform API |
 | AD-026 | The dashboard is an `/admin` area of the system's chat web |
 | AD-027 | The Platform API is its own binary |
@@ -96,3 +96,50 @@ questions.
 | AD-085 | The Platform API serves a public API catalogue at `/.well-known/api-catalog` |
 | AD-086 | Every route with a body takes JSON, CBOR and the compact signed wire; a first-party client never sends JSON and reads CBOR |
 | AD-087 | A person's agent sleeps after 10 idle minutes: the activator ships in the operator's binary, the form carries `idleTimeout`, and an agent's own pods carry a size weight |
+
+## Proposed amendment to AD-024: the operator may create and delete a Secret for a shared-Postgres store
+
+**Status: Proposed.** The owner accepts it by merging the pull request that carries it. Until then, the long form of AD-024 in the private
+context repository is the decision in force. This section is the draft to move there.
+
+### Context
+
+AD-024 says secrets are references. An agent names a Secret key, the kubelet reads it, and the operator has no right on Secrets. The
+operator can make a CloudNativePG `Cluster` for an agent, or point at a Secret someone else made.
+
+A third need came: one PostgreSQL cluster, with a database and a role of their own for each agent. The database URI has a password. Someone
+must make the Secret that holds it. Making it by hand does not scale with agents made from a folder.
+
+### Decision
+
+A new store kind, `store.postgres.shared: {}`, lets the operator **create and delete** one Secret for each agent that asks for it. The Secret is
+`<name>-db`, key `uri`, owned by that agent's `AgentService`.
+
+The operator's `Role` gains one rule on `secrets` with the verbs `create` and `delete`. It exists only while the chart's `sharedPostgres.enabled`
+is on. The operator keeps **no `get`, `list`, `watch` or `patch`** on Secrets. It cannot read a value back, so it takes a Secret that is already
+there as its own and leaves it alone.
+
+The administrator's connection string is a file mounted in the operator's own pod. The operator does not read it through the API. The garbage
+collector deletes the Secret with its `AgentService`, which needs no right of the operator. Every other kind keeps AD-024 as it was.
+
+### Why
+
+- The operator already creates pods that mount any Secret of its namespace. A right to create Secrets adds little: it cannot read what it did not write.
+- The store's lifecycle stays where it lives. `Retain` and `Delete` are the store's deletion policy. `StoreReady` is the condition the
+  orchestrator already reads, with the reason `DatabaseReady`.
+- One shared cluster costs a database for each agent, not a cluster and its volumes.
+
+### Consequences
+
+- Good: no Secret to make by hand. An agent that comes back under `Retain` gets a new Secret with a new password, and the role takes it.
+- Bad: the operator may delete any Secret of its namespaces by name. RBAC cannot narrow `create` by name. A Secret of the same name that the
+  operator did not make looks like its own.
+- Mitigation: the name is `<name>-db`. The operator refuses a database that exists and is not marked as this store's. The right is off unless the
+  deployment turns it on.
+- Bad: the operator holds an administrator's credential for the cluster (`CREATEDB`, `CREATEROLE`), mounted as a file.
+
+### Not chosen
+
+- A Secret made by someone else, as with the referenced Secret. It does not scale with agents made from a folder.
+- A `get` on Secrets for the operator. It would read every value in its namespaces.
+- One CloudNativePG cluster for each agent. It works, and costs a cluster for each.

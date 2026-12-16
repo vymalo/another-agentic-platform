@@ -118,7 +118,7 @@ impl BrokerAccounts {
         if timeout.is_zero() {
             return Err(SettingsError::Timeout);
         }
-        // reqwest 0.12 has no provider of its own: it needs the process default (the binaries install it first; a test or a library user may not have).
+        // reqwest 0.13 has no provider of its own: it needs the process default (the binaries install it first; a test or a library user may not have).
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let client = reqwest::Client::builder()
             .timeout(timeout)

@@ -395,7 +395,9 @@ where
     }
     let store_ready = matches!(
         obs.store,
-        StoreOutcome::Answered(StoreState::SecretReferenced | StoreState::ClusterReady)
+        StoreOutcome::Answered(
+            StoreState::SecretReferenced | StoreState::ClusterReady | StoreState::DatabaseReady
+        )
     );
     if !store_ready || obs.config != ConfigOutcome::Resolved {
         obs.runtime = Some(status_of(ctx, &serving).await?);

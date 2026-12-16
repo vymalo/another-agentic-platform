@@ -1,6 +1,6 @@
 # Parity goldens
 
-What the adam-rs chart [`deploy/coder`](https://github.com/vymalo/another-adam-rs/tree/abdbd67e429fd04cd6ed90a54d859a9fbe7d5135/deploy/coder)
+What the adam-rs chart [`deploy/coder`](https://github.com/vymalo/another-adam-rs/tree/b6ff2ba6d7e65e8050f7430ff7342ca66744962e/deploy/coder)
 renders, projected onto the shape `tests/parity.rs` reads, so that `aap-domain` can be held equal to it
 (§59a, "Testing", and the risk "adam's env contract is copied into `aap-domain`").
 
@@ -23,10 +23,11 @@ renders, projected onto the shape `tests/parity.rs` reads, so that `aap-domain` 
 | `chat-env.json` | `adam-agent` for `examples/chat.yaml`. **Written by hand, not rendered**: the chart renders `adam-coder` only. Derived from `bin/adam-agent/README.md` and `docker/coder/Dockerfile`; *verified 2026-10-05 by reading them, not by running the binary* | |
 
 Each rendered file records where it came from (`source`: repository, full revision, chart, values file,
-helm version). Revision: `abdbd67e429fd04cd6ed90a54d859a9fbe7d5135` (`abdbd67`, adam-rs v0.37.0, 2026-12-14; PLAT-3, the pin slice). The coder is the
+helm version). Revision: `b6ff2ba6d7e65e8050f7430ff7342ca66744962e` (`b6ff2ba`, adam-rs `main` after v0.38.1, 2026-12-16: the CPU guard of run pods, #990, and `schedules/v1` pause and resume, #991). The coder is the
 `coder` profile of `adam-agent` (ADR 0109), so the chart writes `ADAM_PROFILE=coder` and the coder's environment has it. A run pod carries the label
 `app.kubernetes.io/managed-by: adam-agent` (adam-rs#967). The chart renders no `TURN_SIGNING_*` or `RUN_CERT_*` for the coder (ADR 0104): the coder exits 78 on them.
-*Verified 2026-12-14*: `regen.sh` wrote the goldens from the chart at this revision. They differ from the ones at `b5d1c7e` in five ways. These are the revision, `ADAM_PROFILE`,
+*Verified 2026-12-16*: `regen.sh` wrote the goldens from the chart at this revision. They differ from the ones at `abdbd67` (adam-rs v0.37.0) in two ways. One is the revision. The other is the run pod's workspace image: `1.100.0-ff349ed` became `1.100.0-ad9df5b`, in the pod template and in the admission policy's image rule. The CPU guard (`runPods.cpuGuard`, adam-rs#990) is off in every case. So the chart renders none of its variables or its `metrics.k8s.io` rule, and no golden changed for it.
+*Verified 2026-12-14*: at `abdbd67` the goldens differed from the ones at `b5d1c7e` in five ways. These were the revision, `ADAM_PROFILE`,
 the run pod's workspace image (`1.100.0-ff349ed`), the managed-by label, and the settings in `adam.yaml`. The first bullet below says how.
 
 Before it the goldens were at `4bc6742deca699a5e25fb07d892b5ce7d4a42e25` (`4bc6742`, adam-rs `main` on 2026-11-14, the last

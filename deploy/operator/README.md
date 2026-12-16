@@ -32,7 +32,7 @@ flowchart LR
 |---|---|
 | `Deployment aap-operator` | `replicas` (1 by default: `Recreate`, no leader election; 2 or more: a rolling update, the replicas campaign for a `Lease` and only its holder reconciles — [below](docs/leader-election-and-releases.md#leader-election-k7)). `operator run --config /etc/aap-operator/config.yaml` (ANR-962), probes `/healthz` (startup, liveness) and `/readyz` (readiness) on 8081, `/metrics` on 9090, and `POD_NAME` from the downward API (nothing else in its environment) |
 | `ConfigMap aap-operator` | The operator's configuration file (`config.yaml`, ANR-962, AD-064), rendered from the values: [below](docs/leader-election-and-releases.md#the-configuration-file). Mounted at `/etc/aap-operator`, read once, and the pod rolls with it (one `checksum/config`) |
-| `ServiceAccount`, `Role`, `RoleBinding` | The account in the release's namespace; one `Role` and one `RoleBinding` in each namespace of `watchNamespaces` (K6a). Exactly the rights below. **No right on Secrets**, no `ClusterRole` |
+| `ServiceAccount`, `Role`, `RoleBinding` | The account in the release's namespace; one `Role` and one `RoleBinding` in each namespace of `watchNamespaces` (K6a). Exactly the rights below. **No right on Secrets** (but `create` and `delete`, and no other verb, while `sharedPostgres.enabled`: AD-024, amended, Proposed), no `ClusterRole` |
 | `Service aap-operator-registry` | ClusterIP 8080, **only with a registry token**. No Ingress |
 | `Service aap-operator-metrics` | ClusterIP 9090 |
 | `NetworkPolicy aap-operator` | Ingress only from who the values name; egress only to the API server's ports |

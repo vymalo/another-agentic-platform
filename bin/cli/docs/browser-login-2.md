@@ -98,15 +98,18 @@ the change that changes a flag, an exit code or a limit.**
 
 ## Dependencies
 
-`aap-api`, `aap-domain`, `aap-forms`, `aap-ports` and `aap-runtime-kubernetes` (for `render`, and its `owner_handle`) and
-`aap-platform-client` of this workspace, `rustix` (`geteuid` and `O_NOFOLLOW` for the safe read of the 0600 file, without `unsafe`;
-already in the lockfile through `tempfile`, so no new package), and `base64` (to read a token's `exp` for display), `clap`, `serde`, `serde_json`,
-`serde_yaml` (`serde_yaml_ng`) and `tokio` (`current_thread` and timers: each network command blocks on one runtime, so `run`
-stays synchronous) that the workspace already uses. The client brings `reqwest` 0.12 with rustls and ring: **no aws-lc-rs** is in
-`aapctl`'s tree (`cargo tree -p aap-cli -i aws-lc-rs`). The runtime crate brings `kube` with it; the binary never makes a client.
-`docker/operator/Dockerfile` and `docker/api/Dockerfile` copy `bin` and `crates` whole, so the cook layer of **both images also
-depends on `bin/cli/Cargo.toml` and `crates/platform-client/Cargo.toml`** (a change to them, or to the workspace's member list,
-invalidates the cached dependency layer of both); `aapctl` itself is built into neither.
+`aap-cli` depends on these crates of this workspace: `aap-api`, `aap-domain`, `aap-forms`, `aap-ports`, `aap-platform-client` and
+`aap-runtime-kubernetes` (for `render`, and its `owner_handle`). The runtime crate brings `kube` with it; the binary never makes a client.
+
+It also uses `rustix` (`geteuid` and `O_NOFOLLOW` for the safe read of the 0600 file, without `unsafe`). It is already in the lockfile
+through `tempfile`, so there is no new package. It also uses `base64` (to read a token's `exp` for display), `clap`, `serde`, `serde_json` and `serde_yaml` (`serde_yaml_ng`), which the
+workspace already has. `tokio` runs `current_thread` with timers: each network command blocks on one runtime, so `run` stays synchronous.
+
+The client brings `reqwest` 0.13 with rustls on the process-default aws-lc-rs provider, as the rest of the workspace. `deny.toml` bans `ring`.
+
+`docker/operator/Dockerfile` and `docker/api/Dockerfile` copy `bin` and `crates` whole. So the cook layer of **both images also
+depends on `bin/cli/Cargo.toml` and `crates/platform-client/Cargo.toml`**. A change to them, or to the workspace's member list,
+invalidates the cached dependency layer of both. Neither image builds `aapctl` itself.
 
 ## `--encoding json|cbor` (AD-062)
 

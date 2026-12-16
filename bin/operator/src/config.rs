@@ -78,6 +78,10 @@ pub struct Config {
     /// The pod-minute meter (ANR-1103, AD-069): off by default.
     #[serde(default)]
     pub metering: MeteringSection,
+    /// The one shared PostgreSQL cluster a service may ask for a database on (`store.postgres.shared`, AD-024 amended). Absent: this
+    /// operator has none, and a service that asks is `StoreReady: False`.
+    #[serde(default)]
+    pub shared_postgres: Option<SharedPostgresSection>,
     /// The log.
     #[serde(default)]
     pub log: LogSection,
@@ -406,6 +410,63 @@ fn default_activity_timeout() -> u64 {
     3
 }
 
+/// `sharedPostgres`: the cluster that holds one database and one role for each agent that asks for `store.postgres.shared`.
+///
+/// The file holds no credential: the administrator's connection string is in a file of the operator's own pod (a Secret the chart
+/// mounts), so the operator needs no right to read a Secret (AD-024).
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SharedPostgresSection {
+    /// The absolute path of the file that holds the administrator's connection string, read at each connection. The role needs
+    /// `CREATEDB` and `CREATEROLE`, and in PostgreSQL 16 or later may make a database owned by a role it made (the cluster's
+    /// superuser does).
+    #[serde(default)]
+    pub admin_uri_file: Option<String>,
+    /// The absolute path of a file of root certificates (PEM). Set: the operator's connection to the cluster uses TLS and checks the
+    /// server's certificate against them. Absent: no TLS.
+    #[serde(default)]
+    pub admin_ca_file: Option<String>,
+    /// The host of the cluster's read-write service as an agent's pod resolves it, written in each agent's connection string.
+    #[serde(default)]
+    pub host: Option<String>,
+    /// Its port.
+    #[serde(default = "default_pg_port")]
+    pub port: u16,
+    /// `disable` or `verify-full`: the `sslmode` of each agent's connection string. `verify-full` needs a root certificate the
+    /// agent's pod can read: see `agentSslRootCert`.
+    #[serde(default = "default_pg_ssl")]
+    pub agent_ssl_mode: String,
+    /// The `sslrootcert` of each agent's connection string: a path in the agent's pod, or `system` for the system's roots. Only
+    /// with `verify-full`.
+    #[serde(default)]
+    pub agent_ssl_root_cert: Option<String>,
+}
+
+fn default_pg_port() -> u16 {
+    5432
+}
+
+fn default_pg_ssl() -> String {
+    "disable".to_owned()
+}
+
+/// `sharedPostgres`, checked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharedPostgres {
+    /// The file of the administrator's connection string.
+    pub admin_uri_file: std::path::PathBuf,
+    /// The file of root certificates for the operator's own connection, when it uses TLS.
+    pub admin_ca_file: Option<std::path::PathBuf>,
+    /// The host in an agent's connection string.
+    pub host: String,
+    /// The port in it.
+    pub port: u16,
+    /// Its `sslmode`.
+    pub agent_ssl: aap_store_postgres::SslMode,
+    /// Its `sslrootcert`.
+    pub agent_root_cert: Option<String>,
+}
+
 /// `metering`: the pod-minute meter (ANR-1103, AD-069). **Off by default**, and then nothing here is read or asked.
 ///
 /// On, the operator sends one usage line per pod and whole minute to the OpenTelemetry Collector, for the account the
@@ -683,6 +744,8 @@ pub struct Settings {
     pub leader: Leader,
     /// The pod-minute meter, when `metering.enabled` is set.
     pub metering: Option<Metering>,
+    /// The shared PostgreSQL cluster, when the file names one.
+    pub shared_postgres: Option<SharedPostgres>,
     /// The `tracing` filter.
     pub log_filter: String,
     /// How a line of the log is written.
@@ -892,6 +955,7 @@ impl Config {
         host_and_port().map_err(|why| anyhow::anyhow!("{why}"))?;
         check_listeners(&self.listen, self.registry.token.is_some())?;
         let metering = self.metering_settings()?;
+        let shared_postgres = self.shared_postgres_settings()?;
         // Read before any field is moved out of `self` (the leader election's block is taken by value below).
         let signing = self.signing_settings()?;
 
@@ -1105,6 +1169,7 @@ impl Config {
                 retry_secs: leader.retry_secs,
             },
             metering,
+            shared_postgres,
             activator,
             log_filter: self.log.filter,
             log_format: self.log.format,
@@ -1197,6 +1262,69 @@ impl Config {
                 "activity.port / activity.agentTokensSecret / activity.operatorPod: {e}"
             )
         })
+    }
+
+    /// `sharedPostgres`: nothing when it is absent; present, complete, with absolute paths and a host that is a name or an address.
+    pub(crate) fn shared_postgres_settings(&self) -> Result<Option<SharedPostgres>> {
+        let Some(p) = &self.shared_postgres else {
+            return Ok(None);
+        };
+        let path = |field: &str, value: &str| -> Result<std::path::PathBuf> {
+            let path = std::path::PathBuf::from(value.trim());
+            if !path.is_absolute() {
+                bail!("sharedPostgres.{field}: {value:?} is not an absolute path");
+            }
+            Ok(path)
+        };
+        let Some(uri_file) = p.admin_uri_file.as_deref().filter(|f| !f.trim().is_empty()) else {
+            bail!(
+                "sharedPostgres.adminUriFile: required: the file of the administrator's connection string"
+            );
+        };
+        let admin_uri_file = path("adminUriFile", uri_file)?;
+        let admin_ca_file = p
+            .admin_ca_file
+            .as_deref()
+            .map(|f| path("adminCaFile", f))
+            .transpose()?;
+        let Some(host) = p.host.as_deref().map(str::trim).filter(|h| !h.is_empty()) else {
+            bail!("sharedPostgres.host: required: the host of the cluster's read-write service");
+        };
+        // A name, an IPv4 address, or an IPv6 address in brackets: no scheme, path, userinfo, port or space, which would
+        // change what an agent's connection string means.
+        let host_ok = host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'[' | b']' | b':'))
+            && host.contains(':') == host.starts_with('[');
+        if !host_ok {
+            bail!(
+                "sharedPostgres.host: {host:?} is not a host name or an address (no scheme, path, port or userinfo)"
+            );
+        }
+        if p.port == 0 {
+            bail!("sharedPostgres.port: 0 is not a port");
+        }
+        let agent_ssl = match p.agent_ssl_mode.as_str() {
+            "disable" => aap_store_postgres::SslMode::Disable,
+            "verify-full" => aap_store_postgres::SslMode::VerifyFull,
+            other => bail!("sharedPostgres.agentSslMode: {other:?} is not disable or verify-full"),
+        };
+        if p.agent_ssl_root_cert.is_some() && agent_ssl == aap_store_postgres::SslMode::Disable {
+            bail!("sharedPostgres.agentSslRootCert: means nothing with agentSslMode disable");
+        }
+        if let Some(cert) = &p.agent_ssl_root_cert
+            && (cert.trim().is_empty() || cert.chars().any(char::is_whitespace))
+        {
+            bail!("sharedPostgres.agentSslRootCert: a path or `system`, with no space");
+        }
+        Ok(Some(SharedPostgres {
+            admin_uri_file,
+            admin_ca_file,
+            host: host.to_owned(),
+            port: p.port,
+            agent_ssl,
+            agent_root_cert: p.agent_ssl_root_cert.clone(),
+        }))
     }
 
     /// `metering`: nothing while it is off; on, every part of it, checked. **Incomplete is refused**, so that a meter that
@@ -2425,5 +2553,75 @@ mod tests {
     #[test]
     fn the_exit_code_of_a_refused_file_is_ex_config() {
         assert_eq!(EXIT_CONFIG, 78);
+    }
+
+    // ---- sharedPostgres (AD-024, amended)
+
+    const SHARED: &str = "version: 1\nsharedPostgres:\n  adminUriFile: /etc/aap/shared-postgres/uri\n  host: pg-rw.databases.svc\n";
+
+    #[test]
+    fn shared_postgres_is_off_unless_the_file_says_it() {
+        assert!(settings(&minimal()).shared_postgres.is_none());
+    }
+
+    #[test]
+    fn shared_postgres_has_its_defaults() {
+        let s = settings(SHARED).shared_postgres.unwrap();
+        assert_eq!(
+            s.admin_uri_file,
+            std::path::PathBuf::from("/etc/aap/shared-postgres/uri")
+        );
+        assert_eq!(s.admin_ca_file, None);
+        assert_eq!(s.host, "pg-rw.databases.svc");
+        assert_eq!(s.port, 5432);
+        assert_eq!(s.agent_ssl, aap_store_postgres::SslMode::Disable);
+        assert_eq!(s.agent_root_cert, None);
+    }
+
+    #[test]
+    fn shared_postgres_takes_every_member() {
+        let text = format!(
+            "{SHARED}  adminCaFile: /etc/aap/shared-postgres/ca.crt\n  port: 6432\n  agentSslMode: verify-full\n  agentSslRootCert: system\n"
+        );
+        let s = settings(&text).shared_postgres.unwrap();
+        assert_eq!(
+            s.admin_ca_file,
+            Some(std::path::PathBuf::from("/etc/aap/shared-postgres/ca.crt"))
+        );
+        assert_eq!(s.port, 6432);
+        assert_eq!(s.agent_ssl, aap_store_postgres::SslMode::VerifyFull);
+        assert_eq!(s.agent_root_cert.as_deref(), Some("system"));
+    }
+
+    #[test]
+    fn shared_postgres_that_is_incomplete_or_odd_is_refused() {
+        // No host, no file: the operator would start and every agent of that kind would fail.
+        assert!(refused("version: 1\nsharedPostgres:\n  host: pg\n").contains("adminUriFile"));
+        assert!(refused("version: 1\nsharedPostgres:\n  adminUriFile: /u\n").contains("host"));
+        // A path is absolute: a relative one is read from wherever the process runs.
+        assert!(
+            refused(&SHARED.replace("/etc/aap/shared-postgres/uri", "uri")).contains("absolute")
+        );
+        // The host is a name or an address, not a URL and not a string with a path or a userinfo in it.
+        for host in ["pg/x", "user@pg", "pg:5432", "", "a b"] {
+            let text = SHARED.replace("pg-rw.databases.svc", &format!("\"{host}\""));
+            assert!(refused(&text).contains("host"), "{host}");
+        }
+        assert!(refused(&format!("{SHARED}  port: 0\n")).contains("port"));
+        assert!(refused(&format!("{SHARED}  agentSslMode: require\n")).contains("agentSslMode"));
+        // A root certificate means nothing without TLS.
+        assert!(
+            refused(&format!("{SHARED}  agentSslRootCert: system\n")).contains("agentSslRootCert")
+        );
+        assert!(refused(&format!("{SHARED}  mystery: 1\n")).contains("mystery"));
+    }
+
+    #[test]
+    fn the_file_holds_no_credential_for_the_cluster() {
+        // The administrator's connection string is in a file of the pod, never in this one: no member takes it.
+        assert!(
+            refused(&format!("{SHARED}  adminUri: postgresql://a:b@c/d\n")).contains("adminUri")
+        );
+        assert!(refused(&format!("{SHARED}  password: x\n")).contains("password"));
     }
 }

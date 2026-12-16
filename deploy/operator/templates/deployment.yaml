@@ -148,6 +148,16 @@ spec:
               readOnly: true
             {{- end }}
             {{- end }}
+            {{- if include "aap.sharedPostgres" . }}
+            - name: shared-postgres-admin
+              mountPath: /var/run/secrets/aap/shared-postgres
+              readOnly: true
+            {{- if and (kindIs "map" .Values.sharedPostgres.caFile) .Values.sharedPostgres.caFile.configMap }}
+            - name: shared-postgres-ca
+              mountPath: /etc/aap/shared-postgres/ca
+              readOnly: true
+            {{- end }}
+            {{- end }}
             {{- if include "aap.otel.on" . }}
             {{- include "aap.otel.mounts" (dict "block" .Values.otel) | nindent 12 }}
             {{- end }}
@@ -189,6 +199,25 @@ spec:
             name: {{ .Values.metering.collector.caFile.configMap }}
             items:
               - key: {{ .Values.metering.collector.caFile.key }}
+                path: ca.pem
+        {{- end }}
+        {{- end }}
+        {{- if include "aap.sharedPostgres" . }}
+        # AD-024 (amended): the administrator's connection string, as a file of this pod: the operator reads it at each connection and has
+        # no right to read a Secret through the API.
+        - name: shared-postgres-admin
+          secret:
+            secretName: {{ .Values.sharedPostgres.adminSecret.name }}
+            defaultMode: 288 # 0440
+            items:
+              - key: {{ .Values.sharedPostgres.adminSecret.key }}
+                path: uri
+        {{- if and (kindIs "map" .Values.sharedPostgres.caFile) .Values.sharedPostgres.caFile.configMap }}
+        - name: shared-postgres-ca
+          configMap:
+            name: {{ .Values.sharedPostgres.caFile.configMap }}
+            items:
+              - key: {{ .Values.sharedPostgres.caFile.key }}
                 path: ca.pem
         {{- end }}
         {{- end }}

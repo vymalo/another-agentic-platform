@@ -40,7 +40,10 @@ impl SecretStore {
 
 impl StoreProvisioner for SecretStore {
     fn capabilities(&self) -> StoreCapabilities {
-        StoreCapabilities { cnpg: false }
+        StoreCapabilities {
+            cnpg: false,
+            shared_postgres: false,
+        }
     }
 
     async fn ensure(&self, id: &StoreId, spec: &StoreSpec) -> Result<StoreStatus, StoreError> {
@@ -55,6 +58,9 @@ impl StoreProvisioner for SecretStore {
             }
             StoreKind::Cnpg(_) => Err(StoreError::Unsupported(
                 "an operator-owned CloudNativePG cluster (store-cnpg is not built into this operator)",
+            )),
+            StoreKind::SharedPostgres(_) => Err(StoreError::Unsupported(
+                "a database on the shared PostgreSQL cluster (store-postgres is not built into this operator)",
             )),
         }
     }
