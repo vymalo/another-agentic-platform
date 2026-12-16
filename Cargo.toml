@@ -8,6 +8,7 @@ members = [
     "crates/runtime-kubernetes",
     "crates/store-secret",
     "crates/store-cnpg",
+    "crates/store-postgres",
     "crates/objects-kubernetes",
     "crates/auth-oidc",
     "crates/auth-workload",
@@ -49,6 +50,7 @@ aap-ports = { path = "crates/ports" }
 aap-runtime-kubernetes = { path = "crates/runtime-kubernetes" }
 aap-store-secret = { path = "crates/store-secret" }
 aap-store-cnpg = { path = "crates/store-cnpg" }
+aap-store-postgres = { path = "crates/store-postgres" }
 aap-objects-kubernetes = { path = "crates/objects-kubernetes" }
 aap-auth-oidc = { path = "crates/auth-oidc" }
 aap-auth-workload = { path = "crates/auth-workload" }
@@ -103,6 +105,9 @@ x509-parser = { version = "0.18", features = ["verify-aws"] }
 # the tests of the crate that has one (never in a binary). Neither adds a TLS stack; rcgen is a dev-only, aws-lc-rs-backed generator.
 # rustls 0.23.48 and later list the hybrid X25519MLKEM768 group first in the aws-lc-rs provider, so `prefer-post-quantum` (obsolete) stays off.
 rustls = { version = "0.23.48", default-features = false, features = ["logging", "aws_lc_rs", "std", "tls12"] }
+# The shared-PostgreSQL store (aap-store-postgres): the wire protocol and its rustls connector, on aws-lc-rs like the rest of the tree.
+tokio-postgres = { version = "0.7", default-features = false, features = ["runtime"] }
+tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["aws-lc-rs"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "aws_lc_rs", "tls12"] }
 hyper = { version = "1", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1", default-features = false, features = ["tokio", "service"] }

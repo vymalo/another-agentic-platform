@@ -1,0 +1,38 @@
+[package]
+name = "aap-store-postgres"
+description = "StoreProvisioner for a database and a role of the service's own on one shared PostgreSQL cluster (AD-024, amended): CREATE ROLE, CREATE DATABASE, and the Secret that holds the connection string"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[features]
+# `impl StoreUnderTest for SharedPostgresStore`, so a composition root can run the conformance suite of `aap-ports`.
+testkit = ["aap-ports/testkit"]
+
+[dependencies]
+aap-ports.workspace = true
+getrandom.workspace = true
+k8s-openapi.workspace = true
+kube = { workspace = true, features = ["client", "rustls-tls", "aws-lc-rs"] }
+rustls.workspace = true
+rustls-pki-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs"] }
+tokio-postgres.workspace = true
+tokio-postgres-rustls.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+aap-store-postgres = { workspace = true, features = ["testkit"] }
+aap-ports = { workspace = true, features = ["testkit"] }
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
+
+[lints]
+workspace = true
