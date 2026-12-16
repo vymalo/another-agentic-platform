@@ -1295,7 +1295,7 @@ impl Config {
         let host_ok = host
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'[' | b']' | b':'))
-            && !host.contains(':') == !host.starts_with('[');
+            && host.contains(':') == host.starts_with('[');
         if !host_ok {
             bail!(
                 "sharedPostgres.host: {host:?} is not a host name or an address (no scheme, path, port or userinfo)"
