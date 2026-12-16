@@ -102,6 +102,8 @@ Everything `run` does to the API, for the chart of S8 (a namespaced `Role`, §59
 [provider's](../../crates/runtime-kubernetes/README.md), and with `store-cnpg` the
 [store's](../../crates/store-cnpg/README.md#cluster-rights). **No right on Secrets**, and the shared kinds of the dashboard (`modelendpoints`, `toolproviders`) are read and watched, never written. With `runPods` the chart adds the run pods rows of the provider's table (`serviceaccounts`, `resourcequotas`, `rolebindings`, `bind` on one named Role, `delete` on pods): it makes the Role and the admission policy itself, and the operator has no `ClusterRole`. The provider looks for run pod objects to clear (`KubernetesRuntime::clearing_run_pods`) only with the settings: without them the operator has no right on those kinds, and looking would fail every reconcile.
 
+One exception: the chart's `sharedPostgres.enabled` adds `create` and `delete` on Secrets, and never `get`, `list` or `watch` (AD-024, amended). [Details](../../deploy/operator/docs/shared-postgres.md).
+
 ## The CRDs are a checked-in file
 
 [`deploy/crds/agents.vymalo.com.yaml`](../../deploy/crds/agents.vymalo.com.yaml) is the output of
