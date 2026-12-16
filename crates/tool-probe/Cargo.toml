@@ -23,7 +23,7 @@ path = "examples/test-mcp.rs"
 required-features = ["testkit"]
 
 [dependencies]
-# The MCP request. reqwest 0.12 with `rustls-tls-native-roots-no-provider` is rustls on the process default, aws-lc-rs, the provider kube already brings: this
+# The MCP request. reqwest 0.13 with `rustls-no-provider` is rustls on the process default, aws-lc-rs, the provider kube already brings: this
 # crate adds no second TLS stack.
 reqwest.workspace = true
 rustls.workspace = true

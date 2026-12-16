@@ -9,7 +9,7 @@
 //!   way to send one without.
 //! * **Errors are classified**: an answer with a status of 400 or more is a [`Problem`] read from the body; a failure to talk to
 //!   the server is [`ClientError::Unreachable`]. What a person is told, and the exit code, are the caller's.
-//! * **reqwest 0.12 with rustls and ring**, as `aap-auth-oidc`: `crates/auth-oidc/README.md` says why never 0.13.
+//! * **reqwest 0.13 with rustls on the process-default aws-lc-rs provider**, as every HTTP client of the workspace (workspace `Cargo.toml`).
 //!
 //! The sign-in (OAuth 2.0 authorization code with PKCE, and the refresh grant) is [`oidc`]: concrete code over the same HTTP rules.
 //! A token comes from the caller, from `AAPCTL_TOKEN`, from a pasted token or from that sign-in.
@@ -241,7 +241,7 @@ impl Client {
         if base.query().is_some() || base.fragment().is_some() {
             return Err(bad("it holds a query or a fragment"));
         }
-        // reqwest 0.12 has no provider of its own: it needs the process default (the binaries install it first; a test or a library user may not have).
+        // reqwest 0.13 has no provider of its own: it needs the process default (the binaries install it first; a test or a library user may not have).
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let mut builder = reqwest::Client::builder()
             // A redirect would carry the request, and the person's trust, somewhere the person did not name.

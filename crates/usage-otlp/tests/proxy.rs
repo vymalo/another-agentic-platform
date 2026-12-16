@@ -65,7 +65,7 @@ async fn child() {
         return;
     }
     let collector = TestCollector::start();
-    // reqwest 0.12 has no provider of its own: the process default is the one a binary installs first.
+    // reqwest 0.13 has no provider of its own: the process default is the one a binary installs first.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     // The control: a default client does use the variables, so the proxy is in the way for it.
     let control = reqwest::Client::new()

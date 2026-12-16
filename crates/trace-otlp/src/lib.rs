@@ -2,7 +2,7 @@
 //! The OTLP/HTTP JSON exporter of the traces of the operator and the Platform API (K5, §48a).
 //!
 //! * [`TraceSettings::from_env`]: the standard `OTEL_*` variables, a strict subset, in one pure function.
-//! * [`OtlpJson`]: a [`SpanExporter`](aap_trace::SpanExporter) on reqwest 0.12 (rustls with ring).
+//! * [`OtlpJson`]: a [`SpanExporter`](aap_trace::SpanExporter) on reqwest 0.13 (rustls on aws-lc-rs).
 //! * [`encode`]: the hand-written OTLP/JSON encoding.
 //! * The feature `testkit` adds `TestCollector`, an OTLP/JSON receiver on a local port.
 
