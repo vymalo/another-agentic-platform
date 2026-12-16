@@ -89,5 +89,6 @@ These sections are on pages of their own:
 - [The git sandbox](run-pods/putting-it-together.md#the-git-sandbox)
 - [The sandboxed runtime](run-pods/putting-it-together.md#the-sandboxed-runtime)
 - [What the chart refuses](run-pods/putting-it-together.md#what-the-chart-refuses)
+- [The CPU guard](run-pods/cpu-guard.md#the-cpu-guard) (needs metrics-server)
 - [Check a cluster](run-pods/check-a-cluster.md#check-a-cluster)
 - [What proves it](run-pods/check-a-cluster.md#what-proves-it)

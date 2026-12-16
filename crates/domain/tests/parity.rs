@@ -832,8 +832,11 @@ fn run_pods_set_the_variables_the_chart_sets_and_the_workers_alone() {
         panic!("a split coder has two workloads");
     };
     for name in contract::run_pods::SET {
-        // Set only when the deployment names image prefixes (the case `coder-run-pods-repository-images`).
-        if *name != contract::run_pods::RUN_POD_REPOSITORY_IMAGES {
+        // Set only when the deployment names image prefixes (the case `coder-run-pods-repository-images`), or turns the CPU guard
+        // on (draft: the goldens are at an adam-rs revision before it, so no case has it on; `tests/run_pods.rs` holds the guard).
+        if *name != contract::run_pods::RUN_POD_REPOSITORY_IMAGES
+            && !name.starts_with("RUN_POD_CPU_GUARD")
+        {
             assert!(
                 workers.container.env.iter().any(|e| e.name == *name),
                 "{name} is not set on the workers"

@@ -257,6 +257,69 @@
       },
       "additionalProperties": false
     },
+    "CpuGuardSettings": {
+      "description": "The CPU guard of run pods (draft; the coder chart's `runPods.cpuGuard`, adam-rs `RUN_POD_CPU_GUARD*`, *verified 2026-12-15*:\n`deploy/coder/templates/_validate.tpl` and `values.yaml` of adam-rs PR 990). The thresholds are the deployment's: an `AgentConfig`\ncannot lower them, and `extraEnv` may not name their variables. It needs metrics-server in the cluster, which no chart here ships.\nThe bounds are the coder's own, which it checks again at start.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "description": "`flag` (log and count) or `stop` (cancel the run with reason `cpu_guard`, delete the pod).",
+          "type": "string",
+          "default": "stop"
+        },
+        "enabled": {
+          "description": "On or off (`RUN_POD_CPU_GUARD`).",
+          "type": "boolean",
+          "default": false
+        },
+        "highFraction": {
+          "description": "The fraction of the CPU limit that counts as high, 0.5 to 1.0.",
+          "type": "number",
+          "format": "double",
+          "default": 0.8
+        },
+        "quietSecs": {
+          "description": "Seconds with no tool activity that make a pod quiet, 60 to 3600; with `stop`, at most `sustainedSecs`.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 300,
+          "minimum": 0
+        },
+        "sampleSecs": {
+          "description": "Seconds between looks at a pod, 10 to 300.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 30,
+          "minimum": 0
+        },
+        "source": {
+          "description": "Where the CPU is read: `metrics-api`, the only one.",
+          "type": "string",
+          "default": "metrics-api"
+        },
+        "sustainedSecs": {
+          "description": "Seconds a pod must be high and quiet to be flagged, 120 to 7200, at least twice `sampleSecs`.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 600,
+          "minimum": 0
+        },
+        "warmupSecs": {
+          "description": "Seconds after a pod is ready whose samples are ignored, 0 to 900.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 120,
+          "minimum": 0
+        },
+        "warnSecs": {
+          "description": "Rule R2, warn only: seconds of high CPU, even with tool activity, that are logged and never stop a run. 0 is off, else 600 to 86400.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 0,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
     "DefaultsSection": {
       "description": "`defaults`: what an agent that names nothing gets.",
       "type": "object",
@@ -952,6 +1015,10 @@
         "container": {
           "description": "The container of the template the commands run in (`RUN_POD_CONTAINER`).",
           "type": "string"
+        },
+        "cpuGuard": {
+          "description": "The CPU guard of run pods (draft, mining detection; adam-rs `runPods.cpuGuard`): the coder looks at the CPU of each run pod from\nthe metrics API and flags, or stops, a quiet pod that stays high. Off (the default): the field is not written, so no file,\nvariable, Role rule or digest moves.",
+          "$ref": "#/$defs/CpuGuardSettings"
         },
         "egressProxy": {
           "description": "The one way out of a run pod to the internet (slice D15c; adam-rs ADR 0042).",

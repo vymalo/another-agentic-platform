@@ -5,7 +5,7 @@
 #   sh deploy/operator/tests/render-check.sh                    (from the repository root)
 #   UPDATE_GOLDEN=1 sh deploy/operator/tests/render-check.sh    rewrites tests/golden/*.yaml, for a deliberate change
 #
-# Nine renders are golden (the ninth, tests/metering.values.yaml, is the pod-minute meter on, ANR-1103; the eighth, tests/workload.values.yaml, is the Platform API with the workload listener on, ANR-1011): the values of the Application on netcup (examples/netcup.values.yaml), the other shape those
+# Ten renders are golden (the tenth, tests/cpuguard.values.yaml, is run pods with the CPU guard on; the ninth, tests/metering.values.yaml, is the pod-minute meter on, ANR-1103; the eighth, tests/workload.values.yaml, is the Platform API with the workload listener on, ANR-1011): the values of the Application on netcup (examples/netcup.values.yaml), the other shape those
 # values do not make (tests/secret.values.yaml), the defaults, the Platform API component on (tests/api.values.yaml), run pods on
 # (tests/runpods.values.yaml), traces of both on (tests/otel.values.yaml) and two replicas with the leader election on
 # (tests/leader.values.yaml; the others have the API, run pods, traces, the election and the tool probe off, and the first three are
@@ -158,6 +158,7 @@ check "the run pods render (tests/runpods.values.yaml) equals tests/golden/runpo
 check "the leader election render (tests/leader.values.yaml) equals tests/golden/leader.yaml" golden leader -f "$here/leader.values.yaml"
 check "the workload listener render (tests/workload.values.yaml) equals tests/golden/workload.yaml" golden workload -f "$here/workload.values.yaml"
 check "the pod-minute meter render (tests/metering.values.yaml) equals tests/golden/metering.yaml" golden metering -f "$here/metering.values.yaml"
+check "the CPU guard render (tests/cpuguard.values.yaml) equals tests/golden/cpuguard.yaml" golden cpuguard -f "$here/cpuguard.values.yaml"
 check "the shared PostgreSQL render (tests/shared-postgres.values.yaml) equals tests/golden/shared-postgres.yaml" golden shared-postgres -f "$here/shared-postgres.values.yaml"
 
 # ---- The configuration file the chart renders is one the operator accepts (ANR-962, AD-064) ---------------------------------
@@ -3160,6 +3161,53 @@ crds_packaged_contents() {
 }
 check "the packaged CRDs chart holds its files/ copy of the CRDs and its template" crds_packaged_contents
 rm -rf "$pin_chart" "$pkg_dir"
+# ---- The CPU guard of run pods (runPods.cpuGuard, draft, mining detection) ------------------------------------------------------
+# Off (the default, the goldens and every render above): nothing of it in the operator's file and no rule of metrics.k8s.io in the Role. Every golden
+# but tests/golden/cpuguard.yaml is the byte-for-byte proof, and these two say it in words, for run pods on and off.
+render -f "$here/runpods.values.yaml"
+check "the CPU guard off, run pods on: no key of it in the settings, no rule of metrics.k8s.io, and the Role is the two rules it was"   lacks 'cpuGuard|metrics\.k8s\.io|RUN_POD_CPU_GUARD' \
+  && [ "$(doc Role aap-operator-run-pods | grep -c '^  - apiGroups:')" -eq 2 ]
+render
+check "the CPU guard off, run pods off: nothing of it in the render" lacks 'cpuGuard|metrics\.k8s\.io|RUN_POD_CPU_GUARD'
+# On: the settings hold the nine values, and the Role gains the one read-only rule, and nothing else.
+render -f "$here/cpuguard.values.yaml"
+cpu_guard_on() {
+  dhas ConfigMap aap-operator '^      cpuGuard:$' '^        enabled: true$' '^        action: flag$' '^        source: metrics-api$' '^        sampleSecs: 20$' \
+    '^        highFraction: 0.9$' '^        quietSecs: 240$' '^        sustainedSecs: 900$' '^        warmupSecs: 60$' '^        warnSecs: 1800$' \
+    && dhas Role aap-operator-run-pods 'apiGroups: \["metrics.k8s.io"\]' 'resources: \["pods"\]' 'verbs: \["get", "list"\]' \
+    && [ "$(doc Role aap-operator-run-pods | grep -c '^  - apiGroups:')" -eq 3 ] \
+    && [ "$(doc Role aap-operator-run-pods | grep -c 'metrics.k8s.io')" -eq 1 ] \
+    && [ "$(doc Role aap-operator-run-pods | grep -A3 'metrics.k8s.io' | grep -c 'nodes\|secrets\|\*\|create\|delete\|watch')" -eq 0 ]
+}
+check "the CPU guard on: the settings hold the nine values, and the Role gains get and list on pods of metrics.k8s.io, and nothing else" cpu_guard_on
+render --set runPods.enabled=true --set runPods.cpuGuard.enabled=true
+check "the CPU guard on with the defaults: stop, 30, 0.8, 300, 600, 120, 0" \
+  dhas ConfigMap aap-operator '^        action: stop$' '^        sampleSecs: 30$' '^        highFraction: 0.8$' '^        quietSecs: 300$' '^        sustainedSecs: 600$' '^        warmupSecs: 120$' '^        warnSecs: 0$'
+cg="--set runPods.enabled=true --set runPods.cpuGuard.enabled=true"
+# shellcheck disable=SC2086  # $cg is a list of --set arguments
+cg_helm() { helm template aap-operator "$chart" --namespace "$ns" $cg "$@"; }
+# shellcheck disable=SC2086  # $cg is a list of --set arguments
+cg_refused() { frag=$1; shift; refused "$frag" $cg "$@"; }
+check "refused: the guard on with run pods off (nothing to look at)" refused "runPods.cpuGuard.enabled needs runPods.enabled" --set runPods.cpuGuard.enabled=true
+check "refused: an unknown key of the guard" cg_refused "runPods.cpuGuard.surprise is not a setting" --set runPods.cpuGuard.surprise=1
+check "refused: an unknown key of the guard, with the guard off" refused "runPods.cpuGuard.surprise is not a setting" --set runPods.enabled=true --set runPods.cpuGuard.surprise=1
+check "refused: a guard that is not a map" refused "runPods.cpuGuard must be a map" --set runPods.enabled=true --set runPods.cpuGuard=true
+check "refused: enabled that is not a boolean" refused "runPods.cpuGuard.enabled must be true or false" --set runPods.enabled=true --set-string runPods.cpuGuard.enabled=yes
+check "refused: an action that is neither flag nor stop" cg_refused "runPods.cpuGuard.action must be flag or stop" --set runPods.cpuGuard.action=kill
+check "refused: a source that is not metrics-api" cg_refused "runPods.cpuGuard.source must be metrics-api" --set runPods.cpuGuard.source=cgroup
+for bad in 9 301 1.5; do check "refused: sampleSecs $bad (10 to 300, whole)" cg_refused "runPods.cpuGuard.sampleSecs must be a whole number from 10 to 300" --set-json "runPods.cpuGuard.sampleSecs=$bad"; done
+for bad in 59 3601; do check "refused: quietSecs $bad (60 to 3600)" cg_refused "runPods.cpuGuard.quietSecs must be a whole number from 60 to 3600" --set runPods.cpuGuard.quietSecs=$bad; done
+for bad in 119 7201; do check "refused: sustainedSecs $bad (120 to 7200)" cg_refused "runPods.cpuGuard.sustainedSecs must be a whole number from 120 to 7200" --set runPods.cpuGuard.sustainedSecs=$bad; done
+for bad in 901 -1; do check "refused: warmupSecs $bad (0 to 900)" cg_refused "runPods.cpuGuard.warmupSecs must be a whole number from 0 to 900" --set runPods.cpuGuard.warmupSecs=$bad; done
+for bad in 0.49 1.01 2 0; do check "refused: highFraction $bad (0.5 to 1.0)" cg_refused "runPods.cpuGuard.highFraction must be a number from 0.5 to 1.0" --set-json "runPods.cpuGuard.highFraction=$bad"; done
+for bad in 1 599 86401; do check "refused: warnSecs $bad (0, or 600 to 86400)" cg_refused "runPods.cpuGuard.warnSecs must be 0 (off) or a whole number from 600 to 86400" --set runPods.cpuGuard.warnSecs=$bad; done
+check "refused: a number given as text (the operator reads a number)" cg_refused "runPods.cpuGuard.sampleSecs must be a number, not text" --set-string runPods.cpuGuard.sampleSecs=30
+check "refused: sustainedSecs under twice sampleSecs" cg_refused "runPods.cpuGuard.sustainedSecs must be at least 2 x sampleSecs" --set runPods.cpuGuard.sampleSecs=100 --set runPods.cpuGuard.sustainedSecs=150
+check "refused: quietSecs above sustainedSecs with stop" cg_refused "runPods.cpuGuard.quietSecs must not be larger than sustainedSecs with the stop action" --set runPods.cpuGuard.quietSecs=900 --set runPods.cpuGuard.sustainedSecs=600
+check "quietSecs above sustainedSecs renders with flag (only stop is refused)" cg_helm --set runPods.cpuGuard.action=flag --set runPods.cpuGuard.quietSecs=900 --set runPods.cpuGuard.sustainedSecs=600
+check "the bounds themselves render (10, 0.5, 60, 120, 0, 600 and 300, 1.0, 3600, 7200, 900, 86400)" \
+  cg_helm --set runPods.cpuGuard.sampleSecs=10 --set-json runPods.cpuGuard.highFraction=0.5 --set runPods.cpuGuard.quietSecs=60 --set runPods.cpuGuard.sustainedSecs=120 --set runPods.cpuGuard.warmupSecs=0 --set runPods.cpuGuard.warnSecs=600 \
+  && cg_helm --set runPods.cpuGuard.sampleSecs=300 --set-json runPods.cpuGuard.highFraction=1.0 --set runPods.cpuGuard.quietSecs=3600 --set runPods.cpuGuard.sustainedSecs=7200 --set runPods.cpuGuard.warmupSecs=900 --set runPods.cpuGuard.warnSecs=86400
 render
 
 if [ "$fail" -eq 0 ]; then echo "operator chart checks passed"; else echo "operator chart checks FAILED"; exit 1; fi

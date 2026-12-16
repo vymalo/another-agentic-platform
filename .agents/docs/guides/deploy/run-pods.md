@@ -16,3 +16,11 @@ The page for people is [`docs/guides/deploy/run-pods.md`](../../../../docs/guide
   `scheduling` (node selector, tolerations) and `overhead` exist. With `scheduling` unset, the class is assumed to be supported by every node. Cited on `putting-it-together.md`.
 - The limits canary (`deploy/operator/tests/limits-canary.sh`) ran only against a stub `kubectl`. The stub returned `OOMKilled` or nothing; exit codes 1 and 0 were seen, and the YAML it sends parsed.
   It has not run on a cluster.
+
+## Sources for the CPU guard (2026-12-15)
+
+- *Verified 2026-12-15*, vymalo/another-adam-rs pull request 990 (merged as `b6ff2ba`, stacked on 989). `deploy/coder/templates/_validate.tpl` holds the bounds. `sampleSecs` is 10 to 300. `quietSecs` is 60 to 3600. `sustainedSecs` is 120 to 7200. `warmupSecs` is 0 to 900. `highFraction` is 0.5 to 1.0. `warnSecs` is 0 or 600 to 86400. `source` is only `metrics-api`. `sustainedSecs` is at least twice `sampleSecs`. With `stop`, `quietSecs` is at most `sustainedSecs`.
+- The same pull request: `deploy/coder/templates/run-pods-rbac.yaml` adds `metrics.k8s.io` `pods` `get`, `list` only with the guard on. `deploy/coder/templates/_config.tpl` names the nine variables.
+- The operator's chart writes the block to the operator's file only when it is on. `aap_domain::CpuGuardSettings` checks the same bounds. The parity goldens (`crates/domain/tests/golden`) are at adam-rs `abdbd67`, before the guard, so they hold it off. A golden with it on follows the next move of the pin. This change does not move the pin.
+- The owner decided on 2026-12-15 (Q164): the coder holds the guard. The default action is `stop`. `enabled` keeps it off. metrics-server is a documented prerequisite, and no chart here ships it.
+- Not run: a cluster with metrics-server (the follow-up, S7). The limits canary note above says why a stub is not enough.
