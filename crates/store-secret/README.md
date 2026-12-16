@@ -25,6 +25,8 @@ the runtime provider reports it as the issue `MissingSecret`, and the controller
 `MissingSecret` (§59a, "Status": "the kubelet's answer in the pod's status is how it learns"). `StoreState` has
 `SecretReferenced` and not `SecretFound` for the same reason.
 
+A different kind, `shared`, is [`store-postgres`](../store-postgres/README.md)'s. It is the one place the operator may create and delete a Secret, and it still never reads one.
+
 The S5 brief asked for a check that the Secret and its key exist. That contradicts AD-024 and §59a, and would need the
 right the design withholds; the crate follows the design (see the controller's README, *Deviations*).
 

@@ -344,6 +344,8 @@ pub mod reason {
     pub const SECRET_REFERENCED: &str = "SecretReferenced";
     /// `StoreReady` true: the CloudNativePG cluster is ready.
     pub const CLUSTER_READY: &str = "ClusterReady";
+    /// `StoreReady` true: the agent's database and role exist on the shared PostgreSQL cluster and its Secret is made.
+    pub const DATABASE_READY: &str = "DatabaseReady";
     /// `StoreReady` false: the CloudNativePG API is absent.
     pub const CNPG_NOT_INSTALLED: &str = "CNPGNotInstalled";
     /// `StoreReady` false: the cluster is not ready.

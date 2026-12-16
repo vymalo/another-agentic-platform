@@ -100,7 +100,8 @@ fn default_offer_label() -> String {
 }
 
 /// Where a new agent's ledger lives: exactly one of an operator-owned CloudNativePG cluster per agent
-/// (`cnpg`: instances and size), and a Secret key per agent named by a pattern (`secretRef`). In the
+/// (`cnpg`: instances and size), a Secret key per agent named by a pattern (`secretRef`), and a database of its own on
+/// the one shared PostgreSQL cluster the operator is configured with (`sharedPostgres: {}`). In the
 /// configuration file it is the map the CRD has (`store: { cnpg: { … } }`); a file that says both or neither is
 /// refused with that sentence.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -110,6 +111,9 @@ pub enum StoreDefault {
     Cnpg(Cnpg),
     /// A Secret key per agent, named by a pattern.
     SecretRef(SecretPattern),
+    /// A database and a role per agent on the one shared PostgreSQL cluster, made by the operator. Nothing more is said here: where the
+    /// cluster is and the credential that reaches it are the operator's own configuration.
+    SharedPostgres,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -119,16 +123,24 @@ struct RawStoreDefault {
     cnpg: Option<Cnpg>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     secret_ref: Option<SecretPattern>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shared_postgres: Option<NoMember>,
 }
+
+/// The empty map: `sharedPostgres: {}`. A member is refused.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoMember {}
 
 impl TryFrom<RawStoreDefault> for StoreDefault {
     type Error = &'static str;
 
     fn try_from(raw: RawStoreDefault) -> Result<Self, Self::Error> {
-        match (raw.cnpg, raw.secret_ref) {
-            (Some(c), None) => Ok(Self::Cnpg(c)),
-            (None, Some(s)) => Ok(Self::SecretRef(s)),
-            _ => Err("exactly one of store.cnpg and store.secretRef"),
+        match (raw.cnpg, raw.secret_ref, raw.shared_postgres) {
+            (Some(c), None, None) => Ok(Self::Cnpg(c)),
+            (None, Some(s), None) => Ok(Self::SecretRef(s)),
+            (None, None, Some(_)) => Ok(Self::SharedPostgres),
+            _ => Err("exactly one of store.cnpg, store.secretRef and store.sharedPostgres"),
         }
     }
 }
@@ -139,10 +151,17 @@ impl From<StoreDefault> for RawStoreDefault {
             StoreDefault::Cnpg(c) => Self {
                 cnpg: Some(c),
                 secret_ref: None,
+                shared_postgres: None,
             },
             StoreDefault::SecretRef(s) => Self {
                 cnpg: None,
                 secret_ref: Some(s),
+                shared_postgres: None,
+            },
+            StoreDefault::SharedPostgres => Self {
+                cnpg: None,
+                secret_ref: None,
+                shared_postgres: Some(NoMember {}),
             },
         }
     }
@@ -289,6 +308,7 @@ impl Defaults {
                 postgres: PostgresStore {
                     secret_ref: None,
                     cnpg: Some(cnpg.clone()),
+                    shared: None,
                 },
             },
             StoreDefault::SecretRef(pattern) => Store {
@@ -298,6 +318,14 @@ impl Defaults {
                         key: pattern.key.clone(),
                     }),
                     cnpg: None,
+                    shared: None,
+                },
+            },
+            StoreDefault::SharedPostgres => Store {
+                postgres: PostgresStore {
+                    secret_ref: None,
+                    cnpg: None,
+                    shared: Some(aap_api::SharedPostgres {}),
                 },
             },
         };
