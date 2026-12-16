@@ -367,6 +367,54 @@ activity source is on (`aap.activator`). It has no authentication of its own (AD
 {{- include "aap.checkPeerList" (dict "what" "api.config.defaults.allowFrom" "peers" (include "aap.activatorAllowFrom" . | fromJsonArray)) -}}
 {{- end -}}
 {{- end -}}
+{{- /* The shared PostgreSQL cluster (AD-024, amended): off by default, and then nothing of it is rendered or given a right. On, the Secret of the administrator's
+connection string, the host agents reach it by and the peers the operator may reach are all required: the operator refuses an incomplete section at start, and
+the chart refuses it first. */ -}}
+{{- if not (kindIs "map" .Values.sharedPostgres) -}}
+{{- fail "sharedPostgres must be a map (the defaults of values.yaml are its keys; a null removes them)" -}}
+{{- end -}}
+{{- $sp := .Values.sharedPostgres -}}
+{{- range $k, $_ := $sp -}}
+{{- if not (has $k (list "enabled" "adminSecret" "caFile" "host" "port" "agentSslMode" "agentSslRootCert" "to" "dns")) -}}
+{{- fail (printf "sharedPostgres.%s is not a setting: enabled, adminSecret, caFile, host, port, agentSslMode, agentSslRootCert, to or dns" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (has (toString $sp.enabled) (list "true" "false")) -}}
+{{- fail "sharedPostgres.enabled must be true or false" -}}
+{{- end -}}
+{{- if eq (toString $sp.enabled) "true" -}}
+{{- if not (and (kindIs "map" $sp.adminSecret) $sp.adminSecret.name $sp.adminSecret.key) -}}
+{{- fail "sharedPostgres.adminSecret.name and sharedPostgres.adminSecret.key are required while sharedPostgres.enabled is true: the Secret key that holds the administrator's connection string" -}}
+{{- end -}}
+{{- if not (and (kindIs "string" $sp.host) (regexMatch `^([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])$` $sp.host)) -}}
+{{- fail "sharedPostgres.host is required while sharedPostgres.enabled is true: a host name or an address, with no scheme, port, path or credentials" -}}
+{{- end -}}
+{{- if not (include "aap.isPort" $sp.port) -}}
+{{- fail (printf "sharedPostgres.port: %v is not a port number" $sp.port) -}}
+{{- end -}}
+{{- if not (has (toString $sp.agentSslMode) (list "disable" "verify-full")) -}}
+{{- fail "sharedPostgres.agentSslMode must be disable or verify-full" -}}
+{{- end -}}
+{{- if and $sp.agentSslRootCert (eq (toString $sp.agentSslMode) "disable") -}}
+{{- fail "sharedPostgres.agentSslRootCert means nothing with agentSslMode disable" -}}
+{{- end -}}
+{{- if and $sp.agentSslRootCert (not (regexMatch `^[^ \t\n]+$` (toString $sp.agentSslRootCert))) -}}
+{{- fail "sharedPostgres.agentSslRootCert must be a path in the agent's pod, or system, with no white space" -}}
+{{- end -}}
+{{- if not (kindIs "map" $sp.caFile) -}}
+{{- fail "sharedPostgres.caFile must be a map with configMap and key" -}}
+{{- end -}}
+{{- if not (eq (not $sp.caFile.configMap) (not $sp.caFile.key)) -}}
+{{- fail "sharedPostgres.caFile needs both configMap and key, or neither" -}}
+{{- end -}}
+{{- include "aap.checkPeerList" (dict "what" "sharedPostgres.to" "peers" $sp.to) -}}
+{{- if not $sp.to -}}
+{{- fail "sharedPostgres.to is required while sharedPostgres.enabled is true: the operator's egress goes to exactly the peers listed, never to anywhere" -}}
+{{- end -}}
+{{- if not (and (kindIs "map" $sp.dns) $sp.dns.to $sp.dns.ports) -}}
+{{- fail "sharedPostgres.dns.to and sharedPostgres.dns.ports are required while sharedPostgres.enabled is true" -}}
+{{- end -}}
+{{- end -}}
 {{- /* The pod-minute meter (ANR-1103, AD-069): off by default. On, every part is required (the operator refuses an incomplete section at start, and the
 chart refuses it first), the peers are a NetworkPolicy's and never every address, and the node type of a run pod must be readable. */ -}}
 {{- if not (kindIs "map" .Values.metering) -}}

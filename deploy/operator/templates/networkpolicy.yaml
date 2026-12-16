@@ -89,6 +89,24 @@ spec:
       to:
         {{- toYaml $t.to | nindent 8 }}
     {{- end }}
+    {{- if include "aap.sharedPostgres" . }}
+    {{- /* The shared PostgreSQL cluster (AD-024, amended): DNS to resolve its host, then exactly the peers the deployment listed, on its port. */}}
+    {{- $sp := .Values.sharedPostgres }}
+    - ports:
+        {{- range $sp.dns.ports }}
+        - protocol: UDP
+          port: {{ . }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+      to:
+        {{- toYaml $sp.dns.to | nindent 8 }}
+    - ports:
+        - protocol: TCP
+          port: {{ $sp.port | int }}
+      to:
+        {{- toYaml $sp.to | nindent 8 }}
+    {{- end }}
     {{- if include "aap.metering" . }}
     {{- /* The pod-minute meter (ANR-1103): DNS to resolve the broker and the collector, then exactly the peers the deployment listed, each on its own port. */}}
     {{- $mt := .Values.metering }}

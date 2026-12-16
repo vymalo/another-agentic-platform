@@ -151,6 +151,12 @@ app.kubernetes.io/component: activator
 {{- if and (kindIs "map" $m) (eq (toString $m.enabled) "true") -}}true{{- end -}}
 {{- end -}}
 
+{{/* The shared PostgreSQL cluster (AD-024, amended): "true" or nothing. Off by default, and then nothing of it is rendered or given a right. */}}
+{{- define "aap.sharedPostgres" -}}
+{{- $m := .Values.sharedPostgres -}}
+{{- if and (kindIs "map" $m) (eq (toString $m.enabled) "true") -}}true{{- end -}}
+{{- end -}}
+
 {{/*
 Run pods (values `runPods`, `runPodClasses`; slice D15a): "true" or nothing. Off by default, and then nothing of them is rendered,
 checked or given a right.
