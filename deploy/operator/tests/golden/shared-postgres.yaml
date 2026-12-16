@@ -98,7 +98,7 @@ data:
         - "another-agentic-system"
     defaults:
       # AD-029: the image of an agent whose AgentConfig names none. A new value rolls those agents, and no other.
-      agentImage: "ghcr.io/vymalo/another-adam-rs/coder:sha-1138537@sha256:35724148614dca725a53735643f547c09799b5ebecea3a78e63bf6b8b8355aec"
+      agentImage: "ghcr.io/vymalo/another-adam-rs/coder:sha-b6ff2ba@sha256:40455550ae416be0a36057a583a6a310ec3e012395bd58e1a4116c6bf418d55f"
     # AD-024 (amended): the shared PostgreSQL cluster. The administrator's connection string is the mounted Secret's file, read at each
     # connection; nothing of a credential is in this file.
     sharedPostgres:
@@ -260,7 +260,7 @@ spec:
         app.kubernetes.io/instance: aap-operator
       annotations:
         # The configuration file is read once, at start: a changed file is a new pod (ANR-962).
-        checksum/config: 111ab549b572844ecbd992e291ffc35882153aada31368b13ddd059ab5713660
+        checksum/config: a294fda0af9edece1af726035b1f85d6282c8919435b48a8d68e6ec19854892d
     spec:
       serviceAccountName: aap-operator
       # The API token is the operator's way in.
