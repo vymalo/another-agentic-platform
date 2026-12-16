@@ -255,6 +255,11 @@ fn store_condition(store: &StoreOutcome) -> Draft {
             reason::CLUSTER_READY,
             "the CloudNativePG cluster is ready",
         ),
+        StoreOutcome::Answered(StoreState::DatabaseReady) => Draft::new(
+            Truth::True,
+            reason::DATABASE_READY,
+            "the agent's database and role exist on the shared PostgreSQL cluster, and its Secret holds the connection string",
+        ),
         StoreOutcome::Answered(StoreState::ClusterNotReady) => Draft::new(
             Truth::False,
             reason::CLUSTER_NOT_READY,

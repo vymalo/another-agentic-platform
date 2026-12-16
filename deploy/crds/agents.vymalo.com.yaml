@@ -1776,10 +1776,19 @@ spec:
                         - key
                         - name
                         type: object
+                      shared:
+                        additionalProperties: false
+                        description: |-
+                          A database and a role named `<name>` on the shared PostgreSQL cluster the operator is configured with. The operator
+                          makes both, and the Secret `<name>-db` (key `uri`) that holds the connection string. The deletion policy decides
+                          whether the database and role outlive the service (`Retain`) or are dropped (`Delete`). Set it to `{}`: the cluster is
+                          the operator's, not the service's.
+                        nullable: true
+                        type: object
                     type: object
                     x-kubernetes-validations:
-                    - message: exactly one of store.postgres.secretRef and store.postgres.cnpg
-                      rule: has(self.secretRef) != has(self.cnpg)
+                    - message: exactly one of store.postgres.secretRef, store.postgres.cnpg and store.postgres.shared
+                      rule: '[has(self.secretRef), has(self.cnpg), has(self.shared)].filter(x, x).size() == 1'
                 required:
                 - postgres
                 type: object

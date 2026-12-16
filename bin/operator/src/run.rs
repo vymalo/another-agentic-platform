@@ -215,15 +215,52 @@ pub fn activity_source(
 
 /// The store provisioner of this build: with `store-cnpg`, the one that makes a CloudNativePG cluster and
 /// also serves a referenced Secret (it passes the whole suite of `aap-ports`, so the controller sees one
-/// type); without it, referenced Secrets alone, and a cluster is refused as not installed.
+/// type); without it, referenced Secrets alone, and a cluster is refused as not installed. Either is wrapped by the shared
+/// PostgreSQL store (AD-024, amended): with `sharedPostgres` in the file it makes a database and a role of their own for a service
+/// that asks, and without it that kind is refused as one this operator cannot make.
 #[cfg(all(feature = "runtime-kubernetes", feature = "store-cnpg"))]
-fn store(client: &kube::Client) -> aap_store_cnpg::CnpgStore {
+fn inner_store(client: &kube::Client) -> aap_store_cnpg::CnpgStore {
     aap_store_cnpg::CnpgStore::new(client.clone())
 }
 
 #[cfg(all(feature = "runtime-kubernetes", not(feature = "store-cnpg")))]
-fn store(_client: &kube::Client) -> aap_store_secret::SecretStore {
+fn inner_store(_client: &kube::Client) -> aap_store_secret::SecretStore {
     aap_store_secret::SecretStore::new()
+}
+
+#[cfg(feature = "runtime-kubernetes")]
+type Store = aap_store_postgres::SharedPostgresStore<
+    InnerStore,
+    aap_store_postgres::PgAdmin,
+    aap_store_postgres::KubeSecrets,
+>;
+
+#[cfg(all(feature = "runtime-kubernetes", feature = "store-cnpg"))]
+type InnerStore = aap_store_cnpg::CnpgStore;
+
+#[cfg(all(feature = "runtime-kubernetes", not(feature = "store-cnpg")))]
+type InnerStore = aap_store_secret::SecretStore;
+
+#[cfg(feature = "runtime-kubernetes")]
+fn store(client: &kube::Client, shared: Option<&crate::config::SharedPostgres>) -> Store {
+    let inner = inner_store(client);
+    match shared {
+        None => Store::without_cluster(inner),
+        Some(shared) => Store::new(
+            inner,
+            aap_store_postgres::PgAdmin::new(aap_store_postgres::AdminTarget {
+                uri_file: shared.admin_uri_file.clone(),
+                ca_file: shared.admin_ca_file.clone(),
+            }),
+            aap_store_postgres::KubeSecrets::new(client.clone()),
+            aap_store_postgres::SharedPostgresConfig {
+                host: shared.host.clone(),
+                port: shared.port,
+                ssl: shared.agent_ssl,
+                root_cert: shared.agent_root_cert.clone(),
+            },
+        ),
+    }
 }
 
 /// The registry's token. **No token configured, no registry** (fail closed): the operator keeps reconciling, says so loudly,
@@ -501,6 +538,7 @@ async fn run_with(settings: crate::config::Settings, tracer: aap_trace::Tracer) 
         tool_probe = options.probe.enabled,
         activity = activity.is_some(),
         metering = meter.is_some(),
+        shared_postgres = settings.shared_postgres.is_some(),
         "starting the operator {}",
         env!("CARGO_PKG_VERSION")
     );
@@ -520,7 +558,7 @@ async fn run_with(settings: crate::config::Settings, tracer: aap_trace::Tracer) 
             svc.metadata.uid.clone().unwrap_or_default(),
         )
     });
-    let store = Arc::new(store(&client));
+    let store = Arc::new(store(&client, settings.shared_postgres.as_ref()));
     // The election (K7a): the one replica that holds the lease is the one whose passes write. The candidate id is
     // POD_NAME, else HOSTNAME; without either, the election refuses to start (a holderIdentity of "" would make two
     // replicas look like one), while a lone operator with no election needs no name at all.

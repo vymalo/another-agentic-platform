@@ -411,6 +411,37 @@ jobs:
           kubectl -n aap-test get events --sort-by=.lastTimestamp | tail -80 || true
           kubectl -n cnpg-system logs deployment/cnpg-controller-manager --tail=100 || true
 
+  store-postgres:
+    # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
+    needs: changes
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.rust == 'true' }}
+    # AD-024, amended: the shared PostgreSQL store against a real server (the two cases of tests/postgres.rs). Nothing may skip.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: ci-only-admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update && rustup default "$RUST_TOOLCHAIN"
+      - uses: Swatinem/rust-cache@v2
+      - name: The store against the server
+        env:
+          AAP_TEST_REQUIRE_BACKEND: "1"
+          # A throwaway server of this job, reachable from this job only.
+          AAP_TEST_PG_ADMIN_URI: postgresql://postgres:ci-only-admin@127.0.0.1:5432/postgres
+        run: cargo test -p aap-store-postgres --test postgres --locked
+
   objects-kubernetes:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
     needs: changes
@@ -568,7 +599,7 @@ jobs:
     # ANR-1684: a job skipped by `changes` reports success, so a red step hidden behind a skip would go unnoticed. This job always
     # runs, fails the workflow when a job that did run failed or was cancelled, and is the one check to require in a branch rule.
     if: always()
-    needs: [changes, fmt, clippy, test, dependencies, deny, crds-drift, kind, runtime-kubernetes, store-cnpg, objects-kubernetes, operator-e2e]
+    needs: [changes, fmt, clippy, test, dependencies, deny, crds-drift, kind, runtime-kubernetes, store-cnpg, store-postgres, objects-kubernetes, operator-e2e]
     runs-on: ubuntu-latest
     steps:
       - name: no job that ran failed

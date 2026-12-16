@@ -6,7 +6,7 @@ Part of the schema of [AgentService](../AgentService.md).
 
 | Field | Type | Required | Default | Bounds | Description |
 |---|---|---|---|---|---|
-| <code>spec.store.postgres</code> | object | yes | — | rule: exactly one of store.postgres.secretRef and store.postgres.cnpg | A PostgreSQL ledger. |
+| <code>spec.store.postgres</code> | object | yes | — | rule: exactly one of store.postgres.secretRef, store.postgres.cnpg and store.postgres.shared | A PostgreSQL ledger. |
 | <code>spec.store.postgres.cnpg</code> | object | no | — | — | An operator-owned CloudNativePG `Cluster` `<name>-db`. |
 | <code>spec.store.postgres.cnpg.instances</code> | integer | no | <code>1</code> | format <code>int32</code>; minimum <code>1</code> | Instances of the cluster. |
 | <code>spec.store.postgres.cnpg.postgresql</code> | object | no | — | — | PostgreSQL parameters: only `shared_buffers`, `max_connections` and `work_mem`. |
@@ -26,3 +26,4 @@ Part of the schema of [AgentService](../AgentService.md).
 | <code>spec.store.postgres.secretRef</code> | object | no | — | — | The Secret key that holds the connection string (`DATABASE_URL`). |
 | <code>spec.store.postgres.secretRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the Secret. |
 | <code>spec.store.postgres.secretRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the Secret. |
+| <code>spec.store.postgres.shared</code> | object | no | — | — | A database and a role named `<name>` on the shared PostgreSQL cluster the operator is configured with. The operator makes both, and the Secret `<name>-db` (key `uri`) that holds the connection string. The deletion policy decides whether the database and role … |

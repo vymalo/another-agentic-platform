@@ -539,6 +539,12 @@ fn the_coder_rules() {
             "not a size",
         ),
         (
+            "a shared database beside a Secret",
+            |s, _| set(s, "/spec/store/postgres/shared", json!({})),
+            "spec.store.postgres",
+            "exactly one of secretRef, cnpg and shared",
+        ),
+        (
             "allowFrom with an empty peer",
             |s, _| set(s, "/spec/access/allowFrom", json!([{}])),
             "allowFrom[0]",

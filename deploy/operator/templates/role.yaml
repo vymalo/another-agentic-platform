@@ -1,6 +1,6 @@
 {{- /*
 The rights of `operator run`, namespaced: what the READMEs of the crates list, nothing more (bin/operator/README.md,
-"Cluster rights"). No right on Secrets, no ClusterRole, no wildcard. `patch` and `create` both, where the provider applies
+"Cluster rights"). No right on Secrets (but `sharedPostgres.enabled`'s: `create` and `delete`, below, and never `get`, `list` or `watch`), no ClusterRole, no wildcard. `patch` and `create` both, where the provider applies
 an object that may not be there yet (server-side apply is authorised by both). K6a: one Role in each namespace the operator
 watches (watchNamespaces, else watchNamespace, else the release's), and never a ClusterRole.
 */ -}}
@@ -86,6 +86,16 @@ rules:
   - apiGroups: [postgresql.cnpg.io]
     resources: [clusters]
     verbs: [get, patch, create, delete]
+  {{- end }}
+  {{- if include "aap.sharedPostgres" $ }}
+  # AD-024, amended, aap-store-postgres: the Secret `<name>-db` of each agent that asks for the shared cluster, made when the agent's database is,
+  # owned by its AgentService (the garbage collector deletes it with the service), and deleted when its store is dropped or its
+  # role is found gone. `create` and `delete` ONLY: the operator cannot read a Secret's value back, nor list the Secrets of a namespace
+  # (AD-024 still holds for every other kind: it reads nothing and keeps the passwords it makes in no place of its own). RBAC cannot narrow
+  # `create` by name; the Secrets it may delete are the namespace's, which the operator already mounts into the pods it makes.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create, delete]
   {{- end }}
   {{- if and (gt (int $.Values.replicas) 1) (eq $i 0) }}
   # K7: the leader's Lease, in the primary namespace (this Role). `get` and `update` are narrowed to its name; `create`

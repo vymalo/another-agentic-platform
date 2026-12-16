@@ -67,6 +67,17 @@
       ],
       "default": null
     },
+    "sharedPostgres": {
+      "description": "The one shared PostgreSQL cluster a service may ask for a database on (`store.postgres.shared`, AD-024 amended). Absent: this\noperator has none, and a service that asks is `StoreReady: False`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SharedPostgresSection"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "signing": {
       "description": "Signing a run's model calls (AD-063, ANR-1656): the deployment's half. Absent, or with no `issuerUrl`: this\ndeployment signs nothing and nothing of it is rendered.",
       "anyOf": [
@@ -1086,6 +1097,58 @@
           ]
         }
       ]
+    },
+    "SharedPostgresSection": {
+      "description": "`sharedPostgres`: the cluster that holds one database and one role for each agent that asks for `store.postgres.shared`.\n\nThe file holds no credential: the administrator's connection string is in a file of the operator's own pod (a Secret the chart\nmounts), so the operator needs no right to read a Secret (AD-024).",
+      "type": "object",
+      "properties": {
+        "adminCaFile": {
+          "description": "The absolute path of a file of root certificates (PEM). Set: the operator's connection to the cluster uses TLS and checks the\nserver's certificate against them. Absent: no TLS.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "adminUriFile": {
+          "description": "The absolute path of the file that holds the administrator's connection string, read at each connection. The role needs\n`CREATEDB` and `CREATEROLE`, and in PostgreSQL 16 or later may make a database owned by a role it made (the cluster's\nsuperuser does).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "agentSslMode": {
+          "description": "`disable` or `verify-full`: the `sslmode` of each agent's connection string. `verify-full` needs a root certificate the\nagent's pod can read: see `agentSslRootCert`.",
+          "type": "string",
+          "default": "disable"
+        },
+        "agentSslRootCert": {
+          "description": "The `sslrootcert` of each agent's connection string: a path in the agent's pod, or `system` for the system's roots. Only\nwith `verify-full`.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "host": {
+          "description": "The host of the cluster's read-write service as an agent's pod resolves it, written in each agent's connection string.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "port": {
+          "description": "Its port.",
+          "type": "integer",
+          "format": "uint16",
+          "default": 5432,
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
     },
     "SigningSection": {
       "description": "`signing`: where a run's signer asks for its certificate, the audience of its projected token, and the image that signs\n(AD-063, ANR-1656). Nothing renders it yet: slice G4 does, and the deployment states it here first so that a chart can\nrender it and `--check` can refuse a half-set block.",

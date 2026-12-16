@@ -145,9 +145,10 @@ pub(super) fn check_service(v: &mut Issues, svc: &AgentService, cfg: &AgentConfi
     }
 
     let store = &svc.spec.store.postgres;
-    match (&store.secret_ref, &store.cnpg) {
-        (Some(r), None) => secret_ref(v, &format!("{me} spec.store.postgres.secretRef"), r),
-        (None, Some(c)) => {
+    match (&store.secret_ref, &store.cnpg, &store.shared) {
+        (Some(r), None, None) => secret_ref(v, &format!("{me} spec.store.postgres.secretRef"), r),
+        (None, None, Some(_)) => {}
+        (None, Some(c), None) => {
             if c.instances < 1 {
                 v.add(
                     format!("{me} spec.store.postgres.cnpg.instances"),
@@ -184,7 +185,7 @@ pub(super) fn check_service(v: &mut Issues, svc: &AgentService, cfg: &AgentConfi
         }
         _ => v.add(
             format!("{me} spec.store.postgres"),
-            "exactly one of secretRef and cnpg",
+            "exactly one of secretRef, cnpg and shared",
         ),
     }
 

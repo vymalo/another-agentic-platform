@@ -66,7 +66,8 @@ pub use runtime::{
 };
 pub use spec::*;
 pub use store::{
-    CNPG_URI_KEY, CnpgSpec, ReleaseOutcome, RetainedStore, StoreCapabilities, StoreKind,
-    StoreProvisioner, StoreSpec, StoreState, StoreStatus, cnpg_connection,
+    CNPG_URI_KEY, CnpgSpec, ReleaseOutcome, RetainedStore, SHARED_POSTGRES_URI_KEY,
+    SharedPostgresSpec, StoreCapabilities, StoreKind, StoreProvisioner, StoreSpec, StoreState,
+    StoreStatus, cnpg_connection, shared_postgres_connection,
 };
 pub use workload_identity::{IdentityError, WorkloadIdentity};
