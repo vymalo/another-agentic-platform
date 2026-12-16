@@ -10,7 +10,7 @@
 # 1. rustls has exactly the features aws-lc-rs, aws_lc_rs, log, logging, std, tls12: never ring, never prefer-post-quantum (obsolete).
 # 2. `ring` is not in the graph (deny.toml bans it too), and aws-lc-rs is the provider of rustls.
 # 3. No native-tls and no openssl-sys.
-# 4. One reqwest, 0.12 (0.13's `rustls` feature is aws-lc-rs).
+# 4. One reqwest, 0.13 (`rustls-no-provider`: the process default, aws-lc-rs).
 # 5. (opt-in, local use: only when BASE_REF is given; NOT run in CI, where a standing list of packages would fail every later pull
 #    request) the lock file gains no package beyond those in ALLOW_NEW_PACKAGES, compared with the merge base of BASE_REF and HEAD.
 #
@@ -130,10 +130,10 @@ done
 # 4
 if run -i reqwest; then
   versions=$(printf '%s\n' "$out" | grep -Eo '^reqwest v[0-9.]+' | sort -u)
-  if [ "$(printf '%s\n' "$versions" | wc -l)" -eq 1 ] && printf '%s\n' "$versions" | grep -Eq '^reqwest v0\.12\.[0-9]+$'; then
+  if [ "$(printf '%s\n' "$versions" | wc -l)" -eq 1 ] && printf '%s\n' "$versions" | grep -Eq '^reqwest v0\.13\.[0-9]+$'; then
     say "ok   one reqwest: $versions"
   else
-    bad "reqwest is '$versions': one 0.12"
+    bad "reqwest is '$versions': one 0.13"
   fi
 else
   bad "cargo tree for reqwest failed: $(head -c 300 "$err")"

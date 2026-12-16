@@ -31,9 +31,9 @@ another.
 * **`http://` only for a loopback host**, unless `Options::allow_insecure_http`: the token would cross the network in the clear. An
   address with a user name, a password, a query or a fragment is refused.
 * **A name is one path segment** (`[A-Za-z0-9._-]`, not `.` or `..`): `a/b` and `..` are refused before anything is sent.
-* **reqwest 0.12 on rustls with no provider of its own** (`rustls-tls-native-roots-no-provider`), as `aap-auth-oidc`. It uses the
-  process default, aws-lc-rs, which the binary installs first (hybrid X25519MLKEM768 first in its groups). Not 0.13: the move is an
-  open owner question (the post-quantum draft AD).
+* **reqwest 0.13 on rustls with no provider of its own** (`rustls-no-provider`), as `aap-auth-oidc`. It uses the
+  process default, aws-lc-rs, which the binary installs first (hybrid X25519MLKEM768 first in its groups). The move from 0.12 to 0.13
+  (owner decision of 2026-12-15) kept that provider and added no `ring`.
 * **`Options::system_proxy` is on by default.** `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY` are honoured, and the crate's
   own tests turn it off. **A plain `http://` loopback address is never sent through a proxy, whatever the option says.** The bearer
   token would be handed to a third party in the clear for a server on the same machine.

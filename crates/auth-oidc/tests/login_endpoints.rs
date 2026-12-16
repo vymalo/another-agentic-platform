@@ -439,11 +439,9 @@ async fn a_held_refresh_is_counted_at_once_and_answered_when_the_test_lets_it_go
     let pending = tokio::spawn(async move {
         http()
             .post(url)
-            .form(&[
-                ("grant_type", "refresh_token"),
-                ("refresh_token", "r-seeded"),
-                ("client_id", "aapctl"),
-            ])
+            // By hand: reqwest 0.13's `form` is a feature of its own, and these values need no escaping.
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body("grant_type=refresh_token&refresh_token=r-seeded&client_id=aapctl")
             .send()
             .await
             .unwrap()
