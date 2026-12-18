@@ -227,6 +227,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "aap-github-app"
+version = "0.17.1"
+dependencies = [
+ "aap-ports",
+ "aws-lc-rs",
+ "axum",
+ "base64 0.22.1",
+ "http-body-util",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "aap-leader-kubernetes"
 version = "0.17.1"
 dependencies = [

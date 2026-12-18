@@ -1,0 +1,110 @@
+//! In-memory adapters of the two seams, for tests and for a deployment with nothing better yet.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use tokio::sync::Mutex;
+
+use crate::ports::{
+    AppRecord, AppRegistry, AppScope, AppSecrets, RegistryError, SecretError, SecretPath,
+    SecretWriter,
+};
+
+/// The three secrets of an App, as written.
+type Written = (String, String, String);
+
+/// A [`SecretWriter`] that keeps what it was given in memory. The seam has no read; this adapter has
+/// [`reveal`](Self::reveal) for a test to check what was written, and nothing in this crate calls it.
+#[derive(Clone, Default)]
+pub struct MemorySecretWriter {
+    written: Arc<Mutex<BTreeMap<SecretPath, Written>>>,
+    fail: Arc<Mutex<bool>>,
+}
+
+impl MemorySecretWriter {
+    /// An empty store.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Make the next writes fail as an unavailable store.
+    pub async fn unavailable(&self, on: bool) {
+        *self.fail.lock().await = on;
+    }
+
+    /// The paths written, in order.
+    pub async fn paths(&self) -> Vec<SecretPath> {
+        self.written.lock().await.keys().cloned().collect()
+    }
+
+    /// The private key written at `path`. **For a test**: the seam has no such call.
+    pub async fn reveal(&self, path: &SecretPath) -> Option<String> {
+        self.written
+            .lock()
+            .await
+            .get(path)
+            .map(|(pem, _, _)| pem.clone())
+    }
+}
+
+impl SecretWriter for MemorySecretWriter {
+    async fn put(&self, path: &SecretPath, secrets: AppSecrets) -> Result<(), SecretError> {
+        if *self.fail.lock().await {
+            return Err(SecretError::Unavailable(
+                "the memory store was told to fail".into(),
+            ));
+        }
+        self.written.lock().await.insert(
+            path.clone(),
+            (
+                secrets.private_key_pem.expose().to_owned(),
+                secrets.webhook_secret.expose().to_owned(),
+                secrets.client_secret.expose().to_owned(),
+            ),
+        );
+        Ok(())
+    }
+}
+
+/// An [`AppRegistry`] in memory.
+#[derive(Clone, Default)]
+pub struct MemoryAppRegistry {
+    records: Arc<Mutex<BTreeMap<(String, AppScope), AppRecord>>>,
+}
+
+impl MemoryAppRegistry {
+    /// An empty registry.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Every record.
+    pub async fn all(&self) -> Vec<AppRecord> {
+        self.records.lock().await.values().cloned().collect()
+    }
+}
+
+impl AppRegistry for MemoryAppRegistry {
+    async fn record(&self, record: AppRecord) -> Result<(), RegistryError> {
+        self.records
+            .lock()
+            .await
+            .insert((record.person.clone(), record.scope.clone()), record);
+        Ok(())
+    }
+
+    async fn find(
+        &self,
+        person: &str,
+        scope: &AppScope,
+    ) -> Result<Option<AppRecord>, RegistryError> {
+        Ok(self
+            .records
+            .lock()
+            .await
+            .get(&(person.to_owned(), scope.clone()))
+            .cloned())
+    }
+}
