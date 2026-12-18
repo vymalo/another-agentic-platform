@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.1](https://github.com/vymalo/another-agentic-platform/compare/v0.17.0...v0.17.1) (2026-12-18)
+
+
+### Documentation
+
+* **agents:** point to the aa-hexagonal skill ([#355](https://github.com/vymalo/another-agentic-platform/issues/355)) ([7718aa6](https://github.com/vymalo/another-agentic-platform/commit/7718aa6a66c858efad7588cd89cb706e9412a434))
+
 ## [0.17.0](https://github.com/vymalo/another-agentic-platform/compare/v0.16.0...v0.17.0) (2026-12-16)
 
 
