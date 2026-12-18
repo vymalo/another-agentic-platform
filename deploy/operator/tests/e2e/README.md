@@ -64,6 +64,36 @@ stateDiagram-v2
     Failed --> [*]: the script prints what the cluster says
 ```
 
+## The kind end-to-end of the CPU guard (Q179, S7)
+
+[`cpuguard-e2e.sh`](cpuguard-e2e.sh) is the job `cpuguard-e2e`. It shows the half of the [CPU guard](../../../../docs/guides/deploy/run-pods/cpu-guard.md) that this repository owns, against a real metrics-server and the real RBAC of a real API server. It needs the operator image and the stand-in image (`aap-stub:ci`) loaded in kind, and [`cpuguard.values.yaml`](cpuguard.values.yaml) holds the guard's numbers.
+
+```mermaid
+flowchart LR
+    A[Guard off] --> B[metrics-server]
+    B --> C[Guard on]
+    C --> D[Burner and sleeper]
+    D --> E[Read as the coder's account]
+```
+
+```mermaid
+sequenceDiagram
+    participant J as cpuguard-e2e.sh
+    participant K as kind (API server)
+    participant M as metrics-server
+    J->>K: install the chart, guard off
+    J->>K: account of a coder bound to the Role of run pods
+    K-->>J: no read of pod metrics, no cpuGuard in the file
+    J->>M: install, wait for the metrics API
+    J->>K: upgrade the chart, guard on
+    K-->>J: one new rule, the nine numbers, read here and nowhere else
+    J->>K: a pod that burns CPU and one that sleeps (limit 200m)
+    J->>M: read both as the coder's account
+    M-->>J: the burner is at or above highFraction of its limit
+```
+
+It does not prove that the coder flags or stops a run. That needs the real coder. The run must hold its pod for at least 180 s with no tool in use. A scripted model cannot do that. adam-rs tests the window, the flag and the stop. The parity case `coder-run-pods-cpuguard` tests the coder's variables.
+
 ## Files
 
 | File | What |
