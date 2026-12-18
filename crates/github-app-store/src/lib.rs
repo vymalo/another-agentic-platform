@@ -21,4 +21,6 @@ mod openbao;
 mod registry;
 
 pub use openbao::{OpenBaoAuth, OpenBaoConfig, OpenBaoSecretWriter, SettingsError};
-pub use registry::{ConfigMapAppRegistry, ConfigMaps, ConfigMapsError, KubeConfigMaps, name_of};
+pub use registry::{
+    ConfigMapAppRegistry, ConfigMaps, ConfigMapsError, KubeConfigMaps, hook_name_of, name_of,
+};

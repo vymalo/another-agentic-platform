@@ -257,6 +257,7 @@ fn record(person: &str, scope: AppScope, app_id: u64) -> AppRecord {
     AppRecord {
         person: person.into(),
         scope,
+        hook: format!("hook-of-{app_id}"),
         app_id,
         slug: format!("another-{app_id}"),
         owner_login: "alice".into(),
@@ -338,7 +339,66 @@ async fn a_record_survives_a_new_registry_over_the_same_maps_and_is_replaced_by_
             .app_id,
         9
     );
-    assert_eq!(maps.0.lock().await.len(), 3);
+    // One ConfigMap for each person and scope, and one for each App's hook.
+    assert_eq!(maps.0.lock().await.len(), 3 + 4);
+}
+
+#[tokio::test]
+async fn an_app_is_found_by_its_hook_after_a_restart_and_an_unknown_hook_is_a_miss() {
+    let maps = FakeMaps::default();
+    ConfigMapAppRegistry::new(maps.clone())
+        .record(record("alice", AppScope::Person, 1))
+        .await
+        .unwrap();
+    ConfigMapAppRegistry::new(maps.clone())
+        .record(record("bob", AppScope::Kombi("coder".into()), 2))
+        .await
+        .unwrap();
+
+    let after = ConfigMapAppRegistry::new(maps.clone());
+    let found = after.find_by_hook("hook-of-2").await.unwrap().unwrap();
+    assert_eq!((found.app_id, found.person.as_str()), (2, "bob"));
+    assert!(after.find_by_hook("hook-of-3").await.unwrap().is_none());
+    assert!(after.find_by_hook("").await.unwrap().is_none());
+    // A hook that is not an object name still maps to one (the name is a hash).
+    let odd = record("carol", AppScope::Person, 4);
+    let odd = AppRecord {
+        hook: "Aa_-/../x y".into(),
+        ..odd
+    };
+    after.record(odd.clone()).await.unwrap();
+    assert_eq!(after.find_by_hook("Aa_-/../x y").await.unwrap(), Some(odd));
+    // Every name is a valid object name.
+    for name in maps.0.lock().await.keys() {
+        assert!(
+            name.len() <= 63
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+            "{name}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_record_found_by_hook_that_names_another_hook_is_an_error_not_a_miss() {
+    let maps = FakeMaps::default();
+    let registry = ConfigMapAppRegistry::new(maps.clone());
+    registry
+        .record(record("alice", AppScope::Person, 1))
+        .await
+        .unwrap();
+    // Plant alice's record under the name of another hook.
+    let mut held = maps.0.lock().await;
+    let json = held
+        .iter()
+        .find(|(k, _)| k.starts_with("github-app-hook-"))
+        .unwrap()
+        .1
+        .clone();
+    held.insert(aap_github_app_store::hook_name_of("hook-of-other"), json);
+    drop(held);
+    assert!(registry.find_by_hook("hook-of-other").await.is_err());
 }
 
 #[tokio::test]

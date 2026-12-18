@@ -197,6 +197,7 @@ log:
 # githubApp:
 #   publicUrl: https://platform.example.test          # where GitHub redirects the browser back to (an origin)
 #   stateKeyFile: /etc/aap-api-github-app/state-key     # at least 32 bytes, from a Secret
+#   hooksUrl: https://hooks.example.test                # the hooks host (an origin): an App's webhook is <hooksUrl>/github/apps/<hook>/webhook. Absent: no webhook
 #   openbao:
 #     addr: https://openbao.example.test
 #     mount: secret                                     # the KV v2 mount (default)

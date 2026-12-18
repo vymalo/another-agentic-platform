@@ -3,6 +3,9 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
 use serde_json::Value;
 use url::Url;
@@ -32,6 +35,9 @@ pub struct FlowConfig {
     pub state_key: Vec<u8>,
     /// How long a started flow may take to come back.
     pub state_ttl: Duration,
+    /// The public address of the hooks host (`https://hooks.<domain>`): the manifest's webhook is
+    /// `<hook_base>/github/apps/<hook>/webhook` (ADR 0135). `None` makes an App with no webhook.
+    pub hook_base: Option<Url>,
     /// The permissions the App asks for (the envelope): [`FlowConfig::new`] sets the default.
     pub permissions: Value,
 }
@@ -52,6 +58,7 @@ impl FlowConfig {
             public_url,
             state_key,
             state_ttl: DEFAULT_STATE_TTL,
+            hook_base: None,
             permissions: manifest::default_permissions(),
         })
     }
@@ -208,7 +215,8 @@ impl<S: SecretWriter, R: AppRegistry> GithubAppFlow<S, R> {
             ));
         }
         let exp = (self.clock)() + self.config.state_ttl.as_secs();
-        let state = self.key.sign(person, &scope, org, exp);
+        let hook = mint_hook()?;
+        let state = self.key.sign(person, &scope, org, &hook, exp);
         let mut post_url = self.config.web_base.clone();
         match org {
             Some(org) => {
@@ -223,6 +231,8 @@ impl<S: SecretWriter, R: AppRegistry> GithubAppFlow<S, R> {
                 person,
                 &scope,
                 &self.config.permissions,
+                self.config.hook_base.as_ref(),
+                &hook,
             ),
             post_url,
             state,
@@ -305,6 +315,7 @@ impl<S: SecretWriter, R: AppRegistry> GithubAppFlow<S, R> {
         let record = AppRecord {
             person: payload.person,
             scope: payload.scope,
+            hook: payload.hook,
             app_id: converted.id,
             slug: converted.slug,
             owner_login,
@@ -362,6 +373,16 @@ impl<S: SecretWriter, R: AppRegistry> GithubAppFlow<S, R> {
         url.set_path(&format!("/apps/{}/installations/new", record.slug));
         url
     }
+}
+
+/// 128 random bits as base64url without padding: 22 characters. The `{hook}` of an App's webhook
+/// address, which must not be guessable.
+fn mint_hook() -> Result<String, FlowError> {
+    let mut bytes = [0u8; 16];
+    SystemRandom::new().fill(&mut bytes).map_err(|_| {
+        FlowError::Invalid("the system gave no random bytes for a hook id".to_owned())
+    })?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
 /// A GitHub login: letters, digits and single hyphens, 1 to 39, no hyphen at either end.

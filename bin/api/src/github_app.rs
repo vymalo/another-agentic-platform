@@ -47,6 +47,7 @@ where
     let key = key.trim_ascii_end().to_vec();
     let mut config = FlowConfig::new(settings.public_url.clone(), key)
         .map_err(|e| anyhow::anyhow!("githubApp.stateKeyFile: {e}"))?;
+    config.hook_base.clone_from(&settings.hooks_url);
     if let Some(url) = &settings.github_url {
         config.web_base = url.clone();
     }

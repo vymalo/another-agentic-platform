@@ -1,7 +1,9 @@
 //! An [`AppRegistry`] in Kubernetes ConfigMaps.
 //!
 //! One ConfigMap for each person and scope, named `github-app-<hash>` after a SHA-256 of both, so the
-//! name is a valid object name for any subject. Its one key, `record`, is the [`AppRecord`] as JSON:
+//! name is a valid object name for any subject. A second one for each App's hook id, named
+//! `github-app-hook-<hash>`, holds the same record: it is how the orchestrator finds an App from a
+//! delivery's address. Its one key, `record`, is the [`AppRecord`] as JSON:
 //! ids, a slug, an owner login and a path in the secret store, **never a secret**.
 
 use std::future::Future;
@@ -123,6 +125,17 @@ pub fn name_of(person: &str, scope: &AppScope) -> String {
     format!("github-app-{hex}")
 }
 
+/// `github-app-hook-<32 hex>`: of the hook id, which is base64url and so not always an object name.
+pub fn hook_name_of(hook: &str) -> String {
+    let hex: String = digest::digest(&digest::SHA256, hook.as_bytes())
+        .as_ref()
+        .iter()
+        .take(16)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("github-app-hook-{hex}")
+}
+
 fn unavailable(e: &ConfigMapsError) -> RegistryError {
     RegistryError::Unavailable(e.0.clone())
 }
@@ -132,10 +145,42 @@ impl<C: ConfigMaps> AppRegistry for ConfigMapAppRegistry<C> {
         let name = name_of(&record.person, &record.scope);
         let json = serde_json::to_string(&record)
             .map_err(|_| RegistryError::Unavailable("the record cannot be written".into()))?;
+        // The record by its hook first: a failure here leaves the old record in place, and the App
+        // not yet found by its hook, which a retry of the flow mends.
+        if !record.hook.is_empty() {
+            self.maps
+                .put(&hook_name_of(&record.hook), json.clone())
+                .await
+                .map_err(|e| unavailable(&e))?;
+        }
         self.maps
             .put(&name, json)
             .await
             .map_err(|e| unavailable(&e))
+    }
+
+    async fn find_by_hook(&self, hook: &str) -> Result<Option<AppRecord>, RegistryError> {
+        if hook.is_empty() {
+            return Ok(None);
+        }
+        let Some(json) = self
+            .maps
+            .get(&hook_name_of(hook))
+            .await
+            .map_err(|e| unavailable(&e))?
+        else {
+            return Ok(None);
+        };
+        let record: AppRecord = serde_json::from_str(&json)
+            .map_err(|_| RegistryError::Unavailable("a stored record is not readable".into()))?;
+        // The name is a hash: what it holds must still be this hook's.
+        if record.hook == hook {
+            Ok(Some(record))
+        } else {
+            Err(RegistryError::Unavailable(
+                "a stored record belongs to another hook".into(),
+            ))
+        }
     }
 
     async fn find(
