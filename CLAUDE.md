@@ -29,7 +29,7 @@ Full text: [architecture-rules.md](.agents/docs/reference/architecture-rules.md)
 - Every section change updates the index, `docs/architecture/README.md`.
 - Decisions are `AD-NNN`, proposals `P-NNN`, open questions stay in §93.
 - A CRD holds slow desired state; runs, leases and audit are records (AD-016).
-- Seams are Rust traits with testkits, swapped at build time (AD-020).
+- Seams are Rust traits with testkits, swapped at build time (AD-020). Code follows the `aa-hexagonal` skill: one port per kind of work, a facade over its adapters, a testkit per port. Only the root calls builders. Load it before you add a port, an adapter or a root.
 - No `std::sync` primitive anywhere (AD-081).
 - Extensions are versioned by URI.
 - Mark third-party facts *verified* or *unverified*.
