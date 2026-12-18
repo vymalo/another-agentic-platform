@@ -239,6 +239,7 @@ where
                     }
                 },
                 "slug": record.slug,
+                "hook": record.hook,
                 "scope": record.scope,
             }),
         ),

@@ -38,6 +38,15 @@ impl MemorySecretWriter {
         self.written.lock().await.keys().cloned().collect()
     }
 
+    /// The webhook secret written at `path`. **For a test**: the seam has no such call.
+    pub async fn reveal_webhook(&self, path: &SecretPath) -> Option<String> {
+        self.written
+            .lock()
+            .await
+            .get(path)
+            .map(|(_, webhook, _)| webhook.clone())
+    }
+
     /// The private key written at `path`. **For a test**: the seam has no such call.
     pub async fn reveal(&self, path: &SecretPath) -> Option<String> {
         self.written
@@ -93,6 +102,16 @@ impl AppRegistry for MemoryAppRegistry {
             .await
             .insert((record.person.clone(), record.scope.clone()), record);
         Ok(())
+    }
+
+    async fn find_by_hook(&self, hook: &str) -> Result<Option<AppRecord>, RegistryError> {
+        Ok(self
+            .records
+            .lock()
+            .await
+            .values()
+            .find(|r| r.hook == hook)
+            .cloned())
     }
 
     async fn find(

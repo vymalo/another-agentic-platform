@@ -41,8 +41,9 @@ pub struct AppSecrets {
     pub client_secret: SecretValue,
 }
 
-/// Where an App's secrets live in the store: `github-apps/<person>/<scope>`. Built by the flow, from
-/// a person's subject made safe for a path.
+/// Where an App's secrets live in the store: `github-apps/<hook>`, with the `pem`, the `webhook` secret
+/// and the `client_secret` beside each other. Built by the flow, from the App's random hook id, so it
+/// names no person.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SecretPath(pub(crate) String);
 
@@ -148,14 +149,18 @@ pub struct AppRecord {
     pub person: String,
     /// Whom the App is for.
     pub scope: AppScope,
+    /// The App's hook id, 128 random bits minted before the manifest was sent: the `{hook}` of its
+    /// webhook address and the last segment of its secret path.
+    pub hook: String,
     /// The App's ID (the JWT's `iss`).
     pub app_id: u64,
     /// The App's slug: it commits as `<slug>[bot]`.
     pub slug: String,
     /// The account that owns the App on GitHub, and where the agent finds its installation.
     pub owner_login: String,
-    /// Where the private key was written: what an ExternalSecret reads, and what
-    /// `github.app.privateKeySecretRef` of an agent names.
+    /// Where the secrets were written, `github-apps/<hook>`: its `pem` is what an ExternalSecret
+    /// reads and what `github.app.privateKeySecretRef` of an agent names, and its `webhook` is what
+    /// the orchestrator reads to check a delivery.
     pub secret_path: SecretPath,
 }
 
@@ -176,6 +181,17 @@ pub trait AppRegistry: Send + Sync {
     ///
     /// [`RegistryError`].
     fn record(&self, record: AppRecord) -> impl Future<Output = Result<(), RegistryError>> + Send;
+
+    /// The App whose webhook address carries `hook`: how the orchestrator finds the App and the path
+    /// of its secrets from a delivery.
+    ///
+    /// # Errors
+    ///
+    /// [`RegistryError`].
+    fn find_by_hook(
+        &self,
+        hook: &str,
+    ) -> impl Future<Output = Result<Option<AppRecord>, RegistryError>> + Send;
 
     /// The App of `person` for exactly `scope`.
     ///
