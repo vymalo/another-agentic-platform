@@ -8,6 +8,7 @@
 mod catalog;
 mod config;
 mod crl;
+mod github_app;
 mod mtls;
 mod run;
 mod serve;

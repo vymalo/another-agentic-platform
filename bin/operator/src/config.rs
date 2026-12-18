@@ -64,6 +64,9 @@ pub struct Config {
     /// The drain of a release's old revisions (R4b): its own switch, off by default.
     #[serde(default)]
     pub drain: DrainSection,
+    /// Where an agent that asks for a GitHub identity finds its App (ADR 0131). Absent: none can.
+    #[serde(default)]
+    pub github_apps: Option<GithubAppsSection>,
     /// The activator that fronts sleeping agents (AD-058, AD-087): where its pods are. **Required while `activity.enabled`**: an
     /// agent that sleeps must have something to wake it. Absent: no activator, and no agent's Service ever routes to one.
     #[serde(default)]
@@ -357,6 +360,54 @@ pub struct DrainSection {
     /// Run the drain controller. Needs `activity.enabled`: it asks over the activity listener, with its bearer.
     #[serde(default)]
     pub enabled: bool,
+}
+
+/// `githubApps`: where an agent that asks for a GitHub identity (`github.identity`, ADR 0131) finds its App: the Platform
+/// API's `/github-app/resolve-for`. Absent: no agent can ask, and one that does is `ConfigInvalid` and says why.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GithubAppsSection {
+    /// The Platform API's origin, `http(s)://host[:port]`, no path.
+    pub url: String,
+    /// A file with the bearer the operator asks with, read at each question (a rotated Secret needs no restart). The token
+    /// holds the permission `github-app:resolve` and nothing else.
+    pub token_file: String,
+}
+
+/// [`GithubAppsSection`], checked. The file is read at each question, not here.
+#[derive(Clone, Debug)]
+pub struct GithubApps {
+    /// The Platform API's origin.
+    pub url: url::Url,
+    /// The token's file.
+    pub token_file: std::path::PathBuf,
+}
+
+fn github_apps(section: Option<GithubAppsSection>) -> Result<Option<GithubApps>> {
+    let Some(s) = section else { return Ok(None) };
+    let url = url::Url::parse(s.url.trim())
+        .ok()
+        .filter(|u| {
+            matches!(u.scheme(), "http" | "https")
+                && u.host_str().is_some()
+                && u.path() == "/"
+                && u.query().is_none()
+                && u.fragment().is_none()
+        })
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "githubApps.url: {:?} is not an http:// or https:// origin with no path",
+                s.url
+            )
+        })?;
+    let token_file = std::path::PathBuf::from(s.token_file.trim());
+    if !token_file.is_absolute() {
+        bail!(
+            "githubApps.tokenFile: {} is not an absolute path (the chart mounts it)",
+            token_file.display()
+        );
+    }
+    Ok(Some(GithubApps { url, token_file }))
 }
 
 /// `activator`: the pods of the activator that fronts a sleeping agent, as an agent's NetworkPolicy and Service name them. The
@@ -736,6 +787,8 @@ pub struct Settings {
     pub activity: Activity,
     /// Whether the drain controller runs (`drain.enabled`).
     pub drain: bool,
+    /// Where the App of an agent that asks for a GitHub identity is found, when the file names it.
+    pub github_apps: Option<GithubApps>,
     /// The labels of the activator's pods, when the deployment has one (AD-087).
     pub activator: Option<Activator>,
     /// Signing a run's model calls (AD-063, ANR-1656). `None`: this deployment signs nothing.
@@ -1153,6 +1206,7 @@ impl Config {
             },
             retention_after_delete_days: self.retention.after_delete_days,
             drain: self.drain.enabled,
+            github_apps: github_apps(self.github_apps)?,
             activity: Activity {
                 enabled: self.activity.enabled,
                 port: self.activity.port,
@@ -1636,6 +1690,38 @@ mod tests {
                 .and_then(Config::validate)
                 .expect_err("a configuration the operator cannot work with")
         )
+    }
+
+    /// ADR 0131: `githubApps` is how an agent that asks for a GitHub identity finds its App. Absent: none. The token is a file
+    /// the pod mounts, never a value.
+    #[test]
+    fn github_apps_is_optional_and_names_the_platform_and_a_token_file() {
+        assert!(settings(&minimal()).github_apps.is_none(), "absent: none");
+        let on = settings(
+            r#"{"version":1,"githubApps":{"url":"http://aap-api.aap.svc:8080","tokenFile":"/var/run/secrets/aap/github-apps/token"}}"#,
+        );
+        let g = on.github_apps.expect("the section is read");
+        assert_eq!(g.url.as_str(), "http://aap-api.aap.svc:8080/");
+        assert_eq!(
+            g.token_file,
+            std::path::PathBuf::from("/var/run/secrets/aap/github-apps/token")
+        );
+        for (bad, needle) in [
+            (r#"{"url":"ftp://x","tokenFile":"/t"}"#, "githubApps.url"),
+            (
+                r#"{"url":"https://x/path","tokenFile":"/t"}"#,
+                "githubApps.url",
+            ),
+            (
+                r#"{"url":"https://x","tokenFile":"t"}"#,
+                "githubApps.tokenFile",
+            ),
+            (r#"{"url":"https://x"}"#, "tokenFile"),
+            (r#"{"url":"https://x","tokenFile":"/t","tokn":1}"#, "tokn"),
+        ] {
+            let text = refused(&format!(r#"{{"version":1,"githubApps":{bad}}}"#));
+            assert!(text.contains(needle), "{bad}: {text}");
+        }
     }
 
     /// An `activity` block that is enabled and complete, with `change` applied to it.

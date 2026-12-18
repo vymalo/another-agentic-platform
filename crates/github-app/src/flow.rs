@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use aws_lc_rs::digest;
 use serde::Deserialize;
 use serde_json::Value;
 use url::Url;
@@ -288,7 +287,7 @@ impl<S: SecretWriter, R: AppRegistry> GithubAppFlow<S, R> {
         let converted: Converted =
             serde_json::from_slice(&body).map_err(|_| FlowError::GithubUnavailable)?;
 
-        let path = secret_path(&payload.person, &payload.scope);
+        let path = SecretPath::for_app(converted.id);
         self.secrets
             .put(
                 &path,
@@ -363,28 +362,6 @@ impl<S: SecretWriter, R: AppRegistry> GithubAppFlow<S, R> {
         url.set_path(&format!("/apps/{}/installations/new", record.slug));
         url
     }
-}
-
-/// `github-apps/<person made safe>-<hash>/<scope>`.
-fn secret_path(person: &str, scope: &AppScope) -> SecretPath {
-    let safe: String = person
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .take(40)
-        .collect();
-    let hash: String = digest::digest(&digest::SHA256, person.as_bytes())
-        .as_ref()
-        .iter()
-        .take(4)
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    SecretPath(format!("github-apps/{safe}-{hash}/{}", scope.key()))
 }
 
 /// A GitHub login: letters, digits and single hyphens, 1 to 39, no hyphen at either end.

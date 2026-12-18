@@ -151,13 +151,8 @@ async fn the_code_is_exchanged_the_key_is_written_and_no_answer_carries_it() {
         w.secrets.reveal(&done.record.secret_path).await.unwrap(),
         PEM
     );
-    assert!(
-        done.record
-            .secret_path
-            .as_str()
-            .starts_with("github-apps/alice-")
-    );
-    assert!(done.record.secret_path.as_str().ends_with("/person"));
+    // `github-apps/<app_id>`: one path for one App, whoever owns it.
+    assert_eq!(done.record.secret_path.as_str(), "github-apps/1001");
     // The mapping is recorded against the person.
     assert_eq!(w.registry.all().await, vec![done.record.clone()]);
     // Nothing the flow returns, in any form, holds the key.
@@ -419,11 +414,10 @@ async fn over_http_a_person_starts_github_redirects_back_and_gets_the_install_li
     let resolved: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(resolved["github"]["app"]["id"], 1001);
     assert_eq!(resolved["github"]["app"]["owners"][0], "alice");
-    assert!(
-        resolved["github"]["app"]["privateKeySecretRef"]
-            .as_str()
-            .unwrap()
-            .starts_with("github-apps/alice-")
+    // A Secret key of the agent's namespace, fed from `github-apps/1001` by an ExternalSecret.
+    assert_eq!(
+        resolved["github"]["app"]["privateKeySecretRef"],
+        serde_json::json!({"name": "github-app-1001", "key": "private-key"})
     );
     assert!(!body.contains("MIITESTONLYNOTAKEY"));
 }
@@ -459,4 +453,43 @@ async fn over_http_a_bad_state_is_a_400_and_a_used_code_is_a_502() {
 
 fn urlencode(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}
+
+#[tokio::test]
+async fn the_operator_resolves_for_a_person_and_only_with_the_permission() {
+    let w = world().await;
+    let start = w.flow.start("alice", AppScope::Person, None).unwrap();
+    w.flow.complete("good", &start.state).await.unwrap();
+    let auth = MemoryAuthenticator::new()
+        .with_token("t-op", "operator", ["github-app:resolve"])
+        .with_token("t-bob", "bob", Vec::<String>::new());
+    let app = router(w.flow, auth);
+    let uri = "/github-app/resolve-for?person=alice&kombi=coder";
+
+    let (status, _, _) = call(&app, get_as(uri, "t-bob")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, _) = call(&app, Request::get(uri).body(Body::empty()).unwrap()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, _, body) = call(&app, get_as(uri, "t-op")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["github"]["app"]["id"], 1001);
+    assert!(!body.contains("MIITESTONLYNOTAKEY"));
+
+    let (status, _, _) = call(&app, get_as("/github-app/resolve-for?person=carol", "t-op")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = call(&app, get_as("/github-app/resolve-for", "t-op")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_person_is_known_by_their_subject_trimmed_and_lower_cased() {
+    let w = world().await;
+    let auth = MemoryAuthenticator::new().with_token("t", " Alice ", ["user"]);
+    let start = w.flow.start("alice", AppScope::Person, None).unwrap();
+    w.flow.complete("good", &start.state).await.unwrap();
+    let app = router(w.flow, auth);
+    let (status, _, _) = call(&app, get_as("/github-app/resolve", "t")).await;
+    assert_eq!(status, StatusCode::OK);
 }

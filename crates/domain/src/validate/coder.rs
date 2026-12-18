@@ -169,8 +169,10 @@ pub(super) fn check_coder(v: &mut Issues, cfg: &AgentConfig, coder: &aap_api::Co
     }
 
     let github = &coder.github;
-    match (&github.app, &github.token) {
-        (Some(app), None) => {
+    match (&github.app, &github.token, &github.identity) {
+        // Left by materialize only when no App was found: it says so, and there is nothing more to check here.
+        (None, None, Some(_)) => {}
+        (Some(app), None, None) => {
             if app.id.trim().is_empty() {
                 v.add(
                     format!("{me} {base}.github.app.id"),
@@ -214,14 +216,14 @@ pub(super) fn check_coder(v: &mut Issues, cfg: &AgentConfig, coder: &aap_api::Co
                 &app.private_key_secret_ref,
             );
         }
-        (None, Some(token)) => secret_ref(
+        (None, Some(token), None) => secret_ref(
             v,
             &format!("{me} {base}.github.token.secretRef"),
             &token.secret_ref,
         ),
         _ => v.add(
             format!("{me} {base}.github"),
-            "exactly one of app and token",
+            "exactly one of app, token and identity",
         ),
     }
 }

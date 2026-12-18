@@ -3065,3 +3065,151 @@ async fn a_service_with_a_draining_revision_is_looked_at_again_at_the_pending_pe
     assert_eq!(phase_of(&w, "chat-r2"), "Retired");
     assert_eq!(requeue_after(&action), Options::default().resync.settled);
 }
+
+// ------------------------------------------------ a GitHub identity (ADR 0131, decision 8)
+
+/// A directory that holds one App, and counts the questions.
+struct Apps {
+    app: Option<aap_ports::GithubAppRef>,
+    down: bool,
+    asked: tokio::sync::Mutex<Vec<(String, String)>>,
+}
+
+impl aap_ports::GithubAppSource for Apps {
+    fn app_of<'a>(
+        &'a self,
+        person: &'a str,
+        kombi: &'a str,
+    ) -> futures::future::BoxFuture<
+        'a,
+        Result<Option<aap_ports::GithubAppRef>, aap_ports::GithubAppSourceError>,
+    > {
+        self.asked
+            .try_lock()
+            .unwrap()
+            .push((person.to_owned(), kombi.to_owned()));
+        let answer = if self.down {
+            Err(aap_ports::GithubAppSourceError::Unavailable("down".into()))
+        } else {
+            Ok(self.app.clone())
+        };
+        Box::pin(async move { answer })
+    }
+}
+
+fn app_of_alice() -> aap_ports::GithubAppRef {
+    aap_ports::GithubAppRef {
+        id: "1001".into(),
+        owners: vec!["alice".into()],
+        secret_name: "github-app-1001".into(),
+        secret_key: "private-key".into(),
+    }
+}
+
+/// A coder that asks for an identity, owned by `Alice` (the account is stored as the API writes it: lower-cased by the
+/// API, but a hand-made object may not be, so the operator lower-cases too).
+fn asking(account: Option<&str>, apps: Apps) -> (World, Arc<Apps>) {
+    let w = World::new("coder");
+    let apps = Arc::new(apps);
+    let ctx = Arc::new(
+        Context::new(
+            w.fake.client(),
+            Scripted::wrapping(w.runtime.clone()),
+            w.store.clone(),
+            owner(),
+            Options::default(),
+        )
+        .with_clock(clock())
+        .with_github_apps(apps.clone()),
+    );
+    w.edit_config(|c| {
+        let github = &mut c["spec"]["harness"]["adam"]["coder"]["github"];
+        github.as_object_mut().unwrap().remove("app");
+        github["identity"] = json!({});
+    });
+    w.edit_service(|s| {
+        if let Some(a) = account {
+            s["spec"]["account"] = json!(a);
+        }
+    });
+    (World { ctx, ..w }, apps)
+}
+
+#[tokio::test]
+async fn a_coder_that_asks_for_an_identity_runs_as_the_app_the_directory_found() {
+    let (w, apps) = asking(
+        Some("Alice"),
+        Apps {
+            app: Some(app_of_alice()),
+            down: false,
+            asked: Default::default(),
+        },
+    );
+    w.settle().await;
+    let status = w.status();
+    assert_ne!(status["state"], "Blocked", "{status}");
+    is(&status, "ConfigResolved", "True", "Resolved");
+    let spec = w.runtime.spec(&w.id()).expect("the agent was applied");
+    // The App's key is mounted from the Secret the directory named.
+    assert!(
+        format!("{spec:?}").contains("github-app-1001"),
+        "the key's Secret is in the pod"
+    );
+    let asked = apps.asked.lock().await.clone();
+    assert_eq!(asked.first(), Some(&("alice".to_owned(), w.name.clone())));
+}
+
+#[tokio::test]
+async fn an_identity_with_no_app_or_no_account_blocks_the_service_and_says_why() {
+    for (account, apps) in [
+        (
+            Some("alice"),
+            Apps {
+                app: None,
+                down: false,
+                asked: Default::default(),
+            },
+        ),
+        (
+            None,
+            Apps {
+                app: Some(app_of_alice()),
+                down: false,
+                asked: Default::default(),
+            },
+        ),
+    ] {
+        let (w, asks) = asking(account, apps);
+        w.settle().await;
+        let status = w.status();
+        assert_eq!(status["state"], "Blocked", "{status}");
+        is(&status, "ConfigResolved", "False", "ConfigInvalid");
+        let message = status["conditions"][0]["message"].as_str().unwrap();
+        assert!(
+            message.contains("github.identity") && message.contains("no GitHub App"),
+            "{message}"
+        );
+        if account.is_none() {
+            assert!(
+                asks.asked.lock().await.is_empty(),
+                "no account: nobody is asked"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_directory_that_is_down_fails_the_pass_it_does_not_invalidate_the_config() {
+    let (w, _) = asking(
+        Some("alice"),
+        Apps {
+            app: None,
+            down: true,
+            asked: Default::default(),
+        },
+    );
+    w.pass().await.unwrap(); // the finalizer
+    let err = w.pass().await.unwrap_err();
+    assert_eq!(err.class(), ErrorClass::Transient, "{err}");
+    assert_ne!(w.service()["status"]["state"], "Blocked");
+}

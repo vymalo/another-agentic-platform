@@ -186,6 +186,7 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                             private_key_secret_ref: c.github.private_key.to_ref(),
                         }),
                         token: None,
+                        identity: None,
                     },
                 }),
                 max_parallel_tool_calls: form.max_parallel_tool_calls,

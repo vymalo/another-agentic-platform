@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use aap_api::{AccessTierCap, AgentConfig, ModelEndpoint, ToolProvider};
+use aap_api::{AccessTierCap, AgentConfig, GithubApp, ModelEndpoint, ToolProvider};
 
 use crate::run_pods::RunPodSettings;
 use crate::syntax::is_dns_subdomain;
@@ -45,6 +45,9 @@ pub struct Externals {
     /// How the operator polls an agent's activity (AD-058, ANR-1030a). `None` (the default): the operator does not,
     /// and an agent gets no listener, no port and no rule for it.
     pub activity: Option<ActivityExternals>,
+    /// The GitHub App the service's person made for it, found by the operator (ADR 0131, decision 8). A config with
+    /// `github.identity` reads it as if it had named the App. `None`: none was found, and such a config is invalid.
+    pub github_app: Option<GithubApp>,
 }
 
 /// What the deployment says about the activity listener of the agents that may sleep (AD-058, ANR-1030a).
@@ -151,6 +154,13 @@ impl ActivityExternals {
 }
 
 impl Externals {
+    /// The App found for the service's identity.
+    #[must_use]
+    pub fn with_github_app(mut self, app: GithubApp) -> Self {
+        self.github_app = Some(app);
+        self
+    }
+
     /// The deployment's activity listener (AD-058, ANR-1030a).
     #[must_use]
     pub fn with_activity(mut self, activity: ActivityExternals) -> Self {

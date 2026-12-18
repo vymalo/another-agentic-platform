@@ -475,10 +475,10 @@ pub struct GitAuthor {
     pub email: String,
 }
 
-/// The coder's GitHub credential: a GitHub App or a token, never both.
+/// The coder's GitHub credential: a GitHub App, a token or an identity, exactly one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
 #[serde(rename_all = "camelCase")]
-#[x_kube(validation = Rule::new("has(self.app) != has(self.token)").message("exactly one of github.app and github.token"))]
+#[x_kube(validation = Rule::new("[has(self.app), has(self.token), has(self.identity)].filter(x, x).size() == 1").message("exactly one of github.app, github.token and github.identity"))]
 pub struct Github {
     /// A GitHub App.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -487,7 +487,19 @@ pub struct Github {
     /// A token.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<GithubToken>,
+
+    /// The GitHub identity of the person the agent belongs to (`spec.account` of the `AgentService`): the operator
+    /// asks the platform for the App that person made for this agent (its own, else the person's) and fills `app`
+    /// from the answer. An agent with no account, or whose person has made no App, is `ConfigInvalid` until they do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<GithubIdentity>,
 }
+
+/// The marker of [`Github::identity`]. It has no field: who the person is and which Kombi it is come from the
+/// `AgentService`, so a config cannot name someone else's App.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubIdentity {}
 
 /// A GitHub App. The private key is mounted as a file, never an environment variable.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]

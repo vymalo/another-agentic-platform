@@ -374,6 +374,10 @@ pub(crate) async fn read_release<R: RuntimeProvider, S>(
             continue;
         };
         read_referents(&config, &ns, ctx, &mut externals).await?;
+        // One App for the service: every channel that asks for an identity gets the same one.
+        if externals.github_app.is_none() {
+            externals.github_app = crate::service::read_github_app(svc, &config, ctx).await?;
+        }
         configs.insert(wanted.clone(), config);
     }
     if !missing.is_empty() {

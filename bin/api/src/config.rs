@@ -131,6 +131,9 @@ pub struct ApiConfig {
     /// default, derived from `listen` and `healthListen`.
     #[serde(default)]
     pub catalog: Option<CatalogSection>,
+    /// The GitHub App manifest flow (ADR 0131). Absent: no `/github-app/...` route.
+    #[serde(default)]
+    pub github_app: Option<GithubAppSection>,
 }
 
 /// `catalog`: what `GET /.well-known/api-catalog` lists. A link is an absolute `http(s)` URL or a `/path` on `baseUrl`.
@@ -370,6 +373,168 @@ const DEFAULT_CRL_REFRESH_SECS: u64 = 600;
 /// The oldest a workload revocation list may be: two hours, the bound the workload-certificate decision names.
 const DEFAULT_CRL_MAX_AGE_SECS: u64 = 2 * 60 * 60;
 
+/// `githubApp`: the GitHub App manifest flow, at `/github-app/...` on the person's listener (ADR 0131). Absent: no such
+/// route, and an agent that asks for a GitHub identity is not served.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GithubAppSection {
+    /// The platform's public origin, `https://host`: where GitHub redirects the person's browser back to
+    /// (`<publicUrl>/github-app/callback`).
+    pub public_url: String,
+    /// A file with the key the flow's `state` is signed with (at least 32 bytes), mounted from a Secret.
+    pub state_key_file: PathBuf,
+    /// GitHub's web root, for GitHub Enterprise. Default `https://github.com`.
+    #[serde(default)]
+    pub github_url: Option<String>,
+    /// GitHub's API root, for GitHub Enterprise. Default `https://api.github.com`.
+    #[serde(default)]
+    pub github_api_url: Option<String>,
+    /// The namespace of the registry's ConfigMaps. Default: the API's own (`defaults.namespace`).
+    #[serde(default)]
+    pub namespace: Option<String>,
+    /// Where the private keys are written.
+    pub openbao: OpenBaoSection,
+}
+
+/// `githubApp.openbao`: the write-only secret store. The role it logs in with may `create` and `update`
+/// `<mount>/data/github-apps/*` and nothing else.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OpenBaoSection {
+    /// The address.
+    pub addr: String,
+    /// The KV v2 mount. Default `secret`.
+    #[serde(default = "default_kv_mount")]
+    pub mount: String,
+    /// An enterprise namespace.
+    #[serde(default)]
+    pub namespace: Option<String>,
+    /// A CA bundle (PEM) for a private certificate.
+    #[serde(default)]
+    pub ca_file: Option<PathBuf>,
+    /// Log in with the pod's ServiceAccount token. Exactly one of this and `tokenFile`.
+    #[serde(default)]
+    pub kubernetes: Option<OpenBaoKubernetes>,
+    /// A token in a file (renewed by an agent). Exactly one of this and `kubernetes`.
+    #[serde(default)]
+    pub token_file: Option<PathBuf>,
+}
+
+/// `githubApp.openbao.kubernetes`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OpenBaoKubernetes {
+    /// The OpenBao role, bound to the API's namespace and ServiceAccount.
+    pub role: String,
+    /// The auth method's mount. Default `kubernetes`.
+    #[serde(default = "default_k8s_mount")]
+    pub mount: String,
+    /// The ServiceAccount token file. Default the pod's own.
+    #[serde(default = "default_jwt_path")]
+    pub jwt_path: PathBuf,
+}
+
+fn default_kv_mount() -> String {
+    "secret".to_owned()
+}
+
+fn default_k8s_mount() -> String {
+    "kubernetes".to_owned()
+}
+
+fn default_jwt_path() -> PathBuf {
+    PathBuf::from("/var/run/secrets/kubernetes.io/serviceaccount/token")
+}
+
+/// [`GithubAppSection`], checked. The files are read when the API starts, not here.
+#[derive(Debug)]
+pub struct GithubAppSettings {
+    /// The platform's public origin.
+    pub public_url: reqwest::Url,
+    /// The state key's file.
+    pub state_key_file: PathBuf,
+    /// GitHub's web root, when not github.com.
+    pub github_url: Option<reqwest::Url>,
+    /// GitHub's API root, when not api.github.com.
+    pub github_api_url: Option<reqwest::Url>,
+    /// The namespace of the registry.
+    pub namespace: String,
+    /// The secret store.
+    pub openbao: aap_github_app_store::OpenBaoConfig,
+    /// The CA bundle's file.
+    pub openbao_ca_file: Option<PathBuf>,
+}
+
+fn http_url(key: &str, text: &str, origin_only: bool) -> Result<reqwest::Url> {
+    let url = reqwest::Url::parse(text.trim())
+        .map_err(|_| anyhow::anyhow!("{key}: {text:?} is not a URL"))?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        bail!("{key}: {text:?} is not an http:// or https:// URL");
+    }
+    if origin_only && (url.path() != "/" || url.query().is_some() || url.fragment().is_some()) {
+        bail!("{key}: {text:?} must be an origin, scheme and host, with no path");
+    }
+    Ok(url)
+}
+
+fn github_app(
+    section: Option<GithubAppSection>,
+    api_namespace: &str,
+) -> Result<Option<GithubAppSettings>> {
+    use aap_github_app_store::{OpenBaoAuth, OpenBaoConfig};
+    let Some(s) = section else { return Ok(None) };
+    let public_url = http_url("githubApp.publicUrl", &s.public_url, true)?;
+    if !s.state_key_file.is_absolute() {
+        bail!(
+            "githubApp.stateKeyFile: {} is not an absolute path",
+            s.state_key_file.display()
+        );
+    }
+    let addr = http_url("githubApp.openbao.addr", &s.openbao.addr, true)?;
+    let auth = match (s.openbao.kubernetes, s.openbao.token_file) {
+        (Some(k), None) => OpenBaoAuth::Kubernetes {
+            role: k.role,
+            mount: k.mount,
+            jwt_path: k.jwt_path,
+        },
+        (None, Some(file)) if file.is_absolute() => OpenBaoAuth::TokenFile(file),
+        (None, Some(file)) => {
+            bail!(
+                "githubApp.openbao.tokenFile: {} is not an absolute path",
+                file.display()
+            )
+        }
+        _ => bail!("githubApp.openbao: exactly one of kubernetes and tokenFile"),
+    };
+    let openbao = OpenBaoConfig {
+        addr,
+        mount: s.openbao.mount,
+        auth,
+        namespace: s.openbao.namespace,
+        ca_pem: None,
+    };
+    // The same check the writer makes, so a mount or a role that cannot sit in a path stops `--check`.
+    aap_github_app_store::OpenBaoSecretWriter::new(openbao.clone())
+        .map_err(|e| anyhow::anyhow!("githubApp.openbao: {e}"))?;
+    Ok(Some(GithubAppSettings {
+        public_url,
+        state_key_file: s.state_key_file,
+        github_url: s
+            .github_url
+            .as_deref()
+            .map(|u| http_url("githubApp.githubUrl", u, true))
+            .transpose()?,
+        github_api_url: s
+            .github_api_url
+            .as_deref()
+            .map(|u| http_url("githubApp.githubApiUrl", u, true))
+            .transpose()?,
+        namespace: s.namespace.unwrap_or_else(|| api_namespace.to_owned()),
+        openbao,
+        openbao_ca_file: s.openbao.ca_file,
+    }))
+}
+
 /// The `cors` block.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -404,6 +569,8 @@ pub struct Settings {
     pub telemetry: Option<OtlpSection>,
     /// The public API catalogue (AD-085), served beside the API on the person's listener.
     pub catalog: crate::catalog::Catalog,
+    /// The GitHub App manifest flow, when the file names it.
+    pub github_app: Option<GithubAppSettings>,
 }
 
 /// The workload listener and who may use it.
@@ -520,6 +687,7 @@ impl ApiConfig {
             metrics_listen: self.metrics_listen,
             oidc: self.oidc,
             cors,
+            github_app: github_app(self.github_app, &self.defaults.namespace)?,
             defaults: self.defaults,
             catalog,
         })
@@ -754,6 +922,82 @@ mod tests {
                 .and_then(ApiConfig::validate)
                 .unwrap_err()
         )
+    }
+
+    fn with_github_app(section: &str) -> serde_yaml::Value {
+        let mut v = example();
+        v["githubApp"] = serde_yaml::from_str(section).unwrap();
+        v
+    }
+
+    const GITHUB_APP: &str = "
+publicUrl: https://platform.example
+stateKeyFile: /etc/aap-api-github-app/state-key
+openbao:
+  addr: https://openbao.example
+  kubernetes:
+    role: aap-github-app
+";
+
+    #[test]
+    fn the_github_app_section_is_optional_and_its_defaults_are_the_clusters() {
+        let text = serde_yaml::to_string(&example()).unwrap();
+        let none = ApiConfig::parse(&text)
+            .and_then(ApiConfig::validate)
+            .unwrap();
+        assert!(none.github_app.is_none());
+
+        let text = serde_yaml::to_string(&with_github_app(GITHUB_APP)).unwrap();
+        let s = ApiConfig::parse(&text)
+            .and_then(ApiConfig::validate)
+            .unwrap();
+        let g = s.github_app.unwrap();
+        assert_eq!(g.public_url.as_str(), "https://platform.example/");
+        assert_eq!(
+            g.namespace, s.defaults.namespace,
+            "the registry lives where the API does"
+        );
+        assert_eq!(g.openbao.mount, "secret");
+        assert!(matches!(
+            g.openbao.auth,
+            aap_github_app_store::OpenBaoAuth::Kubernetes { ref role, ref mount, ref jwt_path }
+                if role == "aap-github-app" && mount == "kubernetes"
+                    && jwt_path.ends_with("serviceaccount/token")
+        ));
+    }
+
+    #[test]
+    fn a_github_app_section_that_cannot_work_is_refused_naming_the_key() {
+        let cases = [
+            (
+                GITHUB_APP.replace("https://platform.example", "https://platform.example/x"),
+                "githubApp.publicUrl",
+            ),
+            (
+                GITHUB_APP.replace("/etc/aap-api-github-app/state-key", "state-key"),
+                "githubApp.stateKeyFile",
+            ),
+            (
+                GITHUB_APP.replace(
+                    "    role: aap-github-app\n",
+                    "    role: aap-github-app\n  tokenFile: /t\n",
+                ),
+                "exactly one",
+            ),
+            (
+                GITHUB_APP.replace("  kubernetes:\n    role: aap-github-app\n", ""),
+                "exactly one",
+            ),
+            (
+                GITHUB_APP.replace("https://openbao.example", "ftp://openbao.example"),
+                "githubApp.openbao.addr",
+            ),
+            (format!("{GITHUB_APP}stateKeyFil: /x\n"), "stateKeyFil"),
+        ];
+        for (section, needle) in cases {
+            let message = refused(&with_github_app(&section));
+            assert!(message.contains(needle), "{needle}: {message}");
+        }
     }
 
     #[test]

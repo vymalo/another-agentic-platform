@@ -963,6 +963,13 @@ api:
     # Who may reach the TLS port (NetworkPolicyPeers): the orchestrator's pods. REQUIRED while `networkPolicy.enabled`: an empty list would make the listener unreachable.
     from: []
 
+  # The GitHub App manifest flow (ADR 0131). The flow itself is the file's `githubApp` block (`api.config`, `bin/api/config.example.yaml`); the
+  # chart gives it the one right it needs: `registry: true` lets the API create, get and patch ConfigMaps of its namespace, where the record of
+  # whose App is whose is kept (ids and a path, never a secret). The state key is a Secret you mount with `extraVolumes` (not under
+  # /etc/aap-api), and OpenBao's role is yours: see docs/guides/deploy/github-apps.md.
+  githubApp:
+    registry: false
+
   # Environment, volumes and mounts of the API's container beyond the chart's own, for an issuer behind a private CA or a proxy: `extraEnv`
   # is a list of EnvVar (`HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`), `extraVolumes` a list of Volume (a ConfigMap that holds a CA bundle) and
   # `extraVolumeMounts` a list of VolumeMount of them. The binary reads **no** API_CONFIG_FILE, RUST_LOG, API_LISTEN_ADDR, HEALTH_ADDR or

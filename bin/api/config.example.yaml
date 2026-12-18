@@ -189,3 +189,15 @@ log:
 #       title: Platform API v1
 #       serviceDesc: [{ href: /v1/openapi.json, type: application/json }]
 #       status: [{ href: "https://health.example.test/readyz" }]
+
+# The GitHub App manifest flow (ADR 0131, decision 8): a person creates a GitHub App that lives on their account or
+# organisation, one for all their Kombis or one for each, and every commit of the Kombi goes through GitHub's API (Verified).
+# Optional: without it there is no /github-app route. The private key is written to OpenBao and never read back; the record
+# of whose App it is lives in ConfigMaps of `namespace`. The role needs `create` and `update` on `<mount>/data/github-apps/*`.
+# githubApp:
+#   publicUrl: https://platform.example.test          # where GitHub redirects the browser back to (an origin)
+#   stateKeyFile: /etc/aap-api-github-app/state-key     # at least 32 bytes, from a Secret
+#   openbao:
+#     addr: https://openbao.example.test
+#     mount: secret                                     # the KV v2 mount (default)
+#     kubernetes: { role: aap-github-app }              # or `tokenFile: /path`; exactly one

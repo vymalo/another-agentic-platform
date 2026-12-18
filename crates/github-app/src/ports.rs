@@ -41,12 +41,18 @@ pub struct AppSecrets {
     pub client_secret: SecretValue,
 }
 
-/// Where an App's secrets live in the store: `github-apps/<person>/<scope>`. Built by the flow, from
-/// a person's subject made safe for a path.
+/// Where an App's secrets live in the store: `github-apps/<app_id>`. Built by the flow from the App's
+/// ID, which GitHub gives once and never reuses.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SecretPath(pub(crate) String);
 
 impl SecretPath {
+    /// The path of the App with this ID.
+    #[must_use]
+    pub fn for_app(app_id: u64) -> Self {
+        Self(format!("github-apps/{app_id}"))
+    }
+
     /// The path as the store spells it.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -77,8 +83,7 @@ pub enum SecretError {
 /// OpenBao path with `create` and `update` and no `read`, says the same). An ExternalSecret feeds
 /// the agent's pod from the same path.
 ///
-/// The real adapter (OpenBao KV) is not in this crate: it is a follow-up that needs the platform's
-/// OpenBao address and a role that may write `github-apps/*`.
+/// The real adapter (OpenBao KV v2) is `aap-github-app-store`'s.
 pub trait SecretWriter: Send + Sync {
     /// Write `secrets` at `path`, replacing what is there.
     ///
@@ -158,6 +163,21 @@ pub struct AppRecord {
     /// `github.app.privateKeySecretRef` of an agent names.
     pub secret_path: SecretPath,
 }
+
+impl AppRecord {
+    /// The Secret an agent's `github.app.privateKeySecretRef` names: `(name, key)`. An ExternalSecret
+    /// of the agent's namespace copies `secret_path` into it.
+    #[must_use]
+    pub fn private_key_secret_ref(&self) -> (String, &'static str) {
+        (
+            format!("github-app-{}", self.app_id),
+            PRIVATE_KEY_SECRET_KEY,
+        )
+    }
+}
+
+/// The key of the Secret that holds the private key (a PEM).
+pub const PRIVATE_KEY_SECRET_KEY: &str = "private-key";
 
 /// Why the registry failed.
 #[derive(Debug, thiserror::Error)]

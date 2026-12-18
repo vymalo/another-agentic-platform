@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use aap_ports::{Classify, ErrorClass, RuntimeError, StoreError};
+use aap_ports::{Classify, ErrorClass, GithubAppSourceError, RuntimeError, StoreError};
 use kube::runtime::finalizer;
 
 /// Why a pass failed, as opposed to what it found: a service that is blocked, invalid or unwell is
@@ -19,6 +19,9 @@ pub enum Error {
     /// A `StoreProvisioner` call failed.
     #[error("the store provisioner: {0}")]
     Store(#[from] StoreError),
+    /// The directory of GitHub Apps could not be asked (ADR 0131). The pass is tried again: it is not a config that is wrong.
+    #[error("the GitHub App directory: {0}")]
+    GithubApps(#[from] GithubAppSourceError),
     /// An object the API server sent lacks what every object has.
     #[error("malformed object: {0}")]
     Malformed(&'static str),
@@ -76,6 +79,7 @@ impl Classify for Error {
             Self::Kube(e) => kube_class(e),
             Self::Runtime(e) => e.class(),
             Self::Store(e) => e.class(),
+            Self::GithubApps(e) => e.class(),
             Self::Malformed(_) | Self::StatusNotServed { .. } => ErrorClass::Internal,
             // Whatever was asked may well be answered next time, from another connection.
             Self::TimedOut(_) => ErrorClass::Transient,

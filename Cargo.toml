@@ -19,6 +19,7 @@ members = [
     "crates/platform-api",
     "crates/platform-client",
     "crates/github-app",
+    "crates/github-app-store",
     "crates/trace",
     "crates/trace-otlp",
     "crates/tool-probe",
@@ -50,6 +51,8 @@ aap-forms = { path = "crates/forms" }
 aap-ports = { path = "crates/ports" }
 aap-runtime-kubernetes = { path = "crates/runtime-kubernetes" }
 aap-store-secret = { path = "crates/store-secret" }
+aap-github-app = { path = "crates/github-app" }
+aap-github-app-store = { path = "crates/github-app-store" }
 aap-store-cnpg = { path = "crates/store-cnpg" }
 aap-store-postgres = { path = "crates/store-postgres" }
 aap-objects-kubernetes = { path = "crates/objects-kubernetes" }

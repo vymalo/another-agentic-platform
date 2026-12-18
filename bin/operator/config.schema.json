@@ -27,6 +27,17 @@
       "description": "The drain of a release's old revisions (R4b): its own switch, off by default.",
       "$ref": "#/$defs/DrainSection"
     },
+    "githubApps": {
+      "description": "Where an agent that asks for a GitHub identity finds its App (ADR 0131). Absent: none can.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GithubAppsSection"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "leaderElection": {
       "description": "The `Lease` of a leader election (K7a).",
       "$ref": "#/$defs/LeaderElectionSection"
@@ -448,6 +459,25 @@
         "resources",
         "tmpSize",
         "maxCommands"
+      ]
+    },
+    "GithubAppsSection": {
+      "description": "`githubApps`: where an agent that asks for a GitHub identity (`github.identity`, ADR 0131) finds its App: the Platform\nAPI's `/github-app/resolve-for`. Absent: no agent can ask, and one that does is `ConfigInvalid` and says why.",
+      "type": "object",
+      "properties": {
+        "tokenFile": {
+          "description": "A file with the bearer the operator asks with, read at each question (a rotated Secret needs no restart). The token\nholds the permission `github-app:resolve` and nothing else.",
+          "type": "string"
+        },
+        "url": {
+          "description": "The Platform API's origin, `http(s)://host[:port]`, no path.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "tokenFile"
       ]
     },
     "LeaderElectionSection": {

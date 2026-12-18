@@ -5,7 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aap_api::AgentService;
-use aap_ports::{Classify, ErrorClass, NoRevisionActivity, OwnerHandle, RevisionActivity};
+use aap_ports::{
+    Classify, ErrorClass, GithubAppSource, NoGithubAppSource, NoRevisionActivity, OwnerHandle,
+    RevisionActivity,
+};
 use aap_trace::Tracer;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use kube::Client;
@@ -98,6 +101,8 @@ pub struct Context<R, S> {
     pub(crate) tracer: Tracer,
     pub(crate) sleepers: Arc<crate::Sleepers>,
     pub(crate) revision_activity: Arc<dyn RevisionActivity>,
+    /// Where the App of an agent whose config says `github.identity` is found (ADR 0131). The default finds none.
+    pub(crate) github_apps: Arc<dyn GithubAppSource>,
     /// The drain is on: a source was set. A draining revision is then kept up, and looked at sooner.
     pub(crate) drain: bool,
 }
@@ -125,6 +130,7 @@ impl<R, S> Context<R, S> {
             tracer: Tracer::off(),
             sleepers: Arc::new(crate::Sleepers::default()),
             revision_activity: Arc::new(NoRevisionActivity),
+            github_apps: Arc::new(NoGithubAppSource),
             drain: false,
         }
     }
@@ -136,6 +142,13 @@ impl<R, S> Context<R, S> {
     pub fn with_revision_activity(mut self, source: Arc<dyn RevisionActivity>) -> Self {
         self.revision_activity = source;
         self.drain = true;
+        self
+    }
+
+    /// Find the App of an agent that asks for a GitHub identity (`github.identity`) in `source`.
+    #[must_use]
+    pub fn with_github_apps(mut self, source: Arc<dyn GithubAppSource>) -> Self {
+        self.github_apps = source;
         self
     }
 

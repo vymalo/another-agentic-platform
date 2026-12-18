@@ -129,6 +129,8 @@ pub struct Operator<R, S> {
     /// Where the idle loop asks what work an agent holds (AD-058); none: no agent sleeps.
     activity: Option<crate::ActivityFn>,
     revision_activity: Option<Arc<dyn aap_ports::RevisionActivity>>,
+    /// Where the App of an agent that asks for a GitHub identity is found (ADR 0131); none: no such agent is served.
+    github_apps: Option<Arc<dyn aap_ports::GithubAppSource>>,
     sleepers: Arc<crate::Sleepers>,
     /// The time of a pass, when a test fixes it.
     clock: Option<crate::Clock>,
@@ -170,6 +172,7 @@ where
             shards,
             activity: None,
             revision_activity: None,
+            github_apps: None,
             sleepers: Arc::new(crate::Sleepers::default()),
             clock: None,
             meter: None,
@@ -226,6 +229,21 @@ where
     pub fn with_revision_activity(mut self, source: Arc<dyn aap_ports::RevisionActivity>) -> Self {
         self.revision_activity = Some(source);
         self
+    }
+
+    /// Let the controllers find the App of an agent whose config says `github.identity` in `source` (ADR 0131). **Without it**
+    /// such a config is invalid and says why.
+    #[must_use]
+    pub fn with_github_apps(mut self, source: Arc<dyn aap_ports::GithubAppSource>) -> Self {
+        self.github_apps = Some(source);
+        self
+    }
+
+    /// Whether agents can ask for a GitHub identity ([`with_github_apps`](Self::with_github_apps)): what a composition
+    /// root's test asks, so that a source built and never handed over is caught.
+    #[must_use]
+    pub fn has_github_apps(&self) -> bool {
+        self.github_apps.is_some()
     }
 
     /// Whether the drain controller has a source ([`with_revision_activity`](Self::with_revision_activity)): what a
@@ -373,6 +391,9 @@ where
             }
             if let Some(source) = &self.revision_activity {
                 context = context.with_revision_activity(source.clone());
+            }
+            if let Some(source) = &self.github_apps {
+                context = context.with_github_apps(source.clone());
             }
             let ctx = Arc::new(context);
             let config_ctx = Arc::new(
