@@ -25,7 +25,7 @@ Kombi). `resolve` gives a Kombi its own App if it has one, else the person's.
 
 The platform keys a person by their subject, trimmed and lower-cased, as `spec.account` is.
 
-**The webhook (ADR 0135).** `FlowConfig::hook_base` is the hooks host. `start` mints a `hook` id: 128 random bits, base64url, 22 characters. The id goes into the signed `state` and into the manifest's `hook_attributes.url`, `<hook_base>/github/apps/<hook>/webhook`, with the events an agent needs. The record keeps the hook, and `AppRegistry::find_by_hook` finds the App of a delivery. Without a `hook_base` the App has no webhook.
+**The webhook (ADR 0136).** `FlowConfig::hook_base` is the hooks host. `start` mints a `hook` id: 128 random bits, base64url, 22 characters. The id goes into the signed `state` and into the manifest's `hook_attributes.url`, `<hook_base>/github/apps/<hook>/webhook`, with the events an agent needs. The record keeps the hook, and `AppRegistry::find_by_hook` finds the App of a delivery. Without a `hook_base` the App has no webhook.
 
 Mounted in `bin/api` from the file's `githubApp` block. How to turn it on: [Give each agent its own GitHub identity](../../docs/guides/deploy/github-apps.md).
 
