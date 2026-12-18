@@ -20,7 +20,7 @@ pub(crate) fn default_permissions() -> Value {
     })
 }
 
-/// The events a cloud agent's App subscribes to (ADR 0135): the work on its issues and pull requests, and
+/// The events a cloud agent's App subscribes to (ADR 0136): the work on its issues and pull requests, and
 /// the CI results of its commits. `installation` and `installation_repositories` need no subscription.
 pub(crate) const DEFAULT_EVENTS: [&str; 9] = [
     "issues",

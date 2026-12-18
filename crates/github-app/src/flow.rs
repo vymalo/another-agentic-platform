@@ -36,7 +36,7 @@ pub struct FlowConfig {
     /// How long a started flow may take to come back.
     pub state_ttl: Duration,
     /// The public address of the hooks host (`https://hooks.<domain>`): the manifest's webhook is
-    /// `<hook_base>/github/apps/<hook>/webhook` (ADR 0135). `None` makes an App with no webhook.
+    /// `<hook_base>/github/apps/<hook>/webhook` (ADR 0136). `None` makes an App with no webhook.
     pub hook_base: Option<Url>,
     /// The permissions the App asks for (the envelope): [`FlowConfig::new`] sets the default.
     pub permissions: Value,

@@ -383,7 +383,7 @@ pub struct GithubAppSection {
     pub public_url: String,
     /// A file with the key the flow's `state` is signed with (at least 32 bytes), mounted from a Secret.
     pub state_key_file: PathBuf,
-    /// The public origin of the hooks host, `https://hooks.<domain>` (ADR 0135): an App's webhook is
+    /// The public origin of the hooks host, `https://hooks.<domain>` (ADR 0136): an App's webhook is
     /// `<hooksUrl>/github/apps/<hook>/webhook`. Absent: Apps are made with no webhook.
     #[serde(default)]
     pub hooks_url: Option<String>,
