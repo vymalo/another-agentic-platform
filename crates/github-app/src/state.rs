@@ -34,6 +34,9 @@ pub(crate) enum Refused {
     Expired,
 }
 
+/// The longest tag the callback decodes: an HMAC-SHA256 tag is 32 bytes, 43 base64url characters (44 with padding).
+const MAX_TAG_LEN: usize = 44;
+
 pub(crate) struct StateKey(hmac::Key);
 
 impl StateKey {
@@ -67,6 +70,10 @@ impl StateKey {
 
     pub(crate) fn verify(&self, state: &str, now: u64) -> Result<Payload, Refused> {
         let (body, tag) = state.split_once('.').ok_or(Refused::Malformed)?;
+        // The callback is unauthenticated and `state` is the caller's: bound the tag before decoding it.
+        if tag.len() > MAX_TAG_LEN {
+            return Err(Refused::Malformed);
+        }
         let tag = URL_SAFE_NO_PAD
             .decode(tag)
             .map_err(|_| Refused::Malformed)?;
@@ -80,5 +87,29 @@ impl StateKey {
             return Err(Refused::Expired);
         }
         Ok(payload)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key() -> StateKey {
+        StateKey::new(b"a-test-secret-of-some-length-00")
+    }
+
+    #[test]
+    fn a_signed_state_is_read_back_until_it_expires() {
+        let state = key().sign("sub", &AppScope::Person, None, "hook", 100);
+        assert_eq!(key().verify(&state, 50).map(|p| p.hook), Ok("hook".into()));
+        assert_eq!(key().verify(&state, 101).map(|_| ()), Err(Refused::Expired));
+    }
+
+    #[test]
+    fn a_tag_longer_than_an_hmac_tag_is_refused_before_it_is_decoded() {
+        let state = key().sign("sub", &AppScope::Person, None, "hook", 100);
+        let body = state.split('.').next().unwrap_or_default();
+        let long = format!("{body}.{}", "A".repeat(10_000));
+        assert_eq!(key().verify(&long, 50).map(|_| ()), Err(Refused::Malformed));
     }
 }

@@ -18,7 +18,7 @@ Kombi). `resolve` gives a Kombi its own App if it has one, else the person's.
 
 ## Seams
 
-* `SecretWriter`: write-only (`put`), at `github-apps/<app_id>`. No read. The in-memory adapter is for tests. The real one, OpenBao KV v2 with a policy that has create and update and no read, is `aap-github-app-store`.
+* `SecretWriter`: write-only (`put`), at `github-apps/<app_id>`. No read. The in-memory adapter is for tests. The real one is `aap-github-app-store`: OpenBao KV v2, with a policy that has create and update and no read.
 * `AppRegistry`: person and scope to App id, slug, owner and the secret's path. The in-memory adapter is for tests. The durable one, in ConfigMaps, is `aap-github-app-store`.
 
 `GET /github-app/resolve-for?person&kombi?` is the operator's route. It needs the permission `github-app:resolve`. `HttpGithubAppSource` is the operator's client of it, an `aap_ports::GithubAppSource`. The answer holds the Secret key (`github-app-<id>`, `private-key`) that an ExternalSecret fills, never the key.
