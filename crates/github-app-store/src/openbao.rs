@@ -211,12 +211,19 @@ impl OpenBaoSecretWriter {
         path: &SecretPath,
         secrets: &AppSecrets,
     ) -> Result<u16, SecretError> {
-        let body = json!({"data": {
-            "private_key": secrets.private_key_pem.expose(),
-            "webhook_secret": secrets.webhook_secret.expose(),
-            "client_secret": secrets.client_secret.expose(),
-        }})
-        .to_string();
+        let data = match secrets {
+            AppSecrets::Webhook { webhook_secret } => {
+                json!({"webhook_secret": webhook_secret.expose()})
+            }
+            AppSecrets::Key {
+                private_key_pem,
+                client_secret,
+            } => json!({
+                "private_key": private_key_pem.expose(),
+                "client_secret": client_secret.expose(),
+            }),
+        };
+        let body = json!({ "data": data }).to_string();
         let request = self
             .http
             .post(self.url(&format!("/v1/{}/data/{}", self.config.mount, path.as_str())))

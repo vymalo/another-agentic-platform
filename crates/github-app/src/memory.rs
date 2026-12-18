@@ -10,8 +10,8 @@ use crate::ports::{
     SecretWriter,
 };
 
-/// The three secrets of an App, as written.
-type Written = (String, String, String);
+/// The fields written at one path.
+type Written = BTreeMap<&'static str, String>;
 
 /// A [`SecretWriter`] that keeps what it was given in memory. The seam has no read; this adapter has
 /// [`reveal`](Self::reveal) for a test to check what was written, and nothing in this crate calls it.
@@ -44,7 +44,7 @@ impl MemorySecretWriter {
             .lock()
             .await
             .get(path)
-            .map(|(_, webhook, _)| webhook.clone())
+            .and_then(|f| f.get("webhook_secret").cloned())
     }
 
     /// The private key written at `path`. **For a test**: the seam has no such call.
@@ -53,7 +53,7 @@ impl MemorySecretWriter {
             .lock()
             .await
             .get(path)
-            .map(|(pem, _, _)| pem.clone())
+            .and_then(|f| f.get("private_key").cloned())
     }
 }
 
@@ -64,14 +64,19 @@ impl SecretWriter for MemorySecretWriter {
                 "the memory store was told to fail".into(),
             ));
         }
-        self.written.lock().await.insert(
-            path.clone(),
-            (
-                secrets.private_key_pem.expose().to_owned(),
-                secrets.webhook_secret.expose().to_owned(),
-                secrets.client_secret.expose().to_owned(),
-            ),
-        );
+        let fields: Written = match secrets {
+            AppSecrets::Webhook { webhook_secret } => {
+                BTreeMap::from([("webhook_secret", webhook_secret.expose().to_owned())])
+            }
+            AppSecrets::Key {
+                private_key_pem,
+                client_secret,
+            } => BTreeMap::from([
+                ("private_key", private_key_pem.expose().to_owned()),
+                ("client_secret", client_secret.expose().to_owned()),
+            ]),
+        };
+        self.written.lock().await.insert(path.clone(), fields);
         Ok(())
     }
 }
