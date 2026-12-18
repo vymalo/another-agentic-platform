@@ -153,6 +153,10 @@ pub struct AppRecord {
     pub person: String,
     /// Whom the App is for.
     pub scope: AppScope,
+    /// The App's hook id: 128 random bits minted before the manifest was sent, the `{hook}` of its
+    /// webhook address. Empty for a record made before webhooks.
+    #[serde(default)]
+    pub hook: String,
     /// The App's ID (the JWT's `iss`).
     pub app_id: u64,
     /// The App's slug: it commits as `<slug>[bot]`.
@@ -196,6 +200,17 @@ pub trait AppRegistry: Send + Sync {
     ///
     /// [`RegistryError`].
     fn record(&self, record: AppRecord) -> impl Future<Output = Result<(), RegistryError>> + Send;
+
+    /// The App whose webhook address carries `hook`: how the orchestrator finds the App and the path
+    /// of its secrets from a delivery.
+    ///
+    /// # Errors
+    ///
+    /// [`RegistryError`].
+    fn find_by_hook(
+        &self,
+        hook: &str,
+    ) -> impl Future<Output = Result<Option<AppRecord>, RegistryError>> + Send;
 
     /// The App of `person` for exactly `scope`.
     ///

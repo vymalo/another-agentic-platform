@@ -17,6 +17,9 @@ pub(crate) struct Payload {
     pub scope: AppScope,
     /// The organisation the App is registered under, if not the person's own account.
     pub org: Option<String>,
+    /// The App's hook id, minted when the flow starts so that it is in the manifest's webhook
+    /// address and comes back with the code.
+    pub hook: String,
     /// Seconds since the epoch after which the state is refused.
     pub exp: u64,
     /// So that two states for the same request differ.
@@ -43,6 +46,7 @@ impl StateKey {
         person: &str,
         scope: &AppScope,
         org: Option<&str>,
+        hook: &str,
         exp: u64,
     ) -> String {
         let mut nonce = [0u8; 12];
@@ -52,6 +56,7 @@ impl StateKey {
             person: person.to_owned(),
             scope: scope.clone(),
             org: org.map(str::to_owned),
+            hook: hook.to_owned(),
             exp,
             nonce: URL_SAFE_NO_PAD.encode(nonce),
         };

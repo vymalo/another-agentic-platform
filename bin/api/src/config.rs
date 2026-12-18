@@ -383,6 +383,10 @@ pub struct GithubAppSection {
     pub public_url: String,
     /// A file with the key the flow's `state` is signed with (at least 32 bytes), mounted from a Secret.
     pub state_key_file: PathBuf,
+    /// The public origin of the hooks host, `https://hooks.<domain>` (ADR 0135): an App's webhook is
+    /// `<hooksUrl>/github/apps/<hook>/webhook`. Absent: Apps are made with no webhook.
+    #[serde(default)]
+    pub hooks_url: Option<String>,
     /// GitHub's web root, for GitHub Enterprise. Default `https://github.com`.
     #[serde(default)]
     pub github_url: Option<String>,
@@ -453,6 +457,8 @@ pub struct GithubAppSettings {
     pub public_url: reqwest::Url,
     /// The state key's file.
     pub state_key_file: PathBuf,
+    /// The hooks host's origin, when Apps get a webhook.
+    pub hooks_url: Option<reqwest::Url>,
     /// GitHub's web root, when not github.com.
     pub github_url: Option<reqwest::Url>,
     /// GitHub's API root, when not api.github.com.
@@ -519,6 +525,11 @@ fn github_app(
     Ok(Some(GithubAppSettings {
         public_url,
         state_key_file: s.state_key_file,
+        hooks_url: s
+            .hooks_url
+            .as_deref()
+            .map(|u| http_url("githubApp.hooksUrl", u, true))
+            .transpose()?,
         github_url: s
             .github_url
             .as_deref()
@@ -964,6 +975,24 @@ openbao:
                 if role == "aap-github-app" && mount == "kubernetes"
                     && jwt_path.ends_with("serviceaccount/token")
         ));
+    }
+
+    #[test]
+    fn the_hooks_url_is_an_origin_and_optional() {
+        let with = |extra: &str| {
+            let text =
+                serde_yaml::to_string(&with_github_app(&format!("{GITHUB_APP}{extra}"))).unwrap();
+            ApiConfig::parse(&text).and_then(ApiConfig::validate)
+        };
+        let none = with("").unwrap().github_app.unwrap();
+        assert!(none.hooks_url.is_none());
+        let set = with("hooksUrl: https://hooks.example\n")
+            .unwrap()
+            .github_app
+            .unwrap();
+        assert_eq!(set.hooks_url.unwrap().as_str(), "https://hooks.example/");
+        let err = with("hooksUrl: https://hooks.example/github\n").unwrap_err();
+        assert!(format!("{err:#}").contains("githubApp.hooksUrl"), "{err:#}");
     }
 
     #[test]

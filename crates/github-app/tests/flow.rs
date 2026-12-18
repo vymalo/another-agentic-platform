@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use aap_github_app::{
-    AppScope, FlowConfig, FlowError, GithubAppFlow, MemoryAppRegistry, MemorySecretWriter, router,
+    AppRegistry as _, AppScope, FlowConfig, FlowError, GithubAppFlow, MemoryAppRegistry,
+    MemorySecretWriter, router,
 };
 use aap_ports::memory::MemoryAuthenticator;
 use axum::Router;
@@ -81,6 +82,7 @@ async fn world() -> World {
     )
     .unwrap();
     config.api_base = api;
+    config.hook_base = Some(Url::parse("https://hooks.platform.example").unwrap());
     let secrets = MemorySecretWriter::new();
     let registry = MemoryAppRegistry::new();
     let now = Arc::new(AtomicU64::new(1_000_000));
@@ -492,4 +494,99 @@ async fn a_person_is_known_by_their_subject_trimmed_and_lower_cased() {
     let app = router(w.flow, auth);
     let (status, _, _) = call(&app, get_as("/github-app/resolve", "t")).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+/// The hook id of a manifest's webhook URL, after checking the URL's shape.
+fn hook_of(manifest: &serde_json::Value) -> String {
+    let url = manifest["hook_attributes"]["url"].as_str().unwrap();
+    let rest = url
+        .strip_prefix("https://hooks.platform.example/github/apps/")
+        .unwrap_or_else(|| panic!("unexpected webhook URL {url}"));
+    rest.strip_suffix("/webhook").unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn the_manifest_points_the_webhook_at_the_hooks_host_with_a_hook_id_of_its_own() {
+    let w = world().await;
+    let a = w.flow.start("alice", AppScope::Person, None).unwrap();
+    let b = w.flow.start("alice", AppScope::Person, None).unwrap();
+    let (hook_a, hook_b) = (hook_of(&a.manifest), hook_of(&b.manifest));
+    // 128 random bits, base64url without padding: 22 characters of the URL-safe alphabet.
+    assert_eq!(hook_a.len(), 22, "{hook_a}");
+    assert!(
+        hook_a
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    );
+    assert_ne!(hook_a, hook_b, "a hook id is minted for each manifest");
+    assert_eq!(a.manifest["hook_attributes"]["active"], true);
+    let events: Vec<&str> = a.manifest["default_events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e.as_str().unwrap())
+        .collect();
+    for wanted in [
+        "issues",
+        "issue_comment",
+        "pull_request",
+        "pull_request_review",
+        "pull_request_review_comment",
+        "check_suite",
+        "check_run",
+        "workflow_run",
+        "push",
+    ] {
+        assert!(events.contains(&wanted), "{wanted} in {events:?}");
+    }
+    // `workflow_run` needs the Actions read permission; none of the dangerous ones is asked for.
+    let permissions = &a.manifest["default_permissions"];
+    assert_eq!(permissions["actions"], "read");
+    assert!(permissions.get("workflows").is_none());
+    assert!(permissions.get("administration").is_none());
+}
+
+#[tokio::test]
+async fn without_a_hooks_host_the_app_has_no_webhook() {
+    let w = world().await;
+    let config = FlowConfig::new(
+        Url::parse("https://platform.example").unwrap(),
+        KEY.to_vec(),
+    )
+    .unwrap();
+    assert!(config.hook_base.is_none());
+    let flow = GithubAppFlow::new(config, w.secrets.clone(), w.registry.clone()).unwrap();
+    let m = flow
+        .start("alice", AppScope::Person, None)
+        .unwrap()
+        .manifest;
+    assert_eq!(m["hook_attributes"]["active"], false);
+    assert_eq!(m["default_events"], serde_json::json!([]));
+}
+
+#[tokio::test]
+async fn the_hook_of_the_manifest_comes_back_in_the_record_and_finds_the_app() {
+    let w = world().await;
+    let start = w.flow.start("alice", AppScope::Person, None).unwrap();
+    let hook = hook_of(&start.manifest);
+    let done = w.flow.complete("good", &start.state).await.unwrap();
+
+    // The hook of the URL GitHub was given is the hook of the record.
+    assert_eq!(done.record.hook, hook);
+    // The webhook secret is written beside the key, at the path the record names.
+    assert_eq!(
+        w.secrets
+            .reveal_webhook(&done.record.secret_path)
+            .await
+            .unwrap(),
+        "whsec"
+    );
+    // The orchestrator finds the App, and where its secrets are, from the hook alone.
+    let found = w.registry.find_by_hook(&hook).await.unwrap().unwrap();
+    assert_eq!(found.app_id, 1001);
+    assert_eq!(found.secret_path, done.record.secret_path);
+    assert_eq!(w.registry.find_by_hook("nope").await.unwrap(), None);
+    // The record and what the flow shows name no secret.
+    let shown = format!("{done:?}{}", serde_json::to_string(&done.record).unwrap());
+    assert!(!shown.contains("whsec"), "{shown}");
 }

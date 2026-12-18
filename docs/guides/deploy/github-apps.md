@@ -70,6 +70,10 @@ The operator takes the person from `spec.account` of the `AgentService` and the 
 
 The App's key is the key `private-key` of the Secret `github-app-<app id>` in the agent's namespace. Make it with an ExternalSecret that reads `secret/github-apps/<app id>`, property `private_key`. The chart does not make this ExternalSecret yet.
 
+## 5. Let GitHub reach the orchestrator (optional)
+
+Set `githubApp.hooksUrl` to the public origin of the hooks host, for example `https://hooks.example.test`. A new App then gets a webhook at `<hooksUrl>/github/apps/<hook>/webhook`. The `<hook>` is 128 random bits, minted when the flow starts. The platform writes the webhook secret next to the key, as the key `webhook_secret` of `secret/github-apps/<app id>`. It also records the hook with the App. The orchestrator finds both from the address. Without `hooksUrl` the App has no webhook.
+
 ## What a person does
 
 1. `POST /github-app/manifest` with `{"scope": "person"}` or `{"scope": "kombi", "kombi": "<name>"}`, and optionally `"org"`. The answer holds the manifest and the GitHub address to post it to.
@@ -78,4 +82,4 @@ The App's key is the key `private-key` of the Secret `github-app-<app id>` in th
 
 ## Not covered
 
-The webhook of the App is not served yet. Neither OpenBao nor the ConfigMap registry has run against a real cluster here: the tests use a mock OpenBao and a fake registry.
+The platform does not receive the webhook: the orchestrator does. Neither OpenBao nor the ConfigMap registry has run against a real cluster here: the tests use a mock OpenBao and a fake registry.
