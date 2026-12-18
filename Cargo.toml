@@ -18,6 +18,7 @@ members = [
     "crates/controller",
     "crates/platform-api",
     "crates/platform-client",
+    "crates/github-app",
     "crates/trace",
     "crates/trace-otlp",
     "crates/tool-probe",
