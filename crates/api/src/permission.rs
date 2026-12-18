@@ -25,7 +25,8 @@ pub const AGENTS_WRITE: &str = "platform:agents.write";
 /// Read, make, replace, suspend and delete **the agents whose `spec.owner` is the owner named in the path**, and no other
 /// agent. Guards the four routes under `/v1/owners/{owner}/agents`; an agent with another owner, or none, is answered as
 /// one that does not exist. It is data-scoped on purpose: unlike [`AGENTS_WRITE`], it is the orchestrator's, which makes
-/// one coder per person, and must never be granted to a person's own role.
+/// one coder per person, and must never be granted to a person's own role. It also opens the one read of an App by its
+/// webhook hook, `GET /github-apps/by-hook/{hook}` on the workload listener (ADR 0136): the orchestrator's alone.
 pub const AGENTS_OWN: &str = "platform:agents.own";
 
 /// Read, and only read, **the agents whose `spec.owner` is the owner named in the path**. Guards the two `GET`s under

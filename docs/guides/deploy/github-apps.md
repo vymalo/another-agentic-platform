@@ -72,7 +72,7 @@ The App's key is the key `private-key` of the Secret `github-app-<app id>` in th
 
 ## 5. Let GitHub reach the orchestrator (optional)
 
-Set `githubApp.hooksUrl` to the public origin of the hooks host, for example `https://hooks.example.test`. A new App then gets a webhook at `<hooksUrl>/github/apps/<hook>/webhook`. The `<hook>` is 128 random bits, minted when the flow starts. The platform writes the webhook secret next to the key, as the key `webhook_secret` of `secret/github-apps/<app id>`. It also records the hook with the App. The orchestrator finds both from the address. Without `hooksUrl` the App has no webhook.
+Set `githubApp.hooksUrl` to the public origin of the hooks host, for example `https://hooks.example.test`. A new App then gets a webhook at `<hooksUrl>/github/apps/<hook>/webhook`. The `<hook>` is 128 random bits, minted when the flow starts. The platform writes the webhook secret next to the key, as the key `webhook_secret` of `secret/github-apps/<app id>`. It also records the hook with the App. The orchestrator finds both from the address: it asks `GET /github-apps/by-hook/<hook>` on the **workload listener**, with its client certificate (it must hold `platform:agents.own`, which a person never does). The answer is the record, ids and the path of the secrets, never a secret. The route is served only when `githubApp` is set and the workload listener is on. Without `hooksUrl` the App has no webhook.
 
 ## What a person does
 

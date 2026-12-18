@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "aap-github-app"
-version = "0.17.1"
+version = "0.17.2"
 dependencies = [
  "aap-ports",
  "aws-lc-rs",
@@ -251,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "aap-github-app-store"
-version = "0.17.1"
+version = "0.17.2"
 dependencies = [
  "aap-github-app",
  "aws-lc-rs",
