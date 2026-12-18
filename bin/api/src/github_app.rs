@@ -274,7 +274,7 @@ mod tests {
                 app_id: 4242,
                 slug: "another-alice-coder".to_owned(),
                 owner_login: "alice-org".to_owned(),
-                secret_path: SecretPath::for_app(4242),
+                secret_path: SecretPath::webhook_of_app(4242),
             })
             .await
             .unwrap();
@@ -310,7 +310,7 @@ mod tests {
             v["scope"],
             serde_json::json!({"kind": "kombi", "kombi": "coder-1"})
         );
-        assert_eq!(v["secretPath"], "github-apps/4242");
+        assert_eq!(v["secretPath"], "github-apps/4242/webhook");
         assert_eq!(v["hook"], "k3Jx9aQ2mZ7vL0pRtYwUeA");
     }
 

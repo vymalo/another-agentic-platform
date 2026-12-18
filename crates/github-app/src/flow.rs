@@ -297,14 +297,22 @@ impl<S: SecretWriter, R: AppRegistry> GithubAppFlow<S, R> {
         let converted: Converted =
             serde_json::from_slice(&body).map_err(|_| FlowError::GithubUnavailable)?;
 
-        let path = SecretPath::for_app(converted.id);
+        // Two paths, one secret each: the orchestrator reads the webhook path and nothing else.
+        self.secrets
+            .put(
+                &SecretPath::key_of_app(converted.id),
+                AppSecrets::Key {
+                    private_key_pem: SecretValue::new(converted.pem),
+                    client_secret: SecretValue::new(converted.client_secret.unwrap_or_default()),
+                },
+            )
+            .await?;
+        let path = SecretPath::webhook_of_app(converted.id);
         self.secrets
             .put(
                 &path,
-                AppSecrets {
-                    private_key_pem: SecretValue::new(converted.pem),
+                AppSecrets::Webhook {
                     webhook_secret: SecretValue::new(converted.webhook_secret.unwrap_or_default()),
-                    client_secret: SecretValue::new(converted.client_secret.unwrap_or_default()),
                 },
             )
             .await?;

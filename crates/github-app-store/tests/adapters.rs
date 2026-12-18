@@ -93,10 +93,15 @@ async fn dispatch(
 }
 
 fn secrets() -> AppSecrets {
-    AppSecrets {
+    AppSecrets::Key {
         private_key_pem: SecretValue::new("PEM-NOT-A-KEY"),
-        webhook_secret: SecretValue::new("whsec"),
         client_secret: SecretValue::new("csec"),
+    }
+}
+
+fn webhook() -> AppSecrets {
+    AppSecrets::Webhook {
+        webhook_secret: SecretValue::new("whsec"),
     }
 }
 
@@ -128,11 +133,11 @@ async fn the_key_is_written_to_kv_v2_after_a_kubernetes_login_and_the_token_is_k
     let (addr, mock) = openbao().await;
     let writer = k8s_writer(addr, dir_with("jwt", "sa-token\n"));
     writer
-        .put(&SecretPath::for_app(1001), secrets())
+        .put(&SecretPath::key_of_app(1001), secrets())
         .await
         .unwrap();
     writer
-        .put(&SecretPath::for_app(1002), secrets())
+        .put(&SecretPath::webhook_of_app(1001), webhook())
         .await
         .unwrap();
 
@@ -142,11 +147,15 @@ async fn the_key_is_written_to_kv_v2_after_a_kubernetes_login_and_the_token_is_k
     assert_eq!(login["role"], "aap-github-app");
     assert_eq!(login["jwt"], "sa-token");
     assert_eq!(m.writes.len(), 2);
-    assert_eq!(m.writes[0].0, "github-apps/1001");
+    assert_eq!(m.writes[0].0, "github-apps/1001/key");
     let body: serde_json::Value = serde_json::from_str(&m.writes[0].2).unwrap();
     assert_eq!(body["data"]["private_key"], "PEM-NOT-A-KEY");
-    assert_eq!(body["data"]["webhook_secret"], "whsec");
     assert_eq!(body["data"]["client_secret"], "csec");
+    assert!(body["data"].get("webhook_secret").is_none(), "{body}");
+    // The webhook secret is alone at its own path.
+    assert_eq!(m.writes[1].0, "github-apps/1001/webhook");
+    let body: serde_json::Value = serde_json::from_str(&m.writes[1].2).unwrap();
+    assert_eq!(body["data"], serde_json::json!({"webhook_secret": "whsec"}));
 }
 
 #[tokio::test]
@@ -154,13 +163,13 @@ async fn a_token_that_openbao_no_longer_accepts_is_replaced_once() {
     let (addr, mock) = openbao().await;
     let writer = k8s_writer(addr, dir_with("jwt2", "sa-token"));
     writer
-        .put(&SecretPath::for_app(1), secrets())
+        .put(&SecretPath::key_of_app(1), secrets())
         .await
         .unwrap();
     // OpenBao forgets the token (expiry, revocation).
     mock.lock().await.valid = "something-else".into();
     writer
-        .put(&SecretPath::for_app(2), secrets())
+        .put(&SecretPath::key_of_app(2), secrets())
         .await
         .unwrap();
     let m = mock.lock().await;
@@ -174,13 +183,13 @@ async fn a_policy_that_refuses_the_write_is_refused_and_a_dead_store_is_unavaila
     let writer = k8s_writer(addr, dir_with("jwt3", "sa-token"));
     mock.lock().await.reject_writes_with = Some(400);
     let err = writer
-        .put(&SecretPath::for_app(1), secrets())
+        .put(&SecretPath::key_of_app(1), secrets())
         .await
         .unwrap_err();
     assert!(matches!(err, SecretError::Refused(_)), "{err:?}");
     mock.lock().await.reject_writes_with = Some(503);
     let err = writer
-        .put(&SecretPath::for_app(1), secrets())
+        .put(&SecretPath::key_of_app(1), secrets())
         .await
         .unwrap_err();
     assert!(matches!(err, SecretError::Unavailable(_)), "{err:?}");
@@ -190,7 +199,7 @@ async fn a_policy_that_refuses_the_write_is_refused_and_a_dead_store_is_unavaila
         dir_with("jwt4", "x"),
     );
     let err = dead
-        .put(&SecretPath::for_app(1), secrets())
+        .put(&SecretPath::key_of_app(1), secrets())
         .await
         .unwrap_err();
     assert!(matches!(err, SecretError::Unavailable(_)));
@@ -213,7 +222,7 @@ async fn a_token_file_is_read_at_each_write() {
     })
     .unwrap();
     writer
-        .put(&SecretPath::for_app(7), secrets())
+        .put(&SecretPath::key_of_app(7), secrets())
         .await
         .unwrap();
     assert!(mock.lock().await.logins.is_empty());
@@ -261,7 +270,7 @@ fn record(person: &str, scope: AppScope, app_id: u64) -> AppRecord {
         app_id,
         slug: format!("another-{app_id}"),
         owner_login: "alice".into(),
-        secret_path: SecretPath::for_app(app_id),
+        secret_path: SecretPath::webhook_of_app(app_id),
     }
 }
 

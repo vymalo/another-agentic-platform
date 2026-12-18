@@ -30,27 +30,43 @@ impl fmt::Debug for SecretValue {
     }
 }
 
-/// What GitHub hands over once, when a manifest is converted.
+/// What GitHub hands over once, split by who may read it. The two halves are written at two paths
+/// ([`SecretPath::webhook_of_app`], [`SecretPath::key_of_app`]) so that a reader of the webhook path
+/// (the orchestrator, which verifies deliveries) never reaches the private key.
 #[derive(Debug)]
-pub struct AppSecrets {
-    /// The App's private key, a PEM.
-    pub private_key_pem: SecretValue,
-    /// The webhook secret (empty when the App has no webhook).
-    pub webhook_secret: SecretValue,
-    /// The OAuth client secret.
-    pub client_secret: SecretValue,
+pub enum AppSecrets {
+    /// The webhook secret (empty when the App has no webhook), alone at the webhook path.
+    Webhook {
+        /// The webhook secret.
+        webhook_secret: SecretValue,
+    },
+    /// What only the agent's namespace reads, at the key path.
+    Key {
+        /// The App's private key, a PEM.
+        private_key_pem: SecretValue,
+        /// The OAuth client secret.
+        client_secret: SecretValue,
+    },
 }
 
-/// Where an App's secrets live in the store: `github-apps/<app_id>`. Built by the flow from the App's
-/// ID, which GitHub gives once and never reuses.
+/// Where a secret of an App lives in the store: `github-apps/<app_id>/webhook` or
+/// `github-apps/<app_id>/key`. Built by the flow from the App's ID, which GitHub gives once and never
+/// reuses.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct SecretPath(pub(crate) String);
 
 impl SecretPath {
-    /// The path of the App with this ID.
+    /// The path of the webhook secret of the App with this ID. This is the `secretPath` of its record.
     #[must_use]
-    pub fn for_app(app_id: u64) -> Self {
-        Self(format!("github-apps/{app_id}"))
+    pub fn webhook_of_app(app_id: u64) -> Self {
+        Self(format!("github-apps/{app_id}/webhook"))
+    }
+
+    /// The path of the private key of the App with this ID. No record names it and no reader of the
+    /// webhook path may read it.
+    #[must_use]
+    pub fn key_of_app(app_id: u64) -> Self {
+        Self(format!("github-apps/{app_id}/key"))
     }
 
     /// The path as the store spells it.
@@ -81,7 +97,7 @@ pub enum SecretError {
 /// The secret-store seam. **Write-only**: there is no read, no list of values and no delete here, so
 /// nothing of the platform can fetch a private key it wrote (the policy of the real adapter, an
 /// OpenBao path with `create` and `update` and no `read`, says the same). An ExternalSecret feeds
-/// the agent's pod from the same path.
+/// the agent's pod from the key path.
 ///
 /// The real adapter (OpenBao KV v2) is `aap-github-app-store`'s.
 pub trait SecretWriter: Send + Sync {
@@ -163,14 +179,21 @@ pub struct AppRecord {
     pub slug: String,
     /// The account that owns the App on GitHub, and where the agent finds its installation.
     pub owner_login: String,
-    /// Where the private key was written: what an ExternalSecret reads, and what
-    /// `github.app.privateKeySecretRef` of an agent names.
+    /// Where the webhook secret was written: the one path the orchestrator may read. The private key
+    /// is at [`key_path`](AppRecord::key_path).
     pub secret_path: SecretPath,
 }
 
 impl AppRecord {
+    /// Where the private key was written: what an ExternalSecret of the agent's namespace reads. It
+    /// follows from the App's ID, and it is never the record's `secret_path`.
+    #[must_use]
+    pub fn key_path(&self) -> SecretPath {
+        SecretPath::key_of_app(self.app_id)
+    }
+
     /// The Secret an agent's `github.app.privateKeySecretRef` names: `(name, key)`. An ExternalSecret
-    /// of the agent's namespace copies `secret_path` into it.
+    /// of the agent's namespace copies [`key_path`](Self::key_path) into it.
     #[must_use]
     pub fn private_key_secret_ref(&self) -> (String, &'static str) {
         (

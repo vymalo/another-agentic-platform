@@ -148,13 +148,20 @@ async fn the_code_is_exchanged_the_key_is_written_and_no_answer_carries_it() {
         done.install_url.as_str(),
         "https://github.com/apps/another-alice-person/installations/new"
     );
-    // The key is in the store, at the path the record names.
+    // The key is in the store, at its own path, not at the path the record names.
+    assert_eq!(done.record.key_path().as_str(), "github-apps/1001/key");
     assert_eq!(
-        w.secrets.reveal(&done.record.secret_path).await.unwrap(),
+        w.secrets.reveal(&done.record.key_path()).await.unwrap(),
         PEM
     );
-    // `github-apps/<app_id>`: one path for one App, whoever owns it.
-    assert_eq!(done.record.secret_path.as_str(), "github-apps/1001");
+    assert_eq!(w.secrets.reveal(&done.record.secret_path).await, None);
+    // The record names the webhook path: `github-apps/<app_id>/webhook`, one path for one App.
+    assert_eq!(done.record.secret_path.as_str(), "github-apps/1001/webhook");
+    // The two paths hold one secret each: the webhook path never holds the key.
+    assert_eq!(
+        w.secrets.paths().await,
+        vec![done.record.key_path(), done.record.secret_path.clone()]
+    );
     // The mapping is recorded against the person.
     assert_eq!(w.registry.all().await, vec![done.record.clone()]);
     // Nothing the flow returns, in any form, holds the key.
@@ -289,8 +296,8 @@ async fn a_person_chooses_an_app_for_themselves_or_for_a_kombi_and_a_kombi_finds
             .unwrap()
             .is_none()
     );
-    // Two keys, two paths.
-    assert_eq!(w.secrets.paths().await.len(), 2);
+    // Two Apps, two paths each (key and webhook).
+    assert_eq!(w.secrets.paths().await.len(), 4);
 }
 
 #[test]
@@ -394,7 +401,7 @@ async fn over_http_a_person_starts_github_redirects_back_and_gets_the_install_li
         "https://github.com/apps/another-alice-person/installations/new"
     );
     assert!(!body.contains("MIITESTONLYNOTAKEY"));
-    assert_eq!(secrets.paths().await.len(), 1);
+    assert_eq!(secrets.paths().await.len(), 2);
 
     let (status, _, body) = call(
         &app,
@@ -573,7 +580,7 @@ async fn the_hook_of_the_manifest_comes_back_in_the_record_and_finds_the_app() {
 
     // The hook of the URL GitHub was given is the hook of the record.
     assert_eq!(done.record.hook, hook);
-    // The webhook secret is written beside the key, at the path the record names.
+    // The webhook secret is written at its own path, the one the record names.
     assert_eq!(
         w.secrets
             .reveal_webhook(&done.record.secret_path)
