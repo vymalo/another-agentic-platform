@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.2](https://github.com/vymalo/another-agentic-platform/compare/v0.17.1...v0.17.2) (2026-12-18)
+
+
+### Documentation
+
+* **roadmap:** refresh the rows to main of 2026-12-18 ([#357](https://github.com/vymalo/another-agentic-platform/issues/357)) ([8f9745d](https://github.com/vymalo/another-agentic-platform/commit/8f9745d22e8cc5599d65d08a49a6c60f0bc9192e))
+
 ## [0.17.1](https://github.com/vymalo/another-agentic-platform/compare/v0.17.0...v0.17.1) (2026-12-18)
 
 
