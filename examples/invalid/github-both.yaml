@@ -1,5 +1,5 @@
 # Refused: github has both app and token.
-# expect: exactly one of github.app and github.token
+# expect: exactly one of github.app, github.token and github.identity
 apiVersion: agents.vymalo.com/v1alpha1
 kind: AgentConfig
 metadata:

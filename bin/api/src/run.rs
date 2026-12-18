@@ -385,6 +385,7 @@ pub async fn run(settings: Settings) -> Result<()> {
         log_format: _,
         telemetry,
         catalog,
+        github_app,
     } = settings;
     // Before the cluster and the issuer. A tracing setting that is refused never stops the API (tracing is not a security
     // control): one warning, by setting, and tracing is off.
@@ -403,9 +404,16 @@ pub async fn run(settings: Settings) -> Result<()> {
         .await
         .context("connecting to the cluster (in-cluster configuration, or KUBECONFIG)")?;
     let probe = cluster_probe(client.clone(), &defaults.namespace);
-    let objects =
-        KubernetesObjects::new(client, &defaults.namespace).with_offer_label(&defaults.offer_label);
+    let objects = KubernetesObjects::new(client.clone(), &defaults.namespace)
+        .with_offer_label(&defaults.offer_label);
     let auth = OidcAuthenticator::new(oidc).context("the token authenticator")?;
+    // The GitHub App routes take the same authenticator as `/v1`. Built before the cluster client is moved into the objects.
+    let github_routes = match &github_app {
+        Some(settings) => {
+            Some(crate::github_app::build(settings, client.clone(), auth.clone()).await?)
+        }
+        None => None,
+    };
     let check = {
         let auth = auth.clone();
         readiness(probe, move || {
@@ -440,6 +448,14 @@ pub async fn run(settings: Settings) -> Result<()> {
     // The public API catalogue (AD-085): on the person's listener only, beside the API's router and outside its guard.
     tracing::info!(url = catalog.url(), "the API catalogue is served");
     let router = router.merge(crate::catalog::router(catalog));
+    // The GitHub App manifest flow (ADR 0131), on the person's listener only: the workload listener has no part in it.
+    let router = match github_routes {
+        Some(github) => {
+            tracing::info!("the GitHub App manifest flow is served at /github-app");
+            router.merge(github)
+        }
+        None => router,
+    };
 
     // Bound before anything is served: a port in use is found at once.
     let api = tokio::net::TcpListener::bind(listen)

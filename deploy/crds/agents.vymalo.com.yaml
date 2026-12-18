@@ -416,6 +416,13 @@ spec:
                                 x-kubernetes-validations:
                                 - message: exactly one of github.app.installationId and github.app.owners
                                   rule: has(self.installationId) != has(self.owners)
+                              identity:
+                                description: |-
+                                  The GitHub identity of the person the agent belongs to (`spec.account` of the `AgentService`): the operator
+                                  asks the platform for the App that person made for this agent (its own, else the person's) and fills `app`
+                                  from the answer. An agent with no account, or whose person has made no App, is `ConfigInvalid` until they do.
+                                nullable: true
+                                type: object
                               token:
                                 description: A token.
                                 nullable: true
@@ -440,8 +447,8 @@ spec:
                                 type: object
                             type: object
                             x-kubernetes-validations:
-                            - message: exactly one of github.app and github.token
-                              rule: has(self.app) != has(self.token)
+                            - message: exactly one of github.app, github.token and github.identity
+                              rule: '[has(self.app), has(self.token), has(self.identity)].filter(x, x).size() == 1'
                           githubApiUrl:
                             description: '`GITHUB_API_URL`.'
                             nullable: true

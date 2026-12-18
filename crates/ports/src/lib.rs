@@ -17,6 +17,7 @@ mod client_auth;
 mod directory;
 mod error;
 mod events;
+mod github_app;
 mod ids;
 mod leader;
 mod objects;
@@ -51,6 +52,7 @@ pub use events::{
     AgentEvent, AgentEvents, Attribution, EventObject, EventType, MAX_EVENTS, MAX_LABEL_CHARS,
     MAX_MESSAGE_CHARS, newest_first, shown,
 };
+pub use github_app::{GithubAppRef, GithubAppSource, GithubAppSourceError, NoGithubAppSource};
 pub use ids::{CandidateId, OwnerHandle, RuntimeId, SecretRef, StoreId};
 pub use leader::{AlwaysLeader, LeaderElection, Leadership};
 pub use objects::{

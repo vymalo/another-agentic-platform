@@ -176,6 +176,38 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
         }
     }
 
+    // The GitHub identity (ADR 0131, decision 8): the App the operator found for the service's person, read as if the config
+    // had named it. The marker stays when none was found, and the issue says so.
+    if let Some(coder) = config
+        .spec
+        .harness
+        .adam
+        .as_ref()
+        .and_then(|a| a.coder.as_ref())
+        && coder.github.identity.is_some()
+        && coder.github.app.is_none()
+        && coder.github.token.is_none()
+    {
+        match &externals.github_app {
+            Some(app) => {
+                if let Some(c) = out
+                    .spec
+                    .harness
+                    .adam
+                    .as_mut()
+                    .and_then(|a| a.coder.as_mut())
+                {
+                    c.github.identity = None;
+                    c.github.app = Some(app.clone());
+                }
+            }
+            None => issues.push(ConfigIssue {
+                field: format!("{me} spec.harness.adam.coder.github.identity"),
+                message: "no GitHub App was found for this agent: its AgentService needs `spec.account` (the person it belongs to), that person needs to have made an App for it or for all their agents (the platform's /github-app flow), and this operator needs the platform's address (the file's `githubApps`); or name `github.app` or `github.token`".to_owned(),
+            }),
+        }
+    }
+
     // The image: the config's own, else the operator's default, else nothing to start. An A2A image
     // names its own in the harness and never takes the operator's (AD-054).
     if crate::plan::a2a(config).is_none() && config.spec.environment.image.is_none() {

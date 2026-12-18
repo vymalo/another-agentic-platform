@@ -71,6 +71,8 @@ dependencies = [
  "aap-auth-oidc",
  "aap-auth-workload",
  "aap-forms",
+ "aap-github-app",
+ "aap-github-app-store",
  "aap-objects-kubernetes",
  "aap-platform-api",
  "aap-ports",
@@ -234,6 +236,7 @@ dependencies = [
  "aws-lc-rs",
  "axum",
  "base64 0.22.1",
+ "futures",
  "http-body-util",
  "reqwest",
  "rustls",
@@ -242,6 +245,25 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tower",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "aap-github-app-store"
+version = "0.17.1"
+dependencies = [
+ "aap-github-app",
+ "aws-lc-rs",
+ "axum",
+ "k8s-openapi",
+ "kube",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
  "tracing",
  "url",
 ]
@@ -309,6 +331,7 @@ dependencies = [
  "aap-api",
  "aap-controller",
  "aap-domain",
+ "aap-github-app",
  "aap-leader-kubernetes",
  "aap-ports",
  "aap-registry",

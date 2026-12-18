@@ -170,6 +170,46 @@ pub(crate) async fn read_externals<R, S>(
     Ok(externals)
 }
 
+/// The App of the agent `svc`, when `config` asks for a GitHub identity (`github.identity`, ADR 0131): the Kombi's own
+/// App of the person in `spec.account`, else the person's. `None` when the config asks for none, when the service has
+/// no account (the config is then invalid and says so), or when the person has made no App.
+pub(crate) async fn read_github_app<R, S>(
+    svc: &AgentService,
+    config: &AgentConfig,
+    ctx: &Context<R, S>,
+) -> Result<Option<aap_api::GithubApp>, Error> {
+    let asks = config
+        .spec
+        .harness
+        .adam
+        .as_ref()
+        .and_then(|a| a.coder.as_ref())
+        .is_some_and(|c| c.github.identity.is_some());
+    let account = svc
+        .spec
+        .account
+        .as_deref()
+        .map(str::trim)
+        .filter(|a| !a.is_empty());
+    // A service that is being deleted asks no one: its cleanup only re-applies what still resolves, and a directory that is
+    // down must not hold a deletion.
+    let (true, Some(account), None) = (asks, account, &svc.metadata.deletion_timestamp) else {
+        return Ok(None);
+    };
+    // The names the platform keeps its records under: the account as the Platform API writes it (trimmed and lower-cased).
+    let person = account.to_lowercase();
+    let found = ctx.github_apps.app_of(&person, &svc.name_any()).await?;
+    Ok(found.map(|app| aap_api::GithubApp {
+        id: app.id,
+        owners: Some(app.owners),
+        installation_id: None,
+        private_key_secret_ref: aap_api::SecretKeyRef {
+            name: app.secret_name,
+            key: app.secret_key,
+        },
+    }))
+}
+
 /// The operator's own settings, with no referent read yet.
 pub(crate) fn base_externals<R, S>(ctx: &Context<R, S>) -> Externals {
     Externals {
@@ -267,7 +307,8 @@ async fn fetch_and_resolve<R, S>(
             name: wanted.clone(),
         }));
     };
-    let externals = read_externals(&config, &ns, ctx).await?;
+    let mut externals = read_externals(&config, &ns, ctx).await?;
+    externals.github_app = read_github_app(svc, &config, ctx).await?;
     match resolve(svc, &config, &externals, (ctx.owner)(svc)) {
         Err(issues) => {
             let message = issues

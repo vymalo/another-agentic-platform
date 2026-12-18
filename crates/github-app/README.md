@@ -18,15 +18,13 @@ Kombi). `resolve` gives a Kombi its own App if it has one, else the person's.
 
 ## Seams
 
-* `SecretWriter`: write-only (`put`). No read. The in-memory adapter is for tests. **The real adapter
-  (OpenBao KV at `github-apps/<person>/<scope>`, a policy with create and update and no read) is not
-  written**: it needs the platform's OpenBao address and a role.
-* `AppRegistry`: person and scope to App id, slug, owner and the secret's path. The in-memory adapter is
-  for tests; a durable one (a table or a custom resource) is not written.
+* `SecretWriter`: write-only (`put`), at `github-apps/<app_id>`. No read. The in-memory adapter is for tests. The real one, OpenBao KV v2 with a policy that has create and update and no read, is `aap-github-app-store`.
+* `AppRegistry`: person and scope to App id, slug, owner and the secret's path. The in-memory adapter is for tests. The durable one, in ConfigMaps, is `aap-github-app-store`.
 
-## Not done here
+`GET /github-app/resolve-for?person&kombi?` is the operator's route. It needs the permission `github-app:resolve`. `HttpGithubAppSource` is the operator's client of it, an `aap_ports::GithubAppSource`. The answer holds the Secret key (`github-app-<id>`, `private-key`) that an ExternalSecret fills, never the key.
 
-`router` is not mounted in `bin/api`: that needs a durable registry, the OpenBao adapter, the public URL
-and the state key. A callback URL on a public host is also needed for GitHub to reach.
+The platform keys a person by their subject, trimmed and lower-cased, as `spec.account` is.
+
+Mounted in `bin/api` from the file's `githubApp` block. How to turn it on: [Give each agent its own GitHub identity](../../docs/guides/deploy/github-apps.md).
 
 Tests: `cargo test -p aap-github-app` (a mock GitHub on a local port).

@@ -96,10 +96,10 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "[has(self.secretRef), has(self.cnpg), has(self.shared)].filter(x, x).size() == 1",
         "exactly one of store.postgres.secretRef, store.postgres.cnpg and store.postgres.shared",
     ),
-    // exactly one of github.app and github.token
+    // exactly one of github.app, github.token and github.identity
     (
-        "has(self.app) != has(self.token)",
-        "exactly one of github.app and github.token",
+        "[has(self.app), has(self.token), has(self.identity)].filter(x, x).size() == 1",
+        "exactly one of github.app, github.token and github.identity",
     ),
     // exactly one of references.configMapKeyRef and references.secretKeyRef (#76)
     (

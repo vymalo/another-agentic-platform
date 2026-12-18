@@ -428,6 +428,27 @@ where
     }
 }
 
+/// An agent that asks for a GitHub identity (`github.identity`, ADR 0131) finds its App in the Platform API. Without the section
+/// such an agent is `ConfigInvalid`, and says what to set.
+fn compose_github_apps<R, S>(
+    operator: aap_controller::Operator<R, S>,
+    section: Option<&crate::config::GithubApps>,
+) -> anyhow::Result<aap_controller::Operator<R, S>>
+where
+    R: aap_ports::RuntimeProvider + Clone + 'static,
+    S: aap_ports::StoreProvisioner + Clone + 'static,
+{
+    use anyhow::Context as _;
+
+    let Some(g) = section else {
+        return Ok(operator);
+    };
+    let source = aap_github_app::HttpGithubAppSource::new(g.url.clone(), g.token_file.clone())
+        .context("the GitHub App directory client")?;
+    tracing::info!(url = %g.url, "agents may ask for a GitHub identity");
+    Ok(operator.with_github_apps(std::sync::Arc::new(source)))
+}
+
 /// Compose the pod-minute meter onto the operator (ANR-1103, AD-069): `metering.enabled` off gives it nothing and no
 /// sink; on, it gets the sink, the account sources (the broker for a run pod, the `AgentService` for an agent's own pod,
 /// AD-073) and the settings, and the sink comes back to flush on the way out.
@@ -608,6 +629,7 @@ async fn run_with(settings: crate::config::Settings, tracer: aap_trace::Tracer) 
         activity,
         settings.drain,
     );
+    let operator = compose_github_apps(operator, settings.github_apps.as_ref())?;
     // The meter sends only while this replica leads (`Operator::run` gates it); the sink is kept to flush on the way out.
     let (operator, meter_sink) = compose_meter(operator, meter, meter_client, meter_home);
 
@@ -822,6 +844,37 @@ mod tests {
         let (on, _) = aap_trace::Tracer::in_memory(aap_trace::Sampler::AlwaysOn);
         assert!(compose_with(&on).tracer().enabled());
         assert!(!compose_with(&aap_trace::Tracer::off()).tracer().enabled());
+    }
+
+    /// ADR 0131: the directory the file names is the one the operator is handed. Delete the call and this fails.
+    #[tokio::test]
+    async fn the_operator_is_composed_with_the_github_app_directory_the_file_names() {
+        let bare = || {
+            compose(
+                client(),
+                aap_ports::memory::MemoryRuntime::new(),
+                aap_ports::memory::MemoryStore::new(),
+                std::sync::Arc::new(|_| aap_ports::OwnerHandle::none()),
+                aap_controller::Options::default(),
+                &aap_trace::Tracer::off(),
+                std::sync::Arc::new(aap_ports::AlwaysLeader::default()),
+                None,
+                false,
+            )
+        };
+        assert!(
+            !compose_github_apps(bare(), None)
+                .expect("composed")
+                .has_github_apps()
+        );
+        let on = settings(
+            r#"{"version":1,"githubApps":{"url":"http://aap-api.aap.svc:8080","tokenFile":"/t"}}"#,
+        );
+        assert!(
+            compose_github_apps(bare(), on.github_apps.as_ref())
+                .expect("composed")
+                .has_github_apps()
+        );
     }
 
     /// ANR-1030b: the activity source the binary builds is the one the operator is composed with. An operator given none has

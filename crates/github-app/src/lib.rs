@@ -24,6 +24,7 @@
 
 #![warn(missing_docs)]
 
+mod client;
 mod flow;
 mod http;
 mod manifest;
@@ -31,10 +32,11 @@ mod memory;
 mod ports;
 mod state;
 
+pub use client::{ClientError, HttpGithubAppSource};
 pub use flow::{Completed, FlowConfig, FlowError, GithubAppFlow, Start};
-pub use http::router;
+pub use http::{RESOLVE_PERMISSION, router};
 pub use memory::{MemoryAppRegistry, MemorySecretWriter};
 pub use ports::{
-    AppRecord, AppRegistry, AppScope, AppSecrets, RegistryError, SecretError, SecretPath,
-    SecretValue, SecretWriter,
+    AppRecord, AppRegistry, AppScope, AppSecrets, PRIVATE_KEY_SECRET_KEY, RegistryError,
+    SecretError, SecretPath, SecretValue, SecretWriter,
 };
