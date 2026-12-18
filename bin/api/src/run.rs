@@ -118,15 +118,17 @@ type Workload = (
 /// # Errors
 ///
 /// A file that cannot be read, a bundle with no CA, a key that is not the certificate's, or a port in use.
-async fn workload_listener<O>(
+async fn workload_listener<O, R>(
     settings: &WorkloadSettings,
     objects: O,
     defaults: Defaults,
     metrics: Arc<ApiMetrics>,
     tracer: Tracer,
+    apps: Option<R>,
 ) -> Result<Workload>
 where
     O: AgentObjects + 'static,
+    R: aap_github_app::AppRegistry + 'static,
 {
     let l = &settings.listener;
     // The client CA bundle is read here, at start (a missing one stops the API before anything binds), and again when its file changes.
@@ -138,7 +140,27 @@ where
         settings.crl.as_ref(),
     )?;
     let tls = mtls::server_config(&l.cert_file, &l.key_file, &trust)?;
-    let router = build_workload_router(objects, mtls::TrustAuth(trust), defaults, metrics, tracer)?;
+    let router = build_workload_router(
+        objects,
+        mtls::TrustAuth(trust.clone()),
+        defaults,
+        metrics,
+        tracer,
+    )?;
+    // The lookup of an App by its webhook hook (ADR 0136), on this listener only and judged by the same certificate trust: the
+    // orchestrator's read of whose App a delivery is for. Only where the manifest flow is configured, so only where Apps exist.
+    let router = match apps {
+        Some(registry) => {
+            tracing::info!(
+                "the App lookup is served at /github-apps/by-hook on the workload listener"
+            );
+            router.merge(crate::github_app::by_hook_router(
+                registry,
+                mtls::TrustAuth(trust),
+            ))
+        }
+        None => router,
+    };
     let tcp = tokio::net::TcpListener::bind(l.listen)
         .await
         .with_context(|| format!("binding {}", l.listen))?;
@@ -432,6 +454,9 @@ pub async fn run(settings: Settings) -> Result<()> {
                 defaults.clone(),
                 counters.clone(),
                 tracer.clone(),
+                github_app
+                    .as_ref()
+                    .map(|g| crate::github_app::registry_of(client.clone(), &g.namespace)),
             )
             .await?,
         ),
