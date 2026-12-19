@@ -23,7 +23,7 @@ The values are in [`values.yaml`](../values.yaml) under `sharedPostgres`. The cr
 ## Making it the default store of the Platform API
 
 An agent asks for the shared cluster with `spec.store.postgres.shared: {}`. To make that the store of every agent the Platform API makes, set the
-API's default (`api.config.defaults.store`) and say `cnpg: null` beside it, because the chart's own default is a CloudNativePG cluster of 5Gi for each agent:
+API's default, `api.config.defaults.store`. Say `cnpg: null` beside it: the chart's own default is a CloudNativePG cluster of 5Gi for each agent.
 
 ```yaml
 sharedPostgres:
