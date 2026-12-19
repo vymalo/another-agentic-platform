@@ -1,0 +1,45 @@
+# Refused: an environment has 9 audience tokens; at most 8 (a bound of the schema, not a CEL rule).
+# expect: Too many: 9: must have at most 8 items
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentEnvironment
+metadata:
+  name: environment-tokens-too-many
+  namespace: another-agentic-system
+spec:
+  audienceTokens:
+    - name: t0
+      audience: a0.example
+      expirationSeconds: 3600
+      mountPath: /t0
+    - name: t1
+      audience: a1.example
+      expirationSeconds: 3600
+      mountPath: /t1
+    - name: t2
+      audience: a2.example
+      expirationSeconds: 3600
+      mountPath: /t2
+    - name: t3
+      audience: a3.example
+      expirationSeconds: 3600
+      mountPath: /t3
+    - name: t4
+      audience: a4.example
+      expirationSeconds: 3600
+      mountPath: /t4
+    - name: t5
+      audience: a5.example
+      expirationSeconds: 3600
+      mountPath: /t5
+    - name: t6
+      audience: a6.example
+      expirationSeconds: 3600
+      mountPath: /t6
+    - name: t7
+      audience: a7.example
+      expirationSeconds: 3600
+      mountPath: /t7
+    - name: t8
+      audience: a8.example
+      expirationSeconds: 3600
+      mountPath: /t8

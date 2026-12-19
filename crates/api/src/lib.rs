@@ -7,6 +7,7 @@
 
 mod common;
 mod config;
+mod environment;
 mod model_endpoint;
 pub mod permission;
 mod service;
@@ -18,6 +19,7 @@ use kube::core::CustomResourceExt;
 
 pub use common::{ConfigMapKeyRef, Empty, NameRef, SecretKeyRef};
 pub use config::*;
+pub use environment::*;
 pub use model_endpoint::*;
 pub use service::*;
 pub use status::*;
@@ -30,12 +32,13 @@ pub const GROUP: &str = "agents.vymalo.com";
 pub const VERSION: &str = "v1alpha1";
 
 /// The CustomResourceDefinitions of every kind, in a fixed order: `AgentConfig`, `AgentService`,
-/// `ModelEndpoint`, `ToolProvider`.
+/// `ModelEndpoint`, `ToolProvider`, `AgentEnvironment`.
 pub fn crds() -> Vec<CustomResourceDefinition> {
     vec![
         AgentConfig::crd(),
         AgentService::crd(),
         ModelEndpoint::crd(),
         ToolProvider::crd(),
+        AgentEnvironment::crd(),
     ]
 }

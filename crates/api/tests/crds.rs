@@ -2,7 +2,9 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
 
-use aap_api::{AgentConfig, AgentService, GROUP, ModelEndpoint, ToolProvider, VERSION, crds};
+use aap_api::{
+    AgentConfig, AgentEnvironment, AgentService, GROUP, ModelEndpoint, ToolProvider, VERSION, crds,
+};
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use kube::core::CustomResourceExt;
 use serde_json::Value;
@@ -56,7 +58,8 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
             "agentconfigs.agents.vymalo.com",
             "agentservices.agents.vymalo.com",
             "modelendpoints.agents.vymalo.com",
-            "toolproviders.agents.vymalo.com"
+            "toolproviders.agents.vymalo.com",
+            "agentenvironments.agents.vymalo.com"
         ]
     );
     for crd in &all {
@@ -77,6 +80,10 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
     assert_eq!(AgentConfig::crd().spec.names.kind, "AgentConfig");
     assert_eq!(ModelEndpoint::crd().spec.names.plural, "modelendpoints");
     assert_eq!(ToolProvider::crd().spec.names.plural, "toolproviders");
+    assert_eq!(
+        AgentEnvironment::crd().spec.names.plural,
+        "agentenvironments"
+    );
 }
 
 /// The rules §59a, "Validation", lists for the CRD. `(rule, message)`.
@@ -262,6 +269,27 @@ const SPEC_RULES: &[(&str, &str)] = &[
     (
         "self.defaultChannel in self.channels",
         "release.defaultChannel names one of release.channels",
+    ),
+    // AD-023, AD-029: an AgentEnvironment, whose lists are bounded (below) so these rules can be priced
+    (
+        "self.volumes.all(v, self.volumes.filter(w, w.name == v.name).size() == 1)",
+        "two volumes have the same name",
+    ),
+    (
+        "self.audienceTokens.all(t, self.audienceTokens.filter(u, u.name == t.name).size() == 1)",
+        "two audience tokens have the same name",
+    ),
+    (
+        "self.audienceTokens.all(t, !self.volumes.exists(v, v.name == t.name))",
+        "an audience token has the name of a volume",
+    ),
+    (
+        "self.volumes.all(v, v.mountPath.startsWith('/'))",
+        "a volume's mountPath is an absolute path: it starts with `/`",
+    ),
+    (
+        "self.audienceTokens.all(t, t.mountPath.startsWith('/'))",
+        "an audience token's mountPath is an absolute path: it starts with `/`",
     ),
 ];
 
@@ -467,6 +495,11 @@ fn the_new_kinds_are_bounded_and_the_inline_forms_are_not_tightened() {
     assert_eq!(mcp["url"]["maxLength"], 2048);
     assert_eq!(mcp["headers"]["maxProperties"], 32);
     assert_eq!(mcp["tools"]["maxItems"], 32);
+
+    let environment = schema_of(&AgentEnvironment::crd());
+    let spec = property(&environment, &["spec"]);
+    assert_eq!(spec["properties"]["volumes"]["maxItems"], 16);
+    assert_eq!(spec["properties"]["audienceTokens"]["maxItems"], 8);
 
     // An object written before D1 is as valid as it was: no inline field got a bound.
     let config = schema_of(&AgentConfig::crd());

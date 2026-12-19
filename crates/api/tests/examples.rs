@@ -11,7 +11,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider, crds};
+use aap_api::{AgentConfig, AgentEnvironment, AgentService, ModelEndpoint, ToolProvider, crds};
 use kube::core::cel::Validator;
 use serde::Deserialize;
 use serde_json::Value;
@@ -55,6 +55,11 @@ fn through_the_types(doc: &Value) -> Value {
         Some("ModelEndpoint") => {
             let typed: ModelEndpoint =
                 serde_json::from_value(doc.clone()).expect("a ModelEndpoint");
+            serde_json::to_value(&typed).expect("serialises")
+        }
+        Some("AgentEnvironment") => {
+            let typed: AgentEnvironment =
+                serde_json::from_value(doc.clone()).expect("an AgentEnvironment");
             serde_json::to_value(&typed).expect("serialises")
         }
         Some("ToolProvider") => {
@@ -480,6 +485,25 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "spec.environment.audienceTokens[].audience",
         "maxLength",
         "token-projected-audience-too-long",
+    ),
+    // the shared environment (AD-023): its lists are bounded because its CEL rules iterate them
+    (
+        "AgentEnvironment",
+        "spec.volumes",
+        "maxItems",
+        "environment-volumes-too-many",
+    ),
+    (
+        "AgentEnvironment",
+        "spec.audienceTokens",
+        "maxItems",
+        "environment-tokens-too-many",
+    ),
+    (
+        "AgentEnvironment",
+        "spec.audienceTokens[].audience",
+        "maxLength",
+        "environment-token-audience-too-long",
     ),
     // access.audience (AD-028)
     (

@@ -1,0 +1,21 @@
+# Refused: two volumes have one name.
+# expect: two volumes have the same name
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentEnvironment
+metadata:
+  name: environment-volume-name-twice
+  namespace: another-agentic-system
+spec:
+  volumes:
+    - name: work
+      scope: agent
+      mountPath: /work
+      source:
+        persistent:
+          size: 20Gi
+    - name: work
+      scope: agent
+      mountPath: /other
+      source:
+        persistent:
+          size: 20Gi

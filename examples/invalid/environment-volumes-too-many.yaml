@@ -1,0 +1,111 @@
+# Refused: an environment has 17 volumes; at most 16 (a bound of the schema, not a CEL rule).
+# expect: Too many: 17: must have at most 16 items
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentEnvironment
+metadata:
+  name: environment-volumes-too-many
+  namespace: another-agentic-system
+spec:
+  volumes:
+    - name: v0
+      scope: agent
+      mountPath: /v0
+      source:
+        persistent:
+          size: 1Gi
+    - name: v1
+      scope: agent
+      mountPath: /v1
+      source:
+        persistent:
+          size: 1Gi
+    - name: v2
+      scope: agent
+      mountPath: /v2
+      source:
+        persistent:
+          size: 1Gi
+    - name: v3
+      scope: agent
+      mountPath: /v3
+      source:
+        persistent:
+          size: 1Gi
+    - name: v4
+      scope: agent
+      mountPath: /v4
+      source:
+        persistent:
+          size: 1Gi
+    - name: v5
+      scope: agent
+      mountPath: /v5
+      source:
+        persistent:
+          size: 1Gi
+    - name: v6
+      scope: agent
+      mountPath: /v6
+      source:
+        persistent:
+          size: 1Gi
+    - name: v7
+      scope: agent
+      mountPath: /v7
+      source:
+        persistent:
+          size: 1Gi
+    - name: v8
+      scope: agent
+      mountPath: /v8
+      source:
+        persistent:
+          size: 1Gi
+    - name: v9
+      scope: agent
+      mountPath: /v9
+      source:
+        persistent:
+          size: 1Gi
+    - name: v10
+      scope: agent
+      mountPath: /v10
+      source:
+        persistent:
+          size: 1Gi
+    - name: v11
+      scope: agent
+      mountPath: /v11
+      source:
+        persistent:
+          size: 1Gi
+    - name: v12
+      scope: agent
+      mountPath: /v12
+      source:
+        persistent:
+          size: 1Gi
+    - name: v13
+      scope: agent
+      mountPath: /v13
+      source:
+        persistent:
+          size: 1Gi
+    - name: v14
+      scope: agent
+      mountPath: /v14
+      source:
+        persistent:
+          size: 1Gi
+    - name: v15
+      scope: agent
+      mountPath: /v15
+      source:
+        persistent:
+          size: 1Gi
+    - name: v16
+      scope: agent
+      mountPath: /v16
+      source:
+        persistent:
+          size: 1Gi
