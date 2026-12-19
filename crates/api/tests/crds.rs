@@ -263,6 +263,11 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "self.defaultChannel in self.channels",
         "release.defaultChannel names one of release.channels",
     ),
+    // AD-089: a provider is visible to external MCP clients only once the MCP interface is served
+    (
+        "!has(self.externalMcp) || !self.externalMcp",
+        "visibility.externalMcp is false while the MCP interface is refused (interfaces.mcp.enabled must be false)",
+    ),
 ];
 
 #[test]
@@ -513,4 +518,85 @@ fn an_audience_token_is_bounded_by_the_schema_as_the_validator_bounds_it() {
     // No white space at either end, any inside: the first and last character are not white space.
     assert!(pattern.starts_with("^[^ \\t\\n"), "{pattern}");
     assert!(pattern.ends_with(")?$"), "{pattern}");
+}
+
+#[test]
+fn a_tool_provider_serves_only_the_type_and_the_transport_of_today() {
+    // AD-089: closed enums, so a value the platform does not serve is a schema error, and an object
+    // written before the fields existed (none of them set) is as valid as it was.
+    let provider = schema_of(&ToolProvider::crd());
+    let spec = property(&provider, &["spec"]);
+    assert_eq!(
+        spec["properties"]["type"]["enum"],
+        serde_json::json!(["mcp"])
+    );
+    let mcp = &spec["properties"]["mcp"];
+    assert_eq!(
+        mcp["properties"]["transport"]["enum"],
+        serde_json::json!(["streamable-http"])
+    );
+    assert_eq!(mcp["required"], serde_json::json!(["url"]));
+    assert_eq!(spec["required"], serde_json::json!(["mcp", "title"]));
+}
+
+#[test]
+fn a_tool_provider_reads_the_new_fields_and_an_old_object_is_unchanged() {
+    use aap_api::{ProviderTransport, ProviderType, ToolProviderSpec};
+    let old = serde_json::json!({"title": "t", "mcp": {"url": "https://x.example.invalid/mcp"}});
+    let spec: ToolProviderSpec = serde_json::from_value(old.clone()).unwrap();
+    assert!(spec.provider_type.is_none() && spec.visibility.is_none());
+    assert!(spec.mcp.transport.is_none());
+    // nothing is added on the way out: an old object stays byte-identical
+    assert_eq!(
+        serde_json::to_value(&spec).unwrap()["mcp"].get("transport"),
+        None
+    );
+    assert_eq!(serde_json::to_value(&spec).unwrap().get("type"), None);
+
+    let new = serde_json::json!({
+        "title": "t",
+        "type": "mcp",
+        "visibility": {"agent": false},
+        "mcp": {"url": "https://x.example.invalid/mcp", "transport": "streamable-http"},
+    });
+    let spec: ToolProviderSpec = serde_json::from_value(new.clone()).unwrap();
+    assert_eq!(spec.provider_type, Some(ProviderType::Mcp));
+    assert_eq!(spec.mcp.transport, Some(ProviderTransport::StreamableHttp));
+    let visibility = spec.visibility.clone().unwrap();
+    assert!(!visibility.agent && !visibility.external_mcp);
+    assert_eq!(
+        serde_json::to_value(&spec).unwrap()["visibility"]["agent"],
+        false
+    );
+
+    // the default of `visibility.agent` is true
+    let spec: ToolProviderSpec = serde_json::from_value(
+        serde_json::json!({"title": "t", "visibility": {}, "mcp": {"url": "https://x.example.invalid/mcp"}}),
+    )
+    .unwrap();
+    assert!(spec.visibility.unwrap().agent);
+}
+
+#[test]
+fn a_tool_provider_refuses_a_type_or_transport_the_platform_does_not_serve() {
+    use aap_api::ToolProviderSpec;
+    for (field, value) in [
+        ("type", "openapi"),
+        ("type", "native"),
+        ("type", "a2a"),
+        ("type", "function"),
+    ] {
+        let spec = serde_json::json!({"title": "t", field: value, "mcp": {"url": "https://x.example.invalid/mcp"}});
+        assert!(
+            serde_json::from_value::<ToolProviderSpec>(spec).is_err(),
+            "{field} {value}"
+        );
+    }
+    for value in ["stdio", "sse", "websocket"] {
+        let spec = serde_json::json!({"title": "t", "mcp": {"url": "https://x.example.invalid/mcp", "transport": value}});
+        assert!(
+            serde_json::from_value::<ToolProviderSpec>(spec).is_err(),
+            "transport {value}"
+        );
+    }
 }

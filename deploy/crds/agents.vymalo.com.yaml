@@ -2415,6 +2415,14 @@ spec:
                       type: string
                     maxItems: 32
                     type: array
+                  transport:
+                    description: |-
+                      The transports a provider's MCP server is reached over. A closed enum: a stdio server is a
+                      process the agent starts, not a provider.
+                    enum:
+                    - streamable-http
+                    nullable: true
+                    type: string
                   url:
                     description: |-
                       Its `http` or `https` URL, 1 to 2048 characters. The operator checks it as an inline
@@ -2452,6 +2460,32 @@ spec:
                 maxLength: 128
                 minLength: 1
                 type: string
+              type:
+                description: |-
+                  The kinds of provider the platform serves. A closed enum: another kind is a schema error until
+                  the platform serves it.
+                enum:
+                - mcp
+                nullable: true
+                type: string
+              visibility:
+                description: |-
+                  Who may see the provider's tools. Absent means visible to the agent and not to an external
+                  MCP client. Kept for the day the MCP interface is served: it has no effect now.
+                nullable: true
+                properties:
+                  agent:
+                    default: true
+                    description: The agent that names the provider sees its tools. Default `true`.
+                    type: boolean
+                  externalMcp:
+                    default: false
+                    description: An external MCP client sees its tools. Only `false` is accepted now.
+                    type: boolean
+                type: object
+                x-kubernetes-validations:
+                - message: visibility.externalMcp is false while the MCP interface is refused (interfaces.mcp.enabled must be false)
+                  rule: '!has(self.externalMcp) || !self.externalMcp'
             required:
             - mcp
             - title
