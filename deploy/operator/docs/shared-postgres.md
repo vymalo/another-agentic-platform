@@ -19,3 +19,22 @@ cannot make it.
 
 
 The values are in [`values.yaml`](../values.yaml) under `sharedPostgres`. The crate is [`aap-store-postgres`](../../../crates/store-postgres/README.md).
+
+## Making it the default store of the Platform API
+
+An agent asks for the shared cluster with `spec.store.postgres.shared: {}`. To make that the store of every agent the Platform API makes, set the
+API's default (`api.config.defaults.store`) and say `cnpg: null` beside it, because the chart's own default is a CloudNativePG cluster of 5Gi for each agent:
+
+```yaml
+sharedPostgres:
+  enabled: true
+  # ... the administrator, the host and the peers, as above
+api:
+  config:
+    defaults:
+      store:
+        cnpg: null
+        sharedPostgres: {}
+```
+
+The chart refuses `store.sharedPostgres` while `sharedPostgres.enabled` is false, because every agent made would have no store (`StoreReady: False`).
