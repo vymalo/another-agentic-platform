@@ -10,7 +10,8 @@
 #   ADAM_RS_DIR=~/src/another-adam-rs sh tools/adam-parity/regen.sh --check  # diff, write nothing
 #
 # To move the pin: change ADAM_RS_REV here and in crates/domain/tests/golden/README.md, run it, read
-# the diff of the goldens (that diff is the change of the env contract), and fix `aap-domain`.
+# the diff of the goldens (that diff is the change of the env contract), and fix `aap-domain`. The operator's chart goldens carry the pin too
+# (`defaultAgentImage`): `UPDATE_GOLDEN=1 sh deploy/operator/tests/render-check.sh` rewrites them, and `sh deploy/operator/tests/render-check.sh` fails when one is stale.
 set -eu
 
 # adam-rs b6ff2ba (2026-12-16; the CPU guard of run pods, #990: `runPods.cpuGuard`, off by default, so no golden gains a variable; the run pod's workspace image 1.100.0-ff349ed → ad9df5b). Before it, abdbd67 (v0.37.0, 2026-12-14; PLAT-3, the pin slice): the `coder` profile of `adam-agent`, settings in `adam.yaml` (ADR 0099, which

@@ -1349,6 +1349,22 @@ api_aapctl_step() {
     && grep -q 'AAPCTL_BIN: ' "$repo/.github/workflows/operator-image.yml"
 }
 check "api-e2e: step 6b (aapctl) is before step 7, passes its token in the environment and never as an argument, and its output is read in step 7" api_aapctl_step
+# Q207: the CPU guard's end-to-end gates the push, and its metrics-server image is pinned by digest (the manifest names a tag only).
+cpuguard_gates_the_push() {
+  wf="$here/../../../.github/workflows/operator-image.yml"
+  # the `needs:` of the job `push`: the first one after its key
+  needs=$(awk '/^  push:$/ { in_push = 1; next } in_push && /^    needs: / { print; exit } /^  [a-z0-9-]+:$/ { in_push = 0 }' "$wf")
+  [ -n "$needs" ] && printf '%s\n' "$needs" | grep -Eq '[[ ,]cpuguard-e2e[],]'
+}
+check "the job cpuguard-e2e is in the needs of the job push (it gates the image push)" cpuguard_gates_the_push
+cpuguard_pins_metrics_server() {
+  script="$here/e2e/cpuguard-e2e.sh"
+  # shellcheck disable=SC2016 # the pattern is the script's own text, `$ms_image` and all
+  [ "$(grep -c '^ms_digest=sha256:[0-9a-f]\{64\}$' "$script")" -eq 1 ] \
+    && grep -q '^ms_image=registry\.k8s\.io/metrics-server/metrics-server:v0\.9\.1$' "$script" \
+    && grep -q 'image: \$ms_image@\$ms_digest' "$script"
+}
+check "cpuguard-e2e pins the image of metrics-server by digest" cpuguard_pins_metrics_server
 
 # ---- Run pods (slice D15a): off by default, and then not a trace; on, exactly these rights and this guard ---------------------------
 # What a render with run pods off must not contain, anywhere: an object, a variable, a right, a mount, a key of the API's file.

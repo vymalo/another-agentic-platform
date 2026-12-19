@@ -108,6 +108,8 @@ script and the revision in `tests/parity.rs` (`the_goldens_say_where_they_came_f
 diff: **that diff is the change of the env contract**. Then fix `aap-domain` until `cargo test -p aap-domain`
 passes, and say in the commit what changed.
 
+The pin also sits in the operator's chart (`defaultAgentImage`), and its golden renders carry it (`deploy/operator/tests/golden/*.yaml`, `cpuguard.yaml` included). Rewrite them in the same change with `UPDATE_GOLDEN=1 sh deploy/operator/tests/render-check.sh`. A stale one fails `render-check.sh` in the `chart` job.
+
 ## Differences from §59a's table that the goldens revealed
 
 None in the variable names, defaults or sources: every variable of the three renders is set by `resolve` with
