@@ -2724,7 +2724,7 @@ sp_refusals() {
 check "sharedPostgres: an incomplete, odd or credential-carrying section is refused" sp_refusals
 # The Platform API's default store may be the shared cluster: `api.config.defaults.store.sharedPostgres: {}` (with `cnpg: null`), so that a
 # service made through the API asks for a database and a role on it, and not for a PostgreSQL cluster of its own. It needs the section on.
-sp_api_store() { sp_on -f "$here/api.values.yaml" --set-json 'api.config.defaults.store={"cnpg":null,"sharedPostgres":{}}' "$@"; }
+sp_api_store() { sp_on -f "$here/api.values.yaml" --set-json 'api.config.defaults.store={"cnpg":null,"sharedPostgres":{}}'; }
 shared_postgres_default_store() {
   sp_api_store || return 1
   dhas ConfigMap aap-operator-api '^      store:$' '^        sharedPostgres: \{\}$' || return 1
