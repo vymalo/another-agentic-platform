@@ -37,6 +37,8 @@ pub(crate) enum Release {
         plan: ReleasePlan,
         /// `<service>-r<n>` names of workloads that exist.
         held: Vec<String>,
+        /// What the plan was resolved with, for the check that a snapshot can be rebuilt (AD-088).
+        externals: Box<aap_domain::Externals>,
     },
     /// They did not: the service is blocked like one whose config is invalid.
     Blocked(ConfigOutcome),
@@ -435,7 +437,11 @@ pub(crate) async fn read_release<R: RuntimeProvider, S>(
             learned = true;
         }
         if !learned {
-            return Ok(Release::Planned { plan, held });
+            return Ok(Release::Planned {
+                plan,
+                held,
+                externals: Box::new(externals),
+            });
         }
     }
     Ok(Release::Blocked(ConfigOutcome::Invalid {

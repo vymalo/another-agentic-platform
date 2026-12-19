@@ -55,7 +55,7 @@ COPY crates crates
 COPY bin bin
 RUN cargo build --release --locked --package aap-operator --bin operator --target "$TARGET"
 # Smoke test of what was built, in the build stage because the final image has no shell: the binary is static,
-# starts, prints its usage, and `crdgen` prints the four CRDs. (CI runs the same two commands on the final image.)
+# starts, prints its usage, and `crdgen` prints the five CRDs. (CI runs the same two commands on the final image.)
 # Every command runs under `env -i`: BuildKit injects its own OTEL_* variables into RUN steps (seen 2026-11-15 in the log of this
 # repository's pull request 52, run 43729018865, under docker/build-push-action: a traces protocol of `grpc` and an endpoint on a
 # unix socket, for BuildKit's own tracing). A smoke test must not depend on what a builder puts in the environment.
@@ -68,7 +68,7 @@ RUN set -eu; \
     clean="env -i PATH=$PATH"; \
     $clean "$bin" --help > /dev/null; \
     $clean "$bin" crdgen > /tmp/crds.yaml; \
-    test "$(grep -c '^kind: CustomResourceDefinition$' /tmp/crds.yaml)" = 4
+    test "$(grep -c '^kind: CustomResourceDefinition$' /tmp/crds.yaml)" = 5
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 ARG TARGET

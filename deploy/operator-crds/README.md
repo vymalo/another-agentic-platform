@@ -1,9 +1,13 @@
 # aap-operator-crds
 
-The CustomResourceDefinitions of the operator, `agentservices.agents.vymalo.com` and `agentconfigs.agents.vymalo.com` and, for
-the admin dashboard (§60a), `modelendpoints.agents.vymalo.com` and `toolproviders.agents.vymalo.com` (`v1alpha1`), as a chart of
-their own. A separate chart because the CRDs are installed by their own Argo CD Application in the
-infrastructure project, and upgraded apart from the operator ([§59a](../../docs/architecture/README.md), §93).
+The CustomResourceDefinitions of the operator, as a chart of their own (`v1alpha1`):
+
+- `agentservices.agents.vymalo.com` and `agentconfigs.agents.vymalo.com`;
+- for the admin dashboard (§60a), `modelendpoints.agents.vymalo.com` and `toolproviders.agents.vymalo.com`;
+- for the snapshots of released services (AD-088), `agentrevisions.agents.vymalo.com`.
+
+The chart is separate. Its own Argo CD Application installs the CRDs in the infrastructure project, and they are upgraded apart
+from the operator ([§59a](../../docs/architecture/README.md), §93).
 
 ```sh
 helm template aap-operator-crds deploy/operator-crds | kubectl apply --server-side -f -

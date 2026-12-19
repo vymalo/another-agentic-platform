@@ -32,6 +32,9 @@ pub(crate) struct Origins {
     pub endpoint: Option<String>,
     /// The `ToolProvider` each server of `tools.mcpServers` was read from, by server name.
     pub servers: BTreeMap<String, ProviderOrigin>,
+    /// The text of the model's profile file as an `AgentRevision` recorded it (AD-088): used as it is, in place of reading
+    /// it from the endpoint, which a recorded config no longer names.
+    pub recorded_profiles: Option<String>,
 }
 
 /// A server that came from a `ToolProvider`.

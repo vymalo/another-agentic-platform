@@ -128,7 +128,13 @@ pub struct Options {
     /// sleeping agent's Service is then left on its workload, because nothing forwards to it. Its file key and chart
     /// are ANR-1068's.
     pub activator: Option<Activator>,
+    /// How many of a released service's newest `AgentRevision`s the operator keeps (the file key `revisions.keep`, AD-088), besides
+    /// every revision a channel names and every one that is draining.
+    pub revisions_keep: usize,
 }
+
+/// The default of [`Options::revisions_keep`].
+pub const REVISIONS_KEEP: usize = 20;
 
 impl Default for Options {
     fn default() -> Self {
@@ -150,6 +156,7 @@ impl Default for Options {
             activity: None,
             sleep_poll: crate::sleeper::DEFAULT_POLL,
             activator: None,
+            revisions_keep: REVISIONS_KEEP,
         }
     }
 }

@@ -80,7 +80,19 @@ pub(crate) fn resolve_as(
     store_name: &str,
 ) -> Result<ResolvedAgent, Vec<ConfigIssue>> {
     let read = materialize(config, externals);
-    check_all(service, &read, externals)?;
+    resolve_read(service, &read, externals, owner, store_name)
+}
+
+/// [`resolve_as`] for a config whose references were read already: the snapshot of a revision (AD-088) is such a config,
+/// with the allow-lists its providers gave beside it.
+pub(crate) fn resolve_read(
+    service: &AgentService,
+    read: &crate::refs::Materialized,
+    externals: &Externals,
+    owner: OwnerHandle,
+    store_name: &str,
+) -> Result<ResolvedAgent, Vec<ConfigIssue>> {
+    check_all(service, read, externals)?;
     let config = &read.config;
     let name = service.metadata.name.clone().unwrap_or_default();
     let namespace = service.metadata.namespace.clone().unwrap_or_default();
@@ -276,6 +288,9 @@ pub(crate) fn model_profiles(
     origins: &Origins,
     externals: &Externals,
 ) -> Option<String> {
+    if let Some(text) = &origins.recorded_profiles {
+        return Some(text.clone());
+    }
     let model = config.spec.model.as_ref()?;
     let endpoint = externals
         .model_endpoints

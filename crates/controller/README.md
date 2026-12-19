@@ -83,6 +83,10 @@ moment its campaign holds the election.
 
 A service with `spec.release` gets one workload per live revision, `<service>-r<n>`, and **no workload of its own**. The default channel's revision is its workload and fronts the name `<service>` (`Network::front`). The controller writes `status.revisions` and `status.channels`, and the drain controller retires a revision that has drained. The steps, the two diagrams and the rules: [release channels](docs/release-channels.md). The drain: [draining revisions](docs/draining-revisions.md).
 
+### Revision snapshots (AD-088)
+
+After each pass that resolves a release, `revision_snapshot.rs` makes one `AgentRevision` for each live revision that has none. It creates the object and never patches its spec, which is immutable; the service owns it. It then deletes the snapshots past `Options::revisions_keep` (the file's `revisions.keep`, default 20). It never deletes one that is live, named by a channel or `Draining`. It writes the `Reproducible` condition: whether the recorded config resolves, now, to the recorded digest. The step is best effort. A cluster without the CRD, or an API error, is a warning, and the service runs. The Role gains `create` and `delete` on `agentrevisions`, and `patch` on their status.
+
 ## Retention sweep (ANR-770)
 
 A deleted `AgentService` with `deletionPolicy: Retain` leaves its CloudNativePG `Cluster` and its volume claims. `release` and `delete`

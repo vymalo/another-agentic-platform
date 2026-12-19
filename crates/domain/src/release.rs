@@ -19,6 +19,7 @@ use aap_api::{AgentConfig, AgentService, NameRef, RevisionStatus};
 use aap_ports::OwnerHandle;
 
 use crate::resolve::{resolve, resolve_as};
+use crate::snapshot::{Cut, snapshot_of};
 use crate::validate::{ConfigIssue, MAX_RELEASE_NAME, release_name_message};
 use crate::{Externals, ResolvedAgent};
 
@@ -65,6 +66,9 @@ pub struct LiveRevision {
     /// are the service's: every revision reads and writes one run ledger. Its `digest` stamps this revision's
     /// pods and differs from [`digest`](Self::digest), because the names are part of what the pods run.
     pub workload: Box<ResolvedAgent>,
+    /// What an `AgentRevision` of this revision records (AD-088): the config of the first channel that names it, its
+    /// references read, and the digests. `None` when the references cannot be read, which `resolve` refuses first.
+    pub snapshot: Option<Box<aap_api::AgentRevisionSpec>>,
 }
 
 /// Why the channels of a service cannot be resolved. The controller reports them as `ConfigResolved: False`.
@@ -311,6 +315,17 @@ fn revision(
             issues,
         }]
     })?;
+    let snapshot = snapshot_of(
+        &Cut {
+            service: &service_name,
+            number,
+            digest: &digest,
+        },
+        group.config,
+        externals,
+    )
+    .ok()
+    .map(Box::new);
     Ok(LiveRevision {
         name,
         number,
@@ -318,6 +333,7 @@ fn revision(
         channels: group.channels,
         agent: Box::new(group.agent),
         workload: Box::new(workload),
+        snapshot,
     })
 }
 

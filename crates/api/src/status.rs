@@ -326,6 +326,8 @@ pub mod condition_type {
     pub const AGENTS_READY: &str = "AgentsReady";
     /// ToolProvider: the MCP server answered the probe (K3b, AD-053). Absent when probing is off.
     pub const REACHABLE: &str = "Reachable";
+    /// AgentRevision: resolving the recorded config now gives the recorded digest (AD-088).
+    pub const REPRODUCIBLE: &str = "Reproducible";
 }
 
 /// Condition reasons (§59a, "Status").
@@ -411,4 +413,10 @@ pub mod reason {
     pub const NOT_MCP: &str = "NotMcp";
     /// `Reachable` false: the server did not answer within the deployment's deadline.
     pub const TIMEOUT: &str = "Timeout";
+    /// `Reproducible` true: the recorded config resolves to the recorded digest.
+    pub const REPRODUCED: &str = "Reproduced";
+    /// `Reproducible` false: the recorded config resolves, now, to another digest (the deployment's settings changed).
+    pub const DIGEST_DIFFERS: &str = "DigestDiffers";
+    /// `Reproducible` false: the recorded config does not resolve now, or is not an `AgentConfig` spec.
+    pub const NOT_RESOLVABLE: &str = "NotResolvable";
 }

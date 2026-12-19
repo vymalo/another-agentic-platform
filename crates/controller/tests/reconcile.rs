@@ -3213,3 +3213,239 @@ async fn a_directory_that_is_down_fails_the_pass_it_does_not_invalidate_the_conf
     assert_eq!(err.class(), ErrorClass::Transient, "{err}");
     assert_ne!(w.service()["status"]["state"], "Blocked");
 }
+
+// ------------------------------------------------------------------ AgentRevision snapshots (AD-088)
+
+const REVISIONS: &str = "agentrevisions";
+
+fn snapshot_of(w: &World, name: &str) -> Option<Value> {
+    w.fake.get(REVISIONS, NS, name)
+}
+
+fn revision_names(w: &World) -> Vec<String> {
+    let mut names: Vec<String> = [
+        "chat-r1", "chat-r2", "chat-r3", "chat-r4", "chat-r5", "chat-r6",
+    ]
+    .iter()
+    .filter(|n| snapshot_of(w, n).is_some())
+    .map(|n| (*n).to_owned())
+    .collect();
+    names.sort();
+    names
+}
+
+/// A stored `AgentRevision` as an earlier operator would have written it: the spec of the snapshot the first revision made, under
+/// `name` and `number`.
+fn stored_revision(w: &World, name: &str, number: u32, digest: &str) -> Value {
+    let mut object = snapshot_of(w, "chat-r1").expect("the first revision has a snapshot");
+    object["metadata"] = json!({ "name": name, "namespace": NS });
+    object["spec"]["number"] = json!(number);
+    object["spec"]["resolved"]["digest"] = json!(digest);
+    object.as_object_mut().unwrap().remove("status");
+    object
+}
+
+#[tokio::test]
+async fn each_live_revision_of_a_released_service_gets_one_snapshot_the_service_owns() {
+    let w = release_world();
+    w.settle().await;
+
+    assert_eq!(revision_names(&w), ["chat-r1", "chat-r2"]);
+    let status = w.status();
+    for (name, number) in [("chat-r1", 1), ("chat-r2", 2)] {
+        let object = snapshot_of(&w, name).unwrap();
+        let spec = &object["spec"];
+        assert_eq!(spec["serviceRef"]["name"], "chat");
+        assert_eq!(spec["number"], number);
+        let recorded = status["revisions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == name)
+            .unwrap();
+        assert_eq!(
+            spec["resolved"]["digest"], recorded["digest"],
+            "the snapshot records the digest status.revisions has"
+        );
+        let owner = &object["metadata"]["ownerReferences"][0];
+        assert_eq!(owner["kind"], "AgentService");
+        assert_eq!(owner["name"], "chat");
+        assert_eq!(owner["uid"], "uid-chat");
+        assert!(
+            spec["config"]["harness"].is_object(),
+            "the config is written down: {spec}"
+        );
+    }
+    assert_ne!(
+        snapshot_of(&w, "chat-r1").unwrap()["spec"]["source"]["configRef"]["name"],
+        snapshot_of(&w, "chat-r2").unwrap()["spec"]["source"]["configRef"]["name"]
+    );
+}
+
+#[tokio::test]
+async fn a_snapshot_says_it_is_reproducible_and_a_pass_that_finds_nothing_new_writes_nothing() {
+    let w = release_world();
+    w.settle().await;
+    w.pass().await.unwrap();
+    for name in ["chat-r1", "chat-r2"] {
+        let object = snapshot_of(&w, name).unwrap();
+        is(&object["status"], "Reproducible", "True", "Reproduced");
+    }
+    w.fake.clear_calls();
+    w.pass().await.unwrap();
+    assert!(
+        w.fake.writes().is_empty(),
+        "no second create, no delete, no status write: {:?}",
+        w.fake.writes()
+    );
+}
+
+#[tokio::test]
+async fn the_snapshot_of_a_revision_does_not_move_when_its_config_is_edited() {
+    let w = release_world();
+    w.settle().await;
+    let before = snapshot_of(&w, "chat-r1").unwrap();
+
+    // `production` names `chat-r47`: an edit of it is a new digest, so a new revision, and the old one is the snapshot.
+    w.fake.put(CONFIGS, {
+        let mut c = w.fake.get(CONFIGS, NS, "chat-r47").unwrap();
+        c["spec"]["harness"]["adam"]["agent"]["folder"]["files"]["instructions.md"] = json!(
+            "---\nname: chat\ndescription: A chat assistant.\n---\nYour name is Chat, edited.\n"
+        );
+        c
+    });
+    w.pass().await.unwrap();
+    w.pass().await.unwrap();
+
+    assert_eq!(
+        snapshot_of(&w, "chat-r1").unwrap()["spec"],
+        before["spec"],
+        "an AgentRevision is created and never patched"
+    );
+    assert!(
+        snapshot_of(&w, "chat-r3").is_some(),
+        "the edit made revision 3: {:?}",
+        revision_names(&w)
+    );
+    assert_eq!(phase_of(&w, "chat-r1"), "Draining");
+}
+
+#[tokio::test]
+async fn an_object_that_is_there_is_left_as_it_is_and_a_digest_that_differs_is_said_not_repaired() {
+    let w = release_world();
+    w.settle().await;
+    w.fake.put(
+        REVISIONS,
+        stored_revision(&w, "chat-r1", 1, "sha256:somethingelse"),
+    );
+    w.fake.clear_calls();
+    w.pass().await.unwrap();
+    let object = snapshot_of(&w, "chat-r1").unwrap();
+    assert_eq!(object["spec"]["resolved"]["digest"], "sha256:somethingelse");
+    assert!(
+        w.fake
+            .writes()
+            .iter()
+            .all(|c| !(c.method == "POST" || c.method == "DELETE")),
+        "{:?}",
+        w.fake.writes()
+    );
+    is(&object["status"], "Reproducible", "False", "DigestDiffers");
+}
+
+#[tokio::test]
+async fn a_record_that_does_not_resolve_is_not_reproducible_and_does_not_stop_the_service() {
+    let w = release_world();
+    w.settle().await;
+    let mut object = stored_revision(&w, "chat-r1", 1, "sha256:x");
+    object["spec"]["config"] = json!({ "harness": { "type": "a2a" } });
+    w.fake.put(REVISIONS, object);
+    w.pass().await.unwrap();
+    is(
+        &snapshot_of(&w, "chat-r1").unwrap()["status"],
+        "Reproducible",
+        "False",
+        "NotResolvable",
+    );
+    assert_eq!(w.status()["state"], "Ready");
+}
+
+#[tokio::test]
+async fn retention_keeps_the_newest_the_live_the_named_and_the_draining() {
+    let w = release_world_with(Options {
+        revisions_keep: 1,
+        ..Options::default()
+    });
+    w.settle().await;
+    // Four more snapshots, of revisions that are no longer live: 3 and 4 are old and unnamed, 5 is draining, 6 is the newest.
+    for (name, number) in [
+        ("chat-r3", 3),
+        ("chat-r4", 4),
+        ("chat-r5", 5),
+        ("chat-r6", 6),
+    ] {
+        w.fake
+            .put(REVISIONS, stored_revision(&w, name, number, "sha256:old"));
+    }
+    let mut status = w.status();
+    status["revisions"].as_array_mut().unwrap().push(json!({
+        "name": "chat-r5", "digest": "sha256:old", "phase": "Draining", "readyReplicas": 0
+    }));
+    w.fake.put_status(SERVICES, NS, "chat", status);
+    w.pass().await.unwrap();
+
+    assert_eq!(
+        revision_names(&w),
+        ["chat-r1", "chat-r2", "chat-r5", "chat-r6"],
+        "the newest (6), the two live (1, 2: a channel names each) and the draining one (5) stay; 3 and 4 go"
+    );
+    // A second pass has nothing more to delete.
+    w.fake.clear_calls();
+    w.pass().await.unwrap();
+    assert!(
+        w.fake.writes().iter().all(|c| c.method != "DELETE"),
+        "{:?}",
+        w.fake.writes()
+    );
+}
+
+#[test]
+fn by_default_twenty_are_kept() {
+    assert_eq!(Options::default().revisions_keep, 20);
+    assert_eq!(aap_controller::REVISIONS_KEEP, 20);
+}
+
+#[tokio::test]
+async fn a_service_without_a_release_has_no_snapshot_and_is_never_asked_about_them() {
+    let w = World::new("chat");
+    w.settle().await;
+    assert_eq!(revision_names(&w), Vec::<String>::new());
+    assert!(
+        asked_for(&w, &[REVISIONS]).is_empty(),
+        "{:?}",
+        asked_for(&w, &[REVISIONS])
+    );
+}
+
+#[tokio::test]
+async fn a_cluster_that_does_not_serve_the_kind_makes_no_snapshot_and_the_service_still_runs() {
+    let w = release_world();
+    w.fake.absent(&[REVISIONS]);
+    w.settle().await;
+    assert_eq!(w.status()["state"], "Ready");
+    assert_eq!(sorted(w.runtime.ids()), ["chat-r1", "chat-r2"]);
+    assert!(snapshot_of(&w, "chat-r1").is_none());
+    // The CRDs arrive: the next pass makes them.
+    w.fake.absent(&[]);
+    w.pass().await.unwrap();
+    assert_eq!(revision_names(&w), ["chat-r1", "chat-r2"]);
+}
+
+#[tokio::test]
+async fn a_refused_create_does_not_stop_the_service() {
+    let w = release_world();
+    w.fake.fail_path(Some("POST"), "/agentrevisions", 403);
+    w.settle().await;
+    assert_eq!(w.status()["state"], "Ready");
+    assert!(revision_names(&w).is_empty());
+}
