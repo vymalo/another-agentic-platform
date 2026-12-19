@@ -6,13 +6,13 @@ Part of [decisions](09-architecture-decisions.md).
 
 ### Context
 
-The owner asked (2026-12-19) that the CRD be able to use CloudNativePG's `Cluster` or `Database` object, and that the operator make the database and its Secret, "so that no-one knows the secret".
+The owner asked (2026-12-19) that the CRD be able to use CloudNativePG's `Cluster` or `Database` object. The operator makes the database and its Secret, "so that no-one knows the secret".
 
 ### Decision
 
 A fourth member, `store.postgres.cnpgRef`, in two forms. Both name a `Cluster` of the service's namespace that someone else made.
 
-- `cnpgRef: {cluster}`: the operator makes, for the agent `<name>`, the Secret `<name>-db` (key `uri`, a password from the operating system's generator, never logged and never in a status or event), an entry `<name>` in the Cluster's `spec.managed.roles`, and the `Database` `<name>-db` owned by that role. The pod reads the Secret.
+- `cnpgRef: {cluster}`: the operator makes three things for the agent `<name>`. First, the Secret `<name>-db`, key `uri`. Its password comes from the operating system's generator and is never logged or put in a status or event. Second, an entry `<name>` in the Cluster's `spec.managed.roles`. Third, the `Database` `<name>-db`, owned by that role. The pod reads the Secret.
 - `cnpgRef: {cluster, database, secretRef}`: a `Database` someone else made. The operator only reads it. It is kept because a database made by GitOps has a Secret the operator does not know.
 
 The role goes through `spec.managed.roles`, not SQL. SQL needs an administrator credential for each cluster, which is a Secret the operator may not read. `managed.roles` needs only `get` and `patch` on `clusters`, which the operator has. The list is replaced whole, read first and guarded by `resourceVersion`, because it is not a keyed list (see Source read). Only an entry that carries this operator's mark in its `comment` is changed.
@@ -21,7 +21,7 @@ Lifecycle: `Delete` deletes the `Database` (its `databaseReclaimPolicy` is `dele
 
 ### Amended 2026-12-19: rights on Secrets and on databases
 
-AD-024 gave the operator no right on Secrets, and its shared-Postgres amendment added `create` and `delete`. This one reuses that: with the chart value `storeCnpgDatabases` on, the Role gains `create` and `delete` on Secrets and `list`, `create`, `patch` and `delete` on `databases` of `postgresql.cnpg.io`. It is off by default. The operator still has no `get`, `list` or `watch` on Secrets. A cluster-wide guard is the labels: it changes only objects that carry its mark.
+AD-024 gave the operator no right on Secrets, and its shared-Postgres amendment added `create` and `delete`. This one reuses that, behind the chart value `storeCnpgDatabases`. When it is on, the Role gains `create` and `delete` on Secrets. It also gains `list`, `create`, `patch` and `delete` on `databases` of `postgresql.cnpg.io`. It is off by default. The operator still has no `get`, `list` or `watch` on Secrets. A cluster-wide guard is the labels: it changes only objects that carry its mark.
 
 ### Not chosen
 
