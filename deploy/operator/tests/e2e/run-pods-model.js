@@ -9,6 +9,10 @@
 //   [repo:<path>]        (optional) a repository of the coder's own volume (a bare repository, a local path) the run works in instead of a scratch project
 //   [hold:<file>]        (optional) the command waits until that file exists in the place it runs in, and says so when it is released
 //   [peer:<path>]        (optional, any number) something of another run, or of another repository: the command tries to list it
+//   [stall:<secs>]       (optional) the CPU guard canary (cpuguard-coder-e2e.sh): instead of the probe, turn 2 starts the burners below and returns at once, and
+//                        turn 3 holds its streamed answer for that many seconds with SSE keepalive comments (`: keepalive`) before it answers, so that the
+//                        run holds its pod with no tool in use. It needs a streamed request: a plain JSON one is answered at once.
+//   [burn:<n>]           (optional, with a stall) how many detached busy loops turn 2 leaves running in the run pod (default 0: a calm run)
 //
 // and the model, whatever else the request holds, makes three turns:
 //
@@ -27,13 +31,16 @@
 //   GET  /v1/models            the one model the coder asks about
 //   POST /v1/chat/completions  the turns above, streamed (server-sent events) when the request says stream, else one JSON body
 //   GET  /journal              every request so far, as JSON: the run, the turn, whether it streamed, the model asked for, and the tool results
-//                              it carried (the content of each). No header of a request is kept: the key the coder sends is not here.
+//                              it carried (the content of each), and for a held answer `stall`: seconds asked, seconds held, comments sent, longest gap. No header of a request is kept: the key the coder sends is not here.
 //   DELETE /journal            forget them
 //
 // Environment: PORT (default 8080). It is not a model: it does not read the request beyond the markers and the tool results.
 const http = require('http');
 
 const PORT = Number(process.env.PORT || 8080);
+// The gap between two keepalive comments of a stalled answer. The coder's model client gives up on a stream silent for 120 s (adam-rs
+// crates/adam-model-http/src/sse.rs); a comment is bytes on the wire and its parser ignores it, so 15 s keeps the answer open for as long as the script wants.
+const KEEPALIVE_SECS = Number(process.env.KEEPALIVE_SECS || 15);
 const MAX_BODY = 8 * 1024 * 1024;
 const journal = [];
 
@@ -86,6 +93,15 @@ function probe(name, hold, peers, repo) {
   return lines.join('\n');
 }
 
+// The command of turn 2 of a stalled run: n busy loops, each detached (a subshell that ends at once, so the loop is reparented and its output is
+// closed: the tool returns). A calm run (n = 0) starts none. The pod's CPU limit is 2 cores, so one loop reaches half of it and four reach all of it.
+function burn(n) {
+  const lines = [];
+  for (let i = 0; i < n; i++) lines.push("( sh -c 'while :; do :; done' </dev/null >/dev/null 2>&1 & )");
+  lines.push('echo "burners=' + n + '"');
+  return lines.join('\n');
+}
+
 function turn(body) {
   const messages = Array.isArray(body.messages) ? body.messages : [];
   const text = task(messages);
@@ -96,6 +112,13 @@ function turn(body) {
     return { name: '', step: -1, results, reply: { text: 'Nothing to do.' } };
   }
   const repo = marker(text, 'repo');
+  const stall = Number(marker(text, 'stall')) || 0;
+  if (stall > 0 && results.length >= 1) {
+    if (results.length === 1) {
+      return { name, step: 2, results, reply: { call: { name: 'run_command', args: { command: burn(Number(marker(text, 'burn')) || 0) } } } };
+    }
+    return { name, step: 3, results, reply: { text: 'RUNPODS-STALL ' + name + '\n' + results[results.length - 1], stall } };
+  }
   if (results.length === 0) {
     const call = repo ? { name: 'prepare_workspace', args: { repo_url: repo } } : { name: 'start_scratch', args: { name: 'iso-' + name } };
     return { name, step: 1, results, reply: { call } };
@@ -128,7 +151,8 @@ function completion(model, reply) {
   return Object.assign(base, { choices: [{ index: 0, message: { role: 'assistant', content: reply.text }, finish_reason: 'stop' }], usage });
 }
 
-function stream(res, model, reply) {
+// The server-sent events of a reply, as one string.
+function sseBody(model, reply) {
   const id = 'chatcmpl-runpods-' + ++seq;
   const created = Math.floor(Date.now() / 1000);
   const chunk = (delta, finish) => ({ id, object: 'chat.completion.chunk', created, model, choices: [{ index: 0, delta, finish_reason: finish }] });
@@ -148,8 +172,51 @@ function stream(res, model, reply) {
     frames.push(chunk({}, 'stop'));
   }
   frames.push({ id, object: 'chat.completion.chunk', created, model, choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } });
-  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
-  res.end(frames.map((f) => 'data: ' + JSON.stringify(f) + '\n\n').join('') + 'data: [DONE]\n\n');
+  return frames.map((f) => 'data: ' + JSON.stringify(f) + '\n\n').join('') + 'data: [DONE]\n\n';
+}
+
+const SSE_HEADERS = { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' };
+
+function stream(res, model, reply) {
+  res.writeHead(200, SSE_HEADERS);
+  res.end(sseBody(model, reply));
+}
+
+// A streamed answer held for holdMs before it is given: the headers go at once, then a comment line every intervalMs, then the frames. No gap between two
+// writes is longer than intervalMs, and the journal entry says how long the answer was held, how many comments were sent and the longest gap (the script
+// asserts it is under the coder's 120 s idle limit, so that the coder's own client did not give up and ask again).
+function holdStream(res, model, reply, entry, holdMs, intervalMs) {
+  const t0 = Date.now();
+  let last = t0;
+  let maxGap = 0;
+  let beats = 0;
+  const record = () => {
+    entry.stall = { requestedSecs: reply.stall, heldSecs: Math.floor((last - t0) / 1000), keepalives: beats, maxGapSecs: Math.ceil(maxGap / 1000) };
+  };
+  const write = (data) => {
+    const now = Date.now();
+    maxGap = Math.max(maxGap, now - last);
+    last = now;
+    res.write(data);
+  };
+  res.writeHead(200, SSE_HEADERS);
+  res.flushHeaders();
+  record();
+  const timer = setInterval(() => {
+    beats += 1;
+    write(': keepalive\n\n');
+    record();
+  }, intervalMs);
+  const done = setTimeout(() => {
+    clearInterval(timer);
+    write(sseBody(model, reply));
+    record();
+    res.end();
+  }, holdMs);
+  res.on('close', () => {
+    clearInterval(timer);
+    clearTimeout(done);
+  });
 }
 
 function send(res, status, body, type) {
@@ -186,7 +253,9 @@ const server = http.createServer((req, res) => {
       }
       const model = typeof body.model === 'string' ? body.model : 'coding-model';
       const t = turn(body);
-      journal.push({ n: journal.length + 1, at: new Date().toISOString(), run: t.name, step: t.step, stream: body.stream === true, model, toolResults: t.results });
+      const entry = { n: journal.length + 1, at: new Date().toISOString(), run: t.name, step: t.step, stream: body.stream === true, model, toolResults: t.results };
+      journal.push(entry);
+      if (body.stream === true && t.reply.stall) return holdStream(res, model, t.reply, entry, t.reply.stall * 1000, KEEPALIVE_SECS * 1000);
       if (body.stream === true) return stream(res, model, t.reply);
       return send(res, 200, completion(model, t.reply));
     });
@@ -205,4 +274,4 @@ if (require.main === module) {
     });
   }
 }
-module.exports = { turn, probe, marker, markers, task, server };
+module.exports = { turn, probe, burn, marker, markers, task, server, holdStream, sseBody };
