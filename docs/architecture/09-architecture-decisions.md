@@ -96,6 +96,7 @@ questions.
 | AD-085 | The Platform API serves a public API catalogue at `/.well-known/api-catalog` |
 | AD-086 | Every route with a body takes JSON, CBOR and the compact signed wire; a first-party client never sends JSON and reads CBOR |
 | AD-087 | A person's agent sleeps after 10 idle minutes: the activator ships in the operator's binary, the form carries `idleTimeout`, and an agent's own pods carry a size weight |
+| AD-090 | A route names its agent, and a RouteProvider of the operator's file makes it real |
 
 ## Amendment to AD-024: the operator may create and delete a Secret for a shared-Postgres store
 

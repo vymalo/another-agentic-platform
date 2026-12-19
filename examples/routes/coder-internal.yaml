@@ -1,0 +1,14 @@
+# The smallest route: private (the default), no TLS Secret, two hostnames.
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentRoute
+metadata:
+  name: coder-internal
+  namespace: another-agentic-system
+spec:
+  agentRef:
+    name: coder
+  hostnames:
+    - coder.internal.example.com
+    - coder-alt.internal.example.com
+  providerRef:
+    name: internal

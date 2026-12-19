@@ -1,0 +1,15 @@
+# Refused: a hostname is listed twice.
+# expect: hostnames: each is listed once
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentRoute
+metadata:
+  name: invalid-agent-route-hostname-twice
+  namespace: another-agentic-system
+spec:
+  agentRef:
+    name: coder
+  providerRef:
+    name: external
+  hostnames:
+    - coder.agents.example.com
+    - coder.agents.example.com
