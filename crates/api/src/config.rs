@@ -488,9 +488,9 @@ pub struct Github {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<GithubToken>,
 
-    /// The GitHub identity of the person the agent belongs to (`spec.account` of the `AgentService`): the operator
-    /// asks the platform for the App that person made for this agent (its own, else the person's) and fills `app`
-    /// from the answer. An agent with no account, or whose person has made no App, is `ConfigInvalid` until they do.
+    /// The GitHub identity of the agent's person (`spec.account` of the `AgentService`): the operator fills `app`
+    /// with the App that person made for this agent (its own, else the person's). No account, or no App:
+    /// `ConfigInvalid` until they make one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<GithubIdentity>,
 }

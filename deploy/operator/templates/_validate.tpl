@@ -1196,10 +1196,19 @@ for each tested shape (tests/api-shapes.sh) to find such a value before it is de
 {{- include "aap.checkPeerList" (dict "what" "api.config.defaults.allowFrom" "peers" $d.allowFrom) -}}
 {{- $store := default (dict) $d.store -}}
 {{- if not (kindIs "map" $store) -}}
-{{- fail "api.config.defaults.store must be a map with exactly one of cnpg and secretRef" -}}
+{{- fail "api.config.defaults.store must be a map with exactly one of cnpg, secretRef and sharedPostgres" -}}
 {{- end -}}
-{{- if ne (add (ternary 1 0 (hasKey $store "cnpg")) (ternary 1 0 (hasKey $store "secretRef"))) 1 -}}
-{{- fail "api.config.defaults.store must hold exactly one of cnpg and secretRef (the chart ships cnpg: to use secretRef, say `cnpg: null` beside it)" -}}
+{{- if ne (add (ternary 1 0 (hasKey $store "cnpg")) (ternary 1 0 (hasKey $store "secretRef")) (ternary 1 0 (hasKey $store "sharedPostgres"))) 1 -}}
+{{- fail "api.config.defaults.store must hold exactly one of cnpg, secretRef and sharedPostgres (the chart ships cnpg: to use another, say `cnpg: null` beside it)" -}}
+{{- end -}}
+{{- /* The shared cluster: a database and a role per agent on the one cluster `sharedPostgres` (the chart's own value) names. The member is the empty map, as the API's file reads it; without the section on, every agent made would be StoreReady False (CNPGNotInstalled). */ -}}
+{{- if hasKey $store "sharedPostgres" -}}
+{{- if not (and (kindIs "map" $store.sharedPostgres) (eq (len $store.sharedPostgres) 0)) -}}
+{{- fail "api.config.defaults.store.sharedPostgres must be the empty map {}: the cluster is the chart's `sharedPostgres`" -}}
+{{- end -}}
+{{- if not (include "aap.sharedPostgres" .) -}}
+{{- fail "api.config.defaults.store.sharedPostgres needs sharedPostgres.enabled: true (otherwise every agent the API makes has no store)" -}}
+{{- end -}}
 {{- end -}}
 {{- if hasKey $store "cnpg" -}}
 {{- $cnpg := $store.cnpg -}}

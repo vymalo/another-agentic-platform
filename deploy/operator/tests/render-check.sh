@@ -952,8 +952,8 @@ check "a cors key that is not allowedOrigins is refused" refused_api 'api.config
 check "no allowedImageRegistries is refused (the binary does not start without it)" refused_api 'allowedImageRegistries is required' --set api.config.defaults.allowedImageRegistries=null
 check "an empty allowedImageRegistries is refused" refused_api 'allowedImageRegistries is required' --set-json 'api.config.defaults.allowedImageRegistries=[]'
 check "an allowedImageRegistries entry that is not a registry host is refused" refused_api 'is not a registry host' --set-json 'api.config.defaults.allowedImageRegistries=["ghcr.io/vymalo"]'
-check "a store with both cnpg and secretRef is refused" refused_api 'exactly one of cnpg and secretRef' --set api.config.defaults.store.secretRef.name=x --set api.config.defaults.store.secretRef.key=k
-check "a store with neither is refused" refused_api 'exactly one of cnpg and secretRef' --set api.config.defaults.store.cnpg=null
+check "a store with both cnpg and secretRef is refused" refused_api 'exactly one of cnpg, secretRef and sharedPostgres' --set api.config.defaults.store.secretRef.name=x --set api.config.defaults.store.secretRef.key=k
+check "a store with neither is refused" refused_api 'exactly one of cnpg, secretRef and sharedPostgres' --set api.config.defaults.store.cnpg=null
 check "no a2aBearer is refused" refused_api 'api.config.defaults.a2aBearer.name and .key are required' --set api.config.defaults.a2aBearer=null
 check "a defaults.namespace that is not the operator's is refused (watchNamespace/watchNamespaces set both)" refused_api 'but the operator watches' --set api.config.defaults.namespace=elsewhere
 check "an image tag that is empty is refused" refused_api 'api.image.tag is required' --set api.image.tag=
@@ -2731,6 +2731,24 @@ sp_refusals() {
   sp_refused 'sharedPostgres.enabled must be true or false' --set sharedPostgres.enabled=maybe
 }
 check "sharedPostgres: an incomplete, odd or credential-carrying section is refused" sp_refusals
+# The Platform API's default store may be the shared cluster: `api.config.defaults.store.sharedPostgres: {}` (with `cnpg: null`), so that a
+# service made through the API asks for a database and a role on it, and not for a PostgreSQL cluster of its own. It needs the section on.
+sp_api_store() { sp_on -f "$here/api.values.yaml" --set-json 'api.config.defaults.store={"cnpg":null,"sharedPostgres":{}}'; }
+shared_postgres_default_store() {
+  sp_api_store || return 1
+  dhas ConfigMap aap-operator-api '^      store:$' '^        sharedPostgres: \{\}$' || return 1
+  dlacks ConfigMap aap-operator-api 'cnpg|secretRef'
+}
+check "sharedPostgres as the API's default store: the file says sharedPostgres {} and no cnpg or secretRef" shared_postgres_default_store
+shared_postgres_default_store_refusals() {
+  refused 'api.config.defaults.store.sharedPostgres needs sharedPostgres.enabled: true' -f "$here/api.values.yaml" \
+    --set-json 'api.config.defaults.store={"cnpg":null,"sharedPostgres":{}}' || return 1
+  refused 'api.config.defaults.store must hold exactly one of cnpg, secretRef and sharedPostgres' -f "$sp_values" -f "$here/api.values.yaml" \
+    --set-json 'api.config.defaults.store={"sharedPostgres":{}}' || return 1
+  refused 'api.config.defaults.store.sharedPostgres must be the empty map' -f "$sp_values" -f "$here/api.values.yaml" \
+    --set-json 'api.config.defaults.store={"cnpg":null,"sharedPostgres":{"host":"x"}}'
+}
+check "sharedPostgres as the API's default store: refused with the section off, beside cnpg, or with a member" shared_postgres_default_store_refusals
 # ANR-1194: `metering.collector.caFile` is a ConfigMap reference (mirror of `otel.certificate`). Empty by default and then no trace of
 # it; both `configMap` and `key` together, both are names, an `http://` endpoint is refused (a CA bundle for `http` is a mistake).
 metering_cafile_defaults() {
