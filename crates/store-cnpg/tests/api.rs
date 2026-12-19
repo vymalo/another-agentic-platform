@@ -369,35 +369,12 @@ fn reference(database: Option<&str>, secret: SecretRef) -> StoreSpec {
 }
 
 #[tokio::test]
-async fn a_referenced_cluster_is_read_never_written_and_is_ready_on_its_own_status() {
-    let (fake, store) = setup();
-    fake.put(NS, "pg", json!({"spec": {"instances": 1}}));
-    let spec = reference(None, aap_ports::cnpg_app_connection("pg"));
-    let status = store.ensure(&id(), &spec).await.unwrap();
-    assert_eq!(status.state, StoreState::ClusterNotReady, "no status yet");
-    assert_eq!(status.connection, SecretRef::new("pg-app", "uri"));
-    fake.set_status(NS, "pg", healthy(1));
-    assert_eq!(
-        store.ensure(&id(), &spec).await.unwrap().state,
-        StoreState::ClusterReady
-    );
-    assert!(
-        fake.writes().is_empty(),
-        "a cluster of someone else is only read"
-    );
-    let released = store.release(&id()).await.unwrap();
-    assert!(!released.existed, "nothing of ours to release");
-    assert!(fake.writes().is_empty());
-    assert!(fake.get(NS, "pg").is_some());
-}
-
-#[tokio::test]
 async fn a_missing_cluster_fails_closed_and_names_it() {
     let (fake, store) = setup();
     let err = store
         .ensure(
             &id(),
-            &reference(None, aap_ports::cnpg_app_connection("pg")),
+            &reference(None, aap_ports::shared_postgres_connection("coder")),
         )
         .await
         .unwrap_err();
@@ -461,5 +438,199 @@ async fn a_database_that_names_no_cluster_is_refused() {
         .unwrap_err();
     assert_eq!(err.class(), ErrorClass::Invalid);
     assert!(err.to_string().contains("names no Cluster"), "{err}");
+    assert!(fake.writes().is_empty());
+}
+
+const OWNER: &str = r#"{"apiVersion":"agents.vymalo.com/v1alpha1","kind":"AgentService","name":"coder","uid":"u-1"}"#;
+
+fn made(deletion: DeletionPolicy) -> StoreSpec {
+    let mut spec = reference(None, aap_ports::shared_postgres_connection("coder"));
+    spec.owner = OwnerHandle::new(OWNER);
+    spec.deletion = deletion;
+    spec
+}
+
+fn with_cluster(fake: &Fake) {
+    fake.put(NS, "pg", json!({"spec": {"instances": 1, "managed": {"roles": [{"name": "other", "ensure": "present"}]}}}));
+    fake.set_status(NS, "pg", healthy(1));
+}
+
+#[tokio::test]
+async fn the_operator_makes_the_secret_the_role_and_the_database_and_never_reads_a_secret() {
+    let (fake, store) = setup();
+    with_cluster(&fake);
+    let status = store
+        .ensure(&id(), &made(DeletionPolicy::Retain))
+        .await
+        .unwrap();
+    assert_eq!(
+        status.state,
+        StoreState::ClusterNotReady,
+        "the Database is not applied yet"
+    );
+    assert_eq!(status.connection, SecretRef::new("coder-db", "uri"));
+
+    let secret = fake.secret(NS, "coder-db").unwrap();
+    assert_eq!(secret["type"], "kubernetes.io/basic-auth");
+    assert_eq!(secret["metadata"]["ownerReferences"][0]["uid"], "u-1");
+    let password = secret["stringData"]["password"].as_str().unwrap();
+    assert_eq!(password.len(), 40);
+    assert_eq!(
+        secret["stringData"]["uri"],
+        format!("postgresql://coder:{password}@pg-rw.aap-test.svc:5432/coder")
+    );
+
+    let cluster = fake.get(NS, "pg").unwrap();
+    let roles = cluster["spec"]["managed"]["roles"].as_array().unwrap();
+    assert_eq!(roles[0]["name"], "other", "the roles of others stay");
+    assert_eq!(roles[1]["name"], "coder");
+    assert_eq!(roles[1]["passwordSecret"]["name"], "coder-db");
+    assert_eq!(roles[1]["ensure"], "present");
+
+    let db = fake.database(NS, "coder-db").unwrap();
+    assert_eq!(db["spec"]["cluster"]["name"], "pg");
+    assert_eq!(db["spec"]["owner"], "coder");
+    assert_eq!(db["spec"]["databaseReclaimPolicy"], "retain");
+    assert!(db["metadata"].get("ownerReferences").is_none());
+
+    // Nothing the provisioner sent or the errors say holds the password.
+    for call in fake
+        .calls()
+        .iter()
+        .filter(|c| !c.path.ends_with("/secrets"))
+    {
+        assert!(
+            !format!("{:?}", call.body).contains(password),
+            "{}",
+            call.path
+        );
+    }
+    assert!(
+        fake.calls()
+            .iter()
+            .all(|c| !(c.method == "GET" && c.path.contains("/secrets"))),
+        "no Secret is read"
+    );
+}
+
+#[tokio::test]
+async fn a_second_ensure_keeps_the_secret_and_the_role_and_is_ready_when_cloudnativepg_says_so() {
+    let (fake, store) = setup();
+    with_cluster(&fake);
+    let spec = made(DeletionPolicy::Retain);
+    store.ensure(&id(), &spec).await.unwrap();
+    let password = fake.secret(NS, "coder-db").unwrap()["stringData"]["password"].clone();
+    fake.clear_calls();
+    fake.set_database_applied(NS, "coder-db");
+    let status = store.ensure(&id(), &spec).await.unwrap();
+    assert_eq!(status.state, StoreState::ClusterReady);
+    assert_eq!(
+        fake.secret(NS, "coder-db").unwrap()["stringData"]["password"],
+        password
+    );
+    assert!(
+        !fake.writes().iter().any(|c| c.path.contains("/clusters/")),
+        "the role entry is already there: the Cluster is not written again"
+    );
+}
+
+#[tokio::test]
+async fn a_missing_cluster_creates_nothing() {
+    let (fake, store) = setup();
+    let err = store
+        .ensure(&id(), &made(DeletionPolicy::Retain))
+        .await
+        .unwrap_err();
+    assert_eq!(err.class(), ErrorClass::Invalid);
+    assert!(fake.writes().is_empty());
+    assert!(fake.secret(NS, "coder-db").is_none());
+}
+
+#[tokio::test]
+async fn a_foreign_role_database_or_reserved_name_is_refused_before_anything_is_written() {
+    let (fake, store) = setup();
+    with_cluster(&fake);
+    // A managed role of that name that is not ours.
+    fake.put(
+        NS,
+        "pg",
+        json!({"spec": {"managed": {"roles": [{"name": "coder", "comment": "not ours"}]}}}),
+    );
+    let err = store
+        .ensure(&id(), &made(DeletionPolicy::Delete))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("not this operator's"), "{err}");
+    assert!(fake.writes().is_empty());
+    // A Database of that name that is not ours.
+    with_cluster(&fake);
+    fake.put_database(NS, "coder-db", "pg", true);
+    let err = store
+        .ensure(&id(), &made(DeletionPolicy::Delete))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("not managed by"), "{err}");
+    assert!(fake.writes().is_empty());
+    // A reserved name.
+    let err = store
+        .ensure(&StoreId::new(NS, "postgres"), &made(DeletionPolicy::Delete))
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("reserved"), "{err}");
+    assert!(fake.writes().is_empty());
+}
+
+#[tokio::test]
+async fn delete_drops_the_database_the_role_and_the_secret_and_leaves_the_roles_of_others() {
+    let (fake, store) = setup();
+    with_cluster(&fake);
+    let spec = made(DeletionPolicy::Delete);
+    store.ensure(&id(), &spec).await.unwrap();
+    let out = store.release(&id()).await.unwrap();
+    assert!(out.existed && !out.retained);
+    assert!(fake.database(NS, "coder-db").is_none());
+    assert!(fake.secret(NS, "coder-db").is_none());
+    let roles = fake.get(NS, "pg").unwrap()["spec"]["managed"]["roles"].clone();
+    assert_eq!(roles[0], json!({"name": "other", "ensure": "present"}));
+    assert_eq!(roles[1]["ensure"], "absent");
+    assert!(
+        !store.release(&id()).await.unwrap().existed,
+        "a second release finds nothing"
+    );
+}
+
+#[tokio::test]
+async fn retain_keeps_all_and_marks_it_and_purge_drops_it_only_when_marked() {
+    let (fake, store) = setup();
+    with_cluster(&fake);
+    let spec = made(DeletionPolicy::Retain);
+    store.ensure(&id(), &spec).await.unwrap();
+    assert!(
+        !store.purge(&id()).await.unwrap().existed,
+        "a running service's database is never purged"
+    );
+    let out = store.release(&id()).await.unwrap();
+    assert!(out.existed && out.retained);
+    assert!(fake.database(NS, "coder-db").is_some());
+    let kept = store.retained(NS).await.unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].id, id());
+    // Coming back claims it again.
+    store.ensure(&id(), &spec).await.unwrap();
+    assert!(store.retained(NS).await.unwrap().is_empty());
+    store.release(&id()).await.unwrap();
+    let out = store.purge(&id()).await.unwrap();
+    assert!(out.existed);
+    assert!(fake.database(NS, "coder-db").is_none());
+    assert!(fake.secret(NS, "coder-db").is_none());
+}
+
+#[tokio::test]
+async fn a_database_of_someone_else_is_never_released() {
+    let (fake, store) = setup();
+    with_cluster(&fake);
+    fake.put_database(NS, "coder-db", "pg", true);
+    assert!(!store.release(&id()).await.unwrap().existed);
+    assert!(fake.database(NS, "coder-db").is_some());
     assert!(fake.writes().is_empty());
 }

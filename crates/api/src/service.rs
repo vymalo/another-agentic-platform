@@ -443,17 +443,19 @@ pub struct PostgresStore {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared: Option<SharedPostgres>,
 
-    /// A CloudNativePG `Cluster`, and optionally a `Database`, that someone else made in this namespace (AD-024). The
-    /// operator reads them, never writes or deletes them, and passes the connection Secret to the pod.
+    /// A CloudNativePG `Cluster` that someone else made in this namespace (AD-024, proposed). With only `cluster`, the operator makes
+    /// a `Database` named for the service, its role and a Secret `<name>-db` (key `uri`) with a password it generates, and the pod
+    /// reads that Secret. With `database` and `secretRef` it uses a `Database` someone else made, and only reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cnpg_ref: Option<CnpgRef>,
 }
 
-/// A CloudNativePG `Cluster`, and optionally a `Database`, of the service's namespace that the operator does not own.
+/// A CloudNativePG `Cluster` of the service's namespace that the operator does not own, and maybe a `Database` it does not own.
 ///
-/// Without `database` the store is the cluster's application database, and the connection is the Secret CloudNativePG makes for
-/// it, `<cluster>-app` key `uri`. With `database` the store is that `Database` object, and `secretRef` is required: CloudNativePG
-/// makes no Secret for a role of a `Database`, so the operator is told which one holds the connection string.
+/// With `cluster` alone, the operator makes the database, its owner role and the Secret that holds the connection string, and the
+/// password is one it generates: nobody types or sees it. The deletion policy decides whether the data outlives the service. With
+/// `database`, the store is a `Database` someone else made, and `secretRef` is required: CloudNativePG makes no Secret for a role
+/// of a `Database`, so the operator is told which one holds the connection string.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[x_kube(validation = Rule::new("has(self.database) == has(self.secretRef)").message("secretRef is required with database, and only then"))]
@@ -461,8 +463,8 @@ pub struct CnpgRef {
     /// The name of the `Cluster` (`postgresql.cnpg.io/v1`) of this namespace.
     pub cluster: String,
 
-    /// The name of a `Database` (`postgresql.cnpg.io/v1`) of this namespace. It must name `cluster` in its `spec.cluster.name`. The
-    /// store is ready when its `status.applied` is true. Unset: the cluster's application database.
+    /// The name of a `Database` (`postgresql.cnpg.io/v1`) of this namespace, made by someone else. It must name `cluster` in its
+    /// `spec.cluster.name`. The store is ready when its `status.applied` is true. Unset: the operator makes the database.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub database: Option<String>,
 

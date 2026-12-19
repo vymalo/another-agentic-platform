@@ -306,7 +306,7 @@ fn a_database_on_the_shared_cluster_is_named_for_the_service() {
 }
 
 #[test]
-fn a_referenced_cluster_gives_the_pod_the_secret_cloudnativepg_makes() {
+fn a_referenced_cluster_alone_gives_the_pod_the_secret_the_operator_makes() {
     let r = must_resolve("coder", |s, _| {
         remove(s, "/spec/store/postgres/secretRef");
         set(s, "/spec/store/postgres/cnpgRef", json!({"cluster": "pg"}));
@@ -314,7 +314,7 @@ fn a_referenced_cluster_gives_the_pod_the_secret_cloudnativepg_makes() {
     let w = workload(&r.runtime, "coder");
     assert_eq!(
         secret(w, env::DATABASE_URL),
-        SecretRef::new("pg-app", "uri")
+        SecretRef::new("coder-db", "uri")
     );
     let StoreKind::CnpgRef(c) = &r.store.kind else {
         panic!("a referenced cluster")

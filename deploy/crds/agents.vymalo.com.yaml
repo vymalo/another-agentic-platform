@@ -1769,8 +1769,9 @@ spec:
                         type: object
                       cnpgRef:
                         description: |-
-                          A CloudNativePG `Cluster`, and optionally a `Database`, that someone else made in this namespace (AD-024). The
-                          operator reads them, never writes or deletes them, and passes the connection Secret to the pod.
+                          A CloudNativePG `Cluster` that someone else made in this namespace (AD-024, proposed). With only `cluster`, the operator makes
+                          a `Database` named for the service, its role and a Secret `<name>-db` (key `uri`) with a password it generates, and the pod
+                          reads that Secret. With `database` and `secretRef` it uses a `Database` someone else made, and only reads it.
                         nullable: true
                         properties:
                           cluster:
@@ -1778,8 +1779,8 @@ spec:
                             type: string
                           database:
                             description: |-
-                              The name of a `Database` (`postgresql.cnpg.io/v1`) of this namespace. It must name `cluster` in its `spec.cluster.name`. The
-                              store is ready when its `status.applied` is true. Unset: the cluster's application database.
+                              The name of a `Database` (`postgresql.cnpg.io/v1`) of this namespace, made by someone else. It must name `cluster` in its
+                              `spec.cluster.name`. The store is ready when its `status.applied` is true. Unset: the operator makes the database.
                             nullable: true
                             type: string
                           secretRef:

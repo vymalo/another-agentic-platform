@@ -1,8 +1,8 @@
-# Use a CloudNativePG database you made
+# Use a CloudNativePG cluster for an agent's database
 
-An agent can use a CloudNativePG `Cluster`, or one `Database`, that you made in its namespace. The operator only reads them. It never writes, adopts or deletes them. This is a proposal under AD-024 (see [decisions](../../architecture/09-architecture-decisions.md)).
+An agent can use a CloudNativePG `Cluster` that you made in its namespace. This is a proposal under AD-024 (see [the draft](../../architecture/09a-cnpg-ref.md)).
 
-## A cluster's application database
+## Let the operator make the database
 
 ```yaml
 spec:
@@ -12,29 +12,34 @@ spec:
         cluster: pg
 ```
 
-The pod reads `DATABASE_URL` from the Secret `pg-app`, key `uri`. CloudNativePG makes that Secret.
+For an agent named `orders` the operator makes:
 
-## A `Database` object
+- the Secret `orders-db` with a password it generates. Nobody types or sees it;
+- a role `orders` in the Cluster's `spec.managed.roles`;
+- the `Database` object `orders-db`, owned by that role.
+
+The pod reads `DATABASE_URL` from the Secret `orders-db`, key `uri`. The deletion policy decides what a delete does to the data: `Delete` drops the database, the role and the Secret. `Retain` keeps them for the retention period.
+
+Turn it on with `storeCnpgDatabases: true` in the chart. That adds `create`, `patch`, `list` and `delete` on `databases`, and `create` and `delete` on Secrets. The operator still cannot read a Secret.
+
+## Use a `Database` someone else made
 
 ```yaml
-spec:
-  store:
-    postgres:
       cnpgRef:
         cluster: pg
         database: orders
         secretRef: {name: orders-owner, key: uri}
 ```
 
-CloudNativePG makes no Secret for the owner role of a `Database`. You supply `secretRef`. It is required with `database`, and refused without it.
+The operator only reads the `Database`. CloudNativePG makes no Secret for its owner role, so `secretRef` is required here and refused without `database`.
 
 ## When it is not ready
 
 | Case | Result |
 |---|---|
-| The `Cluster` or `Database` is missing, or the `Database` is of another cluster | `ConfigInvalid`, naming the object. Nothing is written |
+| The `Cluster` or `Database` is missing | `ConfigInvalid`, naming it. Nothing is written |
+| A role, `Database` or name is not the operator's | `ConfigInvalid`. Nothing is changed |
 | The cluster is not healthy, or the `Database` is not applied | `StoreReady: False`, reason `ClusterNotReady` |
 | CloudNativePG is not installed | `StoreReady: False`, reason `CNPGNotInstalled` |
 
-The operator has no right on Secrets, so it cannot check that the Secret exists. The kubelet reports a missing one in the pod's status.
-The chart adds one rule: `get` on `databases` of `postgresql.cnpg.io`, with `storeCnpg` on.
+A deleted agent leaves its role entry in the Cluster as `ensure: absent`. The service names `postgres`, `app` and `pg-*` are refused.

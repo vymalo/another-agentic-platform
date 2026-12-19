@@ -18,8 +18,10 @@ testkit = ["aap-ports/testkit"]
 [dependencies]
 aap-ports.workspace = true
 aap-store-secret.workspace = true
+getrandom.workspace = true
 k8s-openapi.workspace = true
 kube = { workspace = true, features = ["client", "rustls-tls", "aws-lc-rs"] }
+serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

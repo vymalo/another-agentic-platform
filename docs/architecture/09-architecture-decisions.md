@@ -32,7 +32,7 @@ questions.
 | AD-021 | The fleet's agents are listed as a linkset of agent cards |
 | AD-022 | The harness is adam-rs |
 | AD-023 | The first operator runs adam-rs agents from AgentService + AgentConfig |
-| AD-024 | Secrets are references (amendment **Accepted** 2026-12-19: an operator may create and delete one Secret for each agent that asks for a shared-Postgres store; see below. Proposed: `cnpgRef`, a reference to a CloudNativePG `Cluster` or `Database`) |
+| AD-024 | Secrets are references (amendment **Accepted** 2026-12-19: an operator may create and delete one Secret for each agent that asks for a shared-Postgres store; see below. Proposed: `cnpgRef`, a database on a CloudNativePG cluster that the operator makes) |
 | AD-025 | Agents are configured from a dashboard over a Platform API |
 | AD-026 | The dashboard is an `/admin` area of the system's chat web |
 | AD-027 | The Platform API is its own binary |
@@ -143,30 +143,6 @@ collector deletes the Secret with its `AgentService`, which needs no right of th
 - A `get` on Secrets for the operator. It would read every value in its namespaces.
 - One CloudNativePG cluster for each agent. It works, and costs a cluster for each.
 
-## Proposed amendment to AD-024: `store.postgres.cnpgRef` names a CloudNativePG object that someone else made
+## Proposed amendment to AD-024: `store.postgres.cnpgRef`
 
-**Status: Proposed.** This is a draft for the owner, under the accepted AD-024. It adds a field to `AgentService`, so it is an API change.
-
-### Context
-
-The owner asked (2026-12-19) that the CRD be able to use CloudNativePG's `Cluster` or `Database` object, so that CloudNativePG makes the database connection. Today a service can name a Secret (`secretRef`). It can have the operator make a cluster (`cnpg`), or a database on a shared cluster (`shared`).
-
-### Decision
-
-A fourth member, `store.postgres.cnpgRef`: `cluster` (required), `database` (a `Database` object, optional) and `secretRef` (required with `database`, refused without). Both objects are of the service's namespace.
-
-- Without `database`, the connection is `<cluster>-app`, key `uri`, the Secret CloudNativePG makes for the application user.
-- With `database`, the connection is the `secretRef` the service names. CloudNativePG makes no Secret for the owner role of a `Database`.
-- The operator reads the objects and never writes or deletes them. The chart adds `get` on `databases`. There is still no right on Secrets.
-- The store is ready when the cluster is healthy and, with `database`, its `status.applied` is true for the current generation. A missing object, or a `Database` of another cluster, is `ConfigInvalid`.
-- `release` and `purge` touch nothing. The deletion policy does not apply.
-- The rule "exactly one of" now names four members, so its message changes.
-
-### Not chosen
-
-- A `get` on Secrets, to check that the Secret exists. The kubelet already reports it.
-- A `Database` made by the operator on a cluster of someone else. It needs a write right on `databases`, and is open.
-
-### Source read
-
-Read on 2026-12-19 in CloudNativePG `main` (`github.com/cloudnative-pg/cloudnative-pg`): `api/v1/database_types.go` (`spec.cluster.name`, `spec.name`, `spec.owner`, `status.applied`, `status.observedGeneration`); `pkg/specs/secrets.go` (keys `username`, `password`, `dbname`, `host`, `port`, `pgpass`, `uri`, `jdbc-uri`); `api/v1/cluster_types.go` (suffix `-app`, phase `Cluster in healthy state`). The documentation site was not readable from here.
+**Status: Proposed.** A database on a CloudNativePG cluster that the operator makes for an agent. The draft is [09a](09a-cnpg-ref.md).

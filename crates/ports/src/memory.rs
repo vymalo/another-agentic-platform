@@ -624,9 +624,10 @@ impl StoreProvisioner for MemoryStore {
                 None => ReleaseOutcome::default(),
                 Some(spec) => {
                     // Only an operator-owned cluster holds data of ours.
-                    let retained =
+                    let holds_data =
                         matches!(spec.kind, StoreKind::Cnpg(_) | StoreKind::SharedPostgres(_))
-                            && spec.deletion == crate::DeletionPolicy::Retain;
+                            || matches!(&spec.kind, StoreKind::CnpgRef(r) if r.database.is_none());
+                    let retained = holds_data && spec.deletion == crate::DeletionPolicy::Retain;
                     if retained {
                         s.retained.insert(id.clone(), now);
                     }

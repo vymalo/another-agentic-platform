@@ -87,26 +87,21 @@ pub enum StoreKind {
     /// A database and a role of the service's own on the one shared PostgreSQL cluster the operator is configured with.
     /// The operator makes them and the Secret that holds the connection string (AD-024, amended).
     SharedPostgres(SharedPostgresSpec),
-    /// A CloudNativePG `Cluster`, and maybe a `Database`, that someone else made. The provisioner only reads them: it never
-    /// writes, adopts or deletes them.
+    /// A CloudNativePG `Cluster` that someone else made. With a `database` the provisioner only reads that `Database`. Without
+    /// one it makes the `Database`, its role and its Secret on the Cluster (AD-024, proposed amendment).
     CnpgRef(CnpgRefSpec),
 }
 
-/// A reference to a CloudNativePG `Cluster` (and a `Database`) of the service's own namespace.
+/// A reference to a CloudNativePG `Cluster` (and maybe a `Database`) of the service's own namespace.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CnpgRefSpec {
     /// The `Cluster`.
     pub cluster: String,
-    /// The `Database` object, when the store is one. `None`: the cluster's application database.
+    /// A `Database` object someone else made, to use as it is. `None`: the operator makes the database, its role and the Secret.
     pub database: Option<String>,
-    /// The Secret key that holds the connection string: `<cluster>-app` key `uri` without a `Database`, the one the service names
-    /// with it.
+    /// The Secret key that holds the connection string: the one the service names with a `Database`, and without one the
+    /// `<service>-db` key `uri` the operator makes ([`shared_postgres_connection`]).
     pub secret: SecretRef,
-}
-
-/// The Secret CloudNativePG makes for the application user of a cluster `<cluster>`: `<cluster>-app`, key `uri`.
-pub fn cnpg_app_connection(cluster: &str) -> SecretRef {
-    SecretRef::new(format!("{cluster}-app"), CNPG_URI_KEY)
 }
 
 /// A database and role of one service on the shared PostgreSQL cluster. Both are named for the service.

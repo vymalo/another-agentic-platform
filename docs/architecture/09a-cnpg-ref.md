@@ -1,0 +1,39 @@
+# 09a. Proposed amendment to AD-024: `store.postgres.cnpgRef`
+
+Part of [decisions](09-architecture-decisions.md).
+
+**Status: Proposed.** This is a draft for the owner, under the accepted AD-024. It adds a field to `AgentService`, so it is an API change.
+
+### Context
+
+The owner asked (2026-12-19) that the CRD be able to use CloudNativePG's `Cluster` or `Database` object, and that the operator make the database and its Secret, "so that no-one knows the secret".
+
+### Decision
+
+A fourth member, `store.postgres.cnpgRef`, in two forms. Both name a `Cluster` of the service's namespace that someone else made.
+
+- `cnpgRef: {cluster}`: the operator makes, for the agent `<name>`, the Secret `<name>-db` (key `uri`, a password from the operating system's generator, never logged and never in a status or event), an entry `<name>` in the Cluster's `spec.managed.roles`, and the `Database` `<name>-db` owned by that role. The pod reads the Secret.
+- `cnpgRef: {cluster, database, secretRef}`: a `Database` someone else made. The operator only reads it. It is kept because a database made by GitOps has a Secret the operator does not know.
+
+The role goes through `spec.managed.roles`, not SQL. SQL needs an administrator credential for each cluster, which is a Secret the operator may not read. `managed.roles` needs only `get` and `patch` on `clusters`, which the operator has. The list is replaced whole, read first and guarded by `resourceVersion`, because it is not a keyed list (see Source read). Only an entry that carries this operator's mark in its `comment` is changed.
+
+Lifecycle: `Delete` deletes the `Database` (its `databaseReclaimPolicy` is `delete`), sets the role to `ensure: absent` and deletes the Secret. `Retain` keeps all three, marks the `Database` with the time, and `purge` drops them after the retention period. A `Database`, role or Secret that is not marked as this service's is refused and never touched. A missing `Cluster` is `ConfigInvalid`. The names `postgres`, `app` and `pg-*` are refused.
+
+### Amended 2026-12-19: rights on Secrets and on databases
+
+AD-024 gave the operator no right on Secrets, and its shared-Postgres amendment added `create` and `delete`. This one reuses that: with the chart value `storeCnpgDatabases` on, the Role gains `create` and `delete` on Secrets and `list`, `create`, `patch` and `delete` on `databases` of `postgresql.cnpg.io`. It is off by default. The operator still has no `get`, `list` or `watch` on Secrets. A cluster-wide guard is the labels: it changes only objects that carry its mark.
+
+### Not chosen
+
+- SQL for the role, as the shared mode does. It needs a credential for each cluster.
+- Server-side apply of `managed.roles`. The list has no key, so an apply would replace the roles of others.
+- Reading `<cluster>-app` as the agent's database. A `secretRef` to it does the same.
+
+### Consequences
+
+- Bad: the Cluster keeps an `ensure: absent` entry for a deleted agent. Removing it would stop CloudNativePG dropping the role.
+- Bad: a Secret deleted by hand is made again with a new password. Whether CloudNativePG picks that up is *unverified*.
+
+### Source read
+
+Read on 2026-12-19 in CloudNativePG `main` (`github.com/cloudnative-pg/cloudnative-pg`): `api/v1/database_types.go` (`spec.cluster.name`, `spec.name`, `spec.owner`, `spec.databaseReclaimPolicy`, `status.applied`, `status.observedGeneration`); `api/v1/cluster_types.go` (`ManagedConfiguration.Roles` has no `listType`; `RoleConfiguration` has `name`, `ensure`, `comment`, `passwordSecret`, which must be `kubernetes.io/basic-auth`; phase `Cluster in healthy state`). The documentation site was not readable from here.

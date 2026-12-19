@@ -150,6 +150,12 @@ agents': the run-signer holds the run's key, and a moving reference would swap t
 {{- if not (kindIs "bool" .Values.storeCnpg) -}}
 {{- fail "storeCnpg must be true or false" -}}
 {{- end -}}
+{{- if not (kindIs "bool" .Values.storeCnpgDatabases) -}}
+{{- fail "storeCnpgDatabases must be true or false" -}}
+{{- end -}}
+{{- if and .Values.storeCnpgDatabases (not .Values.storeCnpg) -}}
+{{- fail "storeCnpgDatabases needs storeCnpg: the rights on databases are the CloudNativePG ones" -}}
+{{- end -}}
 {{- /* K14a (AD-052): the RuntimeClass of the agents' own pods. Empty is none; a name is the name of an object the ADMINISTRATOR made
    (the chart makes none, decision 4), so it is a DNS subdomain and nothing else. */ -}}
 {{- if not (kindIs "map" .Values.agent) -}}

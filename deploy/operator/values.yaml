@@ -70,6 +70,12 @@ serviceAccount:
 # and `false` is for a cluster that has no CloudNativePG at all.
 storeCnpg: true
 
+# AD-024, cnpgRef (proposed): lets a service with `store.postgres.cnpgRef: {cluster}` get a database the operator makes on a CloudNativePG
+# Cluster of the namespace that someone else made. Off by default, and then no right is added. On, the Role gains `list`, `create`,
+# `patch` and `delete` on `databases` of `postgresql.cnpg.io`, and `create` and `delete` on Secrets (never `get`, `list` or `watch`). Needs
+# `storeCnpg`.
+storeCnpgDatabases: false
+
 # K14a (AD-052): the RuntimeClass of the AGENTS' OWN pods (the file's defaults.agentRuntimeClass), empty by default and then not a trace in
 # any render. The untrusted code
 # is in a run pod (`runPods.runtimeClassName` below); the agent's pod holds the secrets and runs our code, and the owner widened

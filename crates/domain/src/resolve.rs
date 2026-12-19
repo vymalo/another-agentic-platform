@@ -9,8 +9,8 @@ use aap_ports::{
     CnpgRefSpec, CnpgSpec, Container, DeletionPolicy, EnvValue, EnvVar, FileSet, Mount, Network,
     NetworkActivity, OwnerHandle, Peer, PersistentVolume, Probe, ProbeAction, Probes, Resources,
     Role, RuntimeId, RuntimeSpec, SecretRef, Security, Selector, SharedPostgresSpec, Sharing,
-    StoreId, StoreKind, StoreSpec, VolumeSource, VolumeSpec, Workload, cnpg_app_connection,
-    cnpg_connection, shared_postgres_connection,
+    StoreId, StoreKind, StoreSpec, VolumeSource, VolumeSpec, Workload, cnpg_connection,
+    shared_postgres_connection,
 };
 use serde_json::json;
 
@@ -126,7 +126,7 @@ pub(crate) fn resolve_as(
         }
         (None, None, None, Some(r)) => {
             let secret = r.secret_ref.as_ref().map_or_else(
-                || cnpg_app_connection(&r.cluster),
+                || shared_postgres_connection(store_name),
                 |s| SecretRef::new(&s.name, &s.key),
             );
             (
