@@ -78,3 +78,20 @@ fn the_use_permission_is_the_convention_of_ad_028() {
     // It is not a dashboard permission: nothing here may read it as one.
     assert!(!permission::use_permission("x").starts_with(permission::PREFIX));
 }
+
+#[test]
+fn the_permissions_of_the_kinds_not_served_yet_follow_the_same_rules_and_are_not_in_the_table() {
+    for p in permission::later::ALL {
+        assert!(p.starts_with(permission::PREFIX), "{p}");
+        assert!(
+            p[permission::PREFIX.len()..]
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c == '.'),
+            "{p}: `<area>:<noun>.<verb>`, lower case"
+        );
+        assert!(
+            !permission::ALL.contains(&p),
+            "{p} is in both lists: a kind's pull request moves it, it does not copy it"
+        );
+    }
+}

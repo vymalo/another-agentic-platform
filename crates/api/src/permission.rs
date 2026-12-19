@@ -55,6 +55,35 @@ pub const ALL: [&str; 7] = [
     SECRETS_PICK,
 ];
 
+/// Permissions of kinds whose routes are not built yet, one per kind (the names are *proposed*, as the others were). A kind's pull
+/// request moves its constant into [`ALL`], with its routes and its row in the table of AD-032: until then no route checks it,
+/// and the table does not list it.
+pub mod later {
+    /// Create, edit and delete `AgentEnvironment`s. Guards `/v1/environments`.
+    pub const ENVIRONMENTS_WRITE: &str = "platform:environments.write";
+
+    /// Create, edit and delete `SecurityProfile`s. Guards `/v1/security-profiles`. Never part of a default composite role.
+    pub const SECURITYPROFILES_WRITE: &str = "platform:securityprofiles.write";
+
+    /// Create, edit and delete `ToolUniverse`s. Guards `/v1/tool-universes`.
+    pub const TOOLUNIVERSES_WRITE: &str = "platform:tooluniverses.write";
+
+    /// Create, edit and delete `AccessPolicy`s. Guards `/v1/policies`. Authorization data: separate from agent write.
+    pub const POLICIES_WRITE: &str = "platform:policies.write";
+
+    /// Create, edit and delete `AgentRoute`s. Guards `/v1/routes`. A route exposes an agent: separate from agent write.
+    pub const ROUTES_WRITE: &str = "platform:routes.write";
+
+    /// Every permission of a kind not served yet.
+    pub const ALL: [&str; 5] = [
+        ENVIRONMENTS_WRITE,
+        SECURITYPROFILES_WRITE,
+        TOOLUNIVERSES_WRITE,
+        POLICIES_WRITE,
+        ROUTES_WRITE,
+    ];
+}
+
 /// The convention of AD-028: the use permission of an agent, which its `audience` lists. At most 50
 /// characters for a name of at most 40.
 #[must_use]

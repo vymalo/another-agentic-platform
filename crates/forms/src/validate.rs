@@ -499,6 +499,13 @@ fn place_of_error(error: &FieldError) -> Place<'_> {
         Kind::AgentConfig => Place::Config(path),
         Kind::ModelEndpoint => Place::Model { name: "", path },
         Kind::ToolProvider => Place::Tool { name: "", path },
+        // The forms of these kinds arrive with the kinds.
+        Kind::AgentEnvironment
+        | Kind::SecurityProfile
+        | Kind::ToolUniverse
+        | Kind::AccessPolicy
+        | Kind::AgentRoute
+        | Kind::AgentRevision => Place::Other,
     }
 }
 

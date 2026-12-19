@@ -14,6 +14,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod environment;
+mod security;
+mod tool_universe;
+
 use aap_api::{AgentConfig, Image};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 
@@ -81,6 +85,26 @@ fn find<'a, T>(
             "{kind} {name:?} is in namespace {there:?} and the config in {here:?}: a reference is to the same namespace"
         )),
         _ => Ok(found),
+    }
+}
+
+/// The issue of a reference to a kind this operator does not serve yet. The shared kinds arrive one by one: each one's pull
+/// request replaces the body of its own file under `refs/` and this issue goes with it.
+fn not_served(field: &str, kind: &str, name: &str, inline: &str) -> ConfigIssue {
+    ConfigIssue {
+        field: format!("AgentConfig {field}"),
+        message: format!(
+            "{kind} {name:?} cannot be read: this operator does not serve the kind {kind} yet. Set spec.{inline} inline instead"
+        ),
+    }
+}
+
+/// The issue of a reference and its inline form both set: the CRD's rule, held again for an object that reached the
+/// controller without an API server's CEL.
+fn exclusive(field: &str, inline: &str) -> ConfigIssue {
+    ConfigIssue {
+        field: format!("AgentConfig {field}"),
+        message: format!("{field} is exclusive with {inline}"),
     }
 }
 
@@ -176,6 +200,11 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
         }
     }
 
+    // The shared kinds that are not served yet: a reference to one is an issue, and the inline field is what the config has.
+    environment::read(config, &mut issues);
+    security::read(config, &mut issues);
+    tool_universe::read(config, &mut issues);
+
     // The GitHub identity (ADR 0131, decision 8): the App the operator found for the service's person, read as if the config
     // had named it. The marker stays when none was found, and the issue says so.
     if let Some(coder) = config
@@ -210,7 +239,10 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
 
     // The image: the config's own, else the operator's default, else nothing to start. An A2A image
     // names its own in the harness and never takes the operator's (AD-054).
-    if crate::plan::a2a(config).is_none() && config.spec.environment.image.is_none() {
+    if crate::plan::a2a(config).is_none()
+        && config.spec.environment.image.is_none()
+        && config.spec.environment_ref.is_none()
+    {
         let default = externals
             .default_image
             .as_deref()

@@ -36,6 +36,21 @@ pub(super) fn check_service(v: &mut Issues, svc: &AgentService, cfg: &AgentConfi
             "is not 1 to 63 characters of lower-case letters, digits, `-` and `_`, starting with a letter or a digit",
         );
     }
+    if let Some(authorization) = &svc.spec.authorization {
+        if svc.spec.access.audience.is_some() {
+            v.add(
+                format!("{me} spec.authorization.policyRef"),
+                "authorization.policyRef is exclusive with access.audience",
+            );
+        }
+        v.add(
+            format!("{me} spec.authorization.policyRef"),
+            format!(
+                "AccessPolicy {:?} cannot be read: this operator does not serve the kind AccessPolicy yet. Set spec.access.audience inline instead",
+                authorization.policy_ref.name
+            ),
+        );
+    }
     let ns = svc.metadata.namespace.as_deref().unwrap_or_default();
     if ns.is_empty() {
         v.add(

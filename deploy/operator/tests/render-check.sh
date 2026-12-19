@@ -120,7 +120,7 @@ shared_kinds_are_read_only() {
 shared_status_is_patched_only() {
   rule=$(role_rules | grep -E 'modelendpoints/status|toolproviders/status') || return 1
   [ "$(printf '%s\n' "$rule" | wc -l)" -eq 1 ] \
-    && [ "$rule" = '[agents.vymalo.com] [modelendpoints/status, toolproviders/status] [patch]' ]
+    && [ "$rule" = '[agents.vymalo.com] [modelendpoints/status, toolproviders/status, agentenvironments/status, securityprofiles/status, tooluniverses/status, accesspolicies/status, agentroutes/status, agentrevisions/status] [patch]' ]
 }
 
 # ---- The three golden renders ---------------------------------------------------------------------------------------------
@@ -288,9 +288,9 @@ check "the pod gets a service account token (its way in)" dhas Deployment aap-op
 
 # ---- RBAC: what the READMEs of the crates list, and nothing else ----------------------------------------------------------
 base_rules='[agents.vymalo.com] [agentservices, agentconfigs] [get, list, watch, patch]
-[agents.vymalo.com] [modelendpoints, toolproviders] [get, list, watch]
+[agents.vymalo.com] [modelendpoints, toolproviders, agentenvironments, securityprofiles, tooluniverses, accesspolicies, agentroutes, agentrevisions] [get, list, watch]
 [agents.vymalo.com] [agentservices/status, agentconfigs/status] [patch]
-[agents.vymalo.com] [modelendpoints/status, toolproviders/status] [patch]
+[agents.vymalo.com] [modelendpoints/status, toolproviders/status, agentenvironments/status, securityprofiles/status, tooluniverses/status, accesspolicies/status, agentroutes/status, agentrevisions/status] [patch]
 [events.k8s.io] [events] [create, patch]
 [apps] [statefulsets, deployments] [get, list, watch, patch, create, delete]
 [apps] [replicasets] [get]
@@ -308,7 +308,7 @@ check "the Role is in the release's namespace" dhas Role aap-operator "namespace
 check "and so is its binding" dhas RoleBinding aap-operator "namespace: $ns"
 check "the shared kinds are read and never written: a rule for modelendpoints and toolproviders, with no patch, create, update or delete" \
   shared_kinds_are_read_only
-check "K2: the status of the shared kinds is patched and nothing more: one rule, modelendpoints/status and toolproviders/status, the verb patch alone" \
+check "K2: the status of the shared kinds is patched and nothing more: one rule, the status of the two kinds and of those granted ahead, the verb patch alone" \
   shared_status_is_patched_only
 check "no right on Secrets, none on a wildcard, none on a CustomResourceDefinition, a node or a namespace" \
   dlacks Role aap-operator 'secrets' '\*' 'customresourcedefinitions' 'nodes' 'namespaces'
