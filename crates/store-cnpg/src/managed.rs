@@ -219,7 +219,14 @@ pub fn with_role(
             id.name()
         )),
         Some(i) if roles[i] == entry => Ok(None),
-        Some(i) if !present && roles[i]["ensure"] == "absent" => Ok(None),
+        // Stamped already: it keeps its first stamp. An entry made absent before the stamp existed has the bare mark, and is stamped now.
+        Some(i)
+            if !present
+                && roles[i]["ensure"] == "absent"
+                && roles[i]["comment"] != json!(role_mark(id)) =>
+        {
+            Ok(None)
+        }
         Some(i) => {
             out[i] = entry;
             Ok(Some(out))
@@ -260,6 +267,34 @@ pub fn role_dropped(cluster: &Value, name: &str) -> bool {
     listed("reconciled")
         && !listed("pending-reconciliation")
         && status["cannotReconcile"].get(name).is_none()
+}
+
+/// The roles of `cluster` (a Cluster of `scope`) with each `ensure: absent` entry that has this operator's bare mark and no time
+/// stamped `now`, or `None` when there is none. Such an entry was made absent by an operator that did not stamp it; its age is unknown,
+/// so the grace runs from now. An entry with another comment is not ours and is left alone.
+pub fn with_stamps(cluster: &Value, scope: &str, now: i64) -> Option<Vec<Value>> {
+    let roles = cluster["spec"]["managed"]["roles"].as_array()?;
+    let mut changed = false;
+    let out: Vec<Value> = roles
+        .iter()
+        .map(|r| {
+            let bare = r["name"].as_str().is_some_and(|name| {
+                r["ensure"] == "absent"
+                    && r["comment"].as_str() == Some(&format!("{MARK_PREFIX}{scope}/{name}"))
+            });
+            if !bare {
+                return r.clone();
+            }
+            changed = true;
+            let mut r = r.clone();
+            r["comment"] = json!(format!(
+                "{}{ABSENT_SINCE}{now}",
+                r["comment"].as_str().unwrap_or_default()
+            ));
+            r
+        })
+        .collect();
+    changed.then_some(out)
 }
 
 /// The roles of `cluster` (a Cluster of `scope`) without the entries this operator made absent that CloudNativePG has dropped, or
@@ -457,6 +492,56 @@ mod tests {
             without_dropped(&cluster(&left, done), "ns", now).is_none(),
             "nothing more to remove"
         );
+    }
+
+    fn bare(name: &str, scope: &str) -> Value {
+        json!({"name": name, "ensure": "absent", "comment": format!("aap-operator: {scope}/{name}"), "login": true})
+    }
+
+    #[test]
+    fn an_entry_made_absent_before_the_stamp_is_stamped_once_and_then_reaped() {
+        let foreign = json!({"name": "theirs", "ensure": "absent", "comment": "someone else"});
+        let done = json!({"byStatus": {"reconciled": ["orders", "theirs", "elsewhere"]}});
+        let roles = [
+            bare("orders", "ns"),
+            foreign.clone(),
+            bare("elsewhere", "other-ns"),
+            absent("old", "ns", 5),
+        ];
+        let c = cluster(&roles, done.clone());
+        // Never reaped as it is: its age is unknown.
+        assert!(without_dropped(&c, "ns", i64::MAX / 2).is_none());
+        let stamped = with_stamps(&c, "ns", 1_000).unwrap();
+        assert_eq!(
+            stamped[0]["comment"],
+            "aap-operator: ns/orders; absent-since=1000"
+        );
+        assert_eq!(stamped[1], foreign, "a foreign entry is never touched");
+        assert_eq!(
+            stamped[2], roles[2],
+            "another namespace's mark is not ours here"
+        );
+        assert_eq!(stamped[3], roles[3], "a stamped entry keeps its stamp");
+        assert!(
+            with_stamps(&cluster(&stamped, done.clone()), "ns", 2_000).is_none(),
+            "stamped once"
+        );
+        // Then the normal rule: not before the grace, after it.
+        let c = cluster(&stamped, done);
+        assert!(without_dropped(&c, "ns", 1_000 + DROP_GRACE_SECS - 1).is_none());
+        let left = without_dropped(&c, "ns", 1_000 + DROP_GRACE_SECS).unwrap();
+        assert!(left.iter().all(|r| r["name"] != "orders"));
+    }
+
+    #[test]
+    fn deleting_again_stamps_a_bare_absent_entry() {
+        let roles = [bare("orders", "ns")];
+        let out = with_role(&roles, &id(), false, 77).unwrap().unwrap();
+        assert_eq!(
+            out[0]["comment"],
+            "aap-operator: ns/orders; absent-since=77"
+        );
+        assert!(with_role(&out, &id(), false, 99).unwrap().is_none());
     }
 
     #[test]

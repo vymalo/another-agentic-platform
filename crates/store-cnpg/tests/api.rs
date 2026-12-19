@@ -806,3 +806,35 @@ async fn without_cloudnativepg_there_is_nothing_to_clean() {
     assert!(store.clean_up(NS, i64::MAX / 2).await.unwrap().is_empty());
     assert!(fake.writes().is_empty());
 }
+
+#[tokio::test]
+async fn an_entry_made_absent_before_the_stamp_is_stamped_then_reaped_and_a_foreign_one_is_left() {
+    let (fake, store) = setup();
+    with_cluster(&fake);
+    let foreign = json!({"name": "theirs", "ensure": "absent", "comment": "someone else"});
+    fake.put(NS, "pg", json!({"spec": {"instances": 1, "managed": {"roles": [
+        {"name": "other", "ensure": "present"},
+        {"name": "coder", "ensure": "absent", "comment": "aap-operator: aap-test/coder", "login": true},
+        foreign,
+    ]}}}));
+    let mut status = healthy(1);
+    status["managedRolesStatus"] = json!({"byStatus": {"reconciled": ["coder", "theirs"]}});
+    fake.set_status(NS, "pg", status);
+    // First sweep: it only stamps, and nothing is removed.
+    assert!(store.clean_up(NS, 5_000).await.unwrap().is_empty());
+    assert_eq!(
+        roles(&fake)[1]["comment"],
+        "aap-operator: aap-test/coder; absent-since=5000"
+    );
+    assert_eq!(roles(&fake).len(), 3);
+    // Within the grace: still there. After it: reaped; the foreign entry stays.
+    assert!(store.clean_up(NS, 5_000 + 599).await.unwrap().is_empty());
+    assert_eq!(
+        store.clean_up(NS, 5_000 + 600).await.unwrap(),
+        [format!("{NS}/coder")]
+    );
+    let left = roles(&fake);
+    assert_eq!(left.len(), 2);
+    assert_eq!(left[1]["name"], "theirs");
+    assert_eq!(left[1]["comment"], "someone else");
+}

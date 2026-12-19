@@ -416,7 +416,13 @@ impl CnpgStore {
             if cluster::state_of(&found.data) != aap_ports::StoreState::ClusterReady {
                 return Ok(Vec::new());
             }
-            let Some(keep) = managed::without_dropped(&found.data, ns, now) else {
+            // An entry made absent before the stamp existed is stamped now; the rest follows the normal rule on the result.
+            let stamped = managed::with_stamps(&found.data, ns, now);
+            let mut view = found.data.clone();
+            if let Some(roles) = &stamped {
+                view["spec"]["managed"]["roles"] = serde_json::Value::Array(roles.clone());
+            }
+            let Some(keep) = managed::without_dropped(&view, ns, now).or(stamped) else {
                 return Ok(Vec::new());
             };
             let before = role_names(&found.data);
