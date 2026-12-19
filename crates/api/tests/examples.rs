@@ -11,7 +11,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider, crds};
+use aap_api::{AccessPolicy, AgentConfig, AgentService, ModelEndpoint, ToolProvider, crds};
 use kube::core::cel::Validator;
 use serde::Deserialize;
 use serde_json::Value;
@@ -55,6 +55,10 @@ fn through_the_types(doc: &Value) -> Value {
         Some("ModelEndpoint") => {
             let typed: ModelEndpoint =
                 serde_json::from_value(doc.clone()).expect("a ModelEndpoint");
+            serde_json::to_value(&typed).expect("serialises")
+        }
+        Some("AccessPolicy") => {
+            let typed: AccessPolicy = serde_json::from_value(doc.clone()).expect("an AccessPolicy");
             serde_json::to_value(&typed).expect("serialises")
         }
         Some("ToolProvider") => {
@@ -628,6 +632,37 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "maxLength",
         "a2a-card-signing-jku-too-long",
     ),
+    // AccessPolicy (AD-091): the audience has the bounds of access.audience
+    (
+        "AccessPolicy",
+        "spec.title",
+        "minLength",
+        "access-policy-title-empty",
+    ),
+    (
+        "AccessPolicy",
+        "spec.title",
+        "maxLength",
+        "access-policy-title-too-long",
+    ),
+    (
+        "AccessPolicy",
+        "spec.audience",
+        "maxItems",
+        "access-policy-audience-too-many",
+    ),
+    (
+        "AccessPolicy",
+        "spec.audience[]",
+        "minLength",
+        "access-policy-audience-value-empty",
+    ),
+    (
+        "AccessPolicy",
+        "spec.audience[]",
+        "maxLength",
+        "access-policy-audience-value-too-long",
+    ),
     // ModelEndpoint
     (
         "ModelEndpoint",
@@ -799,7 +834,8 @@ fn pointer_of(path: &str) -> String {
 /// (`wake::seen_of`).
 fn needs_an_example(site: &Site) -> bool {
     !site.1.starts_with("status.")
-        && (site.2 != "minLength" || ["ModelEndpoint", "ToolProvider"].contains(&site.0.as_str()))
+        && (site.2 != "minLength"
+            || ["ModelEndpoint", "ToolProvider", "AccessPolicy"].contains(&site.0.as_str()))
 }
 
 #[test]

@@ -1,0 +1,10 @@
+# Refused: an AccessPolicy title has 129 characters; at most 128 (a bound of the schema, not a CEL rule).
+# expect: Too long: may not be more than 128 bytes
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: invalid-access-policy-title-too-long
+  namespace: another-agentic-system
+spec:
+  title: "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
+  audience: ["agent.use:coder"]

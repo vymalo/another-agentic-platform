@@ -2,7 +2,9 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
 
-use aap_api::{AgentConfig, AgentService, GROUP, ModelEndpoint, ToolProvider, VERSION, crds};
+use aap_api::{
+    AccessPolicy, AgentConfig, AgentService, GROUP, ModelEndpoint, ToolProvider, VERSION, crds,
+};
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use kube::core::CustomResourceExt;
 use serde_json::Value;
@@ -56,7 +58,8 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
             "agentconfigs.agents.vymalo.com",
             "agentservices.agents.vymalo.com",
             "modelendpoints.agents.vymalo.com",
-            "toolproviders.agents.vymalo.com"
+            "toolproviders.agents.vymalo.com",
+            "accesspolicies.agents.vymalo.com"
         ]
     );
     for crd in &all {
@@ -77,6 +80,7 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
     assert_eq!(AgentConfig::crd().spec.names.kind, "AgentConfig");
     assert_eq!(ModelEndpoint::crd().spec.names.plural, "modelendpoints");
     assert_eq!(ToolProvider::crd().spec.names.plural, "toolproviders");
+    assert_eq!(AccessPolicy::crd().spec.names.plural, "accesspolicies");
 }
 
 /// The rules §59a, "Validation", lists for the CRD. `(rule, message)`.
@@ -253,6 +257,15 @@ const SPEC_RULES: &[(&str, &str)] = &[
     (
         "self.all(a, a.matches('^[!-~]+$'))",
         "access.audience: a value is visible ASCII characters, with no space or control character",
+    ),
+    // AD-091: the audience of an AccessPolicy, the grammar of access.audience, whose bounds are in the schema (below)
+    (
+        "!self.exists(a, a == '*') || self.size() == 1",
+        "AccessPolicy audience: the value * is only allowed alone",
+    ),
+    (
+        "self.all(a, a.matches('^[!-~]+$'))",
+        "AccessPolicy audience: a value is visible ASCII characters, with no space or control character",
     ),
     // AD-059, §10a: the release channels (R1), whose count and length are bounds of the schema (below)
     (

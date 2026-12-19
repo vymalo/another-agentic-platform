@@ -5,6 +5,7 @@
 //! This crate is types only. The CEL rules (`x-kubernetes-validations`) are part of the generated
 //! schema; [`crds()`] returns every definition, and `operator crdgen` prints them.
 
+mod access_policy;
 mod common;
 mod config;
 mod model_endpoint;
@@ -16,6 +17,7 @@ mod tool_provider;
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use kube::core::CustomResourceExt;
 
+pub use access_policy::*;
 pub use common::{ConfigMapKeyRef, Empty, NameRef, SecretKeyRef};
 pub use config::*;
 pub use model_endpoint::*;
@@ -30,12 +32,13 @@ pub const GROUP: &str = "agents.vymalo.com";
 pub const VERSION: &str = "v1alpha1";
 
 /// The CustomResourceDefinitions of every kind, in a fixed order: `AgentConfig`, `AgentService`,
-/// `ModelEndpoint`, `ToolProvider`.
+/// `ModelEndpoint`, `ToolProvider`, `AccessPolicy`.
 pub fn crds() -> Vec<CustomResourceDefinition> {
     vec![
         AgentConfig::crd(),
         AgentService::crd(),
         ModelEndpoint::crd(),
         ToolProvider::crd(),
+        AccessPolicy::crd(),
     ]
 }
