@@ -89,9 +89,65 @@ fn path(ns: &str, name: &str) -> String {
     format!("{PREFIX}/namespaces/{ns}/clusters/{name}")
 }
 
+fn database_path(ns: &str, name: &str) -> String {
+    format!("{PREFIX}/namespaces/{ns}/databases/{name}")
+}
+
 impl Fake {
+    /// Put a Database there, as if someone had made it (`generation` 1, `cluster` as its `spec.cluster.name`). `applied`:
+    /// whether CloudNativePG has applied it.
+    pub fn put_database(&self, ns: &str, name: &str, cluster: &str, applied: bool) {
+        let mut object = json!({
+            "metadata": {"name": name, "namespace": ns, "generation": 1},
+            "spec": {"cluster": {"name": cluster}, "name": name},
+        });
+        if applied {
+            object["status"] = json!({"applied": true, "observedGeneration": 1});
+        }
+        self.state.with(|s| {
+            s.objects.insert(database_path(ns, name), object);
+        });
+    }
+
+    /// A `Database` whose `spec` names no Cluster.
+    pub fn put_database_without_cluster(&self, ns: &str, name: &str) {
+        let object = json!({
+            "metadata": {"name": name, "namespace": ns, "generation": 1},
+            "spec": {"name": name},
+            "status": {"applied": true, "observedGeneration": 1},
+        });
+        self.state.with(|s| {
+            s.objects.insert(database_path(ns, name), object);
+        });
+    }
+
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The Secret `name` of `ns`, as created (`stringData`, as sent: the fake keeps the plain text).
+    pub fn secret(&self, ns: &str, name: &str) -> Option<Value> {
+        self.state.with(|s| {
+            s.objects
+                .get(&format!("/api/v1/namespaces/{ns}/secrets/{name}"))
+                .cloned()
+        })
+    }
+
+    /// Say CloudNativePG applied the Database `name` of `ns`, whoever made it.
+    pub fn set_database_applied(&self, ns: &str, name: &str) {
+        self.state.with(|s| {
+            if let Some(o) = s.objects.get_mut(&database_path(ns, name)) {
+                o["metadata"]["generation"] = json!(1);
+                o["status"] = json!({"applied": true, "observedGeneration": 1});
+            }
+        });
+    }
+
+    /// The Database `name` of `ns`.
+    pub fn database(&self, ns: &str, name: &str) -> Option<Value> {
+        self.state
+            .with(|s| s.objects.get(&database_path(ns, name)).cloned())
     }
 
     /// A client whose requests go to this fake.
@@ -200,10 +256,40 @@ impl Fake {
             );
         }
         match call.method.as_str() {
+            "GET" if call.path.ends_with("/databases") || call.path.ends_with("/clusters") => {
+                // A list of the collection, as `kube` reads it: the objects whose path is under it.
+                let prefix = format!("{}/", call.path);
+                let items: Vec<&Value> = s
+                    .objects
+                    .iter()
+                    .filter(|(p, _)| p.starts_with(&prefix))
+                    .map(|(_, o)| o)
+                    .collect();
+                json_response(
+                    200,
+                    &json!({"apiVersion": "postgresql.cnpg.io/v1", "kind": "List",
+                            "metadata": {}, "items": items}),
+                )
+            }
             "GET" => match s.objects.get(&call.path) {
                 Some(o) => json_response(200, o),
                 None => status(404, "not found", "NotFound"),
             },
+            // A Secret is created, and there is no other write of one: a second create is a 409.
+            "POST" => {
+                let Some(object) = call.body.clone() else {
+                    return status(400, "no body", "BadRequest");
+                };
+                let Some(name) = object["metadata"]["name"].as_str().map(str::to_owned) else {
+                    return status(400, "no name", "BadRequest");
+                };
+                let key = format!("{}/{name}", call.path);
+                if s.objects.contains_key(&key) {
+                    return status(409, "already exists", "AlreadyExists");
+                }
+                s.objects.insert(key, object.clone());
+                json_response(201, &object)
+            }
             "PATCH" => {
                 let Some(patch) = call.body.clone() else {
                     return status(400, "no body", "BadRequest");
@@ -217,6 +303,9 @@ impl Fake {
                         // What the server keeps across an apply: its status and bookkeeping.
                         if let Some(v) = old.get("status") {
                             object["status"] = v.clone();
+                        }
+                        if let Some(v) = old["metadata"].get("generation") {
+                            object["metadata"]["generation"] = v.clone();
                         }
                         if let Some(v) = old["metadata"].get("ownerReferences") {
                             object["metadata"]["ownerReferences"] = v.clone();

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use aap_api::{AgentConfig, AgentService, Coder, FsGroupChangePolicy, Github, Topology};
 use aap_ports::{
-    CnpgSpec, Container, DeletionPolicy, EnvValue, EnvVar, FileSet, Mount, Network,
+    CnpgRefSpec, CnpgSpec, Container, DeletionPolicy, EnvValue, EnvVar, FileSet, Mount, Network,
     NetworkActivity, OwnerHandle, Peer, PersistentVolume, Probe, ProbeAction, Probes, Resources,
     Role, RuntimeId, RuntimeSpec, SecretRef, Security, Selector, SharedPostgresSpec, Sharing,
     StoreId, StoreKind, StoreSpec, VolumeSource, VolumeSpec, Workload, cnpg_connection,
@@ -90,12 +90,13 @@ pub(crate) fn resolve_as(
         &service.spec.store.postgres.secret_ref,
         &service.spec.store.postgres.cnpg,
         &service.spec.store.postgres.shared,
+        &service.spec.store.postgres.cnpg_ref,
     ) {
-        (Some(r), _, _) => {
+        (Some(r), _, _, _) => {
             let r = SecretRef::new(&r.name, &r.key);
             (StoreKind::Secret(r.clone()), r)
         }
-        (None, Some(c), _) => (
+        (None, Some(c), _, _) => (
             StoreKind::Cnpg(CnpgSpec {
                 instances: u32::try_from(c.instances).unwrap_or(1),
                 size: c.storage.size.0.clone(),
@@ -114,7 +115,7 @@ pub(crate) fn resolve_as(
             }),
             cnpg_connection(store_name),
         ),
-        (None, None, Some(_)) => {
+        (None, None, Some(_), _) => {
             let secret = shared_postgres_connection(store_name);
             (
                 StoreKind::SharedPostgres(SharedPostgresSpec {
@@ -123,11 +124,25 @@ pub(crate) fn resolve_as(
                 secret,
             )
         }
+        (None, None, None, Some(r)) => {
+            let secret = r.secret_ref.as_ref().map_or_else(
+                || shared_postgres_connection(store_name),
+                |s| SecretRef::new(&s.name, &s.key),
+            );
+            (
+                StoreKind::CnpgRef(CnpgRefSpec {
+                    cluster: r.cluster.clone(),
+                    database: r.database.clone(),
+                    secret: secret.clone(),
+                }),
+                secret,
+            )
+        }
         // `validate` refused an object with none.
-        (None, None, None) => {
+        (None, None, None, None) => {
             return Err(vec![ConfigIssue {
                 field: "AgentService spec.store.postgres".to_owned(),
-                message: "exactly one of secretRef, cnpg and shared".to_owned(),
+                message: "exactly one of secretRef, cnpg, shared and cnpgRef".to_owned(),
             }]);
         }
     };

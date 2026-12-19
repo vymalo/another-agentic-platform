@@ -6,7 +6,7 @@ Part of the schema of [AgentService](../AgentService.md).
 
 | Field | Type | Required | Default | Bounds | Description |
 |---|---|---|---|---|---|
-| <code>spec.store.postgres</code> | object | yes | — | rule: exactly one of store.postgres.secretRef, store.postgres.cnpg and store.postgres.shared | A PostgreSQL ledger. |
+| <code>spec.store.postgres</code> | object | yes | — | rule: exactly one of store.postgres.secretRef, store.postgres.cnpg, store.postgres.shared and store.postgres.cnpgRef | A PostgreSQL ledger. |
 | <code>spec.store.postgres.cnpg</code> | object | no | — | — | An operator-owned CloudNativePG `Cluster` `<name>-db`. |
 | <code>spec.store.postgres.cnpg.instances</code> | integer | no | <code>1</code> | format <code>int32</code>; minimum <code>1</code> | Instances of the cluster. |
 | <code>spec.store.postgres.cnpg.postgresql</code> | object | no | — | — | PostgreSQL parameters: only `shared_buffers`, `max_connections` and `work_mem`. |
@@ -23,6 +23,12 @@ Part of the schema of [AgentService](../AgentService.md).
 | <code>spec.store.postgres.cnpg.walStorage</code> | object | no | — | — | A volume of its own for the write-ahead log. Unset: the log stays on the data volume. |
 | <code>spec.store.postgres.cnpg.walStorage.size</code> | — | yes | — | — | Size of the volume, e.g. `5Gi`. |
 | <code>spec.store.postgres.cnpg.walStorage.storageClass</code> | string | no | — | — | Storage class. Unset: the cluster's default. |
+| <code>spec.store.postgres.cnpgRef</code> | object | no | — | rule: secretRef is required with database, and only then | A CloudNativePG `Cluster` that someone else made in this namespace (AD-024, proposed). With only `cluster`, the operator makes a `Database` named for the service, its role and a Secret `<name>-db` (key `uri`) with a password it generates, and the pod reads th… |
+| <code>spec.store.postgres.cnpgRef.cluster</code> | string | yes | — | — | The name of the `Cluster` (`postgresql.cnpg.io/v1`) of this namespace. |
+| <code>spec.store.postgres.cnpgRef.database</code> | string | no | — | — | The name of a `Database` (`postgresql.cnpg.io/v1`) of this namespace, made by someone else. It must name `cluster` in its `spec.cluster.name`. The store is ready when its `status.applied` is true. Unset: the operator makes the database. |
+| <code>spec.store.postgres.cnpgRef.secretRef</code> | object | no | — | — | The Secret key that holds the connection string of the database. Required with `database`; refused without it. |
+| <code>spec.store.postgres.cnpgRef.secretRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the Secret. |
+| <code>spec.store.postgres.cnpgRef.secretRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the Secret. |
 | <code>spec.store.postgres.secretRef</code> | object | no | — | — | The Secret key that holds the connection string (`DATABASE_URL`). |
 | <code>spec.store.postgres.secretRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the Secret. |
 | <code>spec.store.postgres.secretRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the Secret. |

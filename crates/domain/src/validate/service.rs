@@ -145,10 +145,40 @@ pub(super) fn check_service(v: &mut Issues, svc: &AgentService, cfg: &AgentConfi
     }
 
     let store = &svc.spec.store.postgres;
-    match (&store.secret_ref, &store.cnpg, &store.shared) {
-        (Some(r), None, None) => secret_ref(v, &format!("{me} spec.store.postgres.secretRef"), r),
-        (None, None, Some(_)) => {}
-        (None, Some(c), None) => {
+    match (
+        &store.secret_ref,
+        &store.cnpg,
+        &store.shared,
+        &store.cnpg_ref,
+    ) {
+        (Some(r), None, None, None) => {
+            secret_ref(v, &format!("{me} spec.store.postgres.secretRef"), r)
+        }
+        (None, None, Some(_), None) => {}
+        (None, None, None, Some(r)) => {
+            if r.cluster.is_empty() {
+                v.add(
+                    format!("{me} spec.store.postgres.cnpgRef.cluster"),
+                    "a cluster name",
+                );
+            }
+            if r.database.as_ref().is_some_and(String::is_empty) {
+                v.add(
+                    format!("{me} spec.store.postgres.cnpgRef.database"),
+                    "a database name, or none",
+                );
+            }
+            if r.database.is_some() != r.secret_ref.is_some() {
+                v.add(
+                    format!("{me} spec.store.postgres.cnpgRef"),
+                    "secretRef is required with database, and only then",
+                );
+            }
+            if let Some(s) = &r.secret_ref {
+                secret_ref(v, &format!("{me} spec.store.postgres.cnpgRef.secretRef"), s);
+            }
+        }
+        (None, Some(c), None, None) => {
             if c.instances < 1 {
                 v.add(
                     format!("{me} spec.store.postgres.cnpg.instances"),
@@ -185,7 +215,7 @@ pub(super) fn check_service(v: &mut Issues, svc: &AgentService, cfg: &AgentConfi
         }
         _ => v.add(
             format!("{me} spec.store.postgres"),
-            "exactly one of secretRef, cnpg and shared",
+            "exactly one of secretRef, cnpg, shared and cnpgRef",
         ),
     }
 

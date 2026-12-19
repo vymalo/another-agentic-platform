@@ -138,6 +138,32 @@ pub fn state_of(data: &Value) -> StoreState {
     }
 }
 
+/// The kind of CloudNativePG's declarative database.
+pub const DATABASE_KIND: &str = "Database";
+/// Its plural.
+pub const DATABASE_PLURAL: &str = "databases";
+
+/// How the dynamic client addresses a `Database`. *Verified 2026-12-19* in `api/v1/database_types.go` of CloudNativePG
+/// (`github.com/cloudnative-pg/cloudnative-pg`, main): `spec.cluster.name`, `status.applied`, `status.observedGeneration`.
+pub fn database_api_resource() -> ApiResource {
+    ApiResource::from_gvk_with_plural(
+        &GroupVersionKind::gvk(GROUP, VERSION, DATABASE_KIND),
+        DATABASE_PLURAL,
+    )
+}
+
+/// The Cluster a `Database` says it is in (`spec.cluster.name`).
+pub fn database_cluster(data: &Value) -> Option<&str> {
+    data["spec"]["cluster"]["name"].as_str()
+}
+
+/// Whether CloudNativePG has applied the current generation of a `Database`: `status.applied` is true and
+/// `status.observedGeneration` is the object's `metadata.generation`. No status yet: not applied.
+pub fn database_applied(generation: Option<i64>, data: &Value) -> bool {
+    data["status"]["applied"].as_bool() == Some(true)
+        && data["status"]["observedGeneration"].as_i64() == generation
+}
+
 /// Every string of a document, keys included.
 pub fn collect_strings(v: &Value, out: &mut Vec<String>) {
     match v {
@@ -246,6 +272,22 @@ mod tests {
         assert!(!is_ours(&meta(&[(MANAGED_BY_LABEL, "aap-operator")]), &id));
         assert!(!is_ours(&ObjectMeta::default(), &id));
         assert_eq!(policy_of(&ObjectMeta::default()), DeletionPolicy::Retain);
+    }
+
+    #[test]
+    fn a_database_is_applied_only_for_its_current_generation() {
+        let status = |applied: bool, seen: i64| json!({"status": {"applied": applied, "observedGeneration": seen}});
+        assert!(database_applied(Some(2), &status(true, 2)));
+        assert!(
+            !database_applied(Some(3), &status(true, 2)),
+            "a newer spec is not applied yet"
+        );
+        assert!(!database_applied(Some(2), &status(false, 2)));
+        assert!(!database_applied(Some(1), &json!({})), "no status yet");
+        assert_eq!(
+            database_cluster(&json!({"spec": {"cluster": {"name": "pg"}}})),
+            Some("pg")
+        );
     }
 
     #[test]

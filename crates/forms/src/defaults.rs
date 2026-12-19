@@ -309,6 +309,7 @@ impl Defaults {
                     secret_ref: None,
                     cnpg: Some(cnpg.clone()),
                     shared: None,
+                    cnpg_ref: None,
                 },
             },
             StoreDefault::SecretRef(pattern) => Store {
@@ -319,6 +320,7 @@ impl Defaults {
                     }),
                     cnpg: None,
                     shared: None,
+                    cnpg_ref: None,
                 },
             },
             StoreDefault::SharedPostgres => Store {
@@ -326,6 +328,7 @@ impl Defaults {
                     secret_ref: None,
                     cnpg: None,
                     shared: Some(aap_api::SharedPostgres {}),
+                    cnpg_ref: None,
                 },
             },
         };

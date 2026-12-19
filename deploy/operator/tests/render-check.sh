@@ -299,7 +299,8 @@ base_rules='[agents.vymalo.com] [agentservices, agentconfigs] [get, list, watch,
 [networking.k8s.io] [networkpolicies] [get, list, patch, create, delete]
 [policy] [poddisruptionbudgets] [get, list, patch, create, delete]
 [""] [pods] [list, watch]'
-cnpg_rule='[postgresql.cnpg.io] [clusters] [get, patch, create, delete]'
+cnpg_rule='[postgresql.cnpg.io] [clusters] [get, patch, create, delete]
+[postgresql.cnpg.io] [databases] [get]'
 check "the Role has exactly the rules of the controller's, the runtime's and the store's READMEs (storeCnpg on by default)" \
   rules_are "$base_rules
 $cnpg_rule"
@@ -312,6 +313,14 @@ check "K2: the status of the shared kinds is patched and nothing more: one rule,
 check "no right on Secrets, none on a wildcard, none on a CustomResourceDefinition, a node or a namespace" \
   dlacks Role aap-operator 'secrets' '\*' 'customresourcedefinitions' 'nodes' 'namespaces'
 check "the binding is to the operator's own service account" dhas RoleBinding aap-operator 'kind: ServiceAccount' 'name: aap-operator$'
+render --set storeCnpgDatabases=true
+check "storeCnpgDatabases on: the Role gains list, create, patch and delete on databases, and create and delete on Secrets, and no get, list or watch of a Secret" \
+  rules_are "$base_rules
+$cnpg_rule
+[postgresql.cnpg.io] [databases] [list, create, patch, delete]
+[\"\"] [secrets] [create, delete]"
+check "storeCnpgDatabases must be a boolean" refused 'storeCnpgDatabases must be true or false' --set storeCnpgDatabases=yes
+check "storeCnpgDatabases needs storeCnpg" refused 'storeCnpgDatabases needs storeCnpg' --set storeCnpgDatabases=true --set storeCnpg=false
 render --set storeCnpg=false
 check "storeCnpg=false: no right on CloudNativePG" rules_are "$base_rules"
 check "storeCnpg=false: no mention of CloudNativePG" lacks 'cnpg'

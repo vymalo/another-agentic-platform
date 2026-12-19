@@ -26,13 +26,15 @@
 
 pub mod cluster;
 mod error;
+pub mod managed;
 
 use aap_ports::{
     ReleaseOutcome, RetainedStore, StoreCapabilities, StoreError, StoreId, StoreKind,
     StoreProvisioner, StoreSpec, StoreStatus, cnpg_connection,
 };
 use aap_store_secret::SecretStore;
-use kube::api::{DeleteParams, DynamicObject, ListParams, Patch, PatchParams};
+use k8s_openapi::api::core::v1::Secret;
+use kube::api::{DeleteParams, DynamicObject, ListParams, Patch, PatchParams, PostParams};
 use kube::{Api, Client};
 use serde_json::json;
 
@@ -136,6 +138,266 @@ impl CnpgStore {
             state: cluster::state_of(&applied.data),
             connection: cnpg_connection(id.name()),
         })
+    }
+
+    /// A Cluster (and a Database) that someone else made: read, never written. A missing object, or a Database of another
+    /// cluster, is `InvalidSpec` naming it, so the service is never ready on a store that is not there (fail closed). The Secret is
+    /// a reference the kubelet resolves, as for `StoreKind::Secret`: the operator has no right to read it (AD-024).
+    async fn ensure_ref(
+        &self,
+        id: &StoreId,
+        spec: &StoreSpec,
+        r: &aap_ports::CnpgRefSpec,
+    ) -> Result<StoreStatus, StoreError> {
+        if !self.installed().await? {
+            return Err(StoreError::NotInstalled {
+                what: "CloudNativePG",
+            });
+        }
+        let clusters = self.api(id.scope());
+        if r.database.is_none() {
+            return self.ensure_managed(id, spec, r, &clusters).await;
+        }
+        let Some(found) = Self::get(&clusters, &r.cluster).await? else {
+            return Err(StoreError::InvalidSpec(format!(
+                "the Cluster {} of cnpgRef is not in the namespace {}; nothing was changed",
+                r.cluster,
+                id.scope()
+            )));
+        };
+        let mut state = cluster::state_of(&found.data);
+        if let Some(name) = &r.database {
+            let databases = self.databases(id.scope());
+            let database = match databases.get(name).await {
+                Ok(d) => d,
+                Err(kube::Error::Api(status)) if status.code == 404 => {
+                    return Err(StoreError::InvalidSpec(format!(
+                        "the Database {name} of cnpgRef is not in the namespace {}; nothing was changed",
+                        id.scope()
+                    )));
+                }
+                Err(e) => return Err(map(format!("Database {name}"), e)),
+            };
+            // Fail closed: a Database that names no Cluster is refused like one of another Cluster.
+            match cluster::database_cluster(&database.data) {
+                Some(c) if c == r.cluster => {}
+                Some(other) => {
+                    return Err(StoreError::InvalidSpec(format!(
+                        "the Database {name} is of the Cluster {other}, not {}",
+                        r.cluster
+                    )));
+                }
+                None => {
+                    return Err(StoreError::InvalidSpec(format!(
+                        "the Database {name} names no Cluster, so it is not of {}",
+                        r.cluster
+                    )));
+                }
+            }
+            if !cluster::database_applied(database.metadata.generation, &database.data) {
+                state = aap_ports::StoreState::ClusterNotReady;
+            }
+        }
+        Ok(StoreStatus {
+            state,
+            connection: r.secret.clone(),
+        })
+    }
+
+    fn databases(&self, namespace: &str) -> Api<DynamicObject> {
+        Api::namespaced_with(
+            self.client.clone(),
+            namespace,
+            &cluster::database_api_resource(),
+        )
+    }
+
+    /// `cnpgRef: {cluster}`: the operator makes the Secret, the role entry and the `Database` of the service on a Cluster that is
+    /// not its own (see [`managed`]). Everything is checked before anything is written, and a Secret is only ever created: the
+    /// operator cannot read one back.
+    async fn ensure_managed(
+        &self,
+        id: &StoreId,
+        spec: &StoreSpec,
+        r: &aap_ports::CnpgRefSpec,
+        clusters: &Api<DynamicObject>,
+    ) -> Result<StoreStatus, StoreError> {
+        if let Some(why) = managed::refuse_name(id.name()) {
+            return Err(StoreError::InvalidSpec(why));
+        }
+        let Some(found) = Self::get(clusters, &r.cluster).await? else {
+            return Err(StoreError::InvalidSpec(format!(
+                "the Cluster {} of cnpgRef is not in the namespace {}; nothing was changed",
+                r.cluster,
+                id.scope()
+            )));
+        };
+        let name = managed::object_name(id.name());
+        let databases = self.databases(id.scope());
+        let existing = Self::get(&databases, &name).await?;
+        if existing.as_ref().is_some_and(|d| !is_ours(&d.metadata, id)) {
+            return Err(StoreError::InvalidSpec(format!(
+                "a Database {name} exists and is not managed by {FIELD_MANAGER} for this service; nothing was changed (rename the service, or remove that Database)"
+            )));
+        }
+        if let Some(d) = existing
+            .as_ref()
+            .and_then(|d| cluster::database_cluster(&d.data))
+            && d != r.cluster
+        {
+            return Err(StoreError::InvalidSpec(format!(
+                "the Database {name} is of the Cluster {d}, not {}; nothing was changed",
+                r.cluster
+            )));
+        }
+        let roles = found.data["spec"]["managed"]["roles"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let new_roles = managed::with_role(&roles, id, true).map_err(StoreError::InvalidSpec)?;
+
+        // 1. The Secret: created, never read. One that is there keeps its password.
+        let secrets: Api<Secret> = Api::namespaced(self.client.clone(), id.scope());
+        let password = managed::Password::generate()
+            .map_err(|e| StoreError::Internal(e.to_string().into()))?;
+        let secret = managed::secret(id, &spec.owner, &r.cluster, &password);
+        match secrets.create(&PostParams::default(), &secret).await {
+            Ok(_) => {}
+            Err(kube::Error::Api(status)) if status.code == 409 => {}
+            Err(e) => return Err(map(format!("Secret {name}"), e)),
+        }
+        // 2. The role, in the Cluster's list; the resourceVersion makes a concurrent writer a Conflict, retried.
+        if let Some(roles) = new_roles {
+            self.patch_roles(clusters, &r.cluster, &found, roles)
+                .await?;
+        }
+        // 3. The Database.
+        if existing
+            .as_ref()
+            .and_then(|d| d.metadata.annotations.as_ref())
+            .is_some_and(|a| a.contains_key(RETAINED_AT_ANNOTATION))
+        {
+            self.patch_annotation(&databases, &name, None).await?;
+        }
+        let applied = databases
+            .patch(
+                &name,
+                &PatchParams::apply(FIELD_MANAGER).force(),
+                &Patch::Apply(&managed::database(id, spec.deletion, &r.cluster)),
+            )
+            .await
+            .map_err(|e| map(format!("Database {name}"), e))?;
+        let ready = cluster::state_of(&found.data) == aap_ports::StoreState::ClusterReady
+            && cluster::database_applied(applied.metadata.generation, &applied.data);
+        Ok(StoreStatus {
+            state: if ready {
+                aap_ports::StoreState::ClusterReady
+            } else {
+                aap_ports::StoreState::ClusterNotReady
+            },
+            connection: r.secret.clone(),
+        })
+    }
+
+    /// Replace `spec.managed.roles` of a Cluster that is not ours, on the version that was read.
+    async fn patch_roles(
+        &self,
+        clusters: &Api<DynamicObject>,
+        cluster_name: &str,
+        found: &DynamicObject,
+        roles: Vec<serde_json::Value>,
+    ) -> Result<(), StoreError> {
+        let body = json!({
+            "metadata": {"resourceVersion": found.metadata.resource_version},
+            "spec": {"managed": {"roles": roles}},
+        });
+        let params = PatchParams {
+            field_manager: Some(FIELD_MANAGER.to_owned()),
+            ..PatchParams::default()
+        };
+        clusters
+            .patch(cluster_name, &params, &Patch::Merge(body))
+            .await
+            .map_err(|e| map(format!("Cluster {cluster_name}"), e))?;
+        Ok(())
+    }
+
+    /// Let go of the `Database` this operator made. `Delete`: the Database goes (CloudNativePG drops the data by its reclaim policy),
+    /// the role entry becomes `ensure: absent`, and the Secret is deleted. `Retain`: all stay, marked with the time. Only objects with
+    /// this service's labels are touched.
+    async fn release_managed(&self, id: &StoreId) -> Result<ReleaseOutcome, StoreError> {
+        let name = managed::object_name(id.name());
+        let databases = self.databases(id.scope());
+        let Some(found) = Self::get(&databases, &name)
+            .await?
+            .filter(|d| is_ours(&d.metadata, id))
+        else {
+            return Ok(ReleaseOutcome::default());
+        };
+        match cluster::policy_of(&found.metadata) {
+            aap_ports::DeletionPolicy::Delete => {
+                self.drop_managed(id, &databases, &name, &found).await?;
+                Ok(ReleaseOutcome {
+                    existed: true,
+                    retained: false,
+                })
+            }
+            aap_ports::DeletionPolicy::Retain => {
+                if !found
+                    .metadata
+                    .annotations
+                    .as_ref()
+                    .is_some_and(|a| a.contains_key(RETAINED_AT_ANNOTATION))
+                {
+                    self.patch_annotation(&databases, &name, Some(&unix_now().to_string()))
+                        .await?;
+                }
+                Ok(ReleaseOutcome {
+                    existed: true,
+                    retained: true,
+                })
+            }
+        }
+    }
+
+    async fn drop_managed(
+        &self,
+        id: &StoreId,
+        databases: &Api<DynamicObject>,
+        name: &str,
+        found: &DynamicObject,
+    ) -> Result<(), StoreError> {
+        match databases.delete(name, &DeleteParams::background()).await {
+            Ok(_) => {}
+            Err(kube::Error::Api(status)) if status.code == 404 => {}
+            Err(e) => return Err(map(format!("Database {name}"), e)),
+        }
+        // The role: `ensure: absent` on our own entry, when the Cluster is still there.
+        if let Some(cluster_name) = cluster::database_cluster(&found.data)
+            && let Some(cl) = Self::get(&self.api(id.scope()), cluster_name).await?
+        {
+            let roles = cl.data["spec"]["managed"]["roles"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            // A foreign entry of that name is left alone: it is not ours to drop.
+            if let Ok(Some(roles)) = managed::with_role(&roles, id, false) {
+                self.patch_roles(&self.api(id.scope()), cluster_name, &cl, roles)
+                    .await?;
+            }
+        }
+        let secrets: Api<Secret> = Api::namespaced(self.client.clone(), id.scope());
+        match secrets
+            .delete(&managed::object_name(id.name()), &DeleteParams::default())
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(kube::Error::Api(status)) if status.code == 404 => Ok(()),
+            Err(e) => Err(map(
+                format!("Secret {}", managed::object_name(id.name())),
+                e,
+            )),
+        }
     }
 
     async fn release_cluster(&self, id: &StoreId) -> Result<ReleaseOutcome, StoreError> {
@@ -275,6 +537,7 @@ impl StoreProvisioner for CnpgStore {
         match &spec.kind {
             StoreKind::Secret(_) => self.secrets.ensure(id, spec).await,
             StoreKind::Cnpg(cnpg) => self.ensure_cluster(id, spec, cnpg).await,
+            StoreKind::CnpgRef(r) => self.ensure_ref(id, spec, r).await,
             StoreKind::SharedPostgres(_) => Err(StoreError::Unsupported(
                 "a database on the shared PostgreSQL cluster (it is served by aap-store-postgres, which wraps this store)",
             )),
@@ -284,9 +547,10 @@ impl StoreProvisioner for CnpgStore {
     async fn release(&self, id: &StoreId) -> Result<ReleaseOutcome, StoreError> {
         let secret = self.secrets.release(id).await?;
         let cluster = self.release_cluster(id).await?;
+        let database = self.release_managed(id).await?;
         Ok(ReleaseOutcome {
-            existed: secret.existed || cluster.existed,
-            retained: cluster.retained,
+            existed: secret.existed || cluster.existed || database.existed,
+            retained: cluster.retained || database.retained,
         })
     }
 
@@ -301,12 +565,23 @@ impl StoreProvisioner for CnpgStore {
             self.api(scope)
         };
         let ours = ListParams::default().labels(&format!("{MANAGED_BY_LABEL}={MANAGED_BY_VALUE}"));
-        let list = api
+        let mut items = api
             .list(&ours)
             .await
-            .map_err(|e| map("the Clusters of the operator", e))?;
-        Ok(list
-            .items
+            .map_err(|e| map("the Clusters of the operator", e))?
+            .items;
+        let databases: Api<DynamicObject> = if scope.is_empty() {
+            Api::all_with(self.client.clone(), &cluster::database_api_resource())
+        } else {
+            self.databases(scope)
+        };
+        // Without the right to list Databases (`storeCnpgDatabases` off) there are none of ours to find.
+        match databases.list(&ours).await {
+            Ok(list) => items.extend(list.items),
+            Err(kube::Error::Api(status)) if status.code == 403 || status.code == 404 => {}
+            Err(e) => return Err(map("the Databases of the operator", e)),
+        }
+        Ok(items
             .into_iter()
             .filter_map(|c| {
                 let meta = &c.metadata;
@@ -326,13 +601,35 @@ impl StoreProvisioner for CnpgStore {
         let name = cluster_name(id.name());
         let api = self.api(id.scope());
         // Read again: only a Cluster that is ours and still carries the mark is deleted. A running service's does not.
-        let Some(found) = Self::get(&api, &name).await?.filter(|c| {
+        let marked = |c: &DynamicObject| {
             is_ours(&c.metadata, id)
                 && c.metadata
                     .annotations
                     .as_ref()
                     .is_some_and(|a| a.contains_key(RETAINED_AT_ANNOTATION))
-        }) else {
+        };
+        // A database made on a Cluster of someone else: its data is dropped by the reclaim policy `delete`, set just before.
+        let databases = self.databases(id.scope());
+        let db_name = managed::object_name(id.name());
+        if let Some(found) = Self::get(&databases, &db_name).await?.filter(marked) {
+            databases
+                .patch(
+                    &db_name,
+                    &PatchParams {
+                        field_manager: Some(FIELD_MANAGER.to_owned()),
+                        ..PatchParams::default()
+                    },
+                    &Patch::Merge(json!({"spec": {"databaseReclaimPolicy": "delete"}})),
+                )
+                .await
+                .map_err(|e| map(format!("Database {db_name}"), e))?;
+            self.drop_managed(id, &databases, &db_name, &found).await?;
+            return Ok(ReleaseOutcome {
+                existed: true,
+                retained: false,
+            });
+        }
+        let Some(found) = Self::get(&api, &name).await?.filter(marked) else {
             return Ok(ReleaseOutcome::default());
         };
         let _ = found;

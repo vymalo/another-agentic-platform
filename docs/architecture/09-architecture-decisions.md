@@ -32,7 +32,7 @@ questions.
 | AD-021 | The fleet's agents are listed as a linkset of agent cards |
 | AD-022 | The harness is adam-rs |
 | AD-023 | The first operator runs adam-rs agents from AgentService + AgentConfig |
-| AD-024 | Secrets are references (amendment **Proposed**: an operator may create and delete one Secret for each agent that asks for a shared-Postgres store; see below) |
+| AD-024 | Secrets are references (amendment **Accepted** 2026-12-19: an operator may create and delete one Secret for each agent that asks for a shared-Postgres store; see below. Proposed: `cnpgRef`, a database on a CloudNativePG cluster that the operator makes) |
 | AD-025 | Agents are configured from a dashboard over a Platform API |
 | AD-026 | The dashboard is an `/admin` area of the system's chat web |
 | AD-027 | The Platform API is its own binary |
@@ -97,10 +97,9 @@ questions.
 | AD-086 | Every route with a body takes JSON, CBOR and the compact signed wire; a first-party client never sends JSON and reads CBOR |
 | AD-087 | A person's agent sleeps after 10 idle minutes: the activator ships in the operator's binary, the form carries `idleTimeout`, and an agent's own pods carry a size weight |
 
-## Proposed amendment to AD-024: the operator may create and delete a Secret for a shared-Postgres store
+## Amendment to AD-024: the operator may create and delete a Secret for a shared-Postgres store
 
-**Status: Proposed.** The owner accepts it by merging the pull request that carries it. Until then, the long form of AD-024 in the private
-context repository is the decision in force. This section is the draft to move there.
+**Status: Accepted** (2026-12-19, owner decision). Plat#350 proposed it and merged on 2026-12-16. The private long form of AD-024 takes the same amendment.
 
 ### Context
 
@@ -143,3 +142,7 @@ collector deletes the Secret with its `AgentService`, which needs no right of th
 - A Secret made by someone else, as with the referenced Secret. It does not scale with agents made from a folder.
 - A `get` on Secrets for the operator. It would read every value in its namespaces.
 - One CloudNativePG cluster for each agent. It works, and costs a cluster for each.
+
+## Proposed amendment to AD-024: `store.postgres.cnpgRef`
+
+**Status: Proposed.** A database on a CloudNativePG cluster that the operator makes for an agent. The draft is [09a](09a-cnpg-ref.md).

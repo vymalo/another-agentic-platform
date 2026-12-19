@@ -542,7 +542,20 @@ fn the_coder_rules() {
             "a shared database beside a Secret",
             |s, _| set(s, "/spec/store/postgres/shared", json!({})),
             "spec.store.postgres",
-            "exactly one of secretRef, cnpg and shared",
+            "exactly one of secretRef, cnpg, shared and cnpgRef",
+        ),
+        (
+            "a referenced database without its Secret",
+            |s, _| {
+                remove(s, "/spec/store/postgres/secretRef");
+                set(
+                    s,
+                    "/spec/store/postgres/cnpgRef",
+                    json!({"cluster": "pg", "database": "orders"}),
+                );
+            },
+            "spec.store.postgres.cnpgRef",
+            "secretRef is required with database, and only then",
         ),
         (
             "allowFrom with an empty peer",

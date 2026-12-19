@@ -91,10 +91,15 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "self == false",
         "v0 serves A2A only: this interface cannot be enabled",
     ),
-    // exactly one of store.postgres.secretRef, store.postgres.cnpg and store.postgres.shared
+    // exactly one of store.postgres.secretRef, store.postgres.cnpg, store.postgres.shared and store.postgres.cnpgRef
     (
-        "[has(self.secretRef), has(self.cnpg), has(self.shared)].filter(x, x).size() == 1",
-        "exactly one of store.postgres.secretRef, store.postgres.cnpg and store.postgres.shared",
+        "[has(self.secretRef), has(self.cnpg), has(self.shared), has(self.cnpgRef)].filter(x, x).size() == 1",
+        "exactly one of store.postgres.secretRef, store.postgres.cnpg, store.postgres.shared and store.postgres.cnpgRef",
+    ),
+    // a cnpgRef names a Database and a secretRef together, or neither (AD-024, proposed)
+    (
+        "has(self.database) == has(self.secretRef)",
+        "secretRef is required with database, and only then",
     ),
     // exactly one of github.app, github.token and github.identity
     (

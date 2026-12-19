@@ -426,7 +426,7 @@ pub struct Store {
 /// one shared PostgreSQL cluster the operator is configured with.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
 #[serde(rename_all = "camelCase")]
-#[x_kube(validation = Rule::new("[has(self.secretRef), has(self.cnpg), has(self.shared)].filter(x, x).size() == 1").message("exactly one of store.postgres.secretRef, store.postgres.cnpg and store.postgres.shared"))]
+#[x_kube(validation = Rule::new("[has(self.secretRef), has(self.cnpg), has(self.shared), has(self.cnpgRef)].filter(x, x).size() == 1").message("exactly one of store.postgres.secretRef, store.postgres.cnpg, store.postgres.shared and store.postgres.cnpgRef"))]
 pub struct PostgresStore {
     /// The Secret key that holds the connection string (`DATABASE_URL`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -442,6 +442,35 @@ pub struct PostgresStore {
     /// the operator's, not the service's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared: Option<SharedPostgres>,
+
+    /// A CloudNativePG `Cluster` that someone else made in this namespace (AD-024, proposed). With only `cluster`, the operator makes
+    /// a `Database` named for the service, its role and a Secret `<name>-db` (key `uri`) with a password it generates, and the pod
+    /// reads that Secret. With `database` and `secretRef` it uses a `Database` someone else made, and only reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cnpg_ref: Option<CnpgRef>,
+}
+
+/// A CloudNativePG `Cluster` of the service's namespace that the operator does not own, and maybe a `Database` it does not own.
+///
+/// With `cluster` alone, the operator makes the database, its owner role and the Secret that holds the connection string, and the
+/// password is one it generates: nobody types or sees it. The deletion policy decides whether the data outlives the service. With
+/// `database`, the store is a `Database` someone else made, and `secretRef` is required: CloudNativePG makes no Secret for a role
+/// of a `Database`, so the operator is told which one holds the connection string.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[x_kube(validation = Rule::new("has(self.database) == has(self.secretRef)").message("secretRef is required with database, and only then"))]
+pub struct CnpgRef {
+    /// The name of the `Cluster` (`postgresql.cnpg.io/v1`) of this namespace.
+    pub cluster: String,
+
+    /// The name of a `Database` (`postgresql.cnpg.io/v1`) of this namespace, made by someone else. It must name `cluster` in its
+    /// `spec.cluster.name`. The store is ready when its `status.applied` is true. Unset: the operator makes the database.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database: Option<String>,
+
+    /// The Secret key that holds the connection string of the database. Required with `database`; refused without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_ref: Option<SecretKeyRef>,
 }
 
 /// A database on the shared PostgreSQL cluster. It has no member: where the cluster is, and how the operator reaches it, is
