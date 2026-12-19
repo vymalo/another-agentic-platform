@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.18.0](https://github.com/vymalo/another-agentic-platform/compare/v0.17.2...v0.18.0) (2026-12-19)
+
+
+### Features
+
+* **api:** store.postgres.cnpgRef — the operator makes the CloudNativePG Database, role and Secret, or reads a given one (AD-024, proposed) ([#374](https://github.com/vymalo/another-agentic-platform/issues/374)) ([959c365](https://github.com/vymalo/another-agentic-platform/commit/959c365134a0d64d6c11907dc7488533eacd0037))
+* **api:** the orchestrator reads an App by its webhook hook on the workload listener ([#367](https://github.com/vymalo/another-agentic-platform/issues/367)) ([2d6fe01](https://github.com/vymalo/another-agentic-platform/commit/2d6fe0146c76c00390edefa0685f65dcaefbab5e))
+* **operator:** the Platform API's default store may be the shared PostgreSQL cluster ([#371](https://github.com/vymalo/another-agentic-platform/issues/371)) ([14d3c34](https://github.com/vymalo/another-agentic-platform/commit/14d3c34769386cf5469f7956819d750deb8d70ab))
+
+
+### Bug Fixes
+
+* **github-app:** write the webhook secret and the private key at separate paths ([#369](https://github.com/vymalo/another-agentic-platform/issues/369)) ([3470e72](https://github.com/vymalo/another-agentic-platform/commit/3470e726327f367c53fbf0c991be758e186adab0))
+
+
+### Documentation
+
+* **crds:** fit the github.identity description on its CRD page; sp_api_store takes no arguments ([#373](https://github.com/vymalo/another-agentic-platform/issues/373)) ([f42052c](https://github.com/vymalo/another-agentic-platform/commit/f42052cc49a1376f322f6f1cccca062cdf8240ff))
+* **roadmap:** correct the CPU guard and release channel rows ([#370](https://github.com/vymalo/another-agentic-platform/issues/370)) ([a9fa2e4](https://github.com/vymalo/another-agentic-platform/commit/a9fa2e49ee8c99b18104033a231424eff6f02a8a))
+* the webhooks ADR is 0136, not 0135 ([#366](https://github.com/vymalo/another-agentic-platform/issues/366)) ([bbea523](https://github.com/vymalo/another-agentic-platform/commit/bbea523db05d8ff84a64f695d7ee877c0ba5d90c))
+
+
+### Tests
+
+* **e2e:** the CPU guard in the adam parity test and a kind canary with metrics-server (Q179, S7) ([#358](https://github.com/vymalo/another-agentic-platform/issues/358)) ([a2be1d0](https://github.com/vymalo/another-agentic-platform/commit/a2be1d046a33e910c38837b5a4a3f5a4bc757087))
+* **operator:** sp_api_store takes no arguments ([#375](https://github.com/vymalo/another-agentic-platform/issues/375)) ([0a92dd3](https://github.com/vymalo/another-agentic-platform/commit/0a92dd3339f5b8af9bb95cbaaa211f9394e808c8))
+
+
+### Continuous Integration
+
+* **operator:** the CPU guard end-to-end gates the image push (Q207) ([#372](https://github.com/vymalo/another-agentic-platform/issues/372)) ([52f27ee](https://github.com/vymalo/another-agentic-platform/commit/52f27ee2ccd67b428f2f43ac6a04ed076ed57b56))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-a2be1d0 ([7e4c485](https://github.com/vymalo/another-agentic-platform/commit/7e4c485e6f863e6283e9268839dd2e958b412117))
+
 ## [0.17.2](https://github.com/vymalo/another-agentic-platform/compare/v0.17.1...v0.17.2) (2026-12-18)
 
 
