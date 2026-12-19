@@ -54,6 +54,7 @@ const sidebar = [
           "run-pods/check-a-cluster.md",
           "metering.md",
           "use-a-cnpg-database.md",
+          "require-image-digests.md",
         ]),
       },
       {
@@ -101,7 +102,7 @@ const sidebar = [
         items: [
           { text: "Custom resources", link: "/reference/crds" },
           // Each kind, then the parts the generator splits a long kind into (docs/reference/crds/<Kind>/).
-          ...["AgentService", "AgentConfig", "ModelEndpoint", "ToolProvider"].flatMap((kind) =>
+          ...["AgentService", "AgentConfig", "ModelEndpoint", "ToolProvider", "SecurityProfile"].flatMap((kind) =>
             crdPages()
               .map(({ file, content }) => ({ rel: posix.relative(CRD_PAGES, file).replace(/\.md$/, ""), content }))
               .filter(({ rel }) => rel === kind || rel.startsWith(`${kind}/`))

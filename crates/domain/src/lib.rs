@@ -17,6 +17,7 @@ mod refs;
 mod release;
 mod resolve;
 mod run_pods;
+mod security_profile;
 mod syntax;
 mod validate;
 
@@ -32,6 +33,7 @@ pub use run_pods::{
     RepositoryImageSettings, RunImage, RunPodClass, RunPodNetworkSettings, RunPodQuotaSettings,
     RunPodSettings, SizeWeight,
 };
+pub use security_profile::{ResolvedSecurity, SecurityIssue, check_images, resolve_security};
 pub use syntax::is_dns_subdomain;
 pub use validate::{
     ConfigIssue, name_issue, validate, validate_config, validate_endpoint, validate_provider,

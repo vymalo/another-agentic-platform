@@ -1,0 +1,11 @@
+# Refused: a profile drops something other than ALL.
+# expect: SecurityProfile capabilities.drop can only be [ALL]
+apiVersion: agents.vymalo.com/v1alpha1
+kind: SecurityProfile
+metadata:
+  name: invalid-security-profile-capabilities-drop-other
+  namespace: another-agentic-system
+spec:
+  title: Invalid
+  capabilities:
+    drop: [NET_RAW]

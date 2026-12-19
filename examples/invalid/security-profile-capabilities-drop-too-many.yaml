@@ -1,0 +1,11 @@
+# Refused: capabilities.drop has two entries; at most 1 (a bound of the schema, not a CEL rule).
+# expect: Too many: 2: must have at most 1 items
+apiVersion: agents.vymalo.com/v1alpha1
+kind: SecurityProfile
+metadata:
+  name: invalid-security-profile-capabilities-drop-too-many
+  namespace: another-agentic-system
+spec:
+  title: Invalid
+  capabilities:
+    drop: [ALL, ALL]

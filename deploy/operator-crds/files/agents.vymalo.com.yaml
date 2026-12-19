@@ -2549,3 +2549,257 @@ spec:
     storage: true
     subresources:
       status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: securityprofiles.agents.vymalo.com
+spec:
+  group: agents.vymalo.com
+  names:
+    categories: []
+    kind: SecurityProfile
+    plural: securityprofiles
+    shortNames: []
+    singular: securityprofile
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.title
+      name: Title
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: The pod security context of an agent, set once and named by the AgentConfigs that share it. The operator's fixed hardening can be restated here, never loosened.
+        properties:
+          spec:
+            description: |-
+              The pod's security context of the agents that name this profile. It holds the four numbers of the inline
+              `AgentConfig.spec.security`, and the invariants the operator fixes for every agent as fields that accept
+              only their safe value: a profile cannot loosen what the operator sets, and the API server refuses one that
+              tries. The fields exist so the guarantee is written where an author looks for it. The one setting with an
+              effect of its own is `images.requireDigest`.
+            properties:
+              capabilities:
+                description: The container's capabilities. The operator always drops all of them.
+                nullable: true
+                properties:
+                  add:
+                    default: []
+                    description: 'No capability is ever added: the list must be empty.'
+                    items:
+                      type: string
+                    maxItems: 8
+                    type: array
+                    x-kubernetes-validations:
+                    - message: 'SecurityProfile capabilities.add must be empty: an agent never gains a capability'
+                      rule: self.size() == 0
+                  drop:
+                    default: []
+                    description: Only `[ALL]`, or nothing, is accepted.
+                    items:
+                      type: string
+                    maxItems: 1
+                    type: array
+                    x-kubernetes-validations:
+                    - message: SecurityProfile capabilities.drop can only be [ALL]
+                      rule: self.all(c, c == 'ALL')
+                type: object
+              filesystem:
+                description: What the pod may mount from the node.
+                nullable: true
+                properties:
+                  allowHostPath:
+                    default: false
+                    description: A `hostPath` volume. Never allowed; only `false` is accepted.
+                    type: boolean
+                    x-kubernetes-validations:
+                    - message: 'SecurityProfile filesystem.allowHostPath can only be false: an agent never mounts the node''s files'
+                      rule: self == false
+                type: object
+              fsGroup:
+                description: '`fsGroup`. Unset: 10001.'
+                format: int64
+                minimum: 1.0
+                nullable: true
+                type: integer
+              fsGroupChangePolicy:
+                description: '`fsGroupChangePolicy` of a pod.'
+                enum:
+                - OnRootMismatch
+                - Always
+                nullable: true
+                type: string
+              hostNetwork:
+                description: The host's network namespace. The operator never shares it; only `false` is accepted.
+                nullable: true
+                type: boolean
+                x-kubernetes-validations:
+                - message: 'SecurityProfile hostNetwork can only be false: an agent never shares the host network'
+                  rule: self == false
+              hostPID:
+                description: The host's process namespace. The operator never shares it; only `false` is accepted.
+                nullable: true
+                type: boolean
+                x-kubernetes-validations:
+                - message: 'SecurityProfile hostPID can only be false: an agent never shares the host process namespace'
+                  rule: self == false
+              images:
+                description: What images the agents may run.
+                nullable: true
+                properties:
+                  requireDigest:
+                    default: false
+                    description: |-
+                      Refuse an agent whose image reference has no `@sha256:` digest: the agent image, and the images of the
+                      sidecars the operator renders from the config. Off by default.
+                    type: boolean
+                type: object
+              networking:
+                description: What the pod may reach.
+                nullable: true
+                properties:
+                  defaultEgress:
+                    default: allow
+                    description: |-
+                      `allow`: the agent's NetworkPolicy limits what reaches it and nothing it reaches. `deny` is refused until
+                      egress allow-lists exist: a profile must not say one thing and do another.
+                    enum:
+                    - allow
+                    - deny
+                    type: string
+                    x-kubernetes-validations:
+                    - message: 'SecurityProfile networking.defaultEgress deny is refused: egress allow-lists are not built yet'
+                      rule: self == 'allow'
+                type: object
+              privileged:
+                description: A privileged container. The operator never sets it; only `false` is accepted.
+                nullable: true
+                type: boolean
+                x-kubernetes-validations:
+                - message: 'SecurityProfile privileged can only be false: an agent never runs privileged'
+                  rule: self == false
+              runAsGroup:
+                description: '`runAsGroup`. Unset: 10001.'
+                format: int64
+                minimum: 1.0
+                nullable: true
+                type: integer
+              runAsNonRoot:
+                description: The pod runs as a non-root user. The operator always sets it; only `true` is accepted.
+                nullable: true
+                type: boolean
+                x-kubernetes-validations:
+                - message: 'SecurityProfile runAsNonRoot can only be true: the operator always runs agents as a non-root user'
+                  rule: self == true
+              runAsUser:
+                description: '`runAsUser`. Unset: 10001, the adam image''s user.'
+                format: int64
+                minimum: 1.0
+                nullable: true
+                type: integer
+              title:
+                description: What the dashboard shows. 1 to 128 characters.
+                maxLength: 128
+                minLength: 1
+                type: string
+            required:
+            - title
+            type: object
+          status:
+            description: |-
+              What the controller observed of a `ModelEndpoint` or a `ToolProvider` (§60a, K2): who uses it, whether it is valid and
+              whether the agents that use it are `Ready`. **No secret is ever in it**: no header value, no URL with credentials, no
+              token; the names are those of `AgentService`s of the object's own namespace.
+            nullable: true
+            properties:
+              conditions:
+                default: []
+                description: '`Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).'
+                items:
+                  description: Condition contains details for one aspect of the current state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: lastTransitionTime is the last time the condition transitioned from one status to another. This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: message is a human readable message indicating details about the transition. This may be an empty string.
+                      type: string
+                    observedGeneration:
+                      description: observedGeneration represents the .metadata.generation that the condition was set based upon. For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date with respect to the current state of the instance.
+                      format: int64
+                      type: integer
+                    reason:
+                      description: reason contains a programmatic identifier indicating the reason for the condition's last transition. Producers of specific condition types may define expected values and meanings for this field, and whether the values are considered a guaranteed API. The value should be a CamelCase string. This field may not be empty.
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              observedGeneration:
+                description: The `metadata.generation` the controller last judged.
+                format: int64
+                nullable: true
+                type: integer
+              probe:
+                description: |-
+                  The MCP server's tools, on a `ToolProvider` the deployment probes (K3b, AD-053). Absent when probing is off, or
+                  when the object was not probed (invalid, a header is needed, or the server is unreachable). The reachability is the
+                  `Reachable` condition; **no tool description, schema or URL is here**.
+                nullable: true
+                properties:
+                  incomplete:
+                    description: |-
+                      The server still named a `nextCursor` after the operator read its five pages: there may be more tools than those
+                      listed, so the count is a lower bound (absent when false).
+                    type: boolean
+                  tools:
+                    default: []
+                    description: |-
+                      The tool names the server listed, sorted, each once, **at most 64** (the operator's bound: the schema has none,
+                      because only the operator writes it): the rest are counted in `toolsMore`.
+                    items:
+                      type: string
+                    type: array
+                  toolsMore:
+                    description: How many tool names are not in `tools` (absent when there are at most 64).
+                    format: int32
+                    type: integer
+                type: object
+              usedBy:
+                default: []
+                description: |-
+                  The `AgentService`s of the namespace that run a config naming this object, sorted, each once, **at most
+                  [`MAX_USED_BY`]** (the operator's bound: the schema has none, because only the operator writes it): the rest are counted
+                  in `usedByMore`.
+                items:
+                  type: string
+                type: array
+              usedByMore:
+                description: How many users are not in `usedBy` (absent when there are at most [`MAX_USED_BY`]).
+                format: int32
+                type: integer
+            type: object
+        required:
+        - spec
+        title: SecurityProfile
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

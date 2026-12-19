@@ -1,0 +1,11 @@
+# Refused: a profile asks for default-deny egress; egress allow-lists are not built, so only allow is accepted.
+# expect: SecurityProfile networking.defaultEgress deny is refused: egress allow-lists are not built yet
+apiVersion: agents.vymalo.com/v1alpha1
+kind: SecurityProfile
+metadata:
+  name: invalid-security-profile-egress-deny
+  namespace: another-agentic-system
+spec:
+  title: Invalid
+  networking:
+    defaultEgress: deny

@@ -11,7 +11,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider, crds};
+use aap_api::{AgentConfig, AgentService, ModelEndpoint, SecurityProfile, ToolProvider, crds};
 use kube::core::cel::Validator;
 use serde::Deserialize;
 use serde_json::Value;
@@ -59,6 +59,11 @@ fn through_the_types(doc: &Value) -> Value {
         }
         Some("ToolProvider") => {
             let typed: ToolProvider = serde_json::from_value(doc.clone()).expect("a ToolProvider");
+            serde_json::to_value(&typed).expect("serialises")
+        }
+        Some("SecurityProfile") => {
+            let typed: SecurityProfile =
+                serde_json::from_value(doc.clone()).expect("a SecurityProfile");
             serde_json::to_value(&typed).expect("serialises")
         }
         other => panic!("unexpected kind {other:?}"),
@@ -671,6 +676,31 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "maxItems",
         "model-endpoint-models-too-many",
     ),
+    // SecurityProfile (AD-089)
+    (
+        "SecurityProfile",
+        "spec.title",
+        "minLength",
+        "security-profile-title-empty",
+    ),
+    (
+        "SecurityProfile",
+        "spec.title",
+        "maxLength",
+        "security-profile-title-too-long",
+    ),
+    (
+        "SecurityProfile",
+        "spec.capabilities.drop",
+        "maxItems",
+        "security-profile-capabilities-drop-too-many",
+    ),
+    (
+        "SecurityProfile",
+        "spec.capabilities.add",
+        "maxItems",
+        "security-profile-capabilities-add-too-many",
+    ),
     // ToolProvider
     (
         "ToolProvider",
@@ -799,7 +829,8 @@ fn pointer_of(path: &str) -> String {
 /// (`wake::seen_of`).
 fn needs_an_example(site: &Site) -> bool {
     !site.1.starts_with("status.")
-        && (site.2 != "minLength" || ["ModelEndpoint", "ToolProvider"].contains(&site.0.as_str()))
+        && (site.2 != "minLength"
+            || ["ModelEndpoint", "ToolProvider", "SecurityProfile"].contains(&site.0.as_str()))
 }
 
 #[test]

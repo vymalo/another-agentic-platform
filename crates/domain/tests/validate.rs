@@ -851,6 +851,10 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
         let doc = documents(&path).remove(0);
         let file_name = path.file_name().unwrap().to_string_lossy().into_owned();
         let kind = doc["kind"].as_str().unwrap();
+        // A `SecurityProfile` (AD-089) is read by `resolve_security` once `securityRef` exists: nothing here resolves it.
+        if kind == "SecurityProfile" {
+            continue;
+        }
         if outside_validate(&file_name) {
             skipped.push(file_name);
             continue;
