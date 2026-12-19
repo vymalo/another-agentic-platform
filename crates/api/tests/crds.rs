@@ -2,7 +2,9 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
 
-use aap_api::{AgentConfig, AgentService, GROUP, ModelEndpoint, ToolProvider, VERSION, crds};
+use aap_api::{
+    AgentConfig, AgentRoute, AgentService, GROUP, ModelEndpoint, ToolProvider, VERSION, crds,
+};
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use kube::core::CustomResourceExt;
 use serde_json::Value;
@@ -56,7 +58,8 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
             "agentconfigs.agents.vymalo.com",
             "agentservices.agents.vymalo.com",
             "modelendpoints.agents.vymalo.com",
-            "toolproviders.agents.vymalo.com"
+            "toolproviders.agents.vymalo.com",
+            "agentroutes.agents.vymalo.com"
         ]
     );
     for crd in &all {
@@ -77,6 +80,7 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
     assert_eq!(AgentConfig::crd().spec.names.kind, "AgentConfig");
     assert_eq!(ModelEndpoint::crd().spec.names.plural, "modelendpoints");
     assert_eq!(ToolProvider::crd().spec.names.plural, "toolproviders");
+    assert_eq!(AgentRoute::crd().spec.names.plural, "agentroutes");
 }
 
 /// The rules §59a, "Validation", lists for the CRD. `(rule, message)`.
@@ -262,6 +266,19 @@ const SPEC_RULES: &[(&str, &str)] = &[
     (
         "self.defaultChannel in self.channels",
         "release.defaultChannel names one of release.channels",
+    ),
+    // AD-090: the hostnames of an AgentRoute
+    (
+        "self.all(h, size(h) <= 253 && h.matches('^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?[.])+[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$'))",
+        "hostnames: each is a lowercase DNS name of two or more labels, at most 253 characters",
+    ),
+    (
+        "self.all(h, !h.contains('*'))",
+        "hostnames: a wildcard is not allowed",
+    ),
+    (
+        "self.all(h, self.exists_one(x, x == h))",
+        "hostnames: each is listed once",
     ),
 ];
 
