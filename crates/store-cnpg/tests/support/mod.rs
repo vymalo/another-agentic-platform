@@ -109,6 +109,18 @@ impl Fake {
         });
     }
 
+    /// A `Database` whose `spec` names no Cluster.
+    pub fn put_database_without_cluster(&self, ns: &str, name: &str) {
+        let object = json!({
+            "metadata": {"name": name, "namespace": ns, "generation": 1},
+            "spec": {"name": name},
+            "status": {"applied": true, "observedGeneration": 1},
+        });
+        self.state.with(|s| {
+            s.objects.insert(database_path(ns, name), object);
+        });
+    }
+
     pub fn new() -> Self {
         Self::default()
     }

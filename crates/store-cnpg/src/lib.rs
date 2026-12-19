@@ -176,13 +176,21 @@ impl CnpgStore {
                 }
                 Err(e) => return Err(map(format!("Database {name}"), e)),
             };
-            if let Some(other) =
-                cluster::database_cluster(&database.data).filter(|c| *c != r.cluster)
-            {
-                return Err(StoreError::InvalidSpec(format!(
-                    "the Database {name} is of the Cluster {other}, not {}",
-                    r.cluster
-                )));
+            // Fail closed: a Database that names no Cluster is refused like one of another Cluster.
+            match cluster::database_cluster(&database.data) {
+                Some(c) if c == r.cluster => {}
+                Some(other) => {
+                    return Err(StoreError::InvalidSpec(format!(
+                        "the Database {name} is of the Cluster {other}, not {}",
+                        r.cluster
+                    )));
+                }
+                None => {
+                    return Err(StoreError::InvalidSpec(format!(
+                        "the Database {name} names no Cluster, so it is not of {}",
+                        r.cluster
+                    )));
+                }
             }
             if !cluster::database_applied(database.metadata.generation, &database.data) {
                 state = aap_ports::StoreState::ClusterNotReady;

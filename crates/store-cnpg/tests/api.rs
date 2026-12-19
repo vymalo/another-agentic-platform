@@ -446,3 +446,20 @@ async fn a_database_of_another_cluster_is_refused() {
     assert_eq!(err.class(), ErrorClass::Invalid);
     assert!(err.to_string().contains("other"), "{err}");
 }
+
+#[tokio::test]
+async fn a_database_that_names_no_cluster_is_refused() {
+    let (fake, store) = setup();
+    fake.put(NS, "pg", json!({"spec": {"instances": 1}}));
+    fake.put_database_without_cluster(NS, "orders");
+    let err = store
+        .ensure(
+            &id(),
+            &reference(Some("orders"), SecretRef::new("s", "uri")),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.class(), ErrorClass::Invalid);
+    assert!(err.to_string().contains("names no Cluster"), "{err}");
+    assert!(fake.writes().is_empty());
+}
