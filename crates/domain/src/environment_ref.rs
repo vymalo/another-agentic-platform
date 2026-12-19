@@ -33,7 +33,8 @@ pub struct ResolvedEnvironment {
 /// - Neither: an empty environment, whose image is the operator's default.
 /// - Both: an issue, and nothing is guessed (the CRD's CEL says the same).
 ///
-/// `namespace` is that of the config. An environment of another namespace, a name that is not one, a missing object and a
+/// `environments` holds the objects of the config's namespace, keyed by name, as the maps of `refs` do; the caller
+/// scopes it, so two namespaces never share it. `namespace` is that of the config. An environment of another namespace, a name that is not one, a missing object and a
 /// kind the cluster does not serve (`not_installed` holds `AgentEnvironment`) are issues, each saying what to do.
 ///
 /// # Errors
