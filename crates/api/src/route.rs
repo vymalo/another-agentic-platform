@@ -49,7 +49,7 @@ pub struct AgentRouteSpec {
 
     /// The hostnames, 1 to 8: lowercase DNS names of two or more labels, no wildcard, each once. A hostname
     /// names one route of a namespace.
-    #[schemars(length(min = 1, max = MAX_ROUTE_HOSTNAMES))]
+    #[schemars(length(min = 1, max = MAX_ROUTE_HOSTNAMES), inner(length(max = 253)))]
     #[x_kube(validation = Rule::new("self.all(h, size(h) <= 253 && h.matches('^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?[.])+[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$'))").message("hostnames: each is a lowercase DNS name of two or more labels, at most 253 characters"))]
     #[x_kube(validation = Rule::new("self.all(h, !h.contains('*'))").message("hostnames: a wildcard is not allowed"))]
     #[x_kube(validation = Rule::new("self.all(h, self.exists_one(x, x == h))").message("hostnames: each is listed once"))]

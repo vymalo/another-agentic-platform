@@ -2602,6 +2602,7 @@ spec:
                   The hostnames, 1 to 8: lowercase DNS names of two or more labels, no wildcard, each once. A hostname
                   names one route of a namespace.
                 items:
+                  maxLength: 253
                   type: string
                 maxItems: 8
                 minItems: 1
