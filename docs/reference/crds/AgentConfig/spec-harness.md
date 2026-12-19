@@ -41,7 +41,7 @@ Part of the schema of [AgentConfig](../AgentConfig.md).
 | <code>spec.harness.adam.coder.github.app.privateKeySecretRef</code> | object | yes | — | — | The Secret key that holds the private key (a PEM file). |
 | <code>spec.harness.adam.coder.github.app.privateKeySecretRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the Secret. |
 | <code>spec.harness.adam.coder.github.app.privateKeySecretRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the Secret. |
-| <code>spec.harness.adam.coder.github.identity</code> | object | no | — | — | The GitHub identity of the person the agent belongs to (`spec.account` of the `AgentService`): the operator asks the platform for the App that person made for this agent (its own, else the person's) and fills `app` from the answer. An agent with no account, o… |
+| <code>spec.harness.adam.coder.github.identity</code> | object | no | — | — | The GitHub identity of the agent's person (`spec.account` of the `AgentService`): the operator fills `app` with the App that person made for this agent (its own, else the person's). No account, or no App: `ConfigInvalid` until they make one. |
 | <code>spec.harness.adam.coder.github.token</code> | object | no | — | — | A token. |
 | <code>spec.harness.adam.coder.github.token.secretRef</code> | object | yes | — | — | The Secret key that holds the token. |
 | <code>spec.harness.adam.coder.github.token.secretRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the Secret. |
