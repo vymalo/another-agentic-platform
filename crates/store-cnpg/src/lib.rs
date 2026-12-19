@@ -254,7 +254,7 @@ impl CnpgStore {
             .as_array()
             .cloned()
             .unwrap_or_default();
-        let new_roles = managed::with_role(&roles, id, true).map_err(StoreError::InvalidSpec)?;
+        let new_roles = managed::with_role(&roles, id, true, 0).map_err(StoreError::InvalidSpec)?;
 
         // 1. The Secret: created, never read. One that is there keeps its password.
         let secrets: Api<Secret> = Api::namespaced(self.client.clone(), id.scope());
@@ -381,7 +381,7 @@ impl CnpgStore {
                 .cloned()
                 .unwrap_or_default();
             // A foreign entry of that name is left alone: it is not ours to drop.
-            if let Ok(Some(roles)) = managed::with_role(&roles, id, false) {
+            if let Ok(Some(roles)) = managed::with_role(&roles, id, false, unix_now()) {
                 self.patch_roles(&self.api(id.scope()), cluster_name, &cl, roles)
                     .await?;
             }
@@ -397,6 +397,44 @@ impl CnpgStore {
                 format!("Secret {}", managed::object_name(id.name())),
                 e,
             )),
+        }
+    }
+
+    /// One Cluster of `clean_up`: the names of the role entries removed.
+    async fn reap_roles(
+        &self,
+        api: &Api<DynamicObject>,
+        ns: &str,
+        name: &str,
+        mut found: DynamicObject,
+        now: i64,
+    ) -> Result<Vec<String>, StoreError> {
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            // A Cluster that is not healthy has a status that may be old: nothing is removed from it.
+            if cluster::state_of(&found.data) != aap_ports::StoreState::ClusterReady {
+                return Ok(Vec::new());
+            }
+            let Some(keep) = managed::without_dropped(&found.data, ns, now) else {
+                return Ok(Vec::new());
+            };
+            let before = role_names(&found.data);
+            let after: Vec<String> = keep
+                .iter()
+                .filter_map(|r| r["name"].as_str().map(str::to_owned))
+                .collect();
+            match self.patch_roles(api, name, &found, keep).await {
+                Ok(()) => return Ok(before.into_iter().filter(|n| !after.contains(n)).collect()),
+                Err(StoreError::Conflict(_)) if tries < ROLE_TRIES => {
+                    // Another writer changed the Cluster: what it holds now decides again.
+                    let Some(again) = Self::get(api, name).await? else {
+                        return Ok(Vec::new());
+                    };
+                    found = again;
+                }
+                Err(e) => return Err(e),
+            }
         }
     }
 
@@ -518,6 +556,27 @@ impl CnpgStore {
     }
 }
 
+/// How many times `clean_up` reads and writes a Cluster whose roles others change at the same time.
+const ROLE_TRIES: u32 = 3;
+
+fn role_names(cluster: &serde_json::Value) -> Vec<String> {
+    cluster["spec"]["managed"]["roles"]
+        .as_array()
+        .map(|roles| {
+            roles
+                .iter()
+                .filter_map(|r| r["name"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn has_absent_entry(cluster: &serde_json::Value) -> bool {
+    cluster["spec"]["managed"]["roles"]
+        .as_array()
+        .is_some_and(|roles| roles.iter().any(|r| r["ensure"] == "absent"))
+}
+
 fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -595,6 +654,46 @@ impl StoreProvisioner for CnpgStore {
                 })
             })
             .collect())
+    }
+
+    /// Remove the `ensure: absent` role entries this operator left in Clusters of someone else, once CloudNativePG has dropped the
+    /// role (see [`managed::without_dropped`]). Each Cluster is read, changed on the version read, and read again when another
+    /// writer got there first, up to [`ROLE_TRIES`] times. A failure on one Cluster does not stop the others; the first is returned.
+    async fn clean_up(&self, scope: &str, now: i64) -> Result<Vec<String>, StoreError> {
+        if !self.installed().await? {
+            return Ok(Vec::new());
+        }
+        let api: Api<DynamicObject> = if scope.is_empty() {
+            Api::all_with(self.client.clone(), &cluster::api_resource())
+        } else {
+            self.api(scope)
+        };
+        let clusters = api
+            .list(&ListParams::default())
+            .await
+            .map_err(|e| map("the Clusters", e))?
+            .items;
+        let (mut removed, mut failed) = (Vec::new(), None);
+        for listed in clusters {
+            let (Some(ns), Some(name)) = (
+                listed.metadata.namespace.clone(),
+                listed.metadata.name.clone(),
+            ) else {
+                continue;
+            };
+            // Only a Cluster with an entry of ours that is absent is read again; most have none.
+            if !has_absent_entry(&listed.data) {
+                continue;
+            }
+            match self
+                .reap_roles(&self.api(&ns), &ns, &name, listed, now)
+                .await
+            {
+                Ok(names) => removed.extend(names.into_iter().map(|n| format!("{ns}/{n}"))),
+                Err(e) => failed = failed.or(Some(e)),
+            }
+        }
+        failed.map_or(Ok(removed), Err)
     }
 
     async fn purge(&self, id: &StoreId) -> Result<ReleaseOutcome, StoreError> {

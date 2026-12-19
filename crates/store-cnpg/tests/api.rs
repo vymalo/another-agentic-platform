@@ -634,3 +634,175 @@ async fn a_database_of_someone_else_is_never_released() {
     assert!(fake.database(NS, "coder-db").is_some());
     assert!(fake.writes().is_empty());
 }
+
+// The cleanup of the `ensure: absent` role entries a deleted agent leaves in a Cluster of someone else.
+
+/// A Cluster that holds the entry of the deleted service `coder` as `ensure: absent`, and the entry of `other`. Returns when
+/// the entry was made absent.
+async fn with_absent_role(fake: &Fake, store: &CnpgStore) -> i64 {
+    with_cluster(fake);
+    store
+        .ensure(&id(), &made(DeletionPolicy::Delete))
+        .await
+        .unwrap();
+    store.release(&id()).await.unwrap();
+    since_of(fake)
+}
+
+fn roles(fake: &Fake) -> Vec<Value> {
+    fake.get(NS, "pg").unwrap()["spec"]["managed"]["roles"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// When the entry of `coder` was made absent, from its comment.
+fn since_of(fake: &Fake) -> i64 {
+    let roles = roles(fake);
+    let comment = roles[1]["comment"].as_str().unwrap();
+    comment.rsplit('=').next().unwrap().parse().unwrap()
+}
+
+fn dropped(fake: &Fake) {
+    let mut cluster = healthy(1);
+    cluster["managedRolesStatus"] = json!({"byStatus": {"reconciled": ["other", "coder"]}});
+    fake.set_status(NS, "pg", cluster);
+}
+
+const LATER: i64 = 600;
+
+#[tokio::test]
+async fn an_absent_entry_that_is_still_listed_as_pending_is_kept() {
+    let (fake, store) = setup();
+    let since = with_absent_role(&fake, &store).await;
+    let mut status = healthy(1);
+    status["managedRolesStatus"] =
+        json!({"byStatus": {"pending-reconciliation": ["coder"], "reconciled": ["other"]}});
+    fake.set_status(NS, "pg", status);
+    fake.clear_calls();
+    assert!(store.clean_up(NS, since + LATER).await.unwrap().is_empty());
+    assert_eq!(roles(&fake).len(), 2);
+    assert!(fake.writes().is_empty());
+}
+
+#[tokio::test]
+async fn a_role_that_could_not_be_dropped_keeps_its_entry() {
+    let (fake, store) = setup();
+    let since = with_absent_role(&fake, &store).await;
+    let mut status = healthy(1);
+    status["managedRolesStatus"] = json!({"byStatus": {"reconciled": ["coder"]}, "cannotReconcile": {"coder": ["role owns objects"]}});
+    fake.set_status(NS, "pg", status);
+    assert!(store.clean_up(NS, since + LATER).await.unwrap().is_empty());
+    assert_eq!(roles(&fake).len(), 2);
+}
+
+#[tokio::test]
+async fn a_dropped_role_loses_its_entry_after_the_grace_and_the_roles_of_others_stay() {
+    let (fake, store) = setup();
+    let since = with_absent_role(&fake, &store).await;
+    dropped(&fake);
+    fake.clear_calls();
+    assert!(
+        store
+            .clean_up(NS, since + LATER - 1)
+            .await
+            .unwrap()
+            .is_empty(),
+        "a status written before the change may be old"
+    );
+    assert!(fake.writes().is_empty());
+    assert_eq!(
+        store.clean_up(NS, since + LATER).await.unwrap(),
+        [format!("{NS}/coder")]
+    );
+    assert_eq!(
+        roles(&fake),
+        [json!({"name": "other", "ensure": "present"})]
+    );
+    let patch = &fake.writes()[0];
+    assert!(
+        patch.content_type.contains("merge-patch"),
+        "{}",
+        patch.content_type
+    );
+    assert!(
+        patch.body.as_ref().unwrap()["metadata"]["resourceVersion"].is_string(),
+        "guarded by the version that was read"
+    );
+    fake.clear_calls();
+    assert!(store.clean_up(NS, since + LATER).await.unwrap().is_empty());
+    assert!(fake.writes().is_empty(), "nothing left to remove");
+}
+
+#[tokio::test]
+async fn a_cluster_that_is_not_healthy_keeps_its_entries() {
+    let (fake, store) = setup();
+    let since = with_absent_role(&fake, &store).await;
+    let mut status = json!({"phase": "Setting up primary", "readyInstances": 0});
+    status["managedRolesStatus"] = json!({"byStatus": {"reconciled": ["coder"]}});
+    fake.set_status(NS, "pg", status);
+    assert!(store.clean_up(NS, since + LATER).await.unwrap().is_empty());
+    assert_eq!(roles(&fake).len(), 2);
+}
+
+#[tokio::test]
+async fn an_entry_that_is_not_ours_is_never_touched() {
+    let (fake, store) = setup();
+    let mut status = healthy(1);
+    status["managedRolesStatus"] =
+        json!({"byStatus": {"reconciled": ["theirs", "unmarked", "elsewhere", "fake"]}});
+    let foreign = vec![
+        json!({"name": "theirs", "ensure": "absent", "comment": "someone else"}),
+        json!({"name": "unmarked", "ensure": "absent"}),
+        // Our mark, but for a service of another namespace.
+        json!({"name": "elsewhere", "ensure": "absent", "comment": "aap-operator: other-ns/elsewhere; absent-since=0"}),
+        // Our mark on another name.
+        json!({"name": "fake", "ensure": "absent", "comment": "aap-operator: aap-test/coder; absent-since=0"}),
+        json!({"name": "live", "ensure": "present", "comment": "aap-operator: aap-test/live"}),
+    ];
+    fake.put(
+        NS,
+        "pg",
+        json!({"spec": {"instances": 1, "managed": {"roles": foreign}}}),
+    );
+    fake.set_status(NS, "pg", status);
+    assert!(store.clean_up(NS, i64::MAX / 2).await.unwrap().is_empty());
+    assert_eq!(roles(&fake).len(), 5);
+    assert!(fake.writes().is_empty());
+}
+
+#[tokio::test]
+async fn a_conflict_is_read_again_and_retried_and_a_third_is_returned() {
+    let (fake, store) = setup();
+    let since = with_absent_role(&fake, &store).await;
+    dropped(&fake);
+    fake.conflict_next_patches(1);
+    fake.clear_calls();
+    assert_eq!(
+        store.clean_up(NS, since + LATER).await.unwrap(),
+        [format!("{NS}/coder")]
+    );
+    let patches = fake.writes().len();
+    assert_eq!(patches, 2, "the first was refused, the second went through");
+    assert_eq!(roles(&fake).len(), 1);
+
+    let (fake, store) = setup();
+    let since = with_absent_role(&fake, &store).await;
+    dropped(&fake);
+    fake.conflict_next_patches(3);
+    let err = store.clean_up(NS, since + LATER).await.unwrap_err();
+    assert_eq!(err.class(), ErrorClass::Conflict);
+    assert_eq!(
+        roles(&fake).len(),
+        2,
+        "nothing was removed; the next sweep tries again"
+    );
+}
+
+#[tokio::test]
+async fn without_cloudnativepg_there_is_nothing_to_clean() {
+    let (fake, store) = setup();
+    fake.set_installed(false);
+    assert!(store.clean_up(NS, i64::MAX / 2).await.unwrap().is_empty());
+    assert!(fake.writes().is_empty());
+}
