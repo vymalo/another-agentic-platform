@@ -73,4 +73,4 @@ kubectl auth can-i list pods.metrics.k8s.io --as system:serviceaccount:<agent-na
 3. Read the coder's `run_pod_flagged` lines and the counter `adam_run_pod_cpu_guard_samples_total{result}`. If `unavailable` dominates, metrics-server is the problem, not the guard.
 4. When the flags are what you expect, set `action: stop`.
 
-This repository does not yet test the guard on a cluster that has metrics-server. That test is a follow-up. It will check that a busy background loop gets flagged and a foreground build of the same CPU does not.
+The job `cpuguard-e2e` tests this repository's half on a kind cluster with metrics-server. It checks that the Role gains the one rule only with the guard on. It also checks that a pod over its CPU limit reads at or above `highFraction` through the metrics API, as the coder's account. It does not test that the coder flags or stops a run: adam-rs tests that.

@@ -782,13 +782,14 @@ fn a_coder_with_push_and_a_signed_card_renders_what_the_chart_renders() {
     parity("coder-a2a", &project(&r.runtime, "coder"), &mut applied);
 }
 
-const RUN_POD_CASES: [(&str, Change); 6] = [
+const RUN_POD_CASES: [(&str, Change); 7] = [
     ("coder-run-pods", |_, _| {}),
     ("coder-run-pods-shared", affinity_token),
     ("coder-run-pods-split", split_shared),
     ("coder-run-pods-tuned", |_, _| {}),
     ("coder-run-pods-cache", cache),
     ("coder-run-pods-repository-images", |_, _| {}),
+    ("coder-run-pods-cpuguard", |_, _| {}),
 ];
 
 #[test]
@@ -833,7 +834,7 @@ fn run_pods_set_the_variables_the_chart_sets_and_the_workers_alone() {
     };
     for name in contract::run_pods::SET {
         // Set only when the deployment names image prefixes (the case `coder-run-pods-repository-images`), or turns the CPU guard
-        // on (draft: the goldens are at an adam-rs revision before it, so no case has it on; `tests/run_pods.rs` holds the guard).
+        // on (the case `coder-run-pods-cpuguard`; the other cases have it off, and `tests/run_pods.rs` holds the guard's bounds).
         if *name != contract::run_pods::RUN_POD_REPOSITORY_IMAGES
             && !name.starts_with("RUN_POD_CPU_GUARD")
         {
@@ -1112,6 +1113,7 @@ fn the_goldens_say_where_they_came_from() {
         "coder-run-pods-tuned",
         "coder-run-pods-cache",
         "coder-run-pods-repository-images",
+        "coder-run-pods-cpuguard",
         "coder-cache",
         "coder-tiers",
         "coder-worker-settings",

@@ -55,6 +55,7 @@ would race. It starts with `changes` and ends with `gate`, as above.
 | `chain-e2e` | An agent made through the API and listed by a pinned orchestrator. It does not gate the push |
 | `run-pods-e2e` | Run pods, the egress proxy and the git sandbox with the real coder. It does not gate the push |
 | `meter-e2e` | The pod-minute meter against a stub broker and a stub collector. It does not gate the push |
+| `cpuguard-e2e` | The CPU guard's Role rule and numbers under real RBAC, and a burning pod read through a real metrics-server. It does not gate the push |
 | `sleep-e2e` | A coder with `scaling.idleTimeout` goes to sleep and wakes by the annotation, plus the node tests of the scripted model. It does not gate the push |
 | `k10-e2e` | A catalogue tool called by an agent. It does not gate the push |
 | `namespaces-e2e` | Two watched namespaces, each with its own `Role`, and a third that is not watched |
