@@ -2549,3 +2549,273 @@ spec:
     storage: true
     subresources:
       status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: tooluniverses.agents.vymalo.com
+spec:
+  group: agents.vymalo.com
+  names:
+    categories: []
+    kind: ToolUniverse
+    plural: tooluniverses
+    shortNames: []
+    singular: tooluniverse
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: A named set of tools, set once and built from other sets by extends (AD-089). It has the shape of AgentConfig.spec.tools, plus extends and a per-server include.
+        properties:
+          spec:
+            description: |-
+              A reusable set of tools. An `AgentConfig` names it with `spec.toolUniverseRef`, instead of an inline `tools`
+              (a later slice adds that field). Parents come first, in the listed order; the later entry of a server wins
+              whole; `allowInsecureHttp` counts only on the universe the config names.
+            properties:
+              allowInsecureHttp:
+                default: false
+                description: |-
+                  Allow a plain `http://` MCP server on another machine. Read only from the universe a config names, never
+                  from a parent: a parent must not widen what the agents of its children may reach.
+                type: boolean
+              extends:
+                default: []
+                description: |-
+                  The universes this one builds on, at most 8, in order. A later one wins over an earlier one, and this
+                  universe's own entries win over all of them. The chain is at most 4 deep and 16 universes in all; a
+                  cycle makes the config that reaches it `ConfigInvalid`.
+                items:
+                  description: A reference to an object of the same namespace, by name.
+                  properties:
+                    name:
+                      description: Name of the referenced object.
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 8
+                type: array
+              githubMcp:
+                description: The read-only GitHub MCP server, as a native sidecar. When set, it replaces the one a parent set.
+                nullable: true
+                properties:
+                  host:
+                    description: '`GITHUB_HOST` of the sidecar, for GitHub Enterprise. Empty or unset: github.com.'
+                    nullable: true
+                    type: string
+                  port:
+                    default: 8082
+                    description: Its loopback port. Checked again by the reconciler.
+                    format: int32
+                    maximum: 65535.0
+                    minimum: 1.0
+                    type: integer
+                  sidecar:
+                    default: true
+                    description: Run the sidecar.
+                    type: boolean
+                type: object
+              mcpServers:
+                additionalProperties:
+                  description: 'One MCP server of a universe: the shape of an inline `mcpServers` entry, plus `include`.'
+                  properties:
+                    files:
+                      default: false
+                      description: Share the files its tools return with the person, as an inline server's `files`.
+                      type: boolean
+                    headers:
+                      additionalProperties:
+                        description: A header whose value is a Secret key.
+                        properties:
+                          prefix:
+                            description: Plain text put in front of the secret, e.g. `Bearer `.
+                            nullable: true
+                            type: string
+                          secretRef:
+                            description: The Secret key that holds the value. It is named by the variable that carries it.
+                            properties:
+                              key:
+                                description: Key inside the Secret.
+                                minLength: 1
+                                type: string
+                              name:
+                                description: Name of the Secret.
+                                minLength: 1
+                                type: string
+                            required:
+                            - key
+                            - name
+                            type: object
+                        required:
+                        - secretRef
+                        type: object
+                      default: {}
+                      description: Request headers, by header name. Each value is a Secret key. Not with `providerRef`.
+                      type: object
+                    include:
+                      default: []
+                      description: |-
+                        The tools of the provider this universe offers, at most 32. The agent may call the provider's own tools
+                        that are also listed here; the provider's empty list means every tool, so then this list is the whole
+                        allow-list. A name the provider does not list is an issue of the universe, not a refusal: the provider
+                        may add it later. Only with `providerRef`. Empty: the provider's list as it is.
+                      items:
+                        maxLength: 64
+                        minLength: 1
+                        type: string
+                      maxItems: 32
+                      type: array
+                    optional:
+                      default: false
+                      description: The agent starts without it when it is unreachable.
+                      type: boolean
+                    providerRef:
+                      description: A `ToolProvider` of the same namespace. Exclusive with `url` and `headers`.
+                      nullable: true
+                      properties:
+                        name:
+                          description: Name of the referenced object.
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    url:
+                      description: Its `http` or `https` URL, as an inline server's. Required unless `providerRef` is set.
+                      nullable: true
+                      type: string
+                    when:
+                      description: Load the server on demand, as an inline server's `when`.
+                      nullable: true
+                      properties:
+                        keywords:
+                          description: |-
+                            The words, any one of which in the run's task (ignoring case) loads the server's tools: 1 to 16,
+                            each 1 to 64 characters with no control character (checked by the reconciler).
+                          items:
+                            maxLength: 64
+                            minLength: 1
+                            type: string
+                          maxItems: 16
+                          minItems: 1
+                          type: array
+                      required:
+                      - keywords
+                      type: object
+                  type: object
+                  x-kubernetes-validations:
+                  - message: 'a universe''s mcpServers entry: providerRef is exclusive with url and headers'
+                    rule: '!has(self.providerRef) || (!has(self.url) && (!has(self.headers) || self.headers.size() == 0))'
+                  - message: a universe's mcpServers entry needs a url, or a providerRef
+                    rule: has(self.providerRef) || has(self.url)
+                  - message: 'a universe''s mcpServers entry: include needs a providerRef'
+                    rule: '!has(self.include) || self.include.size() == 0 || has(self.providerRef)'
+                default: {}
+                description: MCP servers, by name, at most 32. An entry replaces a parent's entry of the same name as a whole.
+                maxProperties: 32
+                type: object
+            type: object
+            x-kubernetes-validations:
+            - message: 'extends: each universe is listed once'
+              rule: '!has(self.extends) || self.extends.all(e, self.extends.exists_one(x, x.name == e.name))'
+          status:
+            description: |-
+              What the controller observed of a `ModelEndpoint` or a `ToolProvider` (§60a, K2): who uses it, whether it is valid and
+              whether the agents that use it are `Ready`. **No secret is ever in it**: no header value, no URL with credentials, no
+              token; the names are those of `AgentService`s of the object's own namespace.
+            nullable: true
+            properties:
+              conditions:
+                default: []
+                description: '`Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).'
+                items:
+                  description: Condition contains details for one aspect of the current state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: lastTransitionTime is the last time the condition transitioned from one status to another. This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: message is a human readable message indicating details about the transition. This may be an empty string.
+                      type: string
+                    observedGeneration:
+                      description: observedGeneration represents the .metadata.generation that the condition was set based upon. For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date with respect to the current state of the instance.
+                      format: int64
+                      type: integer
+                    reason:
+                      description: reason contains a programmatic identifier indicating the reason for the condition's last transition. Producers of specific condition types may define expected values and meanings for this field, and whether the values are considered a guaranteed API. The value should be a CamelCase string. This field may not be empty.
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              observedGeneration:
+                description: The `metadata.generation` the controller last judged.
+                format: int64
+                nullable: true
+                type: integer
+              probe:
+                description: |-
+                  The MCP server's tools, on a `ToolProvider` the deployment probes (K3b, AD-053). Absent when probing is off, or
+                  when the object was not probed (invalid, a header is needed, or the server is unreachable). The reachability is the
+                  `Reachable` condition; **no tool description, schema or URL is here**.
+                nullable: true
+                properties:
+                  incomplete:
+                    description: |-
+                      The server still named a `nextCursor` after the operator read its five pages: there may be more tools than those
+                      listed, so the count is a lower bound (absent when false).
+                    type: boolean
+                  tools:
+                    default: []
+                    description: |-
+                      The tool names the server listed, sorted, each once, **at most 64** (the operator's bound: the schema has none,
+                      because only the operator writes it): the rest are counted in `toolsMore`.
+                    items:
+                      type: string
+                    type: array
+                  toolsMore:
+                    description: How many tool names are not in `tools` (absent when there are at most 64).
+                    format: int32
+                    type: integer
+                type: object
+              usedBy:
+                default: []
+                description: |-
+                  The `AgentService`s of the namespace that run a config naming this object, sorted, each once, **at most
+                  [`MAX_USED_BY`]** (the operator's bound: the schema has none, because only the operator writes it): the rest are counted
+                  in `usedByMore`.
+                items:
+                  type: string
+                type: array
+              usedByMore:
+                description: How many users are not in `usedBy` (absent when there are at most [`MAX_USED_BY`]).
+                format: int32
+                type: integer
+            type: object
+        required:
+        - spec
+        title: ToolUniverse
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

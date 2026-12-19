@@ -807,6 +807,8 @@ fn a_folder_agent_with_many_workers_needs_no_placement() {
 /// `ToolProvider` (an address, the Secret references, the exclusive forms, the URL) is asked of it.
 fn outside_validate(file_name: &str) -> bool {
     file_name.starts_with("audience-")
+        // AD-089: a tool universe is checked by the schema, and read by `flatten` when `toolUniverseRef` lands; `validate` reads no universe.
+        || file_name.starts_with("tool-universe-")
         // ANR-1100's bound (`spec.account` is at most 128 bytes): a schema bound, like the audience's.
         || file_name == "account-too-long.yaml"
         || file_name.starts_with("release-")
@@ -965,6 +967,16 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
             "tool-provider-title-too-long.yaml",
             "tool-provider-tools-too-many.yaml",
             "tool-provider-url-too-long.yaml",
+            "tool-universe-extends-too-many.yaml",
+            "tool-universe-extends-twice.yaml",
+            "tool-universe-include-name-too-long.yaml",
+            "tool-universe-include-too-many.yaml",
+            "tool-universe-server-include-without-provider.yaml",
+            "tool-universe-server-neither.yaml",
+            "tool-universe-server-provider-ref-and-url.yaml",
+            "tool-universe-servers-too-many.yaml",
+            "tool-universe-when-keyword-too-long.yaml",
+            "tool-universe-when-keywords-too-many.yaml",
         ],
         "an invalid example `validate` is not asked about must be named, with its reason"
     );
