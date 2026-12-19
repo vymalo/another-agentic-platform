@@ -941,6 +941,7 @@ fn arb_store() -> impl Strategy<Value = aap_api::Store> {
                 secret_ref: Some(SecretKeyRef { name, key }),
                 cnpg: None,
                 shared: None,
+                cnpg_ref: None,
             },
         }),
         Just(aap_api::Store {
@@ -948,6 +949,7 @@ fn arb_store() -> impl Strategy<Value = aap_api::Store> {
                 secret_ref: None,
                 cnpg: None,
                 shared: Some(aap_api::SharedPostgres {}),
+                cnpg_ref: None,
             },
         }),
         (1i32..4, arb_quantity(), prop::option::of("[a-z]{1,8}")).prop_map(
@@ -966,6 +968,7 @@ fn arb_store() -> impl Strategy<Value = aap_api::Store> {
                             postgresql: None,
                         }),
                         shared: None,
+                        cnpg_ref: None,
                     },
                 }
             }

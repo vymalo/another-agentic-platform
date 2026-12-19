@@ -1767,6 +1767,43 @@ spec:
                         required:
                         - storage
                         type: object
+                      cnpgRef:
+                        description: |-
+                          A CloudNativePG `Cluster`, and optionally a `Database`, that someone else made in this namespace (AD-024). The
+                          operator reads them, never writes or deletes them, and passes the connection Secret to the pod.
+                        nullable: true
+                        properties:
+                          cluster:
+                            description: The name of the `Cluster` (`postgresql.cnpg.io/v1`) of this namespace.
+                            type: string
+                          database:
+                            description: |-
+                              The name of a `Database` (`postgresql.cnpg.io/v1`) of this namespace. It must name `cluster` in its `spec.cluster.name`. The
+                              store is ready when its `status.applied` is true. Unset: the cluster's application database.
+                            nullable: true
+                            type: string
+                          secretRef:
+                            description: The Secret key that holds the connection string of the database. Required with `database`; refused without it.
+                            nullable: true
+                            properties:
+                              key:
+                                description: Key inside the Secret.
+                                minLength: 1
+                                type: string
+                              name:
+                                description: Name of the Secret.
+                                minLength: 1
+                                type: string
+                            required:
+                            - key
+                            - name
+                            type: object
+                        required:
+                        - cluster
+                        type: object
+                        x-kubernetes-validations:
+                        - message: secretRef is required with database, and only then
+                          rule: has(self.database) == has(self.secretRef)
                       secretRef:
                         description: The Secret key that holds the connection string (`DATABASE_URL`).
                         nullable: true
@@ -1794,8 +1831,8 @@ spec:
                         type: object
                     type: object
                     x-kubernetes-validations:
-                    - message: exactly one of store.postgres.secretRef, store.postgres.cnpg and store.postgres.shared
-                      rule: '[has(self.secretRef), has(self.cnpg), has(self.shared)].filter(x, x).size() == 1'
+                    - message: exactly one of store.postgres.secretRef, store.postgres.cnpg, store.postgres.shared and store.postgres.cnpgRef
+                      rule: '[has(self.secretRef), has(self.cnpg), has(self.shared), has(self.cnpgRef)].filter(x, x).size() == 1'
                 required:
                 - postgres
                 type: object

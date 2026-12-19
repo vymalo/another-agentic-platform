@@ -574,6 +574,24 @@ impl StoreProvisioner for MemoryStore {
                     state: StoreState::DatabaseReady,
                     connection: shared.secret.clone(),
                 },
+                StoreKind::CnpgRef(r) => {
+                    if !s.can_cnpg {
+                        return Err(StoreError::Unsupported("a CloudNativePG reference"));
+                    }
+                    if !s.cnpg_installed {
+                        return Err(StoreError::NotInstalled {
+                            what: "CloudNativePG",
+                        });
+                    }
+                    StoreStatus {
+                        state: if s.cluster_ready {
+                            StoreState::ClusterReady
+                        } else {
+                            StoreState::ClusterNotReady
+                        },
+                        connection: r.secret.clone(),
+                    }
+                }
                 StoreKind::Cnpg(_) => {
                     if !s.can_cnpg {
                         return Err(StoreError::Unsupported("a CloudNativePG cluster"));
@@ -654,7 +672,7 @@ impl crate::testkit::StoreUnderTest for MemoryStore {
             s.stores
                 .get(id)
                 .map(|spec| match &spec.kind {
-                    StoreKind::Secret(_) => Vec::new(),
+                    StoreKind::Secret(_) | StoreKind::CnpgRef(_) => Vec::new(),
                     StoreKind::SharedPostgres(_) => vec![id.name().to_owned()],
                     StoreKind::Cnpg(c) => {
                         let mut v = vec![format!("{}-db", id.name()), c.size.clone()];

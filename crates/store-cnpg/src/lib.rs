@@ -138,6 +138,62 @@ impl CnpgStore {
         })
     }
 
+    /// A Cluster (and a Database) that someone else made: read, never written. A missing object, or a Database of another
+    /// cluster, is `InvalidSpec` naming it, so the service is never ready on a store that is not there (fail closed). The Secret is
+    /// a reference the kubelet resolves, as for `StoreKind::Secret`: the operator has no right to read it (AD-024).
+    async fn ensure_ref(
+        &self,
+        id: &StoreId,
+        r: &aap_ports::CnpgRefSpec,
+    ) -> Result<StoreStatus, StoreError> {
+        if !self.installed().await? {
+            return Err(StoreError::NotInstalled {
+                what: "CloudNativePG",
+            });
+        }
+        let clusters = self.api(id.scope());
+        let Some(found) = Self::get(&clusters, &r.cluster).await? else {
+            return Err(StoreError::InvalidSpec(format!(
+                "the Cluster {} of cnpgRef is not in the namespace {}; nothing was changed",
+                r.cluster,
+                id.scope()
+            )));
+        };
+        let mut state = cluster::state_of(&found.data);
+        if let Some(name) = &r.database {
+            let databases: Api<DynamicObject> = Api::namespaced_with(
+                self.client.clone(),
+                id.scope(),
+                &cluster::database_api_resource(),
+            );
+            let database = match databases.get(name).await {
+                Ok(d) => d,
+                Err(kube::Error::Api(status)) if status.code == 404 => {
+                    return Err(StoreError::InvalidSpec(format!(
+                        "the Database {name} of cnpgRef is not in the namespace {}; nothing was changed",
+                        id.scope()
+                    )));
+                }
+                Err(e) => return Err(map(format!("Database {name}"), e)),
+            };
+            if let Some(other) =
+                cluster::database_cluster(&database.data).filter(|c| *c != r.cluster)
+            {
+                return Err(StoreError::InvalidSpec(format!(
+                    "the Database {name} is of the Cluster {other}, not {}",
+                    r.cluster
+                )));
+            }
+            if !cluster::database_applied(database.metadata.generation, &database.data) {
+                state = aap_ports::StoreState::ClusterNotReady;
+            }
+        }
+        Ok(StoreStatus {
+            state,
+            connection: r.secret.clone(),
+        })
+    }
+
     async fn release_cluster(&self, id: &StoreId) -> Result<ReleaseOutcome, StoreError> {
         let name = cluster_name(id.name());
         let api = self.api(id.scope());
@@ -275,6 +331,7 @@ impl StoreProvisioner for CnpgStore {
         match &spec.kind {
             StoreKind::Secret(_) => self.secrets.ensure(id, spec).await,
             StoreKind::Cnpg(cnpg) => self.ensure_cluster(id, spec, cnpg).await,
+            StoreKind::CnpgRef(r) => self.ensure_ref(id, r).await,
             StoreKind::SharedPostgres(_) => Err(StoreError::Unsupported(
                 "a database on the shared PostgreSQL cluster (it is served by aap-store-postgres, which wraps this store)",
             )),

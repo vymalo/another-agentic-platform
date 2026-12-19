@@ -7,8 +7,8 @@
 mod support;
 
 use aap_ports::{
-    Classify, CnpgSpec, DeletionPolicy, ErrorClass, OwnerHandle, SecretRef, StoreId, StoreKind,
-    StoreProvisioner, StoreSpec, StoreState, cnpg_connection,
+    Classify, CnpgRefSpec, CnpgSpec, DeletionPolicy, ErrorClass, OwnerHandle, SecretRef, StoreId,
+    StoreKind, StoreProvisioner, StoreSpec, StoreState, cnpg_connection,
 };
 use aap_store_cnpg::CnpgStore;
 use serde_json::{Value, json};
@@ -354,4 +354,95 @@ async fn nothing_it_writes_names_a_secret_value() {
     // The connection Secret is a reference in the status the controller reports, never in the Cluster.
     assert!(!text.iter().any(|t| t.contains("coder-db-app")), "{text:?}");
     assert!(!text.contains(&"managedFields".to_owned()));
+}
+
+fn reference(database: Option<&str>, secret: SecretRef) -> StoreSpec {
+    StoreSpec {
+        owner: OwnerHandle::new("an owner this provisioner must not use"),
+        deletion: DeletionPolicy::Delete,
+        kind: StoreKind::CnpgRef(CnpgRefSpec {
+            cluster: "pg".to_owned(),
+            database: database.map(str::to_owned),
+            secret,
+        }),
+    }
+}
+
+#[tokio::test]
+async fn a_referenced_cluster_is_read_never_written_and_is_ready_on_its_own_status() {
+    let (fake, store) = setup();
+    fake.put(NS, "pg", json!({"spec": {"instances": 1}}));
+    let spec = reference(None, aap_ports::cnpg_app_connection("pg"));
+    let status = store.ensure(&id(), &spec).await.unwrap();
+    assert_eq!(status.state, StoreState::ClusterNotReady, "no status yet");
+    assert_eq!(status.connection, SecretRef::new("pg-app", "uri"));
+    fake.set_status(NS, "pg", healthy(1));
+    assert_eq!(
+        store.ensure(&id(), &spec).await.unwrap().state,
+        StoreState::ClusterReady
+    );
+    assert!(
+        fake.writes().is_empty(),
+        "a cluster of someone else is only read"
+    );
+    let released = store.release(&id()).await.unwrap();
+    assert!(!released.existed, "nothing of ours to release");
+    assert!(fake.writes().is_empty());
+    assert!(fake.get(NS, "pg").is_some());
+}
+
+#[tokio::test]
+async fn a_missing_cluster_fails_closed_and_names_it() {
+    let (fake, store) = setup();
+    let err = store
+        .ensure(
+            &id(),
+            &reference(None, aap_ports::cnpg_app_connection("pg")),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.class(), ErrorClass::Invalid);
+    assert!(err.to_string().contains("Cluster pg"), "{err}");
+    assert!(fake.writes().is_empty());
+}
+
+#[tokio::test]
+async fn a_database_is_ready_when_cloudnativepg_applied_it_and_names_the_secret_it_was_given() {
+    let (fake, store) = setup();
+    fake.put(NS, "pg", json!({"spec": {"instances": 1}}));
+    fake.set_status(NS, "pg", healthy(1));
+    let secret = SecretRef::new("orders-owner", "uri");
+    let spec = reference(Some("orders"), secret.clone());
+
+    let err = store.ensure(&id(), &spec).await.unwrap_err();
+    assert_eq!(err.class(), ErrorClass::Invalid, "no such Database");
+    assert!(err.to_string().contains("Database orders"), "{err}");
+
+    fake.put_database(NS, "orders", "pg", false);
+    let status = store.ensure(&id(), &spec).await.unwrap();
+    assert_eq!(status.state, StoreState::ClusterNotReady, "not applied yet");
+    assert_eq!(status.connection, secret);
+
+    fake.put_database(NS, "orders", "pg", true);
+    assert_eq!(
+        store.ensure(&id(), &spec).await.unwrap().state,
+        StoreState::ClusterReady
+    );
+    assert!(fake.writes().is_empty());
+}
+
+#[tokio::test]
+async fn a_database_of_another_cluster_is_refused() {
+    let (fake, store) = setup();
+    fake.put(NS, "pg", json!({"spec": {"instances": 1}}));
+    fake.put_database(NS, "orders", "other", true);
+    let err = store
+        .ensure(
+            &id(),
+            &reference(Some("orders"), SecretRef::new("s", "uri")),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(err.class(), ErrorClass::Invalid);
+    assert!(err.to_string().contains("other"), "{err}");
 }

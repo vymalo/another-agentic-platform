@@ -996,6 +996,7 @@ fn probe_deployment() -> Deployment {
                 }),
                 cnpg: None,
                 shared: None,
+                cnpg_ref: None,
             },
         },
         a2a_bearer: Some(SecretKeyRef {

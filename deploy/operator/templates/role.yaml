@@ -86,6 +86,10 @@ rules:
   - apiGroups: [postgresql.cnpg.io]
     resources: [clusters]
     verbs: [get, patch, create, delete]
+  # AD-024, cnpgRef (proposed): a Cluster or Database someone else made is only read. `databases` has `get` alone; no right on Secrets.
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [databases]
+    verbs: [get]
   {{- end }}
   {{- if include "aap.sharedPostgres" $ }}
   # AD-024, amended, aap-store-postgres: the Secret `<name>-db` of each agent that asks for the shared cluster, made when the agent's database is,

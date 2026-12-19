@@ -89,7 +89,26 @@ fn path(ns: &str, name: &str) -> String {
     format!("{PREFIX}/namespaces/{ns}/clusters/{name}")
 }
 
+fn database_path(ns: &str, name: &str) -> String {
+    format!("{PREFIX}/namespaces/{ns}/databases/{name}")
+}
+
 impl Fake {
+    /// Put a Database there, as if someone had made it (`generation` 1, `cluster` as its `spec.cluster.name`). `applied`:
+    /// whether CloudNativePG has applied it.
+    pub fn put_database(&self, ns: &str, name: &str, cluster: &str, applied: bool) {
+        let mut object = json!({
+            "metadata": {"name": name, "namespace": ns, "generation": 1},
+            "spec": {"cluster": {"name": cluster}, "name": name},
+        });
+        if applied {
+            object["status"] = json!({"applied": true, "observedGeneration": 1});
+        }
+        self.state.with(|s| {
+            s.objects.insert(database_path(ns, name), object);
+        });
+    }
+
     pub fn new() -> Self {
         Self::default()
     }

@@ -20,6 +20,7 @@ CloudNativePG release. **It never reads a Secret** (the operator has no right on
 |---|---|
 | `capabilities()` | `{ cnpg: true }` |
 | `ensure(id, spec)` with `StoreKind::Cnpg(c)` | asks the API server for `postgresql.cnpg.io/v1`, reads `Cluster <service>-db`, and server-side applies it; reports `ClusterReady` or `ClusterNotReady` from the Cluster's status, and `connection` = `<service>-db-app` key `uri` |
+| `ensure(id, spec)` with `StoreKind::CnpgRef(r)` (proposed, AD-024) | reads the Cluster `r.cluster` and, when set, the `Database` `r.database` (`get` only); ready from the Cluster's phase and the Database's `status.applied`. A missing object or a Database of another cluster is `InvalidSpec` naming it. Writes nothing; `release` and `purge` leave it alone. `connection` = `r.secret` |
 | `ensure(id, spec)` with `StoreKind::Secret(r)` | the reference, as [`aap-store-secret`](../store-secret/README.md) does it (this crate holds a `SecretStore` for it): a provisioner passes the whole suite of `aap-ports`, so the composition root names one store type |
 | `ensure` of a spec that fails `StoreSpec::check` | `StoreError::InvalidSpec` |
 | `ensure` with no CloudNativePG API in the cluster | `StoreError::NotInstalled`: the controller's `StoreReady: False`, reason `CNPGNotInstalled` |

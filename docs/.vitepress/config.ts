@@ -53,6 +53,7 @@ const sidebar = [
           "run-pods/putting-it-together.md",
           "run-pods/check-a-cluster.md",
           "metering.md",
+          "use-a-cnpg-database.md",
         ]),
       },
       {

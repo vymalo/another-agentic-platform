@@ -188,6 +188,10 @@ rules:
   - apiGroups: [postgresql.cnpg.io]
     resources: [clusters]
     verbs: [get, patch, create, delete]
+  # AD-024, cnpgRef (proposed): a Cluster or Database someone else made is only read. `databases` has `get` alone; no right on Secrets.
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [databases]
+    verbs: [get]
   # K7: the leader's Lease, in the primary namespace (this Role). `get` and `update` are narrowed to its name; `create`
   # cannot be (RBAC ignores resourceNames for create). No delete: a released lease stays, with its holder cleared.
   - apiGroups: [coordination.k8s.io]

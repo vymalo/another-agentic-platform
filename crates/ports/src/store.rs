@@ -54,6 +54,18 @@ impl StoreSpec {
                     "the Secret of a shared-Postgres store needs a name and a key".into(),
                 ))
             }
+            StoreKind::CnpgRef(r) if r.cluster.is_empty() => Err(StoreError::InvalidSpec(
+                "a CloudNativePG reference needs a cluster name".into(),
+            )),
+            StoreKind::CnpgRef(r)
+                if r.database.as_ref().is_some_and(String::is_empty)
+                    || r.secret.name.is_empty()
+                    || r.secret.key.is_empty() =>
+            {
+                Err(StoreError::InvalidSpec(
+                    "a CloudNativePG reference needs a database name, when it has one, and a Secret name and key".into(),
+                ))
+            }
             StoreKind::Cnpg(c) if c.instances == 0 => Err(StoreError::InvalidSpec(
                 "a cluster needs at least one instance".into(),
             )),
@@ -75,6 +87,26 @@ pub enum StoreKind {
     /// A database and a role of the service's own on the one shared PostgreSQL cluster the operator is configured with.
     /// The operator makes them and the Secret that holds the connection string (AD-024, amended).
     SharedPostgres(SharedPostgresSpec),
+    /// A CloudNativePG `Cluster`, and maybe a `Database`, that someone else made. The provisioner only reads them: it never
+    /// writes, adopts or deletes them.
+    CnpgRef(CnpgRefSpec),
+}
+
+/// A reference to a CloudNativePG `Cluster` (and a `Database`) of the service's own namespace.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CnpgRefSpec {
+    /// The `Cluster`.
+    pub cluster: String,
+    /// The `Database` object, when the store is one. `None`: the cluster's application database.
+    pub database: Option<String>,
+    /// The Secret key that holds the connection string: `<cluster>-app` key `uri` without a `Database`, the one the service names
+    /// with it.
+    pub secret: SecretRef,
+}
+
+/// The Secret CloudNativePG makes for the application user of a cluster `<cluster>`: `<cluster>-app`, key `uri`.
+pub fn cnpg_app_connection(cluster: &str) -> SecretRef {
+    SecretRef::new(format!("{cluster}-app"), CNPG_URI_KEY)
 }
 
 /// A database and role of one service on the shared PostgreSQL cluster. Both are named for the service.

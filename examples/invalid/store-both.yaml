@@ -1,5 +1,5 @@
 # Refused: store.postgres has both secretRef and cnpg.
-# expect: exactly one of store.postgres.secretRef, store.postgres.cnpg and store.postgres.shared
+# expect: exactly one of store.postgres.secretRef, store.postgres.cnpg, store.postgres.shared and store.postgres.cnpgRef
 apiVersion: agents.vymalo.com/v1alpha1
 kind: AgentService
 metadata:

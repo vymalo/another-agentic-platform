@@ -306,6 +306,45 @@ fn a_database_on_the_shared_cluster_is_named_for_the_service() {
 }
 
 #[test]
+fn a_referenced_cluster_gives_the_pod_the_secret_cloudnativepg_makes() {
+    let r = must_resolve("coder", |s, _| {
+        remove(s, "/spec/store/postgres/secretRef");
+        set(s, "/spec/store/postgres/cnpgRef", json!({"cluster": "pg"}));
+    });
+    let w = workload(&r.runtime, "coder");
+    assert_eq!(
+        secret(w, env::DATABASE_URL),
+        SecretRef::new("pg-app", "uri")
+    );
+    let StoreKind::CnpgRef(c) = &r.store.kind else {
+        panic!("a referenced cluster")
+    };
+    assert_eq!((c.cluster.as_str(), c.database.as_deref()), ("pg", None));
+}
+
+#[test]
+fn a_referenced_database_gives_the_pod_the_secret_it_was_told() {
+    let r = must_resolve("coder", |s, _| {
+        remove(s, "/spec/store/postgres/secretRef");
+        set(
+            s,
+            "/spec/store/postgres/cnpgRef",
+            json!({"cluster": "pg", "database": "orders",
+                   "secretRef": {"name": "orders-owner", "key": "uri"}}),
+        );
+    });
+    let w = workload(&r.runtime, "coder");
+    assert_eq!(
+        secret(w, env::DATABASE_URL),
+        SecretRef::new("orders-owner", "uri")
+    );
+    let StoreKind::CnpgRef(c) = &r.store.kind else {
+        panic!("a referenced database")
+    };
+    assert_eq!(c.database.as_deref(), Some("orders"));
+}
+
+#[test]
 fn a_pinned_installation_instead_of_owners() {
     let r = must_resolve("coder", |_, c| {
         let app = "/spec/harness/adam/coder/github/app";
