@@ -9,7 +9,7 @@
 # What it does, in order, and asserts as it goes:
 #   1. the CRDs and the operator's chart with run pods on and the guard OFF: the Role of run pods has no `metrics.k8s.io` rule, the operator's file has no
 #      `cpuGuard` key, and the account of a coder (made here, bound to that Role as the operator binds it for an agent) may not read pod metrics;
-#   2. metrics-server (v0.9.1, the release's manifest checked against its SHA-256, with `--kubelet-insecure-tls` because kind's kubelets have no certificate
+#   2. metrics-server (v0.9.1, the release's manifest checked against its SHA-256 and its image pinned by digest, with `--kubelet-insecure-tls` because kind's kubelets have no certificate
 #      the cluster trusts): the `metrics.k8s.io` API is Available;
 #   3. the same chart upgraded with the guard ON (cpuguard.values.yaml): the operator's file holds the nine numbers, the Role gains the one read-only rule
 #      and nothing else, and the account may now `get` and `list` pod metrics in its own namespace and nowhere else;
@@ -58,10 +58,16 @@ case $ns in '' | -* | *- | *[!a-z0-9-]*) die "AAP_E2E_NAMESPACE='$ns' is not a n
 operator_image_repository=${OPERATOR_IMAGE_REPOSITORY:-operator}
 operator_image_tag=${OPERATOR_IMAGE_TAG:-smoke}
 operator_pull_policy=${OPERATOR_PULL_POLICY:-Never}
-# metrics-server v0.9.1: the release's own manifest, pinned by the SHA-256 of the file (*verified 2026-12-18*: downloaded from the release's assets, and the
+# metrics-server v0.9.1: the release's own manifest, pinned by the SHA-256 of the file, and its image by digest (below) (*verified 2026-12-18*: downloaded from the release's assets, and the
 # image it names is registry.k8s.io/metrics-server/metrics-server:v0.9.1).
 ms_url=https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.9.1/components.yaml
 ms_sha256=3c7f57cdbee0f57fb0259a150e8f6d6cb4f29d72d1aa5dce8803151dd6d4c2a1
+# The image the manifest names, by the digest of the tag's index (*verified 2026-12-19* from two sources: `docker buildx imagetools inspect` and the registry's
+# own `docker-content-digest` header for registry.k8s.io/metrics-server/metrics-server:v0.9.1, and the promoter manifest of kubernetes/k8s.io,
+# registry.k8s.io/images/k8s-staging-metrics-server/images.yaml, which lists this digest for v0.9.1). The script rewrites the manifest's tag to this digest
+# before it applies it, so a tag that is moved in the registry is not what runs.
+ms_image=registry.k8s.io/metrics-server/metrics-server:v0.9.1
+ms_digest=sha256:9b0ba1926e1d3089673f45461c3c1416109dea33b3ba3434048defd380df329b
 ms_timeout=${METRICS_SERVER_TIMEOUT_SECS:-300}
 burn_timeout=${BURN_TIMEOUT_SECS:-240}
 
@@ -187,6 +193,11 @@ if kubectl get apiservice v1beta1.metrics.k8s.io >/dev/null 2>&1; then
 else
   curl -sSfL -o "$work/metrics-server.yaml" "$ms_url" || die "cannot download metrics-server's manifest"
   printf '%s  %s\n' "$ms_sha256" "$work/metrics-server.yaml" | sha256sum -c - || die "the manifest of metrics-server is not the one pinned (SHA-256)"
+  # Pin the image by digest: the manifest names the tag alone, and exactly one line may be rewritten.
+  [ "$(grep -c "image: $ms_image\$" "$work/metrics-server.yaml")" -eq 1 ] || die "the manifest of metrics-server does not name $ms_image exactly once"
+  sed "s|image: $ms_image\$|image: $ms_image@$ms_digest|" "$work/metrics-server.yaml" > "$work/metrics-server.pinned.yaml"
+  mv "$work/metrics-server.pinned.yaml" "$work/metrics-server.yaml"
+  [ "$(grep -c "image: $ms_image@$ms_digest\$" "$work/metrics-server.yaml")" -eq 1 ] || die "the manifest of metrics-server is not pinned by digest"
   ms_made=1
   kubectl apply -f "$work/metrics-server.yaml" >/dev/null
   # kind's kubelets serve a certificate the cluster does not trust: the usual flag for a throwaway cluster.
@@ -194,7 +205,7 @@ else
     -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]' >/dev/null
   kubectl -n kube-system rollout status deployment/metrics-server --timeout="${ms_timeout}s"
   kubectl wait --for=condition=Available --timeout="${ms_timeout}s" apiservice/v1beta1.metrics.k8s.io
-  ok "metrics-server v0.9.1 is installed and its API is Available"
+  ok "metrics-server v0.9.1 ($ms_digest) is installed and its API is Available"
 fi
 
 step "3. the same chart with the guard ON"
