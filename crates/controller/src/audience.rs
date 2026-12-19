@@ -20,7 +20,8 @@ pub struct ResolvedAudience {
 /// The audience of a service.
 ///
 /// * `inline` is `access.audience` and `policy_ref` the name in `authorization.policyRef`. At most one may
-///   be set (a CRD rule says so); when both are, the audience is empty and `fault` says why.
+///   be set (the CRD rule that refuses both comes with `authorization.policyRef`); when both are, the
+///   audience is empty and `fault` says why.
 /// * `policy` is the object `policy_ref` names, found by the caller in the service's namespace, or `None`
 ///   when there is none: a missing policy gives an empty audience and a `fault` naming it.
 /// * With no `policy_ref`, `inline` is copied as it is and `policy` is not read.
