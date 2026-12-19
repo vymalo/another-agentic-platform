@@ -19,6 +19,10 @@ The role goes through `spec.managed.roles`, not SQL. SQL needs an administrator 
 
 Lifecycle: `Delete` deletes the `Database` (its `databaseReclaimPolicy` is `delete`), sets the role to `ensure: absent` and deletes the Secret. `Retain` keeps all three, marks the `Database` with the time, and `purge` drops them after the retention period. A `Database`, role or Secret that is not marked as this service's is refused and never touched. A missing `Cluster` is `ConfigInvalid`. The names `postgres`, `app` and `pg-*` are refused.
 
+### Amended 2026-12-19: the Platform API's default store (owner decision Q219)
+
+`defaults.store` of the Platform API takes a fourth member, `cnpgRef`, with the CRD's rules: `cluster`, and `database` with `secretRef` or neither. A new agent gets the member with `{name}` replaced by its name. A `database` or `secretRef` name without `{name}` is refused, because every agent would share one database. The chart refuses `cnpgRef` without `storeCnpg`, and without `database` also without `storeCnpgDatabases`, because every agent made would have no store. An agent that exists keeps its store: a save never moves it.
+
 ### Amended 2026-12-19: rights on Secrets and on databases
 
 AD-024 gave the operator no right on Secrets, and its shared-Postgres amendment added `create` and `delete`. This one reuses that, behind the chart value `storeCnpgDatabases`. When it is on, the Role gains `create` and `delete` on Secrets. It also gains `list`, `create`, `patch` and `delete` on `databases` of `postgresql.cnpg.io`. It is off by default. The operator still has no `get`, `list` or `watch` on Secrets. A cluster-wide guard is the labels: it changes only objects that carry its mark.

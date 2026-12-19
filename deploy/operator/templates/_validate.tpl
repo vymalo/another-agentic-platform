@@ -1196,10 +1196,10 @@ for each tested shape (tests/api-shapes.sh) to find such a value before it is de
 {{- include "aap.checkPeerList" (dict "what" "api.config.defaults.allowFrom" "peers" $d.allowFrom) -}}
 {{- $store := default (dict) $d.store -}}
 {{- if not (kindIs "map" $store) -}}
-{{- fail "api.config.defaults.store must be a map with exactly one of cnpg, secretRef and sharedPostgres" -}}
+{{- fail "api.config.defaults.store must be a map with exactly one of cnpg, secretRef, sharedPostgres and cnpgRef" -}}
 {{- end -}}
-{{- if ne (add (ternary 1 0 (hasKey $store "cnpg")) (ternary 1 0 (hasKey $store "secretRef")) (ternary 1 0 (hasKey $store "sharedPostgres"))) 1 -}}
-{{- fail "api.config.defaults.store must hold exactly one of cnpg, secretRef and sharedPostgres (the chart ships cnpg: to use another, say `cnpg: null` beside it)" -}}
+{{- if ne (add (ternary 1 0 (hasKey $store "cnpg")) (ternary 1 0 (hasKey $store "secretRef")) (ternary 1 0 (hasKey $store "sharedPostgres")) (ternary 1 0 (hasKey $store "cnpgRef"))) 1 -}}
+{{- fail "api.config.defaults.store must hold exactly one of cnpg, secretRef, sharedPostgres and cnpgRef (the chart ships cnpg: to use another, say `cnpg: null` beside it)" -}}
 {{- end -}}
 {{- /* The shared cluster: a database and a role per agent on the one cluster `sharedPostgres` (the chart's own value) names. The member is the empty map, as the API's file reads it; without the section on, every agent made would be StoreReady False (CNPGNotInstalled). */ -}}
 {{- if hasKey $store "sharedPostgres" -}}
@@ -1208,6 +1208,34 @@ for each tested shape (tests/api-shapes.sh) to find such a value before it is de
 {{- end -}}
 {{- if not (include "aap.sharedPostgres" .) -}}
 {{- fail "api.config.defaults.store.sharedPostgres needs sharedPostgres.enabled: true (otherwise every agent the API makes has no store)" -}}
+{{- end -}}
+{{- end -}}
+{{- /* A Cluster someone else made (AD-024, cnpgRef, proposed). Without `database` the operator makes each agent's database, role and Secret, and needs the rights `storeCnpgDatabases` gives; with it, a Database named for the agent is read, and the Secret key of its connection string is named too. The CRD's rule: both or neither. */ -}}
+{{- if hasKey $store "cnpgRef" -}}
+{{- $r := $store.cnpgRef -}}
+{{- if not (and (kindIs "map" $r) (kindIs "string" $r.cluster) $r.cluster) -}}
+{{- fail "api.config.defaults.store.cnpgRef must be a map with cluster: the name of a CloudNativePG Cluster of the namespace" -}}
+{{- end -}}
+{{- range $k, $_ := $r -}}
+{{- if not (has $k (list "cluster" "database" "secretRef")) -}}
+{{- fail (printf "api.config.defaults.store.cnpgRef.%s is not a setting: cluster, database or secretRef" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if ne (hasKey $r "database") (hasKey $r "secretRef") -}}
+{{- fail "api.config.defaults.store.cnpgRef.secretRef is required with database, and only then" -}}
+{{- end -}}
+{{- if not .Values.storeCnpg -}}
+{{- fail "api.config.defaults.store.cnpgRef needs storeCnpg: the operator reads the Cluster with the CloudNativePG rights" -}}
+{{- end -}}
+{{- if hasKey $r "database" -}}
+{{- if not (and (kindIs "string" $r.database) (contains "{name}" $r.database)) -}}
+{{- fail "api.config.defaults.store.cnpgRef.database must hold {name}: every agent would share one database without it" -}}
+{{- end -}}
+{{- if not (and (kindIs "map" $r.secretRef) (kindIs "string" $r.secretRef.name) (contains "{name}" $r.secretRef.name) (kindIs "string" $r.secretRef.key) $r.secretRef.key) -}}
+{{- fail "api.config.defaults.store.cnpgRef.secretRef must be a map with name (holding {name}) and key" -}}
+{{- end -}}
+{{- else if not .Values.storeCnpgDatabases -}}
+{{- fail "api.config.defaults.store.cnpgRef without database needs storeCnpgDatabases: true (the operator makes each agent's database, role and Secret; otherwise every agent the API makes has no store)" -}}
 {{- end -}}
 {{- end -}}
 {{- if hasKey $store "cnpg" -}}

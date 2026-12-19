@@ -1741,7 +1741,7 @@
             "type": "object"
           },
           "store": {
-            "description": "Exactly one of `cnpg` (a CloudNativePG cluster per agent: instances, storage), `secretRef` (a Secret name pattern) and `sharedPostgres` (a database of its own on the operator's one shared cluster, `{}`); their members are the operator's CRD members, not repeated here.",
+            "description": "Exactly one of `cnpg` (a CloudNativePG cluster per agent: instances, storage), `secretRef` (a Secret name pattern), `sharedPostgres` (a database of its own on the operator's one shared cluster, `{}`) and `cnpgRef` (a database on a CloudNativePG Cluster someone else made: `cluster`, and `database` with `secretRef`, each with `{name}`); their members are the operator's CRD members, not repeated here.",
             "type": "object"
           }
         },
