@@ -21,6 +21,7 @@
 #![warn(missing_docs)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod audience;
 mod cell;
 mod config;
 mod context;
@@ -54,6 +55,7 @@ pub use aap_meter::{
     MAX_OWNER_DEPTH, Meter, MeterConfig, OutcomesFn, OwnerFn, OwnerObject, SinkFn, TombstonesFn,
     erase_accounts, erase_sink, erase_sink_with_outcomes, erase_tombstones, facts_of, kube_owners,
 };
+pub use audience::{ResolvedAudience, resolve_audience};
 pub use config::{config_error_policy, reconcile_config};
 pub use context::{
     Clock, ConfigContext, Context, FIELD_MANAGER, FINALIZER, OwnerOf, backoff, system_clock,

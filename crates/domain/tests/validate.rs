@@ -830,6 +830,8 @@ fn outside_validate(file_name: &str) -> bool {
         || [
             "endpoint-reasoning-efforts-too-many.yaml",
             "endpoint-reasoning-too-many.yaml",
+            "environment-tokens-too-many.yaml",
+            "environment-volumes-too-many.yaml",
             "model-endpoint-models-too-many.yaml",
             "model-endpoint-title-empty.yaml",
             "model-endpoint-title-too-long.yaml",
@@ -860,8 +862,23 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
         let doc = documents(&path).remove(0);
         let file_name = path.file_name().unwrap().to_string_lossy().into_owned();
         let kind = doc["kind"].as_str().unwrap();
+        // A `SecurityProfile` (AD-089) is read by `resolve_security` once `securityRef` exists, and an `AccessPolicy` (AD-091) is the registry's: nothing here resolves either.
+        if kind == "SecurityProfile" || kind == "AccessPolicy" {
+            continue;
+        }
         if outside_validate(&file_name) {
             skipped.push(file_name);
+            continue;
+        }
+        if kind == "AgentEnvironment" {
+            // judged on its own, as the controller's `Accepted` condition is
+            let environment = serde_json::from_value(doc.clone()).unwrap();
+            assert!(
+                aap_domain::validate_environment(&environment).is_err(),
+                "{} was accepted by validate_environment",
+                path.display()
+            );
+            covered += 1;
             continue;
         }
         let (mut s, mut c) = (coder_service.clone(), coder_config.clone());
@@ -948,6 +965,8 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
             "audience-value-with-space.yaml",
             "endpoint-reasoning-efforts-too-many.yaml",
             "endpoint-reasoning-too-many.yaml",
+            "environment-tokens-too-many.yaml",
+            "environment-volumes-too-many.yaml",
             "extra-body-too-many.yaml",
             "max-access-tier-unknown.yaml",
             "mcp-servers-too-many.yaml",

@@ -139,5 +139,5 @@ fn the_status_has_the_two_conditions_and_the_reasons_of_the_four_refusals() {
     assert_eq!(sorted.len(), reasons.len());
     let status = &schema()["properties"]["status"]["properties"];
     assert!(status.get("conditions").is_some() && status.get("observedGeneration").is_some());
-    assert_eq!(crds().len(), 6);
+    assert_eq!(crds().len(), 9);
 }

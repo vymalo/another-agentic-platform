@@ -1,0 +1,17 @@
+# Refused: two audience tokens have one name.
+# expect: two audience tokens have the same name
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentEnvironment
+metadata:
+  name: environment-token-name-twice
+  namespace: another-agentic-system
+spec:
+  audienceTokens:
+    - name: issuer
+      audience: pki.example
+      expirationSeconds: 3600
+      mountPath: /a
+    - name: issuer
+      audience: other.example
+      expirationSeconds: 3600
+      mountPath: /b

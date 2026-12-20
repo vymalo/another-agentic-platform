@@ -3,6 +3,7 @@
 use aap_api::AgentConfig;
 
 use super::config::check_config;
+use super::environment::check_environment_at;
 use super::{ConfigIssue, Issues, name_issue, secret_ref};
 use crate::contract::env;
 use crate::refs::Origins;
@@ -24,6 +25,26 @@ use crate::syntax::{
 pub fn validate_config(config: &AgentConfig) -> Result<(), Vec<ConfigIssue>> {
     let mut v = Issues(Vec::new());
     check_config(&mut v, config, &Origins::default(), false);
+    if v.0.is_empty() { Ok(()) } else { Err(v.0) }
+}
+
+/// Judge an `AgentEnvironment` on its own, by the rules an inline `environment` meets inside an `AgentConfig`: image, resources, cache
+/// claim, volumes (names, mounts, sizes) and audience tokens. The operator's default image and the claims the deployment allows as
+/// a cache are `validate`'s `externals`, not this check's. The controller writes the result as the `Accepted` condition.
+///
+/// # Errors
+///
+/// Every issue found, each naming its field (`AgentEnvironment shared spec.volumes[data].mountPath`).
+pub fn validate_environment(
+    environment: &aap_api::AgentEnvironment,
+) -> Result<(), Vec<ConfigIssue>> {
+    let name = environment.metadata.name.as_deref().unwrap_or("(unnamed)");
+    let mut v = Issues(Vec::new());
+    check_environment_at(
+        &mut v,
+        &format!("AgentEnvironment {name} spec"),
+        &environment.spec.to_environment(),
+    );
     if v.0.is_empty() { Ok(()) } else { Err(v.0) }
 }
 

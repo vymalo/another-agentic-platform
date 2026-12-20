@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use aap_api::{AgentConfig, VolumeScope};
+use aap_api::{AgentConfig, Environment, VolumeScope};
 
 use super::Issues;
 use crate::contract::{self};
@@ -19,31 +19,37 @@ pub(super) fn check_image_ref(v: &mut Issues, at: &str, image: &str) {
 /// The pod's resources, for either harness: a quantity the API server would refuse is reported here, with
 /// the field's name.
 pub(super) fn check_resources(v: &mut Issues, cfg: &AgentConfig) {
-    let (_, problems) = convert::resources(cfg.spec.environment.resources.as_ref());
+    check_resources_at(v, "AgentConfig spec.environment", &cfg.spec.environment);
+}
+
+/// The resources of `e`, each issue's field starting with `at`.
+pub(super) fn check_resources_at(v: &mut Issues, at: &str, e: &Environment) {
+    let (_, problems) = convert::resources(e.resources.as_ref());
     for (field, message) in problems {
-        v.add(format!("AgentConfig {field}"), message);
+        let rest = field.strip_prefix("spec.environment").unwrap_or(&field);
+        v.add(format!("{at}{rest}"), message);
     }
 }
 
 pub(super) fn check_environment(v: &mut Issues, cfg: &AgentConfig) {
-    let me = "AgentConfig";
-    let e = &cfg.spec.environment;
+    check_environment_at(v, "AgentConfig spec.environment", &cfg.spec.environment);
+}
+
+/// The rules of an environment, wherever it is written: inline in an `AgentConfig` or in an `AgentEnvironment`. Each issue's field
+/// starts with `at`.
+pub(super) fn check_environment_at(v: &mut Issues, at_env: &str, e: &Environment) {
     match &e.image {
         // The operator's default, or an issue `materialize` already raised: either way not this rule's.
         None => {}
-        Some(image) => check_image_ref(
-            v,
-            &format!("{me} spec.environment.image.ref"),
-            &image.reference,
-        ),
+        Some(image) => check_image_ref(v, &format!("{at_env}.image.ref"), &image.reference),
     }
-    check_resources(v, cfg);
+    check_resources_at(v, at_env, e);
 
     if let Some(cache) = &e.cache
         && !is_dns_subdomain(&cache.existing_claim)
     {
         v.add(
-            format!("{me} spec.environment.cache.existingClaim"),
+            format!("{at_env}.cache.existingClaim"),
             "the name of a PersistentVolumeClaim: lower-case letters, digits, `-` and `.`, at most 253 characters",
         );
     }
@@ -51,7 +57,7 @@ pub(super) fn check_environment(v: &mut Issues, cfg: &AgentConfig) {
     let mut names = BTreeSet::new();
     let mut mounts: Vec<&str> = Vec::new();
     for vol in &e.volumes {
-        let at = format!("{me} spec.environment.volumes[{}]", vol.name);
+        let at = format!("{at_env}.volumes[{}]", vol.name);
         if !is_dns_label(&vol.name) {
             v.add(
                 &at,
@@ -107,7 +113,7 @@ pub(super) fn check_environment(v: &mut Issues, cfg: &AgentConfig) {
         }
     }
     for tok in &e.audience_tokens {
-        let at = format!("{me} spec.environment.audienceTokens[{}]", tok.name);
+        let at = format!("{at_env}.audienceTokens[{}]", tok.name);
         if !is_dns_label(&tok.name) {
             v.add(&at, "a token's name is a DNS label");
         } else if contract::RESERVED_VOLUMES.contains(&tok.name.as_str()) {

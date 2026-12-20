@@ -3091,3 +3091,712 @@ spec:
     storage: true
     subresources:
       status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: accesspolicies.agents.vymalo.com
+spec:
+  group: agents.vymalo.com
+  names:
+    categories: []
+    kind: AccessPolicy
+    plural: accesspolicies
+    shortNames: []
+    singular: accesspolicy
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.title
+      name: Title
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: 'Who may use an agent, set once and named by the AgentServices that share it. An audience list only: it grants nothing by itself.'
+        properties:
+          spec:
+            description: |-
+              Who may use the agents that name this policy: a list of audience values, the same as an
+              `AgentService`'s `spec.access.audience` and with the same bounds. The registry publishes the list as
+              the audience of each agent that names the policy; the policy grants nothing by itself (Keycloak
+              says who holds an `agent.use:` role, AD-032) and holds no rule, only values. A policy that is
+              missing or lists no value gives its agents an empty audience: administrators only (fail closed).
+            properties:
+              audience:
+                default: []
+                description: |-
+                  The audience: at most 32 values of 1 to 64 visible ASCII characters (no space, no control
+                  character), as `access.audience` of an `AgentService`. `*` admits everyone and is only
+                  allowed alone. Empty: administrators only. The CRD checks only the shape; what a value means
+                  is the consumer's rule (the orchestrator enforces it).
+                items:
+                  maxLength: 64
+                  minLength: 1
+                  type: string
+                maxItems: 32
+                type: array
+                x-kubernetes-validations:
+                - message: 'AccessPolicy audience: the value * is only allowed alone'
+                  rule: '!self.exists(a, a == ''*'') || self.size() == 1'
+                - message: 'AccessPolicy audience: a value is visible ASCII characters, with no space or control character'
+                  rule: self.all(a, a.matches('^[!-~]+$'))
+              title:
+                description: What the dashboard shows. 1 to 128 characters.
+                maxLength: 128
+                minLength: 1
+                type: string
+            required:
+            - title
+            type: object
+          status:
+            description: |-
+              What the controller observed of a `ModelEndpoint` or a `ToolProvider` (§60a, K2): who uses it, whether it is valid and
+              whether the agents that use it are `Ready`. **No secret is ever in it**: no header value, no URL with credentials, no
+              token; the names are those of `AgentService`s of the object's own namespace.
+            nullable: true
+            properties:
+              conditions:
+                default: []
+                description: '`Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).'
+                items:
+                  description: Condition contains details for one aspect of the current state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: lastTransitionTime is the last time the condition transitioned from one status to another. This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: message is a human readable message indicating details about the transition. This may be an empty string.
+                      type: string
+                    observedGeneration:
+                      description: observedGeneration represents the .metadata.generation that the condition was set based upon. For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date with respect to the current state of the instance.
+                      format: int64
+                      type: integer
+                    reason:
+                      description: reason contains a programmatic identifier indicating the reason for the condition's last transition. Producers of specific condition types may define expected values and meanings for this field, and whether the values are considered a guaranteed API. The value should be a CamelCase string. This field may not be empty.
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              observedGeneration:
+                description: The `metadata.generation` the controller last judged.
+                format: int64
+                nullable: true
+                type: integer
+              probe:
+                description: |-
+                  The MCP server's tools, on a `ToolProvider` the deployment probes (K3b, AD-053). Absent when probing is off, or
+                  when the object was not probed (invalid, a header is needed, or the server is unreachable). The reachability is the
+                  `Reachable` condition; **no tool description, schema or URL is here**.
+                nullable: true
+                properties:
+                  incomplete:
+                    description: |-
+                      The server still named a `nextCursor` after the operator read its five pages: there may be more tools than those
+                      listed, so the count is a lower bound (absent when false).
+                    type: boolean
+                  tools:
+                    default: []
+                    description: |-
+                      The tool names the server listed, sorted, each once, **at most 64** (the operator's bound: the schema has none,
+                      because only the operator writes it): the rest are counted in `toolsMore`.
+                    items:
+                      type: string
+                    type: array
+                  toolsMore:
+                    description: How many tool names are not in `tools` (absent when there are at most 64).
+                    format: int32
+                    type: integer
+                type: object
+              usedBy:
+                default: []
+                description: |-
+                  The `AgentService`s of the namespace that run a config naming this object, sorted, each once, **at most
+                  [`MAX_USED_BY`]** (the operator's bound: the schema has none, because only the operator writes it): the rest are counted
+                  in `usedByMore`.
+                items:
+                  type: string
+                type: array
+              usedByMore:
+                description: How many users are not in `usedBy` (absent when there are at most [`MAX_USED_BY`]).
+                format: int32
+                type: integer
+            type: object
+        required:
+        - spec
+        title: AccessPolicy
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: securityprofiles.agents.vymalo.com
+spec:
+  group: agents.vymalo.com
+  names:
+    categories: []
+    kind: SecurityProfile
+    plural: securityprofiles
+    shortNames: []
+    singular: securityprofile
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.title
+      name: Title
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: The pod security context of an agent, set once and named by the AgentConfigs that share it. The operator's fixed hardening can be restated here, never loosened.
+        properties:
+          spec:
+            description: |-
+              The pod's security context of the agents that name this profile. It holds the four numbers of the inline
+              `AgentConfig.spec.security`, and the invariants the operator fixes for every agent as fields that accept
+              only their safe value: a profile cannot loosen what the operator sets, and the API server refuses one that
+              tries. The fields exist so the guarantee is written where an author looks for it. The one setting with an
+              effect of its own is `images.requireDigest`.
+            properties:
+              capabilities:
+                description: The container's capabilities. The operator always drops all of them.
+                nullable: true
+                properties:
+                  add:
+                    default: []
+                    description: 'No capability is ever added: the list must be empty.'
+                    items:
+                      type: string
+                    maxItems: 8
+                    type: array
+                    x-kubernetes-validations:
+                    - message: 'SecurityProfile capabilities.add must be empty: an agent never gains a capability'
+                      rule: self.size() == 0
+                  drop:
+                    default: []
+                    description: Only `[ALL]`, or nothing, is accepted.
+                    items:
+                      type: string
+                    maxItems: 1
+                    type: array
+                    x-kubernetes-validations:
+                    - message: SecurityProfile capabilities.drop can only be [ALL]
+                      rule: self.all(c, c == 'ALL')
+                type: object
+              filesystem:
+                description: What the pod may mount from the node.
+                nullable: true
+                properties:
+                  allowHostPath:
+                    default: false
+                    description: A `hostPath` volume. Never allowed; only `false` is accepted.
+                    type: boolean
+                    x-kubernetes-validations:
+                    - message: 'SecurityProfile filesystem.allowHostPath can only be false: an agent never mounts the node''s files'
+                      rule: self == false
+                type: object
+              fsGroup:
+                description: '`fsGroup`. Unset: 10001.'
+                format: int64
+                minimum: 1.0
+                nullable: true
+                type: integer
+              fsGroupChangePolicy:
+                description: '`fsGroupChangePolicy` of a pod.'
+                enum:
+                - OnRootMismatch
+                - Always
+                nullable: true
+                type: string
+              hostNetwork:
+                description: The host's network namespace. The operator never shares it; only `false` is accepted.
+                nullable: true
+                type: boolean
+                x-kubernetes-validations:
+                - message: 'SecurityProfile hostNetwork can only be false: an agent never shares the host network'
+                  rule: self == false
+              hostPID:
+                description: The host's process namespace. The operator never shares it; only `false` is accepted.
+                nullable: true
+                type: boolean
+                x-kubernetes-validations:
+                - message: 'SecurityProfile hostPID can only be false: an agent never shares the host process namespace'
+                  rule: self == false
+              images:
+                description: What images the agents may run.
+                nullable: true
+                properties:
+                  requireDigest:
+                    default: false
+                    description: |-
+                      Refuse an agent whose image reference has no `@sha256:` digest: the agent image, and the images of the
+                      sidecars the operator renders from the config. Off by default.
+                    type: boolean
+                type: object
+              networking:
+                description: What the pod may reach.
+                nullable: true
+                properties:
+                  defaultEgress:
+                    default: allow
+                    description: |-
+                      `allow`: the agent's NetworkPolicy limits what reaches it and nothing it reaches. `deny` is refused until
+                      egress allow-lists exist: a profile must not say one thing and do another.
+                    enum:
+                    - allow
+                    - deny
+                    type: string
+                    x-kubernetes-validations:
+                    - message: 'SecurityProfile networking.defaultEgress deny is refused: egress allow-lists are not built yet'
+                      rule: self == 'allow'
+                type: object
+              privileged:
+                description: A privileged container. The operator never sets it; only `false` is accepted.
+                nullable: true
+                type: boolean
+                x-kubernetes-validations:
+                - message: 'SecurityProfile privileged can only be false: an agent never runs privileged'
+                  rule: self == false
+              runAsGroup:
+                description: '`runAsGroup`. Unset: 10001.'
+                format: int64
+                minimum: 1.0
+                nullable: true
+                type: integer
+              runAsNonRoot:
+                description: The pod runs as a non-root user. The operator always sets it; only `true` is accepted.
+                nullable: true
+                type: boolean
+                x-kubernetes-validations:
+                - message: 'SecurityProfile runAsNonRoot can only be true: the operator always runs agents as a non-root user'
+                  rule: self == true
+              runAsUser:
+                description: '`runAsUser`. Unset: 10001, the adam image''s user.'
+                format: int64
+                minimum: 1.0
+                nullable: true
+                type: integer
+              title:
+                description: What the dashboard shows. 1 to 128 characters.
+                maxLength: 128
+                minLength: 1
+                type: string
+            required:
+            - title
+            type: object
+          status:
+            description: |-
+              What the controller observed of a `ModelEndpoint` or a `ToolProvider` (§60a, K2): who uses it, whether it is valid and
+              whether the agents that use it are `Ready`. **No secret is ever in it**: no header value, no URL with credentials, no
+              token; the names are those of `AgentService`s of the object's own namespace.
+            nullable: true
+            properties:
+              conditions:
+                default: []
+                description: '`Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).'
+                items:
+                  description: Condition contains details for one aspect of the current state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: lastTransitionTime is the last time the condition transitioned from one status to another. This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: message is a human readable message indicating details about the transition. This may be an empty string.
+                      type: string
+                    observedGeneration:
+                      description: observedGeneration represents the .metadata.generation that the condition was set based upon. For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date with respect to the current state of the instance.
+                      format: int64
+                      type: integer
+                    reason:
+                      description: reason contains a programmatic identifier indicating the reason for the condition's last transition. Producers of specific condition types may define expected values and meanings for this field, and whether the values are considered a guaranteed API. The value should be a CamelCase string. This field may not be empty.
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              observedGeneration:
+                description: The `metadata.generation` the controller last judged.
+                format: int64
+                nullable: true
+                type: integer
+              probe:
+                description: |-
+                  The MCP server's tools, on a `ToolProvider` the deployment probes (K3b, AD-053). Absent when probing is off, or
+                  when the object was not probed (invalid, a header is needed, or the server is unreachable). The reachability is the
+                  `Reachable` condition; **no tool description, schema or URL is here**.
+                nullable: true
+                properties:
+                  incomplete:
+                    description: |-
+                      The server still named a `nextCursor` after the operator read its five pages: there may be more tools than those
+                      listed, so the count is a lower bound (absent when false).
+                    type: boolean
+                  tools:
+                    default: []
+                    description: |-
+                      The tool names the server listed, sorted, each once, **at most 64** (the operator's bound: the schema has none,
+                      because only the operator writes it): the rest are counted in `toolsMore`.
+                    items:
+                      type: string
+                    type: array
+                  toolsMore:
+                    description: How many tool names are not in `tools` (absent when there are at most 64).
+                    format: int32
+                    type: integer
+                type: object
+              usedBy:
+                default: []
+                description: |-
+                  The `AgentService`s of the namespace that run a config naming this object, sorted, each once, **at most
+                  [`MAX_USED_BY`]** (the operator's bound: the schema has none, because only the operator writes it): the rest are counted
+                  in `usedByMore`.
+                items:
+                  type: string
+                type: array
+              usedByMore:
+                description: How many users are not in `usedBy` (absent when there are at most [`MAX_USED_BY`]).
+                format: int32
+                type: integer
+            type: object
+        required:
+        - spec
+        title: SecurityProfile
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agentenvironments.agents.vymalo.com
+spec:
+  group: agents.vymalo.com
+  names:
+    categories: []
+    kind: AgentEnvironment
+    plural: agentenvironments
+    shortNames: []
+    singular: agentenvironment
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.image.ref
+      name: Image
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: The image, resources, cache, volumes and audience tokens of an agent's pods, set once and named by the AgentConfigs that use them (spec.environmentRef).
+        properties:
+          spec:
+            description: |-
+              The pod environment of an agent, set once. An `AgentConfig` names it with `spec.environmentRef` and the operator reads
+              it as if the config had written it inline. It holds no secret (AD-024): a volume names a claim, a token an audience.
+            properties:
+              audienceTokens:
+                description: |-
+                  Projected service-account tokens, at most 8 (AD-063). The pod runs as a ServiceAccount named like the AgentConfig that
+                  uses this environment, which you create.
+                items:
+                  description: |-
+                    A projected service-account token of the environment: the wire shape of an inline [`AudienceToken`], with its `name`
+                    bounded at 63 characters, the length of a DNS label, as for a volume.
+                  properties:
+                    audience:
+                      description: |-
+                        The audience the token is projected for: the issuer's, never the API server's. At most 256 bytes, with no white space
+                        at either end.
+                      maxLength: 256
+                      minLength: 1
+                      pattern: ^[^ \t\n\x0b\f\r]([\s\S]*[^ \t\n\x0b\f\r])?$
+                      type: string
+                    expirationSeconds:
+                      description: Its lifetime in seconds, 600 to 86400. The kubelet renews it while the pod runs.
+                      format: uint32
+                      maximum: 86400.0
+                      minimum: 600.0
+                      type: integer
+                    mountPath:
+                      description: The directory the token's file `token` is mounted in. An absolute path.
+                      minLength: 1
+                      type: string
+                    name:
+                      description: 'The volume''s name: a DNS label, unique among the volumes and tokens of the environment.'
+                      maxLength: 63
+                      minLength: 1
+                      type: string
+                  required:
+                  - audience
+                  - expirationSeconds
+                  - mountPath
+                  - name
+                  type: object
+                maxItems: 8
+                type: array
+              cache:
+                description: 'The shared package cache: a claim you manage, mounted at `/cache`.'
+                nullable: true
+                properties:
+                  existingClaim:
+                    description: |-
+                      The name of a PersistentVolumeClaim in the service's namespace, `ReadWriteMany`, that you manage and
+                      whose root is writable by uid and gid 10001. The operator creates and deletes nothing; a missing
+                      claim keeps the pod `Pending`.
+                    minLength: 1
+                    type: string
+                required:
+                - existingClaim
+                type: object
+              image:
+                description: 'The image. Absent: the operator''s default agent image, as for an inline environment.'
+                nullable: true
+                properties:
+                  ref:
+                    description: 'The reference: a tag, or a tag and a digest.'
+                    minLength: 1
+                    type: string
+                required:
+                - ref
+                type: object
+              resources:
+                description: CPU and memory of the agent container.
+                nullable: true
+                properties:
+                  claims:
+                    description: |-
+                      Claims lists the names of resources, defined in spec.resourceClaims, that are used by this container.
+
+                      This is an alpha field and requires enabling the DynamicResourceAllocation feature gate.
+
+                      This field is immutable. It can only be set for containers.
+                    items:
+                      description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                      properties:
+                        name:
+                          description: Name must match the name of one entry in pod.spec.resourceClaims of the Pod where this field is used. It makes that resource available inside a container.
+                          type: string
+                        request:
+                          description: Request is the name chosen for a request in the referenced claim. If empty, everything from the claim is made available, otherwise only the result of this request.
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                  limits:
+                    additionalProperties:
+                      description: "Quantity is a fixed-point representation of a number. It provides convenient marshaling/unmarshaling in JSON and YAML, in addition to String() and AsInt64() accessors.\n\nThe serialization format is:\n\n``` <quantity>        ::= <signedNumber><suffix>\n\n\t(Note that <suffix> may be empty, from the \"\" case in <decimalSI>.)\n\n<digit>           ::= 0 | 1 | ... | 9 <digits>          ::= <digit> | <digit><digits> <number>          ::= <digits> | <digits>.<digits> | <digits>. | .<digits> <sign>            ::= \"+\" | \"-\" <signedNumber>    ::= <number> | <sign><number> <suffix>          ::= <binarySI> | <decimalExponent> | <decimalSI> <binarySI>        ::= Ki | Mi | Gi | Ti | Pi | Ei\n\n\t(International System of units; See: http://physics.nist.gov/cuu/Units/binary.html)\n\n<decimalSI>       ::= m | \"\" | k | M | G | T | P | E\n\n\t(Note that 1024 = 1Ki but 1000 = 1k; I didn't choose the capitalization.)\n\n<decimalExponent> ::= \"e\" <signedNumber> | \"E\" <signedNumber> ```\n\nNo matter which of the three exponent forms is used, no quantity may represent a number greater than 2^63-1 in magnitude, nor may it have more than 3 decimal places. Numbers larger or more precise will be capped or rounded up. (E.g.: 0.1m will rounded up to 1m.) This may be extended in the future if we require larger or smaller quantities.\n\nWhen a Quantity is parsed from a string, it will remember the type of suffix it had, and will use the same type again when it is serialized.\n\nBefore serializing, Quantity will be put in \"canonical form\". This means that Exponent/suffix will be adjusted up or down (with a corresponding increase or decrease in Mantissa) such that:\n\n- No precision is lost - No fractional digits will be emitted - The exponent (or suffix) is as large as possible.\n\nThe sign will be omitted unless the number is negative.\n\nExamples:\n\n- 1.5 will be serialized as \"1500m\" - 1.5Gi will be serialized as \"1536Mi\"\n\nNote that the quantity will NEVER be internally represented by a floating point number. That is the whole point of this exercise.\n\nNon-canonical values will still parse as long as they are well formed, but will be re-emitted in their canonical form. (So always use canonical form, or don't diff.)\n\nThis format is intended to make it difficult to use these numbers without writing some sort of special handling code in the hopes that that will cause implementors to also use a fixed point implementation."
+                      x-kubernetes-int-or-string: true
+                    description: 'Limits describes the maximum amount of compute resources allowed. More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/'
+                    type: object
+                  requests:
+                    additionalProperties:
+                      description: "Quantity is a fixed-point representation of a number. It provides convenient marshaling/unmarshaling in JSON and YAML, in addition to String() and AsInt64() accessors.\n\nThe serialization format is:\n\n``` <quantity>        ::= <signedNumber><suffix>\n\n\t(Note that <suffix> may be empty, from the \"\" case in <decimalSI>.)\n\n<digit>           ::= 0 | 1 | ... | 9 <digits>          ::= <digit> | <digit><digits> <number>          ::= <digits> | <digits>.<digits> | <digits>. | .<digits> <sign>            ::= \"+\" | \"-\" <signedNumber>    ::= <number> | <sign><number> <suffix>          ::= <binarySI> | <decimalExponent> | <decimalSI> <binarySI>        ::= Ki | Mi | Gi | Ti | Pi | Ei\n\n\t(International System of units; See: http://physics.nist.gov/cuu/Units/binary.html)\n\n<decimalSI>       ::= m | \"\" | k | M | G | T | P | E\n\n\t(Note that 1024 = 1Ki but 1000 = 1k; I didn't choose the capitalization.)\n\n<decimalExponent> ::= \"e\" <signedNumber> | \"E\" <signedNumber> ```\n\nNo matter which of the three exponent forms is used, no quantity may represent a number greater than 2^63-1 in magnitude, nor may it have more than 3 decimal places. Numbers larger or more precise will be capped or rounded up. (E.g.: 0.1m will rounded up to 1m.) This may be extended in the future if we require larger or smaller quantities.\n\nWhen a Quantity is parsed from a string, it will remember the type of suffix it had, and will use the same type again when it is serialized.\n\nBefore serializing, Quantity will be put in \"canonical form\". This means that Exponent/suffix will be adjusted up or down (with a corresponding increase or decrease in Mantissa) such that:\n\n- No precision is lost - No fractional digits will be emitted - The exponent (or suffix) is as large as possible.\n\nThe sign will be omitted unless the number is negative.\n\nExamples:\n\n- 1.5 will be serialized as \"1500m\" - 1.5Gi will be serialized as \"1536Mi\"\n\nNote that the quantity will NEVER be internally represented by a floating point number. That is the whole point of this exercise.\n\nNon-canonical values will still parse as long as they are well formed, but will be re-emitted in their canonical form. (So always use canonical form, or don't diff.)\n\nThis format is intended to make it difficult to use these numbers without writing some sort of special handling code in the hopes that that will cause implementors to also use a fixed point implementation."
+                      x-kubernetes-int-or-string: true
+                    description: 'Requests describes the minimum amount of compute resources required. If Requests is omitted for a container, it defaults to Limits if that is explicitly specified, otherwise to an implementation-defined value. Requests cannot exceed Limits. More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/'
+                    type: object
+                type: object
+              terminationGracePeriodSeconds:
+                description: The pod's `terminationGracePeriodSeconds`.
+                format: int64
+                minimum: 0.0
+                nullable: true
+                type: integer
+              volumes:
+                default: []
+                description: 'Volumes, at most 16. None: the operator renders a Deployment.'
+                items:
+                  description: |-
+                    A volume of the environment: the wire shape of an inline [`Volume`], with its `name` bounded at 63 characters, the
+                    length of a DNS label, which the domain rules and a pod's volume name already require. The bound lets the API server
+                    estimate the cost of the rules that compare names.
+                  properties:
+                    mountPath:
+                      description: Where it is mounted.
+                      minLength: 1
+                      type: string
+                    name:
+                      description: The volume's name; the claim template of a StatefulSet is named after it.
+                      maxLength: 63
+                      minLength: 1
+                      type: string
+                    scope:
+                      description: Who shares the volume. v0 uses `agent`; the reconciler refuses the others.
+                      enum:
+                      - run
+                      - agent
+                      - project
+                      type: string
+                    source:
+                      description: What backs it.
+                      properties:
+                        persistent:
+                          description: A persistent volume claim.
+                          properties:
+                            perReplica:
+                              default: false
+                              description: One claim per replica (a StatefulSet's `volumeClaimTemplate`), or a single shared claim.
+                              type: boolean
+                            size:
+                              description: Requested size, e.g. `20Gi`.
+                              x-kubernetes-int-or-string: true
+                            storageClass:
+                              description: 'Storage class. Unset: the cluster''s default.'
+                              nullable: true
+                              type: string
+                          required:
+                          - size
+                          type: object
+                      required:
+                      - persistent
+                      type: object
+                  required:
+                  - mountPath
+                  - name
+                  - scope
+                  - source
+                  type: object
+                maxItems: 16
+                type: array
+            type: object
+            x-kubernetes-validations:
+            - message: two volumes have the same name
+              rule: self.volumes.all(v, self.volumes.filter(w, w.name == v.name).size() == 1)
+            - message: two audience tokens have the same name
+              rule: self.audienceTokens.all(t, self.audienceTokens.filter(u, u.name == t.name).size() == 1)
+            - message: an audience token has the name of a volume
+              rule: self.audienceTokens.all(t, !self.volumes.exists(v, v.name == t.name))
+            - message: 'a volume''s mountPath is an absolute path: it starts with `/`'
+              rule: self.volumes.all(v, v.mountPath.startsWith('/'))
+            - message: 'an audience token''s mountPath is an absolute path: it starts with `/`'
+              rule: self.audienceTokens.all(t, t.mountPath.startsWith('/'))
+          status:
+            description: |-
+              What the controller observed of a `ModelEndpoint` or a `ToolProvider` (§60a, K2): who uses it, whether it is valid and
+              whether the agents that use it are `Ready`. **No secret is ever in it**: no header value, no URL with credentials, no
+              token; the names are those of `AgentService`s of the object's own namespace.
+            nullable: true
+            properties:
+              conditions:
+                default: []
+                description: '`Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).'
+                items:
+                  description: Condition contains details for one aspect of the current state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: lastTransitionTime is the last time the condition transitioned from one status to another. This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: message is a human readable message indicating details about the transition. This may be an empty string.
+                      type: string
+                    observedGeneration:
+                      description: observedGeneration represents the .metadata.generation that the condition was set based upon. For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date with respect to the current state of the instance.
+                      format: int64
+                      type: integer
+                    reason:
+                      description: reason contains a programmatic identifier indicating the reason for the condition's last transition. Producers of specific condition types may define expected values and meanings for this field, and whether the values are considered a guaranteed API. The value should be a CamelCase string. This field may not be empty.
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              observedGeneration:
+                description: The `metadata.generation` the controller last judged.
+                format: int64
+                nullable: true
+                type: integer
+              probe:
+                description: |-
+                  The MCP server's tools, on a `ToolProvider` the deployment probes (K3b, AD-053). Absent when probing is off, or
+                  when the object was not probed (invalid, a header is needed, or the server is unreachable). The reachability is the
+                  `Reachable` condition; **no tool description, schema or URL is here**.
+                nullable: true
+                properties:
+                  incomplete:
+                    description: |-
+                      The server still named a `nextCursor` after the operator read its five pages: there may be more tools than those
+                      listed, so the count is a lower bound (absent when false).
+                    type: boolean
+                  tools:
+                    default: []
+                    description: |-
+                      The tool names the server listed, sorted, each once, **at most 64** (the operator's bound: the schema has none,
+                      because only the operator writes it): the rest are counted in `toolsMore`.
+                    items:
+                      type: string
+                    type: array
+                  toolsMore:
+                    description: How many tool names are not in `tools` (absent when there are at most 64).
+                    format: int32
+                    type: integer
+                type: object
+              usedBy:
+                default: []
+                description: |-
+                  The `AgentService`s of the namespace that run a config naming this object, sorted, each once, **at most
+                  [`MAX_USED_BY`]** (the operator's bound: the schema has none, because only the operator writes it): the rest are counted
+                  in `usedByMore`.
+                items:
+                  type: string
+                type: array
+              usedByMore:
+                description: How many users are not in `usedBy` (absent when there are at most [`MAX_USED_BY`]).
+                format: int32
+                type: integer
+            type: object
+        required:
+        - spec
+        title: AgentEnvironment
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

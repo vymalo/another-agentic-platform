@@ -1,7 +1,7 @@
 # Custom resources
 
 The generated CRDs are checked in as [`deploy/crds/agents.vymalo.com.yaml`](../../deploy/crds/agents.vymalo.com.yaml)
-(`AgentService`, `AgentConfig`, `ModelEndpoint`, `ToolProvider`, `AgentRoute`, `ToolUniverse`). One page per kind is generated from that file
+(`AgentService`, `AgentConfig`, `ModelEndpoint`, `ToolProvider`, `AgentRoute`, `ToolUniverse`, `AccessPolicy`, `SecurityProfile`, `AgentEnvironment`). One page per kind is generated from that file
 (`npm --prefix docs run crds`), and `npm --prefix docs run check-crds` fails when the CRDs change and the pages do not.
 The design is [§59a](../architecture/README.md).
 
@@ -13,5 +13,8 @@ The design is [§59a](../architecture/README.md).
 | [`ToolProvider`](crds/ToolProvider.md) | A remote MCP server and the tools an agent may use from it |
 | [`ToolUniverse`](crds/ToolUniverse.md) | A named set of tools, built from other sets by `extends`. An `AgentConfig` cannot name one yet |
 | [`AgentRoute`](crds/AgentRoute.md) | The hostnames one agent answers to, made real by a route provider of the operator's file |
+| [`AccessPolicy`](crds/AccessPolicy.md) | An audience list that several agents share: who may use them, and nothing more |
+| [`SecurityProfile`](crds/SecurityProfile.md) | A pod security context that several agents share: the numbers, the fixed hardening, and `requireDigest` |
+| [`AgentEnvironment`](crds/AgentEnvironment.md) | The image, resources, cache, volumes and audience tokens of an agent's pods, set once |
 
 The command line is [`aapctl`](cli.md): `validate` and `render` offline, and the Platform API's commands.

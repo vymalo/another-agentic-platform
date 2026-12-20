@@ -3,8 +3,8 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
 
 use aap_api::{
-    AgentConfig, AgentRoute, AgentService, GROUP, ModelEndpoint, ToolProvider, ToolUniverse,
-    VERSION, crds,
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentRoute, AgentService, GROUP, ModelEndpoint,
+    SecurityProfile, ToolProvider, ToolUniverse, VERSION, crds,
 };
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use kube::core::CustomResourceExt;
@@ -61,7 +61,10 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
             "modelendpoints.agents.vymalo.com",
             "toolproviders.agents.vymalo.com",
             "agentroutes.agents.vymalo.com",
-            "tooluniverses.agents.vymalo.com"
+            "tooluniverses.agents.vymalo.com",
+            "accesspolicies.agents.vymalo.com",
+            "securityprofiles.agents.vymalo.com",
+            "agentenvironments.agents.vymalo.com"
         ]
     );
     for crd in &all {
@@ -84,6 +87,12 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
     assert_eq!(ToolProvider::crd().spec.names.plural, "toolproviders");
     assert_eq!(AgentRoute::crd().spec.names.plural, "agentroutes");
     assert_eq!(ToolUniverse::crd().spec.names.plural, "tooluniverses");
+    assert_eq!(AccessPolicy::crd().spec.names.plural, "accesspolicies");
+    assert_eq!(SecurityProfile::crd().spec.names.plural, "securityprofiles");
+    assert_eq!(
+        AgentEnvironment::crd().spec.names.plural,
+        "agentenvironments"
+    );
 }
 
 /// The rules §59a, "Validation", lists for the CRD. `(rule, message)`.
@@ -261,6 +270,48 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "self.all(a, a.matches('^[!-~]+$'))",
         "access.audience: a value is visible ASCII characters, with no space or control character",
     ),
+    // AD-091: the audience of an AccessPolicy, the grammar of access.audience, whose bounds are in the schema (below)
+    (
+        "!self.exists(a, a == '*') || self.size() == 1",
+        "AccessPolicy audience: the value * is only allowed alone",
+    ),
+    (
+        "self.all(a, a.matches('^[!-~]+$'))",
+        "AccessPolicy audience: a value is visible ASCII characters, with no space or control character",
+    ),
+    // AD-089: a SecurityProfile restates the operator's fixed hardening at its safe value only; its bounds are in the schema (below)
+    (
+        "self == true",
+        "SecurityProfile runAsNonRoot can only be true: the operator always runs agents as a non-root user",
+    ),
+    (
+        "self == false",
+        "SecurityProfile privileged can only be false: an agent never runs privileged",
+    ),
+    (
+        "self == false",
+        "SecurityProfile hostNetwork can only be false: an agent never shares the host network",
+    ),
+    (
+        "self == false",
+        "SecurityProfile hostPID can only be false: an agent never shares the host process namespace",
+    ),
+    (
+        "self.all(c, c == 'ALL')",
+        "SecurityProfile capabilities.drop can only be [ALL]",
+    ),
+    (
+        "self.size() == 0",
+        "SecurityProfile capabilities.add must be empty: an agent never gains a capability",
+    ),
+    (
+        "self == false",
+        "SecurityProfile filesystem.allowHostPath can only be false: an agent never mounts the node's files",
+    ),
+    (
+        "self == 'allow'",
+        "SecurityProfile networking.defaultEgress deny is refused: egress allow-lists are not built yet",
+    ),
     // AD-059, §10a: the release channels (R1), whose count and length are bounds of the schema (below)
     (
         "self.channels.all(k, k.size() <= 32 && k.matches('^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'))",
@@ -321,6 +372,27 @@ const SPEC_RULES: &[(&str, &str)] = &[
     (
         "!has(self.include) || self.include.size() == 0 || has(self.providerRef)",
         "a universe's mcpServers entry: include needs a providerRef",
+    ),
+    // AD-023, AD-029: an AgentEnvironment, whose lists are bounded (below) so these rules can be priced
+    (
+        "self.volumes.all(v, self.volumes.filter(w, w.name == v.name).size() == 1)",
+        "two volumes have the same name",
+    ),
+    (
+        "self.audienceTokens.all(t, self.audienceTokens.filter(u, u.name == t.name).size() == 1)",
+        "two audience tokens have the same name",
+    ),
+    (
+        "self.audienceTokens.all(t, !self.volumes.exists(v, v.name == t.name))",
+        "an audience token has the name of a volume",
+    ),
+    (
+        "self.volumes.all(v, v.mountPath.startsWith('/'))",
+        "a volume's mountPath is an absolute path: it starts with `/`",
+    ),
+    (
+        "self.audienceTokens.all(t, t.mountPath.startsWith('/'))",
+        "an audience token's mountPath is an absolute path: it starts with `/`",
     ),
 ];
 
@@ -526,6 +598,11 @@ fn the_new_kinds_are_bounded_and_the_inline_forms_are_not_tightened() {
     assert_eq!(mcp["url"]["maxLength"], 2048);
     assert_eq!(mcp["headers"]["maxProperties"], 32);
     assert_eq!(mcp["tools"]["maxItems"], 32);
+
+    let environment = schema_of(&AgentEnvironment::crd());
+    let spec = property(&environment, &["spec"]);
+    assert_eq!(spec["properties"]["volumes"]["maxItems"], 16);
+    assert_eq!(spec["properties"]["audienceTokens"]["maxItems"], 8);
 
     // An object written before D1 is as valid as it was: no inline field got a bound.
     let config = schema_of(&AgentConfig::crd());

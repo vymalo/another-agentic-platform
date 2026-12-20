@@ -1,0 +1,11 @@
+# Refused: capabilities.add has nine entries; at most 8 (a bound of the schema, not a CEL rule).
+# expect: Too many: 9: must have at most 8 items
+apiVersion: agents.vymalo.com/v1alpha1
+kind: SecurityProfile
+metadata:
+  name: invalid-security-profile-capabilities-add-too-many
+  namespace: another-agentic-system
+spec:
+  title: Invalid
+  capabilities:
+    add: [A, B, C, D, E, F, G, H, I]

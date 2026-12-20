@@ -21,7 +21,9 @@ use crate::refs::{Materialized, materialize};
 use crate::syntax::is_dns_subdomain;
 
 use self::deployment::{check_deployment_limits, check_run_pods_offered};
-pub use self::standalone::{validate_config, validate_endpoint, validate_provider};
+pub use self::standalone::{
+    validate_config, validate_endpoint, validate_environment, validate_provider,
+};
 use self::{config::check_config, model::check_reasoning, service::check_service};
 
 /// One reason an `AgentService` and its `AgentConfig` cannot be resolved. The controller reports

@@ -1,0 +1,25 @@
+# A SecurityProfile (AD-089): the pod's numbers, the operator's fixed hardening restated at its safe value, and the
+# one setting with an effect of its own, `images.requireDigest`. An AgentConfig will name it with `securityRef`.
+apiVersion: agents.vymalo.com/v1alpha1
+kind: SecurityProfile
+metadata:
+  name: strict
+  namespace: another-agentic-system
+spec:
+  title: Strict
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
+  runAsNonRoot: true
+  privileged: false
+  hostNetwork: false
+  hostPID: false
+  capabilities:
+    drop: [ALL]
+  filesystem:
+    allowHostPath: false
+  networking:
+    defaultEgress: allow
+  images:
+    requireDigest: true
