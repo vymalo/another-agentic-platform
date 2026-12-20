@@ -28,6 +28,26 @@ pub fn validate_config(config: &AgentConfig) -> Result<(), Vec<ConfigIssue>> {
     if v.0.is_empty() { Ok(()) } else { Err(v.0) }
 }
 
+/// Judge a `SecurityProfile` on its own: the invariants of the operator's fixed hardening at their safe value, as
+/// [`crate::resolve_security`] reads them. The controller writes the result as the `Accepted` condition.
+///
+/// # Errors
+///
+/// The first invariant restated at an unsafe value, naming the profile (`SecurityProfile shared spec`).
+pub fn validate_security_profile(
+    profile: &aap_api::SecurityProfile,
+) -> Result<(), Vec<ConfigIssue>> {
+    let name = profile.metadata.name.as_deref().unwrap_or("(unnamed)");
+    crate::security_profile::resolve_security(None, Some(name), Some(profile))
+        .map(|_| ())
+        .map_err(|issue| {
+            vec![ConfigIssue {
+                field: format!("SecurityProfile {name} spec"),
+                message: issue.to_string(),
+            }]
+        })
+}
+
 /// Judge an `AgentEnvironment` on its own, by the rules an inline `environment` meets inside an `AgentConfig`: image, resources, cache
 /// claim, volumes (names, mounts, sizes) and audience tokens. The operator's default image and the claims the deployment allows as
 /// a cache are `validate`'s `externals`, not this check's. The controller writes the result as the `Accepted` condition.

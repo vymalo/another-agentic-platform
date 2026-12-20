@@ -1,4 +1,4 @@
-//! Which services a changed `ModelEndpoint` or `ToolProvider` concerns (§60a, AD-029).
+//! Which services a changed `ModelEndpoint`, `ToolProvider` or `SecurityProfile` concerns (§60a, AD-029).
 //!
 //! A service names its config and a config names its referents, so the way from a referent to the
 //! services is two hops through the caches the controllers already keep: the configs of the
@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider};
+use aap_api::{AgentConfig, AgentService, ModelEndpoint, SecurityProfile, ToolProvider};
 use aap_domain::{References, references};
 use kube::ResourceExt;
 use kube::runtime::reflector::{ObjectRef, Store};
@@ -80,6 +80,38 @@ pub fn services_of_provider(
     services_using(services, configs, provider.namespace().as_deref(), |r| {
         r.tool_providers.contains(&name)
     })
+}
+
+/// The services to reconcile when `profile` changes or is deleted: those whose config has it as `spec.securityRef`.
+pub fn services_of_security_profile(
+    services: &Store<AgentService>,
+    configs: &Store<AgentConfig>,
+    profile: &SecurityProfile,
+) -> Vec<ObjectRef<AgentService>> {
+    let name = profile.name_any();
+    services_using(services, configs, profile.namespace().as_deref(), |r| {
+        r.security_profile.as_deref() == Some(name.as_str())
+    })
+}
+
+/// The services that run a config naming `profile` (the users of a `SecurityProfile`).
+pub(crate) fn users_of_security_profile(
+    services: &Store<AgentService>,
+    configs: &Store<AgentConfig>,
+    profile: &SecurityProfile,
+) -> Vec<Arc<AgentService>> {
+    let name = profile.name_any();
+    users(services, configs, profile.namespace().as_deref(), |r| {
+        r.security_profile.as_deref() == Some(name.as_str())
+    })
+}
+
+/// The security profile of a namespace that `config` names.
+pub(crate) fn security_profile_of_config(config: &AgentConfig) -> Vec<ObjectRef<SecurityProfile>> {
+    let (Some(ns), Some(name)) = (config.namespace(), references(config).security_profile) else {
+        return Vec::new();
+    };
+    vec![ObjectRef::new(&name).within(&ns)]
 }
 
 /// The services that run a config naming `endpoint`, as the caches have them (K2: the users of a `ModelEndpoint`).

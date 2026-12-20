@@ -24,6 +24,7 @@
 
 mod endpoint;
 mod provider;
+mod security_profile;
 
 pub use endpoint::{endpoint_error_policy, reconcile_endpoint};
 pub use provider::{provider_error_policy, reconcile_provider};

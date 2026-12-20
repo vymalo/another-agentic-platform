@@ -28,6 +28,7 @@ const SERVICES: &str = "agentservices";
 const CONFIGS: &str = "agentconfigs";
 const ENDPOINTS: &str = "modelendpoints";
 const PROVIDERS: &str = "toolproviders";
+const SECURITY_PROFILES: &str = "securityprofiles";
 
 const DEFAULT_IMAGE: &str = "ghcr.io/vymalo/another-adam-rs/coder:sha-9a1fd4e@sha256:c3c178b7d73599f40d53f798616e510346abd3300a622b09b2bc233109f12b44";
 
@@ -117,7 +118,11 @@ async fn start_on(fake: Fake, namespaces: &[&str], shared: bool) -> Running {
                 .iter()
                 .all(|ns| fake.watchers_in(SERVICES, ns) >= 1 && fake.watchers_in(CONFIGS, ns) >= 2)
         };
-        kinds && (!shared || (fake.watchers(ENDPOINTS) >= 1 && fake.watchers(PROVIDERS) >= 1))
+        kinds
+            && (!shared
+                || (fake.watchers(ENDPOINTS) >= 1
+                    && fake.watchers(PROVIDERS) >= 1
+                    && fake.watchers(SECURITY_PROFILES) >= 1))
     })
     .await
 }
@@ -976,6 +981,93 @@ async fn a_shared_object_gets_its_status_and_follows_the_agents_that_use_it() {
         status(PROVIDERS, "websearch")["usedBy"] == json!([])
     })
     .await;
+    r.stop().await;
+}
+
+/// The `chat` example in `ns` whose security is a `SecurityProfile` named `shared`: its service, its config and the object.
+fn chat_with_shared_profile(ns: &str) -> (Value, Value, Value) {
+    let (service, mut config) = example("chat", ns);
+    let profile = json!({
+        "apiVersion": "agents.vymalo.com/v1alpha1", "kind": "SecurityProfile",
+        "metadata": {"name": "shared", "namespace": ns},
+        "spec": {
+            "title": "Shared", "runAsUser": 20001, "runAsGroup": 20001, "fsGroup": 20001,
+            "fsGroupChangePolicy": "OnRootMismatch",
+        },
+    });
+    config["spec"]["security"] = json!({});
+    config["spec"]["securityRef"] = json!({ "name": "shared" });
+    (service, config, profile)
+}
+
+/// An agent that names a `SecurityProfile` runs it, follows an edit of it, is blocked by its deletion, and the object says
+/// who uses it. A profile that loosens an invariant is `Accepted: False` and is never read.
+#[tokio::test]
+async fn a_shared_security_profile_is_read_followed_and_given_a_status() {
+    let r = start(&[]).await;
+    let (service, config, profile) = chat_with_shared_profile("team");
+    r.fake.put(SECURITY_PROFILES, profile.clone());
+    r.fake.put(CONFIGS, config);
+    r.fake.put(SERVICES, service);
+    eventually("Ready", || {
+        r.state("team", "chat").as_deref() == Some("Ready")
+    })
+    .await;
+    eventually("the profile to list its user, Ready", || {
+        let s = r.fake.get(SECURITY_PROFILES, "team", "shared").unwrap()["status"].clone();
+        s["usedBy"] == json!(["chat"])
+            && s["conditions"].as_array().is_some_and(|c| {
+                c.iter()
+                    .any(|c| c["type"] == "Accepted" && c["status"] == "True")
+                    && c.iter()
+                        .any(|c| c["type"] == "AgentsReady" && c["status"] == "True")
+            })
+    })
+    .await;
+    let running = r.digest("team", "chat");
+    let spec = r
+        .runtime
+        .inner
+        .spec(&RuntimeId::new("team", "chat"))
+        .unwrap();
+    assert_eq!(
+        spec.workloads[0].security.run_as_user, 20001,
+        "the pods run as the profile says"
+    );
+
+    // The service and its config do not change: only the profile they name does.
+    let mut edited = profile.clone();
+    edited["spec"]["runAsUser"] = json!(20002);
+    r.fake.put(SECURITY_PROFILES, edited);
+    eventually("the service to follow its profile", || {
+        r.digest("team", "chat") != running
+    })
+    .await;
+    let followed = r.digest("team", "chat");
+
+    // A profile that loosens an invariant is refused: the agent keeps what runs, and the profile says why.
+    let mut loosened = profile.clone();
+    loosened["spec"]["privileged"] = json!(true);
+    r.fake.put(SECURITY_PROFILES, loosened);
+    eventually("the profile to be Accepted: False", || {
+        r.fake.get(SECURITY_PROFILES, "team", "shared").unwrap()["status"]["conditions"]
+            .as_array()
+            .is_some_and(|c| {
+                c.iter()
+                    .any(|c| c["type"] == "Accepted" && c["status"] == "False")
+            })
+    })
+    .await;
+    assert_eq!(r.digest("team", "chat"), followed, "what runs is what ran");
+
+    r.fake.delete(SECURITY_PROFILES, "team", "shared");
+    eventually("Blocked by the deletion", || {
+        r.state("team", "chat").as_deref() == Some("Blocked")
+    })
+    .await;
+    let message = r.message("team", "chat");
+    assert!(message.contains("SecurityProfile \"shared\""), "{message}");
+    assert_eq!(r.digest("team", "chat"), followed, "what runs is what ran");
     r.stop().await;
 }
 
