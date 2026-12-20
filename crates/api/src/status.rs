@@ -247,9 +247,10 @@ pub struct AgentConfigStatus {
     pub conditions: Vec<Condition>,
 }
 
-/// What the controller observed of a `ModelEndpoint` or a `ToolProvider` (§60a, K2): who uses it, whether it is valid and
-/// whether the agents that use it are `Ready`. **No secret is ever in it**: no header value, no URL with credentials, no
-/// token; the names are those of `AgentService`s of the object's own namespace.
+/// What the controller observed of a shared object, one that `AgentConfig`s name by a reference (a `ModelEndpoint`, a
+/// `ToolProvider` or any other shared kind): who uses it, whether it is valid and whether the agents that use it are
+/// `Ready`. **No secret is ever in it**: no header value, no URL with credentials, no token; the names are those of
+/// `AgentService`s of the object's own namespace.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SharedStatus {

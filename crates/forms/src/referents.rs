@@ -3,9 +3,12 @@
 
 use std::collections::BTreeSet;
 
-use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider};
+use aap_api::{
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentService, ModelEndpoint, SecurityProfile,
+    ToolProvider, ToolUniverse,
+};
 use aap_domain::{Externals, RunPodSettings};
-use aap_ports::{Agent, Kind, SharedKind, Stored, config_references};
+use aap_ports::{Agent, Kind, SharedKind, Stored};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::de::DeserializeOwned;
 
@@ -39,6 +42,60 @@ fn spec<T: DeserializeOwned>(s: &Stored) -> Option<T> {
 }
 
 impl Referents {
+    /// The reusable kinds an agent can name besides the two of [`externals`]: the stored environments, security profiles, tool
+    /// universes and access policies. Asked for by a write of one of those kinds (`dependents_after`), not by an agent's
+    /// own write, which is judged as it always was.
+    #[must_use]
+    pub fn with_reusable(
+        mut self,
+        environments: &[Stored],
+        security_profiles: &[Stored],
+        tool_universes: &[Stored],
+        policies: &[Stored],
+    ) -> Self {
+        for stored in environments {
+            if let Some(spec) = spec(stored) {
+                let mut object = AgentEnvironment::new(&stored.name, spec);
+                object.metadata = object_meta(stored);
+                self.externals = self.externals.with_environment(object);
+            } else {
+                self.unreadable
+                    .insert((Kind::AgentEnvironment, stored.name.clone()));
+            }
+        }
+        for stored in security_profiles {
+            if let Some(spec) = spec(stored) {
+                let mut object = SecurityProfile::new(&stored.name, spec);
+                object.metadata = object_meta(stored);
+                self.externals = self.externals.with_security_profile(object);
+            } else {
+                self.unreadable
+                    .insert((Kind::SecurityProfile, stored.name.clone()));
+            }
+        }
+        for stored in tool_universes {
+            if let Some(spec) = spec(stored) {
+                let mut object = ToolUniverse::new(&stored.name, spec);
+                object.metadata = object_meta(stored);
+                self.externals = self.externals.with_tool_universe(object);
+            } else {
+                self.unreadable
+                    .insert((Kind::ToolUniverse, stored.name.clone()));
+            }
+        }
+        for stored in policies {
+            if let Some(spec) = spec(stored) {
+                let mut object = AccessPolicy::new(&stored.name, spec);
+                object.metadata = object_meta(stored);
+                self.externals = self.externals.with_access_policy(object);
+            } else {
+                self.unreadable
+                    .insert((Kind::AccessPolicy, stored.name.clone()));
+            }
+        }
+        self
+    }
+
     /// The deployment's ceiling of the access tier (K1): a form above it is refused, as the operator would refuse it.
     #[must_use]
     pub fn with_max_access_tier(mut self, ceiling: aap_api::AccessTierCap) -> Self {
@@ -97,6 +154,32 @@ pub enum SharedChange<'a> {
     Model(&'a ModelEndpoint),
     /// A `ToolProvider`.
     ToolServer(&'a ToolProvider),
+    /// An `AgentEnvironment`.
+    Environment(&'a AgentEnvironment),
+    /// A `SecurityProfile`.
+    SecurityProfile(&'a SecurityProfile),
+    /// A `ToolUniverse`.
+    ToolUniverse(&'a ToolUniverse),
+    /// An `AccessPolicy`.
+    Policy(&'a AccessPolicy),
+}
+
+/// Whether the universe `root` is `target` or extends it, however far, among those `externals` holds.
+fn universe_reaches(externals: &Externals, root: &str, target: &str) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut todo = vec![root];
+    while let Some(name) = todo.pop() {
+        if name == target {
+            return true;
+        }
+        if !seen.insert(name) {
+            continue;
+        }
+        if let Some(universe) = externals.tool_universes.get(name) {
+            todo.extend(universe.spec.extends.iter().map(|e| e.name.as_str()));
+        }
+    }
+    false
 }
 
 /// The two typed objects of a stored agent, or `None` when either is not the shape of its kind.
@@ -138,13 +221,44 @@ pub fn dependents_after(
             t.metadata.name.clone().unwrap_or_default(),
             referents.externals.clone().with_tool_provider(t.clone()),
         ),
+        SharedChange::Environment(e) => (
+            SharedKind::Environment,
+            e.metadata.name.clone().unwrap_or_default(),
+            referents.externals.clone().with_environment(e.clone()),
+        ),
+        SharedChange::SecurityProfile(p) => (
+            SharedKind::SecurityProfile,
+            p.metadata.name.clone().unwrap_or_default(),
+            referents.externals.clone().with_security_profile(p.clone()),
+        ),
+        SharedChange::ToolUniverse(u) => (
+            SharedKind::ToolUniverse,
+            u.metadata.name.clone().unwrap_or_default(),
+            referents.externals.clone().with_tool_universe(u.clone()),
+        ),
+        SharedChange::Policy(p) => (
+            SharedKind::Policy,
+            p.metadata.name.clone().unwrap_or_default(),
+            referents.externals.clone().with_access_policy(p.clone()),
+        ),
     };
     let mut errors = Vec::new();
     for agent in agents {
         let Some(config) = &agent.config else {
             continue;
         };
-        if !config_references(&config.spec).names(kind, &name) {
+        // A universe is named by the config that names it or one that extends it, a policy by the service.
+        let names_it = if kind == SharedKind::ToolUniverse {
+            aap_ports::config_references(&config.spec)
+                .tool_universe
+                .is_some_and(|root| {
+                    universe_reaches(&after, &root, &name)
+                        || universe_reaches(&referents.externals, &root, &name)
+                })
+        } else {
+            agent.names(kind, &name)
+        };
+        if !names_it {
             continue;
         }
         let Some((service, config)) = typed(agent) else {

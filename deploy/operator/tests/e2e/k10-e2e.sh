@@ -363,7 +363,7 @@ step "1. the CRDs, the Secrets, a Postgres, the scripted model, the catalogue's 
 helm template aap-operator-crds "$repo/deploy/operator-crds" | kubectl apply --server-side -f - >/dev/null
 kubectl wait --for=condition=Established --timeout=60s crd/agentconfigs.agents.vymalo.com crd/agentservices.agents.vymalo.com \
   crd/modelendpoints.agents.vymalo.com crd/toolproviders.agents.vymalo.com >/dev/null
-ok "the four CRDs are installed and Established"
+ok "the CRDs the run uses are installed and Established"
 secret k10-secrets "--from-literal=A2A_BEARER_TOKENS=$a2a_token" "--from-literal=MODEL_API_KEY=$model_sentinel" "--from-literal=DB_URI=$db_uri"
 for r in deployment/k10-postgres service/k10-postgres deployment/$model service/$model configmap/k10-model-script; do not_foreign "$r"; done
 kubectl -n "$ns" create configmap k10-model-script "--from-file=k10-model.js=$here/k10-model.js" --dry-run=client -o json \

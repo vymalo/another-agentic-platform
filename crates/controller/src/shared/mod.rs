@@ -536,6 +536,23 @@ pub(crate) fn touched_by_service<K: Shared>(
     dedup(out)
 }
 
+/// The objects of kind `K` a changed or deleted `universe` concerns: for each service that runs it (directly or through a
+/// universe that extends it), those its config now names and those that still list it (a name the edit dropped).
+pub(crate) fn touched_by_universe<K: Shared>(
+    universe: &ToolUniverse,
+    services: &Store<AgentService>,
+    configs: &Store<AgentConfig>,
+    universes: &Store<ToolUniverse>,
+    shared: &Store<K>,
+    named: impl Fn(&AgentConfig) -> Vec<ObjectRef<K>>,
+) -> Vec<ObjectRef<K>> {
+    let out = crate::watches::users_of_tool_universe(services, configs, Some(universes), universe)
+        .iter()
+        .flat_map(|service| touched_by_service(service, configs, shared, &named))
+        .collect();
+    dedup(out)
+}
+
 /// The objects of `namespace` whose `status.usedBy` lists any of `names`.
 fn listing<K: Shared>(
     shared: &Store<K>,
@@ -573,7 +590,9 @@ mod tests {
     use aap_api::{ModelEndpoint, ToolProvider};
 
     use super::*;
-    use crate::watches::{endpoint_of_config, providers_of_config};
+    use crate::watches::{
+        endpoint_of_config, providers_of_config, providers_of_config_through_universes,
+    };
 
     /// The four objects of the §60a example, as JSON, by kind.
     fn example(kind: &str) -> Value {
@@ -703,5 +722,47 @@ mod tests {
         assert!(
             touched_by_service(&stranger, &no_configs, &providers, providers_of_config).is_empty()
         );
+    }
+
+    /// A universe that changes reaches the providers its users' configs now name, and the ones that still list those users
+    /// (a name the edit dropped), with no change of any service; one nobody runs reaches nobody.
+    #[test]
+    fn touched_by_universe_maps_a_universe_edit_to_the_providers_of_its_users() {
+        let ns = "another-agentic-system";
+        let universe = |name: &str, provider: &str| {
+            json!({
+                "apiVersion": "agents.vymalo.com/v1alpha1", "kind": "ToolUniverse",
+                "metadata": {"name": name, "namespace": ns},
+                "spec": {"mcpServers": {"s": {"providerRef": {"name": provider}}}},
+            })
+        };
+        let mut config = example("AgentConfig");
+        config["spec"]["tools"] = json!({});
+        config["spec"]["toolUniverseRef"] = json!({ "name": "tools" });
+        let configs = store::<AgentConfig>(vec![config]);
+        let services = store::<AgentService>(vec![example("AgentService")]);
+        // The edited universe now names `extra`; `websearch` still lists the service, and `unrelated` does not.
+        let edited = universe("tools", "extra");
+        let universes = store::<ToolUniverse>(vec![edited.clone(), universe("alone", "unrelated")]);
+        let mut listing = example("ToolProvider");
+        listing["status"] = json!({ "usedBy": ["coder-me"] });
+        let mut extra = example("ToolProvider");
+        extra["metadata"]["name"] = json!("extra");
+        let mut unrelated = example("ToolProvider");
+        unrelated["metadata"]["name"] = json!("unrelated");
+        let providers = store::<ToolProvider>(vec![listing, extra, unrelated]);
+        let named = providers_of_config_through_universes(universes.clone());
+        let touched = |u: Value| {
+            let u: ToolUniverse = serde_json::from_value(u).unwrap();
+            let mut names: Vec<String> =
+                touched_by_universe(&u, &services, &configs, &universes, &providers, &named)
+                    .into_iter()
+                    .map(|r| r.name)
+                    .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(touched(edited), ["extra", "websearch"]);
+        assert!(touched(universe("alone", "unrelated")).is_empty());
     }
 }
