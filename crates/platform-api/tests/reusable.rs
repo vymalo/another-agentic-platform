@@ -8,8 +8,8 @@ use aap_api::permission::{
     AGENTS_READ, ENVIRONMENTS_WRITE, MODELS_WRITE, POLICIES_WRITE, SECURITYPROFILES_WRITE,
     TOOLUNIVERSES_WRITE,
 };
-use aap_ports::Kind;
 use aap_ports::testkit::Foreign;
+use aap_ports::{AgentObjects, Kind};
 use common::*;
 use serde_json::{Value, json};
 
@@ -365,4 +365,84 @@ async fn a_universe_another_one_extends_is_not_deleted_until_the_child_is() {
         .send()
         .await;
     assert_eq!(gone.code(), 204, "{}", gone.text());
+}
+
+async fn make_agent(api: &Api, token: &str, body: &Value) -> Reply {
+    let name = body["name"].as_str().unwrap().to_owned();
+    api.put(&format!("/v1/agents/{name}"))
+        .token(token)
+        .create()
+        .json(body)
+        .send()
+        .await
+}
+
+/// A change of a reusable object that an agent could not survive is refused as one of a model or a tool server is: `409`,
+/// `breaks-agents`, with the agents it breaks and not the ones that do not name the object.
+#[tokio::test]
+async fn a_change_to_a_reusable_object_that_breaks_an_agent_is_refused_with_the_agent() {
+    let (api, token) = Api::seeded().await;
+    assert_eq!(
+        make_agent(&api, &token, &folder_body("chat")).await.code(),
+        201
+    );
+    assert_eq!(
+        make_agent(&api, &token, &folder_body("other")).await.code(),
+        201
+    );
+    // The profile starts by asking nothing of the image.
+    let mut loose = security_profile_body("tight");
+    loose["images"] = json!({ "requireDigest": false });
+    let created = api
+        .put("/v1/security-profiles/tight")
+        .token(&token)
+        .create()
+        .json(&loose)
+        .send()
+        .await;
+    assert_eq!(created.code(), 201, "{}", created.text());
+    // A GitOps agent that names it: a copy of `chat`, whose config says `securityRef` and no inline security.
+    let source = api.objects.get_agent("chat").await.unwrap().unwrap();
+    let mut config = source.config.unwrap().spec;
+    config.as_object_mut().unwrap().remove("security");
+    config["securityRef"] = json!({ "name": "tight" });
+    let mut service = source.service.spec.clone();
+    service["configRef"] = json!({ "name": "chat-git" });
+    api.objects
+        .seed_foreign(Kind::AgentConfig, "chat-git", config, Foreign::ArgoTracked);
+    api.objects.seed_foreign(
+        Kind::AgentService,
+        "chat-git",
+        service,
+        Foreign::ArgoTracked,
+    );
+
+    // Now it asks for a digest, which the agent's image has not: the agent that names it would stop being valid.
+    let current = api
+        .get("/v1/security-profiles/tight")
+        .token(&token)
+        .send()
+        .await;
+    let r = api
+        .put("/v1/security-profiles/tight")
+        .token(&token)
+        .replace(&current.etag())
+        .json(&security_profile_body("tight"))
+        .send()
+        .await;
+    assert_eq!(r.code(), 409, "{}", r.text());
+    assert!(r.is_problem("breaks-agents"));
+    assert_eq!(r.json()["agents"], json!(["chat-git"]), "{}", r.text());
+
+    // A change they survive is made.
+    let mut titled = loose.clone();
+    titled["title"] = json!("Looser");
+    let r = api
+        .put("/v1/security-profiles/tight")
+        .token(&token)
+        .replace(&current.etag())
+        .json(&titled)
+        .send()
+        .await;
+    assert_eq!(r.code(), 200, "{}", r.text());
 }
