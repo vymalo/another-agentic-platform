@@ -54,6 +54,7 @@ const sidebar = [
           "run-pods/check-a-cluster.md",
           "metering.md",
           "use-a-cnpg-database.md",
+          "expose-an-agent-on-a-hostname.md",
         ]),
       },
       {

@@ -14,7 +14,7 @@ Install the operator first: [Install the CRDs and the operator](../deploy/instal
 
 | Series | Labels | Counts |
 |---|---|---|
-| `aap_reconcile_total` | `controller`, `result` | Reconcile passes. `controller` is `agentservice`, `agentconfig`, `modelendpoint` or `toolprovider`. `result` is `ok` or `error` |
+| `aap_reconcile_total` | `controller`, `result` | Reconcile passes. `controller` is `agentservice`, `agentconfig`, `modelendpoint`, `toolprovider` or `agentroute`. `result` is `ok` or `error` |
 | `aap_reconcile_errors_total` | `controller`, `class` | Failed passes. `class` is `transient`, `conflict`, `invalid`, `not_found`, `unsupported`, `internal` or `other` |
 | `aap_reconcile_timeouts_total` | `controller` | Passes cut short for taking too long |
 | `aap_status_patches_total` | `controller` | Status writes |
