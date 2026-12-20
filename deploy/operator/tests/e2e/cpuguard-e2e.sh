@@ -16,11 +16,11 @@
 #   4. two pods with the labels of a run pod and a CPU limit of 200m: one burns CPU in a loop, the other sleeps. Read as the coder's account, from outside
 #      the pods, through the metrics API: the burner is at or above `highFraction` of its limit (the guard's own test) and the sleeper is far below it.
 #
-# What it does NOT prove, and why: that the coder FLAGS or STOPS a run. That needs the real coder (3 GB) and a run that holds a pod with no tool in use
-# for quietSecs (60 s at least) plus sustainedSecs (120 s at least); a scripted model cannot hold a streamed answer that long inside the coder's own
-# request timeout without an answer the coder reads as a failure, so the script does not pretend to. The window, the flag, the stop (the run cancelled
-# first, with reason `cpu_guard`, then the pod deleted and never made again) and the log fields are adam-rs's tests (`crates/adam-env-kubernetes/src/sweep.rs`
-# at the pinned revision), and the variables the coder reads are the parity test's (`coder-run-pods-cpuguard`). What is shown here is the part between them:
+# What it does NOT prove: that the coder FLAGS or STOPS a run. That needs the real coder (3 GB) and a run that holds a pod with no tool in use for
+# quietSecs plus sustainedSecs (180 s at least). The flag is shown by cpuguard-coder-e2e.sh (plat Q213), whose scripted model holds the stall with SSE keepalive
+# comments. The stop (the run cancelled first, with reason `cpu_guard`, then the pod deleted and never made again) and the log fields are adam-rs's tests
+# (`crates/adam-env-kubernetes/src/sweep.rs` at the pinned revision), and the variables the coder reads are the parity test's (`coder-run-pods-cpuguard`).
+# What is shown here is the part between them:
 # the rule the guard needs is rendered, is the only one, works under real RBAC, and the number the guard reads is really there for a pod over its budget.
 #
 # Safety. As meter-e2e.sh: it installs and uninstalls a Helm release, applies CRDs, installs metrics-server when the cluster has none and deletes a
@@ -255,4 +255,4 @@ until_ok 60 "the idle pod to have a metrics sample" fraction e2e-idle
 idle=$(fraction e2e-idle)
 jq -n -e --argjson i "$idle" --argjson h "$high_fraction" '$i < ($h / 2)' >/dev/null || die "the sleeping pod reads $idle of its limit: not far below $high_fraction, so the burner proves nothing"
 ok "read as the coder's account: the burning pod is at $burn of its CPU limit (>= $high_fraction), the sleeping pod at $idle"
-printf '\nThe guard reads what this script read. The coder window, flag and stop are adam-rs own tests: the header says what this does NOT prove.\n'
+printf '\nThe guard reads what this script read. The coder flagging a run is shown by cpuguard-coder-e2e.sh; the stop is in adam-rs tests.\n'
