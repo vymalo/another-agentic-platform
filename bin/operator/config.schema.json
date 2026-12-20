@@ -66,6 +66,10 @@
       "description": "What the operator keeps of a deleted agent's store (ANR-770).",
       "$ref": "#/$defs/RetentionSection"
     },
+    "routes": {
+      "description": "The providers an `AgentRoute` may name (AD-090): `routes.providers.<name>`. Absent or empty: the operator watches no route.",
+      "$ref": "#/$defs/RoutesSection"
+    },
     "runPods": {
       "description": "The deployment's settings for run pods (slice D15a). Absent: this operator has no run pods.",
       "anyOf": [
@@ -897,6 +901,100 @@
           "format": "uint64",
           "default": 90,
           "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "RoutePeerSection": {
+      "description": "A peer of a route's NetworkPolicy: the ingress controller's pods. At least one selector is set.",
+      "type": "object",
+      "properties": {
+        "namespaceLabels": {
+          "description": "Labels of the namespace the pods run in.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "podLabels": {
+          "description": "Labels of the pods.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        }
+      },
+      "additionalProperties": false
+    },
+    "RouteProviderKind": {
+      "description": "What a route provider is.",
+      "oneOf": [
+        {
+          "description": "An `Ingress` per route and an additive `NetworkPolicy`.",
+          "type": "string",
+          "const": "ingress"
+        },
+        {
+          "description": "Judge the route and expose nothing: its `Programmed` is `False`, reason `NotExposed`.",
+          "type": "string",
+          "const": "none"
+        }
+      ]
+    },
+    "RouteProviderSection": {
+      "description": "One entry of `routes.providers`. Every key but `kind` is the `ingress` provider's: a `none` provider takes none.",
+      "type": "object",
+      "properties": {
+        "allowPublic": {
+          "description": "Whether a route may say `visibility.public: true`. **Off by default**: a public route is then `Accepted: False`.",
+          "type": "boolean",
+          "default": false
+        },
+        "annotations": {
+          "description": "Annotations put on every Ingress this provider makes (a controller's TLS issuer, say). A route cannot add one. A key that\ncarries configuration into the controller (it has `snippet` in it) is refused.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "ingressClassName": {
+          "description": "`spec.ingressClassName` of every Ingress. Absent: the cluster's default class.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "kind": {
+          "description": "`ingress` or `none`. Gateway API is not built.",
+          "$ref": "#/$defs/RouteProviderKind"
+        },
+        "peers": {
+          "description": "The pods of the ingress controller, which the route's NetworkPolicy admits to the agent's pods, and only beside a\npolicy the agent has. None: no policy is made.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RoutePeerSection"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ]
+    },
+    "RoutesSection": {
+      "description": "`routes` (AD-090): how an `AgentRoute` is made real. A route names one provider of this file by its key (`providerRef.name`);\na provider is **not** an object of the cluster, so what a route may reach is the operator's file and nobody else's.",
+      "type": "object",
+      "properties": {
+        "providers": {
+          "description": "The providers, at most 16, each under a name that is a DNS label. None: no route is watched, and a route is left as it was made.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/RouteProviderSection"
+          }
         }
       },
       "additionalProperties": false

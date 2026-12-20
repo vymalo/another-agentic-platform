@@ -146,7 +146,7 @@ pub(crate) trait Shared:
 }
 
 /// The condition `type_`, keeping the time of the transition when the truth did not change.
-fn condition(
+pub(crate) fn condition(
     previous: &[Condition],
     type_: &str,
     status: &str,

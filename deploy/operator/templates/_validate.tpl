@@ -257,6 +257,8 @@ policy on, as the traces' is. */ -}}
 {{- if and $tp.to .Values.networkPolicy.enabled (not $tp.dns.to) -}}
 {{- fail "toolProbe.dns.to is required while toolProbe.to is set and the NetworkPolicy is enabled: the operator's policy has no DNS rule otherwise, and a rule with ports and no `to` is port 53 to anywhere" -}}
 {{- end -}}
+{{- /* The route providers (AD-090): off while empty. The operator's own `--check` judges the same rules on the rendered file. */ -}}
+{{- include "aap.routes.validate" . -}}
 {{- /* The activity source (AD-058 P2c): off by default (an empty `to`). On, the peers are a NetworkPolicy's, the bearer's Secret is named and
 the DNS rule is required with the policy on, as the tool probe's is. */ -}}
 {{- if not (kindIs "map" .Values.activity) -}}
@@ -1308,6 +1310,79 @@ for each tested shape (tests/api-shapes.sh) to find such a value before it is de
 {{- range $p := $ports -}}
 {{- if not (include "aap.isPort" $p) -}}
 {{- fail (printf "api.networkPolicy.%s.ports: %v is not a port number" $list $p) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* `routes.providers` (AD-090): a map of DNS-label names to a provider with a `kind` of `ingress` or `none`. */}}
+{{- define "aap.routes.validate" -}}
+{{- if not (and (kindIs "map" .Values.routes) (kindIs "map" .Values.routes.providers)) -}}
+{{- fail "routes must be a map with a `providers` map (the defaults of values.yaml are its keys; a null removes them)" -}}
+{{- end -}}
+{{- range $k, $_ := .Values.routes -}}
+{{- if ne $k "providers" -}}
+{{- fail (printf "routes.%s is not a setting: providers" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if gt (len .Values.routes.providers) 16 -}}
+{{- fail (printf "routes.providers: %d providers, at most 16" (len .Values.routes.providers)) -}}
+{{- end -}}
+{{- range $name, $p := .Values.routes.providers -}}
+{{- if has $name (list "true" "false") -}}
+{{- fail (printf "routes.providers.%s: YAML reads an unquoted on, off, yes or no as a boolean, and Helm turns that into this name: quote the name or choose another" $name) -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $name) -}}
+{{- fail (printf "routes.providers.%s: the name is a DNS label (lowercase letters, digits and '-', at most 63 characters)" $name) -}}
+{{- end -}}
+{{- if not (kindIs "map" $p) -}}
+{{- fail (printf "routes.providers.%s must be a map with a `kind`" $name) -}}
+{{- end -}}
+{{- range $k, $_ := $p -}}
+{{- if not (has $k (list "kind" "ingressClassName" "annotations" "allowPublic" "peers")) -}}
+{{- fail (printf "routes.providers.%s.%s is not a setting: kind, ingressClassName, annotations, allowPublic or peers" $name $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (has (toString $p.kind) (list "ingress" "none")) -}}
+{{- fail (printf "routes.providers.%s.kind must be `ingress` or `none` (Gateway API is not built), got %v" $name $p.kind) -}}
+{{- end -}}
+{{- if eq (toString $p.kind) "none" -}}
+{{- if or (hasKey $p "ingressClassName") (hasKey $p "annotations") (hasKey $p "allowPublic") (hasKey $p "peers") -}}
+{{- fail (printf "routes.providers.%s: a `none` provider exposes nothing and takes no other setting" $name) -}}
+{{- end -}}
+{{- else -}}
+{{- if and (hasKey $p "ingressClassName") (or (not (kindIs "string" $p.ingressClassName)) (eq $p.ingressClassName "")) -}}
+{{- fail (printf "routes.providers.%s.ingressClassName must be a non-empty text (leave it out for the cluster's default class)" $name) -}}
+{{- end -}}
+{{- if and (hasKey $p "allowPublic") (not (kindIs "bool" $p.allowPublic)) -}}
+{{- fail (printf "routes.providers.%s.allowPublic must be true or false, got %v" $name $p.allowPublic) -}}
+{{- end -}}
+{{- if and (hasKey $p "annotations") (not (kindIs "map" $p.annotations)) -}}
+{{- fail (printf "routes.providers.%s.annotations must be a map of text to text" $name) -}}
+{{- end -}}
+{{- range $key, $val := (default (dict) $p.annotations) -}}
+{{- if contains "snippet" (lower $key) -}}
+{{- fail (printf "routes.providers.%s.annotations: %s injects configuration into the ingress controller, which a route's hostname could then carry: it is refused" $name $key) -}}
+{{- end -}}
+{{- if not (kindIs "string" $val) -}}
+{{- fail (printf "routes.providers.%s.annotations.%s must be a text" $name $key) -}}
+{{- end -}}
+{{- end -}}
+{{- if and (hasKey $p "peers") (not (or (kindIs "slice" $p.peers) (kindIs "invalid" $p.peers))) -}}
+{{- fail (printf "routes.providers.%s.peers must be a list of {namespaceLabels, podLabels}" $name) -}}
+{{- end -}}
+{{- range $i, $peer := (default (list) $p.peers) -}}
+{{- if not (kindIs "map" $peer) -}}
+{{- fail (printf "routes.providers.%s.peers[%d] must be a map with namespaceLabels and/or podLabels" $name $i) -}}
+{{- end -}}
+{{- range $k, $_ := $peer -}}
+{{- if not (has $k (list "namespaceLabels" "podLabels")) -}}
+{{- fail (printf "routes.providers.%s.peers[%d].%s is not a setting: namespaceLabels or podLabels" $name $i $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (or $peer.namespaceLabels $peer.podLabels) -}}
+{{- fail (printf "routes.providers.%s.peers[%d] selects nothing: it would admit every pod; name namespaceLabels or podLabels" $name $i) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

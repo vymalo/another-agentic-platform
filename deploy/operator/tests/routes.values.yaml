@@ -1,0 +1,14 @@
+# AD-090: route providers on. An `ingress` provider with an ingress class, a fixed annotation and the ingress controller's pods as peers,
+# and a `none` provider. `allowPublic` is not said, so a public route is refused.
+routes:
+  providers:
+    external:
+      kind: ingress
+      ingressClassName: nginx
+      annotations:
+        cert-manager.io/cluster-issuer: letsencrypt
+      peers:
+        - namespaceLabels: {kubernetes.io/metadata.name: ingress-nginx}
+          podLabels: {app.kubernetes.io/name: ingress-nginx}
+    internal:
+      kind: none

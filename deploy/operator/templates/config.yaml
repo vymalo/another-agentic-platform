@@ -138,6 +138,12 @@ data:
     drain:
       enabled: true
     {{- end }}
+    {{- if include "aap.routes" . }}
+    # AD-090: the providers an AgentRoute may name, by key. A route that names another is `Accepted: False`, reason UnknownProvider.
+    routes:
+      providers:
+        {{- toYaml .Values.routes.providers | nindent 8 }}
+    {{- end }}
     {{- if include "aap.activator" . }}
     # AD-087: the labels of the activator's pods (one per watched namespace); the binary requires them while the activity source is on. While an
     # agent sleeps its own `<svc>` Service selects them.

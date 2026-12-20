@@ -112,4 +112,18 @@ pub mod route_reason {
     pub const AGENT_NOT_SERVING: &str = "AgentNotServing";
     /// The route is public and its provider does not allow public routes.
     pub const PUBLIC_NOT_ALLOWED: &str = "PublicNotAllowed";
+    /// The route is not a spec any provider accepts. The CRD's rules keep this from happening; it is a second check.
+    pub const INVALID: &str = "Invalid";
+}
+
+/// Reasons of the other conditions of an `AgentRoute`: what is true and what is not.
+pub mod route_state_reason {
+    /// `Accepted=True`: the route passed every check.
+    pub const ACCEPTED: &str = "Accepted";
+    /// `Programmed=True`: the provider made the hostnames reach the agent.
+    pub const PROGRAMMED: &str = "Programmed";
+    /// `Programmed=False` for the `none` provider: the route is valid and nothing is exposed.
+    pub const NOT_EXPOSED: &str = "NotExposed";
+    /// `Programmed=False`: the route was not accepted, so nothing was made for this spec.
+    pub const NOT_ACCEPTED: &str = "NotAccepted";
 }
