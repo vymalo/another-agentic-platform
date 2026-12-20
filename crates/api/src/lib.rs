@@ -8,6 +8,7 @@
 mod access_policy;
 mod common;
 mod config;
+mod environment;
 mod model_endpoint;
 pub mod permission;
 mod route;
@@ -23,6 +24,7 @@ use kube::core::CustomResourceExt;
 pub use access_policy::*;
 pub use common::{ConfigMapKeyRef, Empty, NameRef, SecretKeyRef};
 pub use config::*;
+pub use environment::*;
 pub use model_endpoint::*;
 pub use route::*;
 pub use security_profile::*;
@@ -38,7 +40,8 @@ pub const GROUP: &str = "agents.vymalo.com";
 pub const VERSION: &str = "v1alpha1";
 
 /// The CustomResourceDefinitions of every kind, in a fixed order: `AgentConfig`, `AgentService`,
-/// `ModelEndpoint`, `ToolProvider`, `AgentRoute`, `ToolUniverse`, `AccessPolicy`, `SecurityProfile`.
+/// `ModelEndpoint`, `ToolProvider`, `AgentRoute`, `ToolUniverse`, `AccessPolicy`, `SecurityProfile`,
+/// `AgentEnvironment`.
 pub fn crds() -> Vec<CustomResourceDefinition> {
     vec![
         AgentConfig::crd(),
@@ -49,5 +52,6 @@ pub fn crds() -> Vec<CustomResourceDefinition> {
         ToolUniverse::crd(),
         AccessPolicy::crd(),
         SecurityProfile::crd(),
+        AgentEnvironment::crd(),
     ]
 }

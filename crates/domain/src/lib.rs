@@ -11,6 +11,7 @@
 pub mod contract;
 mod convert;
 mod digest;
+mod environment_ref;
 mod externals;
 mod plan;
 mod refs;
@@ -23,6 +24,7 @@ mod tool_universe;
 mod validate;
 
 pub use digest::{canonical_json, digest_json, spec_digest};
+pub use environment_ref::{ResolvedEnvironment, resolve_environment};
 pub use externals::{
     ActivityConfigError, ActivityExternals, ActivitySecret, Externals, OperatorPeer, References,
     references,
@@ -38,5 +40,6 @@ pub use security_profile::{ResolvedSecurity, SecurityIssue, check_images, resolv
 pub use syntax::is_dns_subdomain;
 pub use tool_universe::{Flattened, Narrowed, UniverseIssue, flatten, narrow};
 pub use validate::{
-    ConfigIssue, name_issue, validate, validate_config, validate_endpoint, validate_provider,
+    ConfigIssue, name_issue, validate, validate_config, validate_endpoint, validate_environment,
+    validate_provider,
 };

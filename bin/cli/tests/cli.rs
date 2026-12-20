@@ -338,11 +338,12 @@ fn validate_refuses_every_invalid_example() {
     let mut accepted = Vec::new();
     for file in files {
         let name = file.file_name().unwrap().to_str().unwrap().to_owned();
-        // `aapctl` does not read an `AgentRoute`, a `ToolUniverse`, an `AccessPolicy` or a `SecurityProfile` yet (AD-089 to AD-091): the CRD's own tests hold these.
+        // `aapctl` does not read an `AgentRoute`, a `ToolUniverse`, an `AccessPolicy`, a `SecurityProfile` or an `AgentEnvironment` yet (AD-023, AD-089 to AD-091): the CRD's own tests hold these.
         if name.starts_with("agent-route-")
             || name.starts_with("tool-universe-")
             || name.starts_with("access-policy-")
             || name.starts_with("security-profile-")
+            || name.starts_with("environment-")
         {
             continue;
         }

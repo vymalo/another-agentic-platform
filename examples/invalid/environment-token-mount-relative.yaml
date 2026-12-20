@@ -1,0 +1,13 @@
+# Refused: an audience token's mount path is relative.
+# expect: an audience token's mountPath is an absolute path: it starts with `/`
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentEnvironment
+metadata:
+  name: environment-token-mount-relative
+  namespace: another-agentic-system
+spec:
+  audienceTokens:
+    - name: issuer
+      audience: pki.example
+      expirationSeconds: 3600
+      mountPath: pki
