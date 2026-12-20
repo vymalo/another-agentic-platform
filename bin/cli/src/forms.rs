@@ -12,7 +12,10 @@
 
 use std::collections::BTreeMap;
 
-use aap_forms::{AgentKind, ModelEndpointForm, Representation, ToolServerForm, load_agent};
+use aap_forms::{
+    AgentKind, EnvironmentForm, ModelEndpointForm, PolicyForm, Representation, SecurityProfileForm,
+    ToolServerForm, ToolUniverseForm, load_agent,
+};
 use aap_platform_client::{Collection, clean};
 use aap_ports::{
     Agent, Kind, MANAGED_BY_DASHBOARD, MANAGED_BY_LABEL, ResourceVersion, Stored, config_name,
@@ -62,6 +65,14 @@ pub enum Resource {
     Model,
     /// A `ToolProvider`.
     ToolServer,
+    /// An `AgentEnvironment`.
+    Environment,
+    /// A `SecurityProfile`.
+    SecurityProfile,
+    /// A `ToolUniverse`.
+    ToolUniverse,
+    /// An `AccessPolicy`.
+    Policy,
     /// An `AgentService` with its `AgentConfig`.
     Agent,
 }
@@ -73,6 +84,10 @@ impl Resource {
             Self::Agent => "agent",
             Self::Model => "model",
             Self::ToolServer => "tool-server",
+            Self::Environment => "environment",
+            Self::SecurityProfile => "security-profile",
+            Self::ToolUniverse => "tool-universe",
+            Self::Policy => "policy",
         }
     }
 
@@ -82,6 +97,10 @@ impl Resource {
             Self::Agent => Collection::Agents,
             Self::Model => Collection::Models,
             Self::ToolServer => Collection::ToolServers,
+            Self::Environment => Collection::Environments,
+            Self::SecurityProfile => Collection::SecurityProfiles,
+            Self::ToolUniverse => Collection::ToolUniverses,
+            Self::Policy => Collection::Policies,
         }
     }
 
@@ -91,6 +110,10 @@ impl Resource {
             Self::Agent => "AgentService",
             Self::Model => "ModelEndpoint",
             Self::ToolServer => "ToolProvider",
+            Self::Environment => "AgentEnvironment",
+            Self::SecurityProfile => "SecurityProfile",
+            Self::ToolUniverse => "ToolUniverse",
+            Self::Policy => "AccessPolicy",
         }
     }
 }
@@ -207,6 +230,19 @@ fn lines_of_yaml_only(label: &str, file: &str, reasons: &[aap_forms::Unrepresent
     failure
 }
 
+/// The form of a shared object as the API's body, or the reasons there is none.
+fn shared_form<F: serde::Serialize>(
+    representation: Representation<F>,
+) -> (Option<Value>, Vec<aap_forms::Unrepresentable>) {
+    match representation {
+        Representation::Form(f) => (
+            Some(serde_json::to_value(f).unwrap_or(Value::Null)),
+            Vec::new(),
+        ),
+        Representation::YamlOnly(r) => (None, r),
+    }
+}
+
 /// The forms of everything in `objects`, in the order they are written: models, tool servers, agents (each in the order given).
 ///
 /// # Errors
@@ -226,6 +262,10 @@ pub fn prepare(objects: &[Object]) -> Result<Vec<Item>, Failure> {
             "ModelEndpoint" => (Resource::Model, Kind::ModelEndpoint),
             "ToolProvider" => (Resource::ToolServer, Kind::ToolProvider),
             "AgentService" => (Resource::Agent, Kind::AgentService),
+            "AgentEnvironment" => (Resource::Environment, Kind::AgentEnvironment),
+            "SecurityProfile" => (Resource::SecurityProfile, Kind::SecurityProfile),
+            "ToolUniverse" => (Resource::ToolUniverse, Kind::ToolUniverse),
+            "AccessPolicy" => (Resource::Policy, Kind::AccessPolicy),
             _ => continue,
         };
         let label = format!("{}/{}", resource.noun(), object.name);
@@ -234,24 +274,30 @@ pub fn prepare(objects: &[Object]) -> Result<Vec<Item>, Failure> {
 
         let mut paired: Option<&Object> = None;
         let (form, deployment, agent_kind) = match resource {
-            Resource::Model | Resource::ToolServer => {
-                let (representation, reasons) = if resource == Resource::Model {
-                    let loaded = ModelEndpointForm::load(&service);
-                    match loaded.representation {
-                        Representation::Form(f) => (
-                            Some(serde_json::to_value(f).unwrap_or(Value::Null)),
-                            Vec::new(),
-                        ),
-                        Representation::YamlOnly(r) => (None, r),
+            Resource::Model
+            | Resource::ToolServer
+            | Resource::Environment
+            | Resource::SecurityProfile
+            | Resource::ToolUniverse
+            | Resource::Policy => {
+                let (representation, reasons) = match resource {
+                    Resource::Model => {
+                        shared_form(ModelEndpointForm::load(&service).representation)
                     }
-                } else {
-                    let loaded = ToolServerForm::load(&service);
-                    match loaded.representation {
-                        Representation::Form(f) => (
-                            Some(serde_json::to_value(f).unwrap_or(Value::Null)),
-                            Vec::new(),
-                        ),
-                        Representation::YamlOnly(r) => (None, r),
+                    Resource::ToolServer => {
+                        shared_form(ToolServerForm::load(&service).representation)
+                    }
+                    Resource::Environment => {
+                        shared_form(EnvironmentForm::load(&service).representation)
+                    }
+                    Resource::SecurityProfile => {
+                        shared_form(SecurityProfileForm::load(&service).representation)
+                    }
+                    Resource::ToolUniverse => {
+                        shared_form(ToolUniverseForm::load(&service).representation)
+                    }
+                    Resource::Policy | Resource::Agent => {
+                        shared_form(PolicyForm::load(&service).representation)
                     }
                 };
                 if let Some(form) = representation {

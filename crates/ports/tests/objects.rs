@@ -9,7 +9,7 @@ use tokio::sync::Mutex;
 use aap_ports::memory::{MemoryAuthenticator, MemoryObjects};
 use aap_ports::testkit::{
     self, AuthenticatorUnderTest, Foreign, ObjectsUnderTest, SECRET_VALUE, sample_agent,
-    sample_agent_using, sample_shared,
+    sample_agent_naming, sample_agent_using, sample_shared,
 };
 use aap_ports::{
     ARGO_TRACKING_ANNOTATION, Agent, AgentDraft, AgentEvent, AgentEvents, AgentObjects, AuthError,
@@ -521,6 +521,66 @@ fn the_samples_of_the_testkit_are_the_shape_of_the_real_custom_resources() {
         "ToolProvider",
         &sample_shared(SharedKind::ToolServer, "t").spec,
     );
+    let _: aap_api::AgentEnvironmentSpec = holds(
+        "AgentEnvironment",
+        &sample_shared(SharedKind::Environment, "e").spec,
+    );
+    let _: aap_api::SecurityProfileSpec = holds(
+        "SecurityProfile",
+        &sample_shared(SharedKind::SecurityProfile, "s").spec,
+    );
+    let _: aap_api::ToolUniverseSpec = holds(
+        "ToolUniverse",
+        &sample_shared(SharedKind::ToolUniverse, "u").spec,
+    );
+    let _: aap_api::AccessPolicySpec =
+        holds("AccessPolicy", &sample_shared(SharedKind::Policy, "p").spec);
+}
+
+#[test]
+fn the_agents_that_name_each_shared_kind_are_read_by_the_rule_the_types_have() {
+    // The sample an agent that names an object of each kind is the shape of the real objects, and the agent says which it names.
+    for kind in SharedKind::ALL {
+        let draft = sample_agent_naming("a", kind, "shared");
+        let _: aap_api::AgentServiceSpec = holds("AgentService", &draft.service);
+        let config: aap_api::AgentConfigSpec = holds("AgentConfig", &draft.config);
+        let service: aap_api::AgentServiceSpec =
+            serde_json::from_value(draft.service.clone()).unwrap();
+        let named = |k: SharedKind| {
+            let at = |v: &Value| Stored {
+                kind: Kind::AgentService,
+                namespace: "ns".to_owned(),
+                name: "a".to_owned(),
+                version: ResourceVersion::new("1"),
+                uid: String::new(),
+                generation: 1,
+                labels: BTreeMap::new(),
+                annotations: BTreeMap::new(),
+                spec: v.clone(),
+                status: None,
+                deleting: false,
+            };
+            let agent = Agent {
+                service: at(&draft.service),
+                config: Some(Stored {
+                    kind: Kind::AgentConfig,
+                    ..at(&draft.config)
+                }),
+            };
+            agent.names(k, "shared")
+        };
+        for other in SharedKind::ALL {
+            assert_eq!(named(other), other == kind, "{kind:?} names {other:?}");
+        }
+        assert_eq!(
+            service.authorization.map(|a| a.policy_ref.name),
+            (kind == SharedKind::Policy).then(|| "shared".to_owned())
+        );
+        assert_eq!(
+            config.environment_ref.map(|r| r.name),
+            (kind == SharedKind::Environment).then(|| "shared".to_owned())
+        );
+    }
 }
 
 // ------------------------------------------------------------- principals

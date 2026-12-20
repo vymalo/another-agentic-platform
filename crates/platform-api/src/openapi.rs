@@ -281,7 +281,7 @@ fn schemas() -> Value {
             "message": { "type": "string" },
         }), &[]),
         "Unrepresentable": object(json!({
-            "object": { "type": "string", "enum": ["AgentService", "AgentConfig", "ModelEndpoint", "ToolProvider"] },
+            "object": { "type": "string", "enum": ["AgentService", "AgentConfig", "ModelEndpoint", "ToolProvider", "AgentEnvironment", "SecurityProfile", "ToolUniverse", "AccessPolicy"] },
             "path": { "type": "string" },
             "reason": { "type": "string" },
         }), &[]),
@@ -574,6 +574,63 @@ fn schemas() -> Value {
             "keywords": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 64 },
                           "description": "Any one of these words in the task (ignoring case) loads the server's tools. Each is trimmed and holds no control character." },
         }), &[]),
+        "EnvironmentForm": object(json!({
+            "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "Fixed after the create." },
+            "image": { "type": ["object", "null"], "required": ["ref"], "additionalProperties": false, "properties": { "ref": { "type": "string", "minLength": 1 } },
+                       "description": "The agent image (`spec.image`). Absent: the operator's default." },
+            "resources": { "type": ["object", "null"], "description": "Kubernetes `ResourceRequirements` of the agent container: `requests` and `limits` of quantities." },
+            "cache": { "type": ["object", "null"], "required": ["existingClaim"], "additionalProperties": false, "properties": { "existingClaim": { "type": "string", "minLength": 1 } },
+                       "description": "A `ReadWriteMany` claim the agent mounts as a cache; the operator makes nothing." },
+            "volumes": { "type": "array", "maxItems": 16, "items": { "type": "object", "required": ["name", "scope", "mountPath", "source"],
+                         "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 63 }, "scope": { "type": "string", "enum": ["agent", "pod"] },
+                                         "mountPath": { "type": "string", "pattern": "^/" }, "source": { "type": "object", "description": "`persistent: { size }` or `emptyDir`." } } },
+                         "description": "Each name once." },
+            "terminationGracePeriodSeconds": { "type": ["integer", "null"], "minimum": 0 },
+            "audienceTokens": { "type": "array", "maxItems": 8, "items": { "type": "object", "required": ["name", "audience", "expirationSeconds", "mountPath"],
+                                "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 63 }, "audience": { "type": "string", "minLength": 1, "maxLength": 256 },
+                                                "expirationSeconds": { "type": "integer", "minimum": 600, "maximum": 86400 }, "mountPath": { "type": "string", "pattern": "^/" } } },
+                                "description": "Each name once, and not the name of a volume." },
+        }), &["image", "resources", "cache", "volumes", "terminationGracePeriodSeconds", "audienceTokens"]),
+        "SecurityProfileForm": object(json!({
+            "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "Fixed after the create." },
+            "title": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "runAsUser": { "type": ["integer", "null"], "minimum": 1 },
+            "runAsGroup": { "type": ["integer", "null"], "minimum": 1 },
+            "fsGroup": { "type": ["integer", "null"], "minimum": 1 },
+            "fsGroupChangePolicy": { "type": ["string", "null"], "enum": ["OnRootMismatch", "Always", null] },
+            "runAsNonRoot": { "type": ["boolean", "null"], "description": "Only `true`." },
+            "capabilities": { "type": ["object", "null"], "properties": { "drop": { "type": "array", "maxItems": 1, "items": { "const": "ALL" } }, "add": { "type": "array", "maxItems": 0 } },
+                              "description": "Only `drop: [ALL]` and no `add`." },
+            "privileged": { "type": ["boolean", "null"], "description": "Only `false`." },
+            "hostNetwork": { "type": ["boolean", "null"], "description": "Only `false`." },
+            "hostPID": { "type": ["boolean", "null"], "description": "Only `false`." },
+            "filesystem": { "type": ["object", "null"], "properties": { "allowHostPath": { "const": false } } },
+            "networking": { "type": ["object", "null"], "properties": { "defaultEgress": { "const": "allow", "description": "`deny` is refused: egress allow-lists are not built." } } },
+            "images": { "type": ["object", "null"], "properties": { "requireDigest": { "type": "boolean", "description": "Refuse an agent whose image has no `@sha256:` digest." } } },
+        }), &["runAsUser", "runAsGroup", "fsGroup", "fsGroupChangePolicy", "runAsNonRoot", "capabilities", "privileged", "hostNetwork", "hostPID", "filesystem", "networking", "images"]),
+        "UniverseServerForm": object(json!({
+            "provider": { "type": ["string", "null"], "description": "The ToolProvider the server is. Exactly one of `provider` and `url`." },
+            "url": { "type": ["string", "null"], "description": "A URL with no header. Exactly one of `provider` and `url`." },
+            "optional": { "type": "boolean" },
+            "when": { "oneOf": [schema("WhenForm"), { "type": "null" }] },
+            "files": { "type": "boolean" },
+            "include": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+                         "description": "The tools of the provider to keep. Needs `provider`." },
+        }), &["provider", "url", "optional", "when", "files", "include"]),
+        "ToolUniverseForm": object(json!({
+            "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "Fixed after the create." },
+            "extends": { "type": "array", "maxItems": 8, "items": { "type": "string" },
+                         "description": "Universes it builds on, in order; a later one wins, per server name, whole entry. Each must exist; a loop, or a chain deeper than 4 or over 16 universes, is 422 on `extends`." },
+            "githubMcp": { "type": ["object", "null"], "description": "The `github-mcp` sidecar: `sidecar`, `port`, `host`." },
+            "mcpServers": { "type": "object", "maxProperties": 32, "additionalProperties": schema("UniverseServerForm") },
+            "allowInsecureHttp": { "type": "boolean", "description": "Read only from the universe an agent names, never inherited." },
+        }), &["extends", "githubMcp", "mcpServers", "allowInsecureHttp"]),
+        "PolicyForm": object(json!({
+            "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "Fixed after the create." },
+            "title": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "audience": { "type": "array", "maxItems": 32, "items": { "type": "string", "pattern": "^[!-~]{1,64}$" },
+                          "description": "As an agent's `audience`: `[\"*\"]` is only allowed alone. It grants nothing by itself; the roles are Keycloak's." },
+        }), &["audience"]),
         "SharedStatus": {
             "description": "What the operator observed of a model or a tool server (§60a, K2). Never a secret, a header value or a URL's credentials.",
             "type": "object",
@@ -601,6 +658,14 @@ fn schemas() -> Value {
         "ToolServerDetail": shared_detail("ToolServerForm"),
         "ModelList": object(json!({ "models": array_of(schema("ModelDetail")) }), &[]),
         "ToolServerList": object(json!({ "toolServers": array_of(schema("ToolServerDetail")) }), &[]),
+        "EnvironmentDetail": shared_detail("EnvironmentForm"),
+        "SecurityProfileDetail": shared_detail("SecurityProfileForm"),
+        "ToolUniverseDetail": shared_detail("ToolUniverseForm"),
+        "PolicyDetail": shared_detail("PolicyForm"),
+        "EnvironmentList": object(json!({ "environments": array_of(schema("EnvironmentDetail")) }), &[]),
+        "SecurityProfileList": object(json!({ "securityProfiles": array_of(schema("SecurityProfileDetail")) }), &[]),
+        "ToolUniverseList": object(json!({ "toolUniverses": array_of(schema("ToolUniverseDetail")) }), &[]),
+        "PolicyList": object(json!({ "policies": array_of(schema("PolicyDetail")) }), &[]),
         "OpenApiDocument": {
             "description": "This document.",
             "type": "object",
@@ -838,6 +903,36 @@ fn example_tool_form() -> Value {
         "headers": { "Authorization": { "prefix": "Bearer ", "secret": { "secret": "agent-tools", "key": "SEARCH_TOKEN" } } },
         "tools": [], "optional": true,
     })
+}
+
+fn environment_form() -> Value {
+    json!({
+        "name": "coder-pods",
+        "image": { "ref": "ghcr.io/example/agent:1.0.0" },
+        "volumes": [{ "name": "work", "scope": "agent", "mountPath": "/work", "source": { "persistent": { "size": "20Gi" } } }],
+        "terminationGracePeriodSeconds": 120,
+    })
+}
+
+fn security_profile_form() -> Value {
+    json!({
+        "name": "strict", "title": "Strict",
+        "runAsUser": 10001, "runAsGroup": 10001, "fsGroup": 10001,
+        "images": { "requireDigest": true },
+    })
+}
+
+fn tool_universe_form() -> Value {
+    json!({
+        "name": "review",
+        "extends": ["base"],
+        "mcpServers": { "github": { "provider": "github", "include": ["issue_read", "pull_request_read"] } },
+        "allowInsecureHttp": false,
+    })
+}
+
+fn policy_form() -> Value {
+    json!({ "name": "engineering-agents", "title": "Engineering agents", "audience": ["agent.use:coder", "agent.use:reviewer"] })
 }
 
 fn example_shared_detail(form: Value, name: &str, title: &str) -> Value {
@@ -1264,6 +1359,302 @@ fn describe(id: RouteId) -> Op {
             ok: vec![ok(204, "Gone.", Content::Empty, &[])],
             errors: REMOVE,
         },
+        RouteId::ListEnvironments => Op {
+            id: "listEnvironments",
+            summary: "The environments",
+            description: "As `listModels`: each with the agents that use it (an agent names it by its own `*Ref`), not paginated. An AgentConfig names one with `spec.environmentRef`.",
+            name: false,
+            request: None,
+            ok: vec![ok(
+                200,
+                "The environments.",
+                Content::Json(
+                    "EnvironmentList",
+                    json!({ "environments": [example_shared_detail(environment_form(), "coder-pods", "Coder pods")] }),
+                ),
+                &[],
+            )],
+            errors: READ,
+        },
+        RouteId::GetEnvironment => Op {
+            id: "getEnvironment",
+            summary: "One environment",
+            description: "As `getModel`.",
+            name: true,
+            request: None,
+            ok: vec![ok(
+                200,
+                "The environment.",
+                Content::Json(
+                    "EnvironmentDetail",
+                    example_shared_detail(environment_form(), "coder-pods", "Coder pods"),
+                ),
+                &["ETag"],
+            )],
+            errors: READ_ONE,
+        },
+        RouteId::PutEnvironment => Op {
+            id: "putEnvironment",
+            summary: "Create or replace a environment",
+            description: "As `putModel`. The form holds no secret, so the write needs its own permission and no `platform:secrets.pick`.",
+            name: true,
+            request: Some(("EnvironmentForm", environment_form())),
+            ok: vec![
+                ok(
+                    201,
+                    "Created.",
+                    Content::Json(
+                        "EnvironmentDetail",
+                        example_shared_detail(environment_form(), "coder-pods", "Coder pods"),
+                    ),
+                    &["ETag", "Location"],
+                ),
+                ok(
+                    200,
+                    "Replaced.",
+                    Content::Json(
+                        "EnvironmentDetail",
+                        example_shared_detail(environment_form(), "coder-pods", "Coder pods"),
+                    ),
+                    &["ETag"],
+                ),
+            ],
+            errors: WRITE,
+        },
+        RouteId::DeleteEnvironment => Op {
+            id: "deleteEnvironment",
+            summary: "Delete a environment",
+            description: "As `deleteModel`: `If-Match` is required, and a 409 `referenced` while an agent names it.",
+            name: true,
+            request: None,
+            ok: vec![ok(204, "Gone.", Content::Empty, &[])],
+            errors: REMOVE,
+        },
+        RouteId::ListSecurityProfiles => Op {
+            id: "listSecurityProfiles",
+            summary: "The security profiles",
+            description: "As `listModels`: each with the agents that use it (an agent names it by its own `*Ref`), not paginated. An AgentConfig names one with `spec.securityRef`.",
+            name: false,
+            request: None,
+            ok: vec![ok(
+                200,
+                "The security profiles.",
+                Content::Json(
+                    "SecurityProfileList",
+                    json!({ "securityProfiles": [example_shared_detail(security_profile_form(), "strict", "Strict")] }),
+                ),
+                &[],
+            )],
+            errors: READ,
+        },
+        RouteId::GetSecurityProfile => Op {
+            id: "getSecurityProfile",
+            summary: "One security profile",
+            description: "As `getModel`.",
+            name: true,
+            request: None,
+            ok: vec![ok(
+                200,
+                "The security profile.",
+                Content::Json(
+                    "SecurityProfileDetail",
+                    example_shared_detail(security_profile_form(), "strict", "Strict"),
+                ),
+                &["ETag"],
+            )],
+            errors: READ_ONE,
+        },
+        RouteId::PutSecurityProfile => Op {
+            id: "putSecurityProfile",
+            summary: "Create or replace a security profile",
+            description: "As `putModel`. The form holds no secret, so the write needs its own permission and no `platform:secrets.pick`.",
+            name: true,
+            request: Some(("SecurityProfileForm", security_profile_form())),
+            ok: vec![
+                ok(
+                    201,
+                    "Created.",
+                    Content::Json(
+                        "SecurityProfileDetail",
+                        example_shared_detail(security_profile_form(), "strict", "Strict"),
+                    ),
+                    &["ETag", "Location"],
+                ),
+                ok(
+                    200,
+                    "Replaced.",
+                    Content::Json(
+                        "SecurityProfileDetail",
+                        example_shared_detail(security_profile_form(), "strict", "Strict"),
+                    ),
+                    &["ETag"],
+                ),
+            ],
+            errors: WRITE,
+        },
+        RouteId::DeleteSecurityProfile => Op {
+            id: "deleteSecurityProfile",
+            summary: "Delete a security profile",
+            description: "As `deleteModel`: `If-Match` is required, and a 409 `referenced` while an agent names it.",
+            name: true,
+            request: None,
+            ok: vec![ok(204, "Gone.", Content::Empty, &[])],
+            errors: REMOVE,
+        },
+        RouteId::ListToolUniverses => Op {
+            id: "listToolUniverses",
+            summary: "The tool universes",
+            description: "As `listModels`: each with the agents that use it (an agent names it by its own `*Ref`), not paginated. An AgentConfig names one with `spec.toolUniverseRef`.",
+            name: false,
+            request: None,
+            ok: vec![ok(
+                200,
+                "The tool universes.",
+                Content::Json(
+                    "ToolUniverseList",
+                    json!({ "toolUniverses": [example_shared_detail(tool_universe_form(), "review", "Review tools")] }),
+                ),
+                &[],
+            )],
+            errors: READ,
+        },
+        RouteId::GetToolUniverse => Op {
+            id: "getToolUniverse",
+            summary: "One tool universe",
+            description: "As `getModel`.",
+            name: true,
+            request: None,
+            ok: vec![ok(
+                200,
+                "The tool universe.",
+                Content::Json(
+                    "ToolUniverseDetail",
+                    example_shared_detail(tool_universe_form(), "review", "Review tools"),
+                ),
+                &["ETag"],
+            )],
+            errors: READ_ONE,
+        },
+        RouteId::PutToolUniverse => Op {
+            id: "putToolUniverse",
+            summary: "Create or replace a tool universe",
+            description: "As `putModel`. The form holds no secret, so the write needs its own permission and no `platform:secrets.pick`.",
+            name: true,
+            request: Some(("ToolUniverseForm", tool_universe_form())),
+            ok: vec![
+                ok(
+                    201,
+                    "Created.",
+                    Content::Json(
+                        "ToolUniverseDetail",
+                        example_shared_detail(tool_universe_form(), "review", "Review tools"),
+                    ),
+                    &["ETag", "Location"],
+                ),
+                ok(
+                    200,
+                    "Replaced.",
+                    Content::Json(
+                        "ToolUniverseDetail",
+                        example_shared_detail(tool_universe_form(), "review", "Review tools"),
+                    ),
+                    &["ETag"],
+                ),
+            ],
+            errors: WRITE,
+        },
+        RouteId::DeleteToolUniverse => Op {
+            id: "deleteToolUniverse",
+            summary: "Delete a tool universe",
+            description: "As `deleteModel`: `If-Match` is required, and a 409 `referenced` while an agent names it.",
+            name: true,
+            request: None,
+            ok: vec![ok(204, "Gone.", Content::Empty, &[])],
+            errors: REMOVE,
+        },
+        RouteId::ListPolicies => Op {
+            id: "listPolicies",
+            summary: "The access policys",
+            description: "As `listModels`: each with the agents that use it (an agent names it by its own `*Ref`), not paginated. An AgentService names one with `spec.authorization.policyRef`.",
+            name: false,
+            request: None,
+            ok: vec![ok(
+                200,
+                "The access policys.",
+                Content::Json(
+                    "PolicyList",
+                    json!({ "policies": [example_shared_detail(policy_form(), "engineering-agents", "Engineering agents")] }),
+                ),
+                &[],
+            )],
+            errors: READ,
+        },
+        RouteId::GetPolicy => Op {
+            id: "getPolicy",
+            summary: "One access policy",
+            description: "As `getModel`.",
+            name: true,
+            request: None,
+            ok: vec![ok(
+                200,
+                "The access policy.",
+                Content::Json(
+                    "PolicyDetail",
+                    example_shared_detail(
+                        policy_form(),
+                        "engineering-agents",
+                        "Engineering agents",
+                    ),
+                ),
+                &["ETag"],
+            )],
+            errors: READ_ONE,
+        },
+        RouteId::PutPolicy => Op {
+            id: "putPolicy",
+            summary: "Create or replace a access policy",
+            description: "As `putModel`. The form holds no secret, so the write needs its own permission and no `platform:secrets.pick`.",
+            name: true,
+            request: Some(("PolicyForm", policy_form())),
+            ok: vec![
+                ok(
+                    201,
+                    "Created.",
+                    Content::Json(
+                        "PolicyDetail",
+                        example_shared_detail(
+                            policy_form(),
+                            "engineering-agents",
+                            "Engineering agents",
+                        ),
+                    ),
+                    &["ETag", "Location"],
+                ),
+                ok(
+                    200,
+                    "Replaced.",
+                    Content::Json(
+                        "PolicyDetail",
+                        example_shared_detail(
+                            policy_form(),
+                            "engineering-agents",
+                            "Engineering agents",
+                        ),
+                    ),
+                    &["ETag"],
+                ),
+            ],
+            errors: WRITE,
+        },
+        RouteId::DeletePolicy => Op {
+            id: "deletePolicy",
+            summary: "Delete a access policy",
+            description: "As `deleteModel`: `If-Match` is required, and a 409 `referenced` while an agent names it.",
+            name: true,
+            request: None,
+            ok: vec![ok(204, "Gone.", Content::Empty, &[])],
+            errors: REMOVE,
+        },
     }
 }
 
@@ -1280,6 +1671,10 @@ fn tag_of(path: &str) -> &'static str {
         "agents" | "owners" => "agents",
         "models" => "models",
         "tool-servers" => "tool-servers",
+        "environments" => "environments",
+        "security-profiles" => "security-profiles",
+        "tool-universes" => "tool-universes",
+        "policies" => "policies",
         _ => "platform",
     }
 }
@@ -1442,6 +1837,10 @@ pub fn document() -> Value {
             { "name": "agents", "description": "An agent is an AgentService and the AgentConfig it runs, saved, read and deleted as one unit." },
             { "name": "models", "description": "Shared model endpoints that agents name." },
             { "name": "tool-servers", "description": "Shared MCP tool servers that agents name." },
+            { "name": "environments", "description": "Shared environments (image, resources, volumes) that agent configs name." },
+            { "name": "security-profiles", "description": "Shared security profiles that agent configs name." },
+            { "name": "tool-universes", "description": "Shared, composable tool sets that agent configs name." },
+            { "name": "policies", "description": "Shared access policies (an audience) that agent services name." },
             { "name": "platform", "description": "The caller, the capabilities, the secret keys a form may name, and this document." },
         ],
         "paths": paths,

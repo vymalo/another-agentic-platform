@@ -9,7 +9,7 @@ metadata:
   namespace: aap-test
 rules:
   - apiGroups: [agents.vymalo.com]
-    resources: [agentservices, agentconfigs, modelendpoints, toolproviders]
+    resources: [agentservices, agentconfigs, modelendpoints, toolproviders, agentenvironments, securityprofiles, tooluniverses, accesspolicies]
     verbs: [create, delete, get, list, patch]
   - apiGroups: [external-secrets.io]
     resources: [externalsecrets]

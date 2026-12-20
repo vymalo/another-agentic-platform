@@ -59,6 +59,7 @@ const sidebar = [
           "require-image-digests.md",
           "share-an-environment.md",
           "expose-an-agent-on-a-hostname.md",
+          "manage-shared-objects.md",
         ]),
       },
       {
