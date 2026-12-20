@@ -318,3 +318,81 @@ pub fn refusal_of_shared(object: &Stored) -> Option<ObjectsError> {
 pub fn title_of(object: &Stored) -> Option<String> {
     text(&object.spec, "/title")
 }
+
+/// A row of an agent's revisions: what tells one revision from another at a glance. The phase (`Current`, `Draining`,
+/// `Retired`) is **not** here: it is the service's (`status.revisions` of `GET /v1/agents/{name}`), and this object does not
+/// repeat what changes (AD-088).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevisionSummary {
+    /// `<service>-r<n>`.
+    pub name: String,
+    /// The agent this is a revision of (`spec.serviceRef.name`).
+    pub service: String,
+    /// `n`, from 1.
+    pub number: u64,
+    /// The `AgentConfig` the revision was cut from (`spec.source.configRef.name`). It may have changed or gone since.
+    pub config_ref: Option<String>,
+    /// `spec.resolved.digest`: the `sha256:<hex>` of what the revision resolved to.
+    pub digest: Option<String>,
+    /// `spec.resolved.harness.type`.
+    pub harness: Option<String>,
+    /// `spec.resolved.image`.
+    pub image: Option<String>,
+    /// The conditions the operator wrote (`Reproducible`), as they are. Empty before the operator judged the revision.
+    pub conditions: Vec<Value>,
+}
+
+/// The row of one `AgentRevision`.
+pub fn revision_summary(revision: &Stored) -> RevisionSummary {
+    let spec = &revision.spec;
+    RevisionSummary {
+        name: revision.name.clone(),
+        service: text(spec, "/serviceRef/name").unwrap_or_default(),
+        number: spec
+            .pointer("/number")
+            .and_then(Value::as_u64)
+            .unwrap_or_default(),
+        config_ref: text(spec, "/source/configRef/name"),
+        digest: text(spec, "/resolved/digest"),
+        harness: text(spec, "/resolved/harness/type"),
+        image: text(spec, "/resolved/image"),
+        conditions: revision
+            .status
+            .as_ref()
+            .and_then(|s| s.get("conditions"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
+    }
+}
+
+/// One revision: its row, the spec the operator recorded, and the status it wrote.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevisionDetail {
+    /// The row.
+    #[serde(flatten)]
+    pub summary: RevisionSummary,
+    /// `spec.source`: the config the revision came from, and its generation then.
+    pub source: Option<Value>,
+    /// `spec.resolved`: the digests and the identity of what the revision resolved to.
+    pub resolved: Option<Value>,
+    /// `spec.config`: the `AgentConfig` spec the revision ran, with its references read. Free-form here: the operator reads it as
+    /// an `AgentConfig` spec. It holds no Secret value, only the names of Secret keys (AD-024).
+    pub config: Option<Value>,
+    /// `AgentRevision.status`, whole.
+    pub status: Option<Value>,
+}
+
+/// The detail of one `AgentRevision`.
+pub fn revision_detail(revision: &Stored) -> RevisionDetail {
+    let spec = &revision.spec;
+    RevisionDetail {
+        summary: revision_summary(revision),
+        source: spec.get("source").cloned(),
+        resolved: spec.get("resolved").cloned(),
+        config: spec.get("config").cloned(),
+        status: revision.status.clone(),
+    }
+}

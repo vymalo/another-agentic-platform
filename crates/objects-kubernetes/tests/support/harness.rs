@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aap_api::{
-    AccessPolicy, AgentConfig, AgentEnvironment, AgentRoute, AgentService, ModelEndpoint,
-    SecurityProfile, ToolProvider, ToolUniverse,
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentRevision, AgentRoute, AgentService,
+    ModelEndpoint, SecurityProfile, ToolProvider, ToolUniverse,
 };
 use aap_objects_kubernetes::{FIELD_MANAGER, KubernetesObjects};
 use aap_ports::testkit::{EventSeed, Foreign, ObjectsUnderTest, sample_agent};
@@ -53,9 +53,7 @@ pub fn resource(kind: Kind) -> ApiResource {
         Kind::ToolUniverse => ApiResource::erase::<ToolUniverse>(&()),
         Kind::AccessPolicy => ApiResource::erase::<AccessPolicy>(&()),
         Kind::AgentRoute => ApiResource::erase::<AgentRoute>(&()),
-        Kind::AgentRevision => {
-            unreachable!("the harness runs the served kinds")
-        }
+        Kind::AgentRevision => ApiResource::erase::<AgentRevision>(&()),
     }
 }
 
@@ -212,6 +210,18 @@ static EVENTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(
 impl AgentObjects for Harness {
     async fn agent_events(&self, name: &str) -> Result<aap_ports::AgentEvents, ObjectsError> {
         self.objects.agent_events(name).await
+    }
+
+    async fn list_revisions(&self, service: &str) -> Result<Vec<Stored>, ObjectsError> {
+        self.objects.list_revisions(service).await
+    }
+
+    async fn get_revision(
+        &self,
+        service: &str,
+        revision: &str,
+    ) -> Result<Option<Stored>, ObjectsError> {
+        self.objects.get_revision(service, revision).await
     }
 
     async fn list_agents(&self) -> Result<Vec<Agent>, ObjectsError> {

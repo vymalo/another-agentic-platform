@@ -89,8 +89,8 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use aap_api::{
-    AccessPolicy, AgentConfig, AgentEnvironment, AgentRoute, AgentService, ModelEndpoint,
-    SecurityProfile, ToolProvider, ToolUniverse,
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentRevision, AgentRoute, AgentService,
+    ModelEndpoint, SecurityProfile, ToolProvider, ToolUniverse,
 };
 use aap_ports::{
     Agent, AgentDraft, AgentEvent, AgentEvents, AgentObjects, ETag, FieldError, Kind,
@@ -659,17 +659,9 @@ fn resource(kind: Kind) -> ApiResource {
         Kind::ToolUniverse => ApiResource::erase::<ToolUniverse>(&()),
         Kind::AccessPolicy => ApiResource::erase::<AccessPolicy>(&()),
         Kind::AgentRoute => ApiResource::erase::<AgentRoute>(&()),
-        // The kind the dashboard does not write: `served` refuses it.
-        Kind::AgentRevision => later(kind, "agentrevisions"),
+        // Read only: no write of this crate names it (`served` refuses it as a shared kind).
+        Kind::AgentRevision => ApiResource::erase::<AgentRevision>(&()),
     }
-}
-
-/// The address of a kind whose type is not in `aap-api` yet.
-fn later(kind: Kind, plural: &str) -> ApiResource {
-    ApiResource::from_gvk_with_plural(
-        &GroupVersionKind::gvk(aap_api::GROUP, aap_api::VERSION, kind.as_str()),
-        plural,
-    )
 }
 
 /// `kind`, when this platform serves it; else [`ObjectsError::NotServed`].
@@ -709,6 +701,14 @@ enum Unexpected {
     /// A refusal that a write of the dashboard cannot have.
     #[error("unexpected answer of the API server for {0}: {1}")]
     Answer(String, String),
+}
+
+/// Whether an `Unavailable` says the kind is not served (its CRD is not installed), and not that the API server is out.
+fn is_not_served(source: &(dyn std::error::Error + 'static)) -> bool {
+    matches!(
+        source.downcast_ref::<Unexpected>(),
+        Some(Unexpected::NotServed(_))
+    )
 }
 
 /// A failure that is neither a refusal nor a lost race: the API server cannot be reached, or something is wrong.
@@ -1204,5 +1204,36 @@ impl AgentObjects for KubernetesObjects {
             events: aap_ports::newest_first(mine),
             incomplete,
         })
+    }
+
+    async fn list_revisions(&self, service: &str) -> Result<Vec<Stored>, ObjectsError> {
+        if self.get(Kind::AgentService, service).await?.is_none() {
+            return Err(ObjectsError::NotFound {
+                kind: Kind::AgentService,
+                name: service.to_owned(),
+            });
+        }
+        let snapshots = match self.list(Kind::AgentRevision).await {
+            Ok(live) => live.into_iter().map(|l| l.stored).collect::<Vec<_>>(),
+            // A cluster whose CRDs chart is older than `AgentRevision` has no snapshot: none can exist, so none is listed.
+            Err(ObjectsError::Unavailable(source)) if is_not_served(source.as_ref()) => Vec::new(),
+            Err(other) => return Err(other),
+        };
+        Ok(aap_ports::revisions_of(service, snapshots))
+    }
+
+    async fn get_revision(
+        &self,
+        service: &str,
+        revision: &str,
+    ) -> Result<Option<Stored>, ObjectsError> {
+        let found = match self.get(Kind::AgentRevision, revision).await {
+            Ok(found) => found,
+            Err(ObjectsError::Unavailable(source)) if is_not_served(source.as_ref()) => None,
+            Err(other) => return Err(other),
+        };
+        Ok(found
+            .map(|l| l.stored)
+            .filter(|o| aap_ports::is_revision_object(service, o)))
     }
 }

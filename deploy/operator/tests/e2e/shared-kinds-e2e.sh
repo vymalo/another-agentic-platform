@@ -1,6 +1,6 @@
 #!/bin/sh
 # shellcheck disable=SC2016  # the jq programs given to jqok are single-quoted on purpose: $name in them is jq's variable, not the shell's
-# The kind end-to-end of the shared kinds (AD-088 to AD-091): the nine CRDs, an agent that reads an AgentEnvironment, a SecurityProfile, a
+# The kind end-to-end of the shared kinds (AD-088 to AD-091): the CRDs of the platform, an agent that reads an AgentEnvironment, a SecurityProfile, a
 # ToolUniverse and an AccessPolicy through its references, the block that a deleted SecurityProfile puts on the service, and an
 # AgentRoute that makes an Ingress. ONE operator, installed from its chart with a route provider of kind `ingress`, reconciles ONE agent.
 #
@@ -9,7 +9,7 @@
 # What it does, in order, and asserts as it goes:
 #   1. the tools, and a cluster that is a throwaway one; the namespace name;
 #   2. one namespace, made by this script with the label aap-e2e/made-by=shared-kinds-e2e and never used without it;
-#   3. the CRDs (deploy/crds/agents.vymalo.com.yaml, server-side): the nine kinds of the platform, each Established;
+#   3. the CRDs (deploy/crds/agents.vymalo.com.yaml, server-side): every kind of the platform, each Established;
 #   4. the agent's Secrets (a sentinel for the model's key, a random A2A bearer, a ledger URI that is never opened) and the chart
 #      installed with a route provider `web` of kind `ingress`: the operator's pod is Ready and did not restart;
 #   5. an AgentEnvironment, a SecurityProfile, a ToolUniverse that `extends` a parent, the parent, and an AccessPolicy are created and
@@ -279,14 +279,14 @@ kubectl get namespace "$ns" -o json | jq -e --arg k "$made_by_key" --arg v "$mad
 ok "$ns exists and is this script's; a namespace of that name without the label is refused"
 
 # ---- 3. the CRDs ---------------------------------------------------------------------------------------------------------------------
-step "3. the nine CRDs, server-side"
-crds="agentconfigs agentservices modelendpoints toolproviders agentroutes tooluniverses accesspolicies securityprofiles agentenvironments"
+step "3. the CRDs of the platform, server-side"
+crds="agentconfigs agentservices modelendpoints toolproviders agentroutes tooluniverses accesspolicies securityprofiles agentenvironments agentrevisions"
 kubectl apply --server-side -f "$repo/deploy/crds/agents.vymalo.com.yaml" >/dev/null
 for c in $crds; do
   grep -qx "  name: $c.agents.vymalo.com" "$repo/deploy/crds/agents.vymalo.com.yaml" || die "deploy/crds/agents.vymalo.com.yaml does not define $c"
   kubectl wait --for=condition=Established --timeout=60s "crd/$c.agents.vymalo.com" >/dev/null
 done
-ok "the nine CRDs of the platform ($crds) are installed and Established"
+ok "the CRDs of the platform ($crds) are installed and Established"
 
 # ---- 4. the Secrets and the chart ----------------------------------------------------------------------------------------------------
 step "4. the agent's Secrets, and the chart with a route provider of kind ingress"

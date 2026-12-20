@@ -75,6 +75,8 @@ trait AgentObjects: Send + Sync {                       // D4: the Platform API'
     async fn delete_shared(&self, kind: SharedKind, name: &str, when: &ETag) -> Result<(), ObjectsError>;
     async fn offered_secrets(&self) -> Result<Vec<OfferedSecret>, ObjectsError>;
     async fn agent_events(&self, name: &str) -> Result<Vec<AgentEvent>, ObjectsError>;     // K8: the events about one agent's objects
+    async fn list_revisions(&self, service: &str) -> Result<Vec<Stored>, ObjectsError>;    // AD-088: the operator's snapshots, newest first; read only
+    async fn get_revision(&self, service: &str, revision: &str) -> Result<Option<Stored>, ObjectsError>;
 }
 trait Authenticator: Send + Sync {                      // D4: a bearer token to a person
     async fn authenticate(&self, token: Option<&str>) -> Result<Principal, AuthError>;

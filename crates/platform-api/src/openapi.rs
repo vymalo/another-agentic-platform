@@ -215,6 +215,23 @@ fn summary_properties() -> Map<String, Value> {
     map
 }
 
+fn revision_summary_properties() -> Map<String, Value> {
+    let Value::Object(map) = json!({
+        "name": { "type": "string", "description": "`<service>-r<n>`." },
+        "service": { "type": "string", "description": "The agent this is a revision of." },
+        "number": { "type": "integer", "minimum": 1, "description": "`n` of the name: the service's own count, never given twice." },
+        "configRef": { "type": ["string", "null"], "description": "The AgentConfig the revision was cut from. It may have changed or gone since." },
+        "digest": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$", "description": "The digest of what the revision resolved to: the `digest` of the revision in the service's `status.revisions`." },
+        "harness": { "type": ["string", "null"], "enum": ["adam-rs", "a2a", null] },
+        "image": nullable(&["string"]),
+        "conditions": { "type": "array", "items": schema("Condition"),
+                        "description": "The conditions the operator wrote: `Reproducible`, whether resolving the recorded config now gives the recorded digest. `False` is a fact, not an error. Empty until the operator has judged the revision." },
+    }) else {
+        return Map::new();
+    };
+    map
+}
+
 fn shared_detail(form: &str) -> Value {
     object(
         json!({
@@ -249,6 +266,26 @@ fn schemas() -> Value {
         json!({ "oneOf": [schema("ConfigStatus"), { "type": "null" }], "description": "`AgentConfig.status`, whole; null when there is none or the config is missing." }),
     );
     let detail = object(Value::Object(agent_summary), &[]);
+    let revision_summary = object(Value::Object(revision_summary_properties()), &[]);
+    let mut revision_detail = revision_summary_properties();
+    revision_detail.insert(
+        "source".into(),
+        json!({ "oneOf": [schema("RevisionSource"), { "type": "null" }] }),
+    );
+    revision_detail.insert(
+        "resolved".into(),
+        json!({ "oneOf": [schema("RevisionResolved"), { "type": "null" }] }),
+    );
+    revision_detail.insert(
+        "config".into(),
+        json!({ "type": ["object", "null"],
+                "description": "The AgentConfig spec the revision ran, with every reference read (the model endpoint, the tool providers and the default image are in it as values), as the operator recorded it. Free-form here: the operator reads it as an AgentConfig spec. It holds no Secret value, only the names of Secret keys. Untrusted text: render it as text." }),
+    );
+    revision_detail.insert(
+        "status".into(),
+        json!({ "oneOf": [schema("RevisionStatus"), { "type": "null" }], "description": "`AgentRevision.status`, whole; null before the operator wrote one." }),
+    );
+    let revision_detail = object(Value::Object(revision_detail), &[]);
 
     json!({
         "Problem": {
@@ -376,6 +413,32 @@ fn schemas() -> Value {
         "AgentSummary": summary,
         "AgentDetail": detail,
         "AgentList": object(json!({ "agents": array_of(schema("AgentSummary")) }), &[]),
+        "RevisionSummary": revision_summary,
+        "RevisionDetail": revision_detail,
+        "RevisionList": object(json!({ "revisions": array_of(schema("RevisionSummary")) }), &[]),
+        "RevisionSource": object(json!({
+            "configRef": object(json!({ "name": { "type": "string" } }), &[]),
+            "generation": { "type": "integer", "description": "That config's `metadata.generation` when the revision was made, when the operator knew it." },
+        }), &["generation"]),
+        "RevisionResolved": object(json!({
+            "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+            "harness": object(json!({
+                "type": { "type": "string", "enum": ["adam-rs", "a2a"] },
+                "binary": { "type": "string", "description": "The adam binary, for `adam-rs`." },
+            }), &["binary"]),
+            "image": { "type": "string", "description": "The agent image the revision ran. Absent for none." },
+            "providerTools": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } },
+                               "description": "The tools each MCP server of the config may offer, by server name, as the ToolProvider it was read from allowed them. A server with no entry offers every tool." },
+            "modelProfiles": { "type": "string", "description": "The text of the model's profile file (JSON), when the ModelEndpoint gave the model a reasoning wire." },
+            "environmentDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+            "toolsDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+            "securityDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        }), &["image", "providerTools", "modelProfiles"]),
+        "RevisionStatus": {
+            "description": "`AgentRevision.status` as the operator wrote it, passed through. Open on purpose: it is the custom resource's own status.",
+            "type": "object",
+            "properties": { "conditions": { "type": "array", "items": schema("Condition") } }
+        },
         "Deployment": object(json!({
             "store": { "type": "object", "description": "AgentService.spec.store: `cnpg`, `secretRef` or `shared`, as the CRD says." },
             "a2aBearer": { "type": ["object", "null"], "description": "The Secret key that holds the A2A bearer tokens: name, key." },
@@ -979,6 +1042,41 @@ fn example_shared_detail(form: Value, name: &str, title: &str) -> Value {
     })
 }
 
+fn example_revision_summary() -> Value {
+    json!({
+        "name": "chat-r2", "service": "chat", "number": 2, "configRef": "chat",
+        "digest": "sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9",
+        "harness": "adam-rs", "image": "registry.example/agent:1",
+        "conditions": [{ "type": "Reproducible", "status": "True", "reason": "Reproduced", "message": "resolving the recorded config gives the recorded digest", "lastTransitionTime": "2026-12-20T10:00:00Z" }],
+    })
+}
+
+fn example_revision_detail() -> Value {
+    let mut detail = example_revision_summary();
+    if let Some(d) = detail.as_object_mut() {
+        d.insert(
+            "source".into(),
+            json!({ "configRef": { "name": "chat" }, "generation": 18 }),
+        );
+        d.insert("resolved".into(), json!({
+            "digest": "sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9",
+            "harness": { "type": "adam-rs", "binary": "adam-agent" },
+            "image": "registry.example/agent:1",
+            "environmentDigest": "sha256:7171717171717171717171717171717171717171717171717171717171717171",
+            "toolsDigest": "sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9",
+            "securityDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+        }));
+        d.insert("config".into(), json!({
+            "harness": { "type": "adam-rs", "adam": { "binary": "adam-agent" } },
+            "model": { "model": "chat-model", "baseUrl": { "value": "https://gateway.example.invalid/v1" },
+                       "apiKeySecretRef": { "name": "chat-secrets", "key": "MODEL_API_KEY" } },
+        }));
+        let conditions = d.get("conditions").cloned().unwrap_or_default();
+        d.insert("status".into(), json!({ "conditions": conditions }));
+    }
+    detail
+}
+
 fn example_events() -> Value {
     json!({ "incomplete": false, "events": [
         { "type": "Warning", "reason": "BackOff", "message": "Back-off pulling image \"ghcr.io/example/coder:sha-0000000\"",
@@ -1247,6 +1345,37 @@ fn describe(id: RouteId) -> Op {
                 200,
                 "The events, possibly none.",
                 Content::Json("AgentEvents", example_events()),
+                &[],
+            )],
+            errors: READ_ONE,
+        },
+        RouteId::ListAgentRevisions => Op {
+            id: "listAgentRevisions",
+            summary: "The revisions of an agent",
+            description: "The snapshots the operator wrote of an agent that has release channels (`spec.release`), **newest first** (by number, not by text: `r10` is before `r9`), each with the `Reproducible` condition. **Read only**: the operator writes a revision, once, and its identity and digests cannot change; a person never writes one, so there is no `PUT` and no `DELETE`. The phase of a revision (`Current`, `Draining`, `Retired`) is the agent's, in `status.revisions` of `GET /v1/agents/{name}`, and is not repeated here. An agent with no release channels, or whose snapshots were all pruned (the operator keeps the newest 20, and every one a channel names or that is draining), has none: an empty list. A 404 `not-found` (the same body as `GET /v1/agents/{name}`) for an agent that is not there. **Not paginated**: at most the operator's `revisions.keep` and the revisions it protects.",
+            name: true,
+            request: None,
+            ok: vec![ok(
+                200,
+                "The revisions, possibly none.",
+                Content::Json(
+                    "RevisionList",
+                    json!({ "revisions": [example_revision_summary()] }),
+                ),
+                &[],
+            )],
+            errors: READ_ONE,
+        },
+        RouteId::GetAgentRevision => Op {
+            id: "getAgentRevision",
+            summary: "One revision of an agent",
+            description: "The row of `listAgentRevisions`, and the spec the operator recorded: where the revision came from (`source`), what it resolved to (`resolved`: the digests, the image, the tools each provider allowed) and the `config` it ran, with its references read, and the status. A 404 `not-found` for a name that is no revision of this agent: a revision of another agent is answered the same. `config` is free-form and holds no Secret value, only the names of Secret keys.",
+            name: true,
+            request: None,
+            ok: vec![ok(
+                200,
+                "The revision.",
+                Content::Json("RevisionDetail", example_revision_detail()),
                 &[],
             )],
             errors: READ_ONE,
@@ -1823,6 +1952,9 @@ fn operation(route: &Route) -> Value {
     if op.name {
         parameters.push(json!({ "$ref": "#/components/parameters/name" }));
     }
+    if route.path.contains("{revision}") {
+        parameters.push(json!({ "$ref": "#/components/parameters/revision" }));
+    }
     let writes = route.verb == Verb::Put;
     let deletes = route.verb == Verb::Delete;
     if writes {
@@ -1878,6 +2010,8 @@ fn components() -> Value {
                        "description": "The owner of the agents (`spec.owner`): 1 to 63 characters of lower-case letters, digits, `-` and `_`. Another text is a 400 `invalid-request`." },
             "name": { "name": "name", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 },
                       "description": "The object's name (an agent's is at most 40 characters of lower-case words and dashes, a model's 63, a tool server's 32: the forms' `name` patterns). A name no object has is a 404 `not-found`; a name that cannot be percent-decoded is a 400 `invalid-request`." },
+            "revision": { "name": "revision", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 },
+                          "description": "The revision's name, `<agent>-r<n>`. A name that is no revision of this agent, another agent's revision included, is a 404 `not-found`." },
             "IfMatch": { "name": "If-Match", "in": "header", "required": false, "schema": { "type": "string" },
                          "description": "Replace: the `ETag` read, quoted and strong. Exactly one of `If-Match` and `If-None-Match: *` is sent; neither is a 428; both, a weak tag or `*` here is a 400 or a 412." },
             "IfNoneMatch": { "name": "If-None-Match", "in": "header", "required": false, "schema": { "type": "string", "enum": ["*"] },

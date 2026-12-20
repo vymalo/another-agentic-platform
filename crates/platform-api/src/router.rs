@@ -12,7 +12,7 @@ use axum::middleware::{from_fn, from_fn_with_state};
 use axum::routing::{MethodFilter, MethodRouter};
 
 use crate::authz::guard;
-use crate::handlers::{agents, misc, shared};
+use crate::handlers::{agents, misc, revisions, shared};
 use crate::routes::{ROUTES, Route, RouteId};
 use crate::state::ApiState;
 use crate::trace;
@@ -38,6 +38,8 @@ where
         RouteId::DeleteAgent => mr.on(filter, agents::delete::<O, A>),
         RouteId::AgentYaml => mr.on(filter, agents::yaml::<O, A>),
         RouteId::AgentEvents => mr.on(filter, agents::events::<O, A>),
+        RouteId::ListAgentRevisions => mr.on(filter, revisions::list::<O, A>),
+        RouteId::GetAgentRevision => mr.on(filter, revisions::get::<O, A>),
         RouteId::ListOwnerAgents => mr.on(filter, agents::list_owned::<O, A>),
         RouteId::GetOwnerAgent => mr.on(filter, agents::get_owned::<O, A>),
         RouteId::PutOwnerAgent => mr.on(filter, agents::put_owned::<O, A>),

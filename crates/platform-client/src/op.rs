@@ -89,12 +89,22 @@ pub enum Op {
     Delete(Collection),
     /// `GET /v1/agents/{name}/yaml`.
     AgentYaml,
+    /// `GET /v1/agents/{name}/revisions`: the revisions of one agent, newest first.
+    AgentRevisions,
+    /// `GET /v1/agents/{name}/revisions/{revision}`: one of them. The only call with two names in its path.
+    AgentRevision,
 }
 
 impl Op {
     /// Every call, for the test that holds the table to the document.
     pub fn all() -> Vec<Self> {
-        let mut all = vec![Self::Me, Self::Info, Self::AgentYaml];
+        let mut all = vec![
+            Self::Me,
+            Self::Info,
+            Self::AgentYaml,
+            Self::AgentRevisions,
+            Self::AgentRevision,
+        ];
         for c in Collection::all() {
             all.extend([Self::List(c), Self::Get(c), Self::Put(c), Self::Delete(c)]);
         }
@@ -113,13 +123,21 @@ impl Op {
             Self::Get(_) => 4,
             Self::Put(_) => 5,
             Self::Delete(_) => 6,
+            Self::AgentRevisions => 7,
+            Self::AgentRevision => 8,
         }
     }
 
     /// The HTTP method.
     pub const fn method(self) -> &'static str {
         match self {
-            Self::Me | Self::Info | Self::List(_) | Self::Get(_) | Self::AgentYaml => "GET",
+            Self::Me
+            | Self::Info
+            | Self::List(_)
+            | Self::Get(_)
+            | Self::AgentYaml
+            | Self::AgentRevisions
+            | Self::AgentRevision => "GET",
             Self::Put(_) => "PUT",
             Self::Delete(_) => "DELETE",
         }
@@ -135,6 +153,8 @@ impl Op {
                 format!("/v1/{}/{{name}}", c.segment())
             }
             Self::AgentYaml => "/v1/agents/{name}/yaml".to_owned(),
+            Self::AgentRevisions => "/v1/agents/{name}/revisions".to_owned(),
+            Self::AgentRevision => "/v1/agents/{name}/revisions/{revision}".to_owned(),
         }
     }
 
@@ -143,8 +163,21 @@ impl Op {
         !matches!(self, Self::Me | Self::Info | Self::List(_))
     }
 
-    /// The path segments after the root, for a call on `name`.
-    pub(crate) fn segments(self, name: Option<&str>) -> Vec<&str> {
+    /// How many names the path has: none, the object's (`{name}`), or the agent's and then a revision's (`{revision}`).
+    pub const fn names(self) -> usize {
+        match self {
+            Self::Me | Self::Info | Self::List(_) => 0,
+            Self::AgentRevision => 2,
+            Self::Get(_)
+            | Self::Put(_)
+            | Self::Delete(_)
+            | Self::AgentYaml
+            | Self::AgentRevisions => 1,
+        }
+    }
+
+    /// The path segments after the root, for a call on `names` (as many as [`names`](Self::names)).
+    pub(crate) fn segments<'a>(self, names: &[&'a str]) -> Vec<&'a str> {
         let mut parts = vec!["v1"];
         match self {
             Self::Me => parts.push("me"),
@@ -152,12 +185,18 @@ impl Op {
             Self::List(c) => parts.push(c.segment()),
             Self::Get(c) | Self::Put(c) | Self::Delete(c) => {
                 parts.push(c.segment());
-                parts.extend(name);
+                parts.extend(names.first());
             }
             Self::AgentYaml => {
                 parts.push("agents");
-                parts.extend(name);
+                parts.extend(names.first());
                 parts.push("yaml");
+            }
+            Self::AgentRevisions | Self::AgentRevision => {
+                parts.push("agents");
+                parts.extend(names.first());
+                parts.push("revisions");
+                parts.extend(names.get(1));
             }
         }
         parts
@@ -171,7 +210,9 @@ impl Op {
             Self::Me => &[200, 401, 503],
             Self::Info => &[200, 401, 403, 503],
             Self::List(_) => &[200, 401, 403, 500, 503],
-            Self::Get(_) | Self::AgentYaml => &[200, 401, 403, 404, 500, 503],
+            Self::Get(_) | Self::AgentYaml | Self::AgentRevisions | Self::AgentRevision => {
+                &[200, 401, 403, 404, 500, 503]
+            }
             Self::Put(_) => &[200, 201, 401, 403, 404, 409, 412, 422, 428, 500, 503],
             // Only an agent is deleted in two steps: the operator releases what it ran, and the answer is 202 meanwhile.
             Self::Delete(Collection::Agents) => &[202, 204, 401, 403, 404, 409, 412, 428, 500, 503],
@@ -189,8 +230,8 @@ mod tests {
     #[test]
     fn the_segments_of_a_call_are_its_template() {
         for op in Op::all() {
-            let name = op.names_an_object().then_some("{name}");
-            let joined = format!("/{}", op.segments(name).join("/"));
+            let names = ["{name}", "{revision}"];
+            let joined = format!("/{}", op.segments(&names[..op.names()]).join("/"));
             assert_eq!(joined, op.template(), "{op:?}");
         }
     }
@@ -202,11 +243,12 @@ mod tests {
     fn all_has_every_shape_and_every_collection() {
         let all = Op::all();
         let shapes: BTreeSet<usize> = all.iter().map(|o| o.shape()).collect();
-        let last = Op::Delete(Collection::Agents).shape();
+        let last = Op::AgentRevision.shape();
         assert_eq!(shapes, (0..=last).collect::<BTreeSet<_>>());
         let collections: BTreeSet<usize> = Collection::all().iter().map(|c| c.index()).collect();
         assert_eq!(collections.len(), Collection::all().len());
-        for shape in 3..=last {
+        // The shapes of a call on a collection: `List`, `Get`, `Put` and `Delete`.
+        for shape in 3..=6 {
             let seen: BTreeSet<usize> = all
                 .iter()
                 .filter(|o| o.shape() == shape)

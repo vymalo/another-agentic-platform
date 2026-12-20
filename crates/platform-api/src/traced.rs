@@ -149,6 +149,24 @@ impl<O: AgentObjects> AgentObjects for TracedObjects<O> {
         done(&span, &out);
         out
     }
+
+    async fn list_revisions(&self, service: &str) -> Result<Vec<Stored>, ObjectsError> {
+        let span = child("objects.list_revisions");
+        let out = self.0.list_revisions(service).await;
+        done(&span, &out);
+        out
+    }
+
+    async fn get_revision(
+        &self,
+        service: &str,
+        revision: &str,
+    ) -> Result<Option<Stored>, ObjectsError> {
+        let span = child("objects.get_revision");
+        let out = self.0.get_revision(service, revision).await;
+        done(&span, &out);
+        out
+    }
 }
 
 /// An [`Authenticator`] whose calls are spans.
@@ -240,6 +258,12 @@ mod tests {
             fail!(self)
         }
         async fn agent_events(&self, _: &str) -> Result<AgentEvents, ObjectsError> {
+            fail!(self)
+        }
+        async fn list_revisions(&self, _: &str) -> Result<Vec<Stored>, ObjectsError> {
+            fail!(self)
+        }
+        async fn get_revision(&self, _: &str, _: &str) -> Result<Option<Stored>, ObjectsError> {
             fail!(self)
         }
     }

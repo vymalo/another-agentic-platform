@@ -1205,6 +1205,35 @@ async fn the_offer_label_is_the_deployments_and_without_the_operator_nothing_is_
 }
 
 #[tokio::test]
+async fn a_cluster_without_the_revision_crd_has_no_revisions_and_is_not_out() {
+    let (fake, h) = setup();
+    let name = unique("ag");
+    h.put_agent(&sample_agent(&name), &Precondition::DoesNotExist)
+        .await
+        .unwrap();
+    // A CRDs chart older than `AgentRevision`: the operator makes no snapshot, so none exists, and the API is not unavailable.
+    fake.serve("agentrevisions", false);
+    assert!(h.list_revisions(&name).await.unwrap().is_empty());
+    assert_eq!(
+        h.get_revision(&name, &format!("{name}-r1")).await.unwrap(),
+        None
+    );
+    // The agent is still checked first, and another failure is still a failure.
+    let missing = h
+        .list_revisions(&unique("no-such-agent"))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(missing, ObjectsError::NotFound { .. }),
+        "{missing:?}"
+    );
+    fake.serve("agentrevisions", true);
+    fake.fail_with(Some(503));
+    let out = h.list_revisions(&name).await.unwrap_err();
+    assert!(matches!(out, ObjectsError::Unavailable(_)), "{out:?}");
+}
+
+#[tokio::test]
 async fn a_name_that_is_not_a_name_never_reaches_a_request_path() {
     let (fake, h) = setup();
     fake.clear_calls();

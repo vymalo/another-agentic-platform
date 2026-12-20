@@ -95,20 +95,34 @@ pub enum Noun {
     /// Routes: the hostnames of an agent.
     #[value(name = "routes", aliases = ["route"])]
     Route,
+    /// The revisions of an agent, which the operator writes: read only (`get` only).
+    #[value(name = "revisions", alias = "revision")]
+    Revision,
 }
 
 impl Noun {
-    fn resource(self) -> Resource {
+    /// The objects a person writes. `None` for a revision: the operator writes it, and a person only reads it.
+    fn resource(self) -> Option<Resource> {
         match self {
-            Self::Agent => Resource::Agent,
-            Self::Model => Resource::Model,
-            Self::ToolServer => Resource::ToolServer,
-            Self::Environment => Resource::Environment,
-            Self::SecurityProfile => Resource::SecurityProfile,
-            Self::ToolUniverse => Resource::ToolUniverse,
-            Self::Policy => Resource::Policy,
-            Self::Route => Resource::Route,
+            Self::Agent => Some(Resource::Agent),
+            Self::Model => Some(Resource::Model),
+            Self::ToolServer => Some(Resource::ToolServer),
+            Self::Environment => Some(Resource::Environment),
+            Self::SecurityProfile => Some(Resource::SecurityProfile),
+            Self::ToolUniverse => Some(Resource::ToolUniverse),
+            Self::Policy => Some(Resource::Policy),
+            Self::Route => Some(Resource::Route),
+            Self::Revision => None,
         }
+    }
+
+    /// The resource of a command that writes, or the refusal of one that is asked to write a revision.
+    fn written(self) -> Result<Resource, Failure> {
+        self.resource().ok_or_else(|| {
+            Failure::usage(
+                "a revision is written by the operator and never by a person: `get revisions <agent>` reads them, and there is nothing to delete",
+            )
+        })
     }
 }
 
@@ -139,8 +153,10 @@ pub struct GetArgs {
     /// What to list or read.
     #[arg(value_enum)]
     noun: Noun,
-    /// One object's name. Without it, the list.
+    /// One object's name. Without it, the list. For `revisions`, the agent's name, which is required.
     name: Option<String>,
+    /// For `revisions` only: one revision of that agent (`<agent>-r<n>`). Without it, the list of the agent's revisions, newest first.
+    revision: Option<String>,
     /// How to print.
     #[arg(short = 'o', long = "output", value_enum, default_value = "table")]
     output: Output,
@@ -534,6 +550,15 @@ impl Net<'_> {
     async fn yaml(&self, name: &str) -> Result<Reply, ClientError> {
         self.guarded(|| self.client.agent_yaml(name)).await
     }
+
+    async fn revisions(&self, agent: &str) -> Result<Reply, ClientError> {
+        self.guarded(|| self.client.agent_revisions(agent)).await
+    }
+
+    async fn revision(&self, agent: &str, revision: &str) -> Result<Reply, ClientError> {
+        self.guarded(|| self.client.agent_revision(agent, revision))
+            .await
+    }
 }
 
 fn block_on<F: Future>(f: F) -> Result<F::Output, Failure> {
@@ -836,7 +861,14 @@ pub fn get(a: &GetArgs, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
 }
 
 async fn get_command(net: &Net<'_>, a: &GetArgs) -> Result<(), Failure> {
-    let resource = a.noun.resource();
+    let Some(resource) = a.noun.resource() else {
+        return revisions_command(net, a).await;
+    };
+    if a.revision.is_some() {
+        return Err(Failure::usage(
+            "a second name is for `get revisions <agent> <revision>`; the other objects take one",
+        ));
+    }
     let collection = resource.collection();
     let reply = match &a.name {
         Some(name) => net
@@ -891,6 +923,106 @@ async fn get_command(net: &Net<'_>, a: &GetArgs) -> Result<(), Failure> {
                 net.note(&format!("no {}", members_of(resource)));
             } else {
                 net.raw(&table(header_of(resource), &rows));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What the operator said of a revision, in a word: `Reproducible` is `yes`, `no`, or `-` before it judged.
+fn reproducible_of(v: &Value) -> &'static str {
+    let status = v
+        .get("conditions")
+        .and_then(Value::as_array)
+        .and_then(|all| {
+            all.iter()
+                .find(|c| c.get("type").and_then(Value::as_str) == Some("Reproducible"))
+        })
+        .and_then(|c| c.get("status"))
+        .and_then(Value::as_str);
+    match status {
+        Some("True") => "yes",
+        Some("False") => "no",
+        _ => "-",
+    }
+}
+
+fn revision_row(v: &Value) -> Vec<String> {
+    // `sha256:` and twelve digits tell revisions apart; `-o json` has the whole digest.
+    let digest = match v.get("digest").and_then(Value::as_str) {
+        Some(d) => clean(&d.chars().take(19).collect::<String>()),
+        None => "-".to_owned(),
+    };
+    vec![
+        text_of(v, "name"),
+        text_of(v, "number"),
+        text_of(v, "configRef"),
+        digest,
+        reproducible_of(v).to_owned(),
+        text_of(v, "image"),
+    ]
+}
+
+/// `aapctl get revisions <agent> [<revision>]`: the snapshots the operator wrote, newest first. Read only.
+async fn revisions_command(net: &Net<'_>, a: &GetArgs) -> Result<(), Failure> {
+    let Some(agent) = &a.name else {
+        return Err(Failure::usage(
+            "the revisions are of one agent: `get revisions <agent> [<revision>]`",
+        ));
+    };
+    if a.output == Output::Etag {
+        return Err(Failure::usage(
+            "-o etag is for an object a person writes: a revision has no tag",
+        ));
+    }
+    let reply = match &a.revision {
+        Some(revision) => net
+            .revision(agent, revision)
+            .await
+            .map_err(|e| from_client(&format!("revision/{revision}"), e))?,
+        None => net
+            .revisions(agent)
+            .await
+            .map_err(|e| from_client(&format!("agent/{agent}"), e))?,
+    };
+    let mut body = reply.json().map_err(|e| from_client("", e))?;
+    match a.output {
+        Output::Etag => {}
+        Output::Json => net.say(&json_for_terminal(&body)),
+        Output::Yaml => {
+            clean_strings(&mut body).map_err(|()| {
+                Failure::new(
+                    5,
+                    "the answer has two keys that differ only by characters that cannot be printed: use -o json, which escapes them",
+                )
+            })?;
+            let text = serde_yaml::to_string(&body)
+                .map_err(|_| Failure::new(5, "the answer cannot be written as YAML"))?;
+            net.raw(&text);
+        }
+        Output::Table => {
+            let rows: Vec<Vec<String>> = if a.revision.is_some() {
+                vec![revision_row(&body)]
+            } else {
+                body.get("revisions")
+                    .and_then(Value::as_array)
+                    .map(|items| items.iter().map(revision_row).collect())
+                    .unwrap_or_default()
+            };
+            if rows.is_empty() {
+                net.note("no revisions");
+            } else {
+                net.raw(&table(
+                    &[
+                        "NAME",
+                        "NUMBER",
+                        "CONFIG",
+                        "DIGEST",
+                        "REPRODUCIBLE",
+                        "IMAGE",
+                    ],
+                    &rows,
+                ));
             }
         }
     }
@@ -1864,7 +1996,7 @@ pub fn delete(a: &DeleteArgs, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
 const ORPHAN_NOTE: &str = "note: the API deletes the AgentConfig only when the operator has let the service go, and waits 5 s for that; when the operator takes longer the AgentConfig stays behind as an orphan. The next create of the name takes it over; the Platform API has no route to list or delete one";
 
 async fn delete_command(net: &Net<'_>, a: &DeleteArgs) -> Result<(), Failure> {
-    let resource = a.noun.resource();
+    let resource = a.noun.written()?;
     let collection = resource.collection();
     let label = format!("{}/{}", resource.noun(), a.name);
     let fail = |e: ClientError| from_client(&label, e);
@@ -1933,7 +2065,7 @@ fn transient(error: &ClientError) -> bool {
 }
 
 async fn wait_gone(net: &Net<'_>, a: &DeleteArgs, label: &str) -> Result<(), Failure> {
-    let resource = a.noun.resource();
+    let resource = a.noun.written()?;
     let deadline = Instant::now() + Duration::from_secs(a.timeout);
     let mut last_failure: Option<String>;
     loop {

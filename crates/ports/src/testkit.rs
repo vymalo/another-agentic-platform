@@ -597,7 +597,7 @@ pub mod workload_identity;
 
 pub use objects::{
     SECRET_VALUE, edit, event_seed, sample_agent, sample_agent_naming, sample_agent_using,
-    sample_shared,
+    sample_revision, sample_shared,
 };
 pub use route::RouteProviderUnderTest;
 

@@ -17,7 +17,7 @@ use aap_forms::{AgentForm, ModelEndpointForm, ToolServerForm};
 use aap_platform_api::openapi;
 use aap_platform_api::{Needs, ROUTES, Verb};
 use aap_ports::Kind;
-use aap_ports::testkit::{EventSeed, Foreign};
+use aap_ports::testkit::{EventSeed, Foreign, sample_revision};
 use common::*;
 use serde_json::{Value, json};
 
@@ -60,7 +60,7 @@ fn openapi_lists_every_route() {
         documented, table,
         "the document and the table of routes list different operations"
     );
-    assert_eq!(ROUTES.len(), 42);
+    assert_eq!(ROUTES.len(), 44);
     // Each operation is documented once, with an id of its own.
     let ids: Vec<&str> = operations(&doc)
         .values()
@@ -548,7 +548,10 @@ impl Rec {
 }
 
 fn at(template: &str, name: &str) -> String {
-    template.replace("{owner}", "alice").replace("{name}", name)
+    template
+        .replace("{owner}", "alice")
+        .replace("{name}", name)
+        .replace("{revision}", &format!("{name}-r1"))
 }
 
 fn method(verb: &str) -> axum::http::Method {
@@ -631,6 +634,51 @@ async fn session() -> Vec<Seen> {
     );
     let r = api.get("/v1/agents/chat/events").token(&sees).send().await;
     rec.add("GET", "/v1/agents/{name}/events", r);
+
+    // The revisions the operator wrote (AD-088): none, then two, one of them judged `Reproducible`.
+    let r = api
+        .get("/v1/agents/chat/revisions")
+        .token(&sees)
+        .send()
+        .await;
+    rec.add("GET", "/v1/agents/{name}/revisions", r);
+    for n in [1, 2] {
+        api.objects.seed_foreign(
+            Kind::AgentRevision,
+            &format!("chat-r{n}"),
+            sample_revision("chat", n),
+            Foreign::Unlabelled,
+        );
+    }
+    api.objects.set_status(
+        Kind::AgentRevision,
+        "chat-r2",
+        json!({ "conditions": [{
+            "type": "Reproducible", "status": "False", "reason": "DigestDiffers",
+            "message": "the operator's settings changed since", "lastTransitionTime": "2026-12-20T10:00:00Z",
+        }] }),
+    );
+    let r = api
+        .get("/v1/agents/chat/revisions")
+        .token(&sees)
+        .send()
+        .await;
+    rec.add("GET", "/v1/agents/{name}/revisions", r);
+    for revision in ["chat-r1", "chat-r2"] {
+        let r = api
+            .get(&format!("/v1/agents/chat/revisions/{revision}"))
+            .token(&sees)
+            .send()
+            .await;
+        rec.add("GET", "/v1/agents/{name}/revisions/{revision}", r);
+    }
+    // 404: a revision that is not there, and one that is another agent's.
+    let r = api
+        .get("/v1/agents/coder/revisions/chat-r1")
+        .token(&sees)
+        .send()
+        .await;
+    rec.add("GET", "/v1/agents/{name}/revisions/{revision}", r);
 
     // K3b: a tool server's status carries the probe's tools and `Reachable`; the answer must validate against the schema.
     api.objects.set_status(
@@ -1506,6 +1554,12 @@ const MAY_BE_ABSENT: &[&str] = &[
     "SecurityProfileForm/runAsNonRoot",
     "SecurityProfileForm/runAsUser",
     "RouteDetail/status",
+    // The operator writes these members of a snapshot only when it has them (`skip_serializing_if`).
+    "RevisionResolved/harness/binary",
+    "RevisionResolved/image",
+    "RevisionResolved/modelProfiles",
+    "RevisionResolved/providerTools",
+    "RevisionSource/generation",
     "AgentRouteForm/hostnames",
     "AgentRouteForm/public",
     "AgentRouteForm/tlsSecret",
@@ -1596,6 +1650,7 @@ fn every_member_of_a_closed_object_is_required_unless_it_is_on_the_list_of_membe
 /// adam's own default when absent, so `{}` is a form that changes nothing.
 const OPEN_SCHEMAS: &[&str] = &[
     "ConfigStatus",
+    "RevisionStatus",
     "ServiceStatus",
     "SessionsForm",
     // A server of a universe: exactly one of `provider` and `url` is a rule across two members, which the schema does not say.

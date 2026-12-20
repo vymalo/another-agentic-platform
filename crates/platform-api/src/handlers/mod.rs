@@ -2,6 +2,7 @@
 
 pub(crate) mod agents;
 pub(crate) mod misc;
+pub(crate) mod revisions;
 pub(crate) mod shared;
 
 use std::sync::Arc;
@@ -67,6 +68,23 @@ impl<S: Send + Sync> FromRequestParts<S> for Name {
             .and_then(|Path(mut p)| p.remove("name"))
             .map(Self)
             .ok_or_else(|| Problem::invalid_request("the name in the path cannot be decoded"))
+    }
+}
+
+/// The `{revision}` of a path under an agent's revisions.
+pub(crate) struct Revision(pub(crate) String);
+
+impl<S: Send + Sync> FromRequestParts<S> for Revision {
+    type Rejection = Problem;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        use std::collections::HashMap;
+        Path::<HashMap<String, String>>::from_request_parts(parts, state)
+            .await
+            .ok()
+            .and_then(|Path(mut p)| p.remove("revision"))
+            .map(Self)
+            .ok_or_else(|| Problem::invalid_request("the revision in the path cannot be decoded"))
     }
 }
 
