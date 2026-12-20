@@ -24,6 +24,7 @@
 
 mod access_policy;
 mod endpoint;
+mod environment;
 mod provider;
 mod security_profile;
 mod tool_universe;

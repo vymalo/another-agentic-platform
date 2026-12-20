@@ -8,8 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use aap_api::{
-    AccessPolicy, AccessTierCap, AgentConfig, AgentService, GithubApp, ModelEndpoint,
-    SecurityProfile, ToolProvider, ToolUniverse,
+    AccessPolicy, AccessTierCap, AgentConfig, AgentEnvironment, AgentService, GithubApp,
+    ModelEndpoint, SecurityProfile, ToolProvider, ToolUniverse,
 };
 
 use crate::run_pods::RunPodSettings;
@@ -24,6 +24,8 @@ pub struct Externals {
     pub model_endpoints: BTreeMap<String, ModelEndpoint>,
     /// The `ToolProvider`s of the config's namespace, by name.
     pub tool_providers: BTreeMap<String, ToolProvider>,
+    /// The `AgentEnvironment`s of the config's namespace, by name.
+    pub environments: BTreeMap<String, AgentEnvironment>,
     /// The `AccessPolicy`s of the service's namespace, by name: the one `authorization.policyRef` names.
     pub access_policies: BTreeMap<String, AccessPolicy>,
     /// The `ToolUniverse`s of the config's namespace, by name: the one a config names and every one it extends.
@@ -241,6 +243,10 @@ impl Externals {
             .as_ref()
             .is_some_and(|n| !self.model_endpoints.contains_key(n))
             || wanted
+                .environment
+                .as_ref()
+                .is_some_and(|n| !self.environments.contains_key(n))
+            || wanted
                 .tool_universe
                 .as_ref()
                 .is_some_and(|n| self.lacks_universe(n))
@@ -252,6 +258,14 @@ impl Externals {
                 .tool_providers
                 .iter()
                 .any(|n| !self.tool_providers.contains_key(n))
+    }
+
+    /// An `AgentEnvironment`, kept under its name.
+    #[must_use]
+    pub fn with_environment(mut self, environment: AgentEnvironment) -> Self {
+        let name = environment.metadata.name.clone().unwrap_or_default();
+        self.environments.insert(name, environment);
+        self
     }
 
     /// Whether `service` names an `AccessPolicy` that this does not hold (it is missing, or the kind is not served).
@@ -329,6 +343,8 @@ impl Externals {
 pub struct References {
     /// `spec.model.endpointRef.name`.
     pub model_endpoint: Option<String>,
+    /// `spec.environmentRef.name`.
+    pub environment: Option<String>,
     /// `spec.toolUniverseRef.name`: the universe the config names. The ones it extends are read from it.
     pub tool_universe: Option<String>,
     /// `spec.securityRef.name`.
@@ -341,6 +357,7 @@ impl References {
     /// Whether the config references nothing.
     pub fn is_empty(&self) -> bool {
         self.model_endpoint.is_none()
+            && self.environment.is_none()
             && self.tool_universe.is_none()
             && self.security_profile.is_none()
             && self.tool_providers.is_empty()
@@ -358,6 +375,11 @@ pub fn references(config: &AgentConfig) -> References {
             .model
             .as_ref()
             .and_then(|m| m.endpoint_ref.as_ref())
+            .map(|r| r.name.clone())
+            .filter(|n| is_dns_subdomain(n)),
+        environment: spec
+            .environment_ref
+            .as_ref()
             .map(|r| r.name.clone())
             .filter(|n| is_dns_subdomain(n)),
         tool_universe: spec

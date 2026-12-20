@@ -59,8 +59,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use aap_api::{
-    AccessPolicy, AgentConfig, AgentRoute, AgentService, ModelEndpoint, SecurityProfile,
-    ToolProvider, ToolUniverse,
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentRoute, AgentService, ModelEndpoint,
+    SecurityProfile, ToolProvider, ToolUniverse,
 };
 use aap_ports::{AlwaysLeader, LeaderElection, RuntimeId, RuntimeProvider, StoreProvisioner};
 use futures::stream::BoxStream;
@@ -86,9 +86,10 @@ use crate::shared::{
     touched_by_service,
 };
 use crate::watches::{
-    endpoint_of_config, no_policy_of_config, providers_of_config_through_universes,
-    security_profile_of_config, services_of_access_policy, services_of_endpoint,
-    services_of_provider, services_of_provider_through_universes, services_of_security_profile,
+    endpoint_of_config, environment_of_config, no_policy_of_config,
+    providers_of_config_through_universes, security_profile_of_config, services_of_access_policy,
+    services_of_endpoint, services_of_environment, services_of_provider,
+    services_of_provider_through_universes, services_of_security_profile,
     services_of_tool_universe, tool_universes_of_config,
 };
 
@@ -721,6 +722,7 @@ async fn run_shard<R, S>(
     let mapper_reader = reader.clone();
     let (endpoint_services, endpoint_configs) = (reader.clone(), config_reader.clone());
     let (provider_services, provider_configs) = (reader.clone(), config_reader.clone());
+    let (environment_services, environment_configs) = (reader.clone(), config_reader.clone());
     // The policies' cache is the directory's: the services' watch of them feeds it, and a change reconciles the services that
     // name the policy.
     let policy_services = reader.clone();
@@ -775,6 +777,12 @@ async fn run_shard<R, S>(
                 services.sort_by(|a, b| (&a.namespace, &a.name).cmp(&(&b.namespace, &b.name)));
                 services.dedup();
                 services
+            },
+        )
+        .watches_stream(
+            isolated(api_in::<AgentEnvironment>(&client, namespace.as_deref())),
+            move |environment| {
+                services_of_environment(&environment_services, &environment_configs, &environment)
             },
         )
         .watches_stream(universe_events, move |universe| {
@@ -888,6 +896,11 @@ async fn run_shard<R, S>(
             &mut deps,
             no_policy_of_config,
             "accesspolicy",
+        )),
+        Box::pin(shared_controller(
+            &mut deps,
+            environment_of_config,
+            "agentenvironment",
         )),
         Box::pin(shared_controller(
             &mut deps,

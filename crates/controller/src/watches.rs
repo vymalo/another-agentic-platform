@@ -1,4 +1,4 @@
-//! Which services a changed `ModelEndpoint`, `ToolProvider`, `ToolUniverse`, `SecurityProfile` or `AccessPolicy` concerns (§60a, AD-029).
+//! Which services a changed `ModelEndpoint`, `ToolProvider`, `ToolUniverse`, `SecurityProfile`, `AccessPolicy` or `AgentEnvironment` concerns (§60a, AD-029).
 //!
 //! A service names its config and a config names its referents, so the way from a referent to the
 //! services is two hops through the caches the controllers already keep: the configs of the
@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use aap_api::{
-    AccessPolicy, AgentConfig, AgentService, ModelEndpoint, SecurityProfile, ToolProvider,
-    ToolUniverse,
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentService, ModelEndpoint, SecurityProfile,
+    ToolProvider, ToolUniverse,
 };
 use aap_domain::{References, references};
 use kube::ResourceExt;
@@ -83,6 +83,38 @@ pub fn services_of_provider(
     services_using(services, configs, provider.namespace().as_deref(), |r| {
         r.tool_providers.contains(&name)
     })
+}
+
+/// The services to reconcile when `environment` changes or is deleted: those whose config has it as `spec.environmentRef`.
+pub fn services_of_environment(
+    services: &Store<AgentService>,
+    configs: &Store<AgentConfig>,
+    environment: &AgentEnvironment,
+) -> Vec<ObjectRef<AgentService>> {
+    let name = environment.name_any();
+    services_using(services, configs, environment.namespace().as_deref(), |r| {
+        r.environment.as_deref() == Some(name.as_str())
+    })
+}
+
+/// The services that run a config naming `environment` (the users of an `AgentEnvironment`).
+pub(crate) fn users_of_environment(
+    services: &Store<AgentService>,
+    configs: &Store<AgentConfig>,
+    environment: &AgentEnvironment,
+) -> Vec<Arc<AgentService>> {
+    let name = environment.name_any();
+    users(services, configs, environment.namespace().as_deref(), |r| {
+        r.environment.as_deref() == Some(name.as_str())
+    })
+}
+
+/// The environment of a namespace that `config` names.
+pub(crate) fn environment_of_config(config: &AgentConfig) -> Vec<ObjectRef<AgentEnvironment>> {
+    let (Some(ns), Some(name)) = (config.namespace(), references(config).environment) else {
+        return Vec::new();
+    };
+    vec![ObjectRef::new(&name).within(&ns)]
 }
 
 /// `root` and every universe of `namespace` that `root` extends, however far, as the cache has them.

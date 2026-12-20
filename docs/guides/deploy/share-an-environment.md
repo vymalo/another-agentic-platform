@@ -2,7 +2,7 @@
 
 An `AgentEnvironment` holds the image, resources, cache, volumes and audience tokens of an agent's pods. You write it once and many agents can use it.
 
-The object is served now. The `environmentRef` field of an `AgentConfig` that names it is not served yet, so no agent reads the object today.
+An `AgentConfig` names it with `spec.environmentRef`, in the same namespace, and leaves `spec.environment` empty. The operator reads the object as if the config had written it inline: the same pods and the same digest.
 
 ## Write the environment
 
@@ -24,6 +24,16 @@ spec:
 ```
 
 The spec has the fields of `spec.environment` of an `AgentConfig`, and nothing more. It holds no secret. A full example is [`examples/environment.yaml`](../../../examples/environment.yaml).
+
+## Use it
+
+```yaml
+spec:
+  environmentRef:
+    name: coder-pods
+```
+
+If the object is missing, the agent is `Blocked` and the message names it. An edit of the object rolls every agent that uses it. The object's status lists them in `usedBy`.
 
 ## Know the limits
 
