@@ -526,6 +526,7 @@ fn outcome(error: &ObjectsError) -> &'static str {
     match error {
         ObjectsError::AlreadyExists { .. } => "already exists",
         ObjectsError::NotFound { .. } => "not found",
+        ObjectsError::NotServed(_) => "not served",
         ObjectsError::PreconditionFailed => "the object changed",
         ObjectsError::NotOwned { .. } => "not owned",
         ObjectsError::Referenced { .. } => "referenced",
@@ -634,6 +635,30 @@ fn resource(kind: Kind) -> ApiResource {
         Kind::AgentConfig => ApiResource::erase::<AgentConfig>(&()),
         Kind::ModelEndpoint => ApiResource::erase::<ModelEndpoint>(&()),
         Kind::ToolProvider => ApiResource::erase::<ToolProvider>(&()),
+        // The kinds that arrive one by one: their types join `aap-api` with them, and `served` refuses them until then.
+        Kind::AgentEnvironment => later(kind, "agentenvironments"),
+        Kind::SecurityProfile => later(kind, "securityprofiles"),
+        Kind::ToolUniverse => later(kind, "tooluniverses"),
+        Kind::AccessPolicy => later(kind, "accesspolicies"),
+        Kind::AgentRoute => later(kind, "agentroutes"),
+        Kind::AgentRevision => later(kind, "agentrevisions"),
+    }
+}
+
+/// The address of a kind whose type is not in `aap-api` yet.
+fn later(kind: Kind, plural: &str) -> ApiResource {
+    ApiResource::from_gvk_with_plural(
+        &GroupVersionKind::gvk(aap_api::GROUP, aap_api::VERSION, kind.as_str()),
+        plural,
+    )
+}
+
+/// `kind`, when this platform serves it; else [`ObjectsError::NotServed`].
+fn served(kind: SharedKind) -> Result<SharedKind, ObjectsError> {
+    if kind.is_served() {
+        Ok(kind)
+    } else {
+        Err(ObjectsError::NotServed(kind.kind()))
     }
 }
 
@@ -954,6 +979,7 @@ impl AgentObjects for KubernetesObjects {
     }
 
     async fn list_shared(&self, kind: SharedKind) -> Result<Vec<Stored>, ObjectsError> {
+        let kind = served(kind)?;
         Ok(self
             .list(kind.kind())
             .await?
@@ -967,6 +993,7 @@ impl AgentObjects for KubernetesObjects {
         kind: SharedKind,
         name: &str,
     ) -> Result<Option<Stored>, ObjectsError> {
+        let kind = served(kind)?;
         Ok(self.get(kind.kind(), name).await?.map(|l| l.stored))
     }
 
@@ -976,7 +1003,7 @@ impl AgentObjects for KubernetesObjects {
         draft: &SharedDraft,
         when: &Precondition,
     ) -> Result<Stored, ObjectsError> {
-        let kind = kind.kind();
+        let kind = served(kind)?.kind();
         let name = draft.name.as_str();
         let mut mistakes = Vec::new();
         if !is_name(name) {
@@ -1036,6 +1063,7 @@ impl AgentObjects for KubernetesObjects {
         name: &str,
         when: &ETag,
     ) -> Result<(), ObjectsError> {
+        let kind = served(kind)?;
         let Some(live) = self.get(kind.kind(), name).await? else {
             return Err(ObjectsError::NotFound {
                 kind: kind.kind(),

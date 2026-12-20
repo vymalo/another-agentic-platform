@@ -1,4 +1,4 @@
-# AgentService: `spec.access`, `spec.configRef`, `spec.interfaces`, `spec.registry`, `spec.release`, `spec.scaling`
+# AgentService: `spec.access`, `spec.authorization`, `spec.configRef`, `spec.interfaces`, `spec.registry`, `spec.release`, `spec.scaling`
 
 Part of the schema of [AgentService](../AgentService.md).
 
@@ -23,6 +23,13 @@ Part of the schema of [AgentService](../AgentService.md).
 | <code>spec.access.allowFrom[].podSelector.matchExpressions[].values</code> | array of string | no | — | — | values is an array of string values. If the operator is In or NotIn, the values array must be non-empty. If the operator is Exists or DoesNotExist, the values array must be empty. This array is replaced during a strategic merge patch. |
 | <code>spec.access.allowFrom[].podSelector.matchLabels</code> | map of string | no | — | — | matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels map is equivalent to an element of matchExpressions, whose key field is "key", the operator is "In", and the values array contains only "value". The requirements are ANDed. |
 | <code>spec.access.audience</code> | array of string | no | — | maxItems <code>32</code>; rule: access.audience: the value * is only allowed alone; rule: access.audience: a value is visible ASCII characters, with no space or control character | Who may use the agent in a client (AD-028): the values of the person's roles claim that admit them. By convention a value is the agent's use permission, `agent.use:<agent-name>` (10 characters and the name, so a name of at most 54 fits the 64 of a value; the … |
+
+## `spec.authorization`
+
+| Field | Type | Required | Default | Bounds | Description |
+|---|---|---|---|---|---|
+| <code>spec.authorization.policyRef</code> | object | yes | — | — | The `AccessPolicy`, in the same namespace, whose audience the agent has. |
+| <code>spec.authorization.policyRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the referenced object. |
 
 ## `spec.configRef`
 

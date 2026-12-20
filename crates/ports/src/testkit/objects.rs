@@ -86,6 +86,10 @@ pub fn sample_shared(kind: SharedKind, name: &str) -> SharedDraft {
                 "optional": true,
             },
         }),
+        SharedKind::Environment
+        | SharedKind::SecurityProfile
+        | SharedKind::ToolUniverse
+        | SharedKind::Policy => unreachable!("the conformance runs the served kinds"),
     };
     SharedDraft {
         name: name.to_owned(),
@@ -1493,6 +1497,10 @@ pub mod cases {
                 SharedKind::Model => sample_agent_using(name, Some(&shared), &[]),
                 // The same provider twice, under two names: one agent, once in the answer.
                 SharedKind::ToolServer => sample_agent_using(name, None, &[&shared]),
+                SharedKind::Environment
+                | SharedKind::SecurityProfile
+                | SharedKind::ToolUniverse
+                | SharedKind::Policy => unreachable!("the conformance runs the served kinds"),
             };
             for name in [&b, &a] {
                 p.put_agent(&using(name), &Precondition::DoesNotExist)
@@ -1575,6 +1583,10 @@ pub mod cases {
             let draft = match kind {
                 SharedKind::Model => sample_agent_using(&name, Some(&shared), &[]),
                 SharedKind::ToolServer => sample_agent_using(&name, None, &[&shared]),
+                SharedKind::Environment
+                | SharedKind::SecurityProfile
+                | SharedKind::ToolUniverse
+                | SharedKind::Policy => unreachable!("the conformance runs the served kinds"),
             };
             p.put_agent(&draft, &Precondition::DoesNotExist)
                 .await
