@@ -84,9 +84,16 @@ name: Operator and API images
 #              run pods on, first with the CPU guard OFF (no `metrics.k8s.io` rule in the Role of run pods, no `cpuGuard` key in the operator's file, a coder's account that
 #              cannot read pod metrics) and then ON (exactly one read-only rule, the nine numbers in the file, the account reads pod metrics here and nowhere else), and two
 #              pods of a run pod's shape and a 200m CPU limit, one that burns CPU and one that sleeps, read through the metrics API as the coder's account: the burner is at
-#              or above `highFraction` of its limit, the sleeper far below. It does NOT prove that the coder flags or stops a run (adam-rs's tests do; the script's header says
+#              or above `highFraction` of its limit, the sleeper far below. It does NOT prove that the coder flags or stops a run (cpuguard-coder-e2e below runs the coder and shows the flag; adam-rs's tests show the stop; the script's header says
 #              why). It runs in parallel with the others and **gates the push** (owner decision Q207, 2026-12-19): a red run withholds the image, as a required check does. It pulls
 #              metrics-server (by digest) from registry.k8s.io and its manifest from GitHub. deploy/operator/tests/e2e/README.md says what it proves and what it does not.
+# cpuguard-coder-e2e (plat Q213, #372): the half cpuguard-e2e does not show, "the coder flags a run", with the REAL adam-rs coder (the pin of run-pods.yaml, 3 GB) and metrics-server.
+#              The chart with run pods and the guard on (action flag, its smallest numbers: quiet 60 s, sustained 120 s) and the idle sweep off. Two runs at once, each held by
+#              the scripted model for 420 s with no tool in use (the model streams SSE keepalive comments every 15 s, so the coder's 120 s idle limit on a model stream is not
+#              reached): one leaves four detached busy loops in its run pod, the other none. The coder's log has `run_pod_flagged` (R1, flag, metrics-api, window and quiet
+#              at or above the numbers) for the first pod while its run works, for no other, and never `run_pod_stopped`; both runs complete. It runs in parallel with the others and
+#              **does not gate the push** (it pulls the 3 GB coder image, as run-pods-e2e does): a red run is the pull request's `gate` and nothing more, and making it gate is the owner's
+#              decision (add it to the `needs` of `push`). deploy/operator/tests/e2e/README.md says what it proves and what it does not.
 # namespaces-e2e (K6b): a kind cluster of its own. The operator's chart installed with THAT image and `watchNamespaces` naming two namespaces
 #              it watches (a third is the Helm release's and is NOT watched), and the stand-in for the adam image (bin/operator/tests/stub) as
 #              the agents' image: ONE Role and ONE RoleBinding, named for the release, in each watched namespace and nothing cluster-scoped (by
@@ -106,7 +113,7 @@ name: Operator and API images
 #              with `leaseTransitions` one more, the parked agent Ready within 60 s, a SIGTERM passing the Lease to another pod within 10 s (the
 #              release, not the 15 s expiry), and no secret value in the logs read or the answers. deploy/operator/tests/e2e/README.md says
 #              what it proves and what it does not. It gates the push: it pins nothing outside this repository.
-# push:        main (or a dispatch on a `v*` tag, never `latest`), after every job above but chain-e2e, run-pods-e2e and meter-e2e (cpuguard-e2e gates it, Q207): `sha-<7>` and `latest` of both images (the same tag). One red job of either
+# push:        main (or a dispatch on a `v*` tag, never `latest`), after every job above but chain-e2e, run-pods-e2e, meter-e2e and cpuguard-coder-e2e (cpuguard-e2e gates it, Q207): `sha-<7>` and `latest` of both images (the same tag). One red job of either
 #              image (the API's included) means no image is pushed and no tag bumped: a decision for the owner (deploy/operator/docs/leader-election-and-releases.md,
 #              "The image").
 # bump:        main only, after the push: `deploy/operator/bump-tag.sh` sets `image.tag` and, with `api`, `api.image.tag` in
@@ -948,6 +955,47 @@ jobs:
           OPERATOR_PULL_POLICY: Never
         run: sh deploy/operator/tests/e2e/cpuguard-e2e.sh
 
+  cpuguard-coder-e2e:
+    # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
+    name: cpuguard-coder-e2e
+    needs: [changes, image]
+    runs-on: ubuntu-latest
+    # The coder's image pull (as run-pods-e2e), then a stall of 7 minutes and the runs' end.
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      # The coder image is 3 GB compressed and a good 8 GB on disk once kind has it: make room first (the action frees disk only when the runner is short of it).
+      - uses: ./.github/actions/free-disk-space
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Create a kind cluster
+        uses: helm/kind-action@v1
+        with:
+          version: v0.33.0
+          # The same node image as the other jobs: Kubernetes v1.37.0, the digest of the index of the tag.
+          node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+          kubectl_version: v1.37.2
+          cluster_name: aap-cpuguard-coder
+          wait: 120s
+      # The image that passed the smoke test, loaded into the cluster: the chart runs it with pullPolicy Never. The coder, the run image, Postgres and
+      # metrics-server are NOT loaded: the kubelet pulls them, by digest.
+      - uses: actions/download-artifact@v8
+        with:
+          name: operator-image
+          path: ${{ runner.temp }}
+      - name: Load the image into kind
+        run: |
+          docker load -i "$RUNNER_TEMP/operator.tar"
+          kind load docker-image operator:smoke --name aap-cpuguard-coder
+      - name: The real coder flags a run pod that burns CPU with no tool in use
+        env:
+          OPERATOR_IMAGE_REPOSITORY: operator
+          OPERATOR_IMAGE_TAG: smoke
+          OPERATOR_PULL_POLICY: Never
+        run: sh deploy/operator/tests/e2e/cpuguard-coder-e2e.sh
+
   sleep-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
@@ -1266,7 +1314,7 @@ jobs:
     # ANR-1684: a job skipped by `changes` reports success, so a red step hidden behind a skip would go unnoticed. This job always
     # runs, fails the workflow when a job that did run failed or was cancelled, and is the one check to require in a branch rule.
     if: always()
-    needs: [changes, chart, dockerfile, dockerfile-api, scripts, bump-dry-run, image, api-image, operator-coder-e2e, api-e2e, chain-e2e, run-pods-e2e, meter-e2e, cpuguard-e2e, sleep-e2e, k10-e2e, namespaces-e2e, leader-e2e, push, bump]
+    needs: [changes, chart, dockerfile, dockerfile-api, scripts, bump-dry-run, image, api-image, operator-coder-e2e, api-e2e, chain-e2e, run-pods-e2e, meter-e2e, cpuguard-e2e, cpuguard-coder-e2e, sleep-e2e, k10-e2e, namespaces-e2e, leader-e2e, push, bump]
     runs-on: ubuntu-latest
     steps:
       - name: no job that ran failed
