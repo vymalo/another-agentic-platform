@@ -360,7 +360,7 @@ ok "every node of this throwaway cluster is labelled $node_type_key=$node_type_v
 helm template aap-operator-crds "$repo/deploy/operator-crds" | kubectl apply --server-side -f - >/dev/null
 kubectl wait --for=condition=Established --timeout=60s crd/agentconfigs.agents.vymalo.com crd/agentservices.agents.vymalo.com \
   crd/modelendpoints.agents.vymalo.com crd/toolproviders.agents.vymalo.com >/dev/null
-ok "the four CRDs are installed and Established"
+ok "the CRDs the run uses are installed and Established"
 secret "$broker_secret" "--from-literal=token=$broker_token"
 installed=1
 helm upgrade --install aap-operator "$repo/deploy/operator" --namespace "$ns" -f "$here/meter.values.yaml" \

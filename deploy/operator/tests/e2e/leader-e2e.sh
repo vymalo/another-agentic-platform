@@ -526,7 +526,7 @@ step "3. the CRDs, server-side"
 kubectl apply --server-side -f "$repo/deploy/crds/agents.vymalo.com.yaml" >/dev/null
 kubectl wait --for=condition=Established --timeout=60s crd/agentconfigs.agents.vymalo.com crd/agentservices.agents.vymalo.com \
   crd/modelendpoints.agents.vymalo.com crd/toolproviders.agents.vymalo.com >/dev/null
-ok "the four CRDs of the platform are installed and Established"
+ok "the CRDs of the platform the run uses are installed and Established"
 
 # ---- 4. the token Secret, the agent's Secrets, and the curl pod ---------------------------------------------------------------------
 step "4. the registry's token, the agent's Secrets, and the curl pod the registry's policy admits"

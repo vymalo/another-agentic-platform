@@ -586,7 +586,7 @@ step "1. the CRDs, the Secrets, a Postgres, and the operator's chart WITHOUT run
 helm template aap-operator-crds "$repo/deploy/operator-crds" | kubectl apply --server-side -f -
 kubectl wait --for=condition=Established --timeout=60s crd/agentconfigs.agents.vymalo.com crd/agentservices.agents.vymalo.com \
   crd/modelendpoints.agents.vymalo.com crd/toolproviders.agents.vymalo.com
-ok "the four CRDs are installed and Established"
+ok "the CRDs the run uses are installed and Established"
 secret e2e-secrets "--from-literal=A2A_BEARER_TOKENS=$a2a_token" "--from-literal=MODEL_API_KEY=$model_sentinel" "--from-literal=GITHUB_TOKEN=$github_sentinel"
 secret e2e-github-app "--from-file=private-key.pem=$work/app-key.pem"
 secret e2e-db-uris "--from-literal=coder-uri=postgres://postgres:e2e-throwaway@e2e-postgres.$ns.svc:5432/coder" \
