@@ -954,8 +954,21 @@ check "a cors key that is not allowedOrigins is refused" refused_api 'api.config
 check "no allowedImageRegistries is refused (the binary does not start without it)" refused_api 'allowedImageRegistries is required' --set api.config.defaults.allowedImageRegistries=null
 check "an empty allowedImageRegistries is refused" refused_api 'allowedImageRegistries is required' --set-json 'api.config.defaults.allowedImageRegistries=[]'
 check "an allowedImageRegistries entry that is not a registry host is refused" refused_api 'is not a registry host' --set-json 'api.config.defaults.allowedImageRegistries=["ghcr.io/vymalo"]'
-check "a store with both cnpg and secretRef is refused" refused_api 'exactly one of cnpg, secretRef and sharedPostgres' --set api.config.defaults.store.secretRef.name=x --set api.config.defaults.store.secretRef.key=k
-check "a store with neither is refused" refused_api 'exactly one of cnpg, secretRef and sharedPostgres' --set api.config.defaults.store.cnpg=null
+check "a store with both cnpg and secretRef is refused" refused_api 'exactly one of cnpg, secretRef, sharedPostgres and cnpgRef' --set api.config.defaults.store.secretRef.name=x --set api.config.defaults.store.secretRef.key=k
+check "a store with neither is refused" refused_api 'exactly one of cnpg, secretRef, sharedPostgres and cnpgRef' --set api.config.defaults.store.cnpg=null
+# `store.cnpgRef` (AD-024, proposed): a Cluster someone else made. Without `database` the operator makes each agent's database, which needs
+# `storeCnpgDatabases`; with it, the Database and the Secret key of its connection string are both named, each with {name}.
+cnpg_ref_store() { printf '%s' "{\"cnpg\":null,\"cnpgRef\":$1}"; }
+check "a cnpgRef store that makes the database renders with storeCnpgDatabases" renders_ok -f "$here/api.values.yaml" --set storeCnpgDatabases=true --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg"}')"
+check "a cnpgRef store with a given database renders" renders_ok -f "$here/api.values.yaml" --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg","database":"{name}","secretRef":{"name":"{name}-owner","key":"uri"}}')"
+check "a cnpgRef store that makes the database is refused without storeCnpgDatabases" refused_api 'cnpgRef without database needs storeCnpgDatabases: true' --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg"}')"
+check "a cnpgRef store without a cluster is refused" refused_api 'store.cnpgRef must be a map with cluster' --set storeCnpgDatabases=true --set-json "api.config.defaults.store=$(cnpg_ref_store '{}')"
+check "a cnpgRef database without its secretRef is refused" refused_api 'secretRef is required with database, and only then' --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg","database":"{name}"}')"
+check "a cnpgRef secretRef without its database is refused" refused_api 'secretRef is required with database, and only then' --set storeCnpgDatabases=true --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg","secretRef":{"name":"{name}-owner","key":"uri"}}')"
+check "a cnpgRef database that every agent would share is refused" refused_api 'cnpgRef.database must hold {name}' --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg","database":"orders","secretRef":{"name":"{name}-owner","key":"uri"}}')"
+check "a cnpgRef secretRef that every agent would share is refused" refused_api 'cnpgRef.secretRef must be a map with name (holding {name}) and key' --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg","database":"{name}","secretRef":{"name":"owner","key":"uri"}}')"
+check "a cnpgRef setting that does not exist is refused" refused_api 'cnpgRef.databse is not a setting' --set storeCnpgDatabases=true --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg","databse":"x"}')"
+check "a cnpgRef store is refused while storeCnpg is off" refused_api 'cnpgRef needs storeCnpg' --set storeCnpg=false --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg"}')"
 check "no a2aBearer is refused" refused_api 'api.config.defaults.a2aBearer.name and .key are required' --set api.config.defaults.a2aBearer=null
 check "a defaults.namespace that is not the operator's is refused (watchNamespace/watchNamespaces set both)" refused_api 'but the operator watches' --set api.config.defaults.namespace=elsewhere
 check "an image tag that is empty is refused" refused_api 'api.image.tag is required' --set api.image.tag=
@@ -2781,7 +2794,7 @@ check "sharedPostgres as the API's default store: the file says sharedPostgres {
 shared_postgres_default_store_refusals() {
   refused 'api.config.defaults.store.sharedPostgres needs sharedPostgres.enabled: true' -f "$here/api.values.yaml" \
     --set-json 'api.config.defaults.store={"cnpg":null,"sharedPostgres":{}}' || return 1
-  refused 'api.config.defaults.store must hold exactly one of cnpg, secretRef and sharedPostgres' -f "$sp_values" -f "$here/api.values.yaml" \
+  refused 'api.config.defaults.store must hold exactly one of cnpg, secretRef, sharedPostgres and cnpgRef' -f "$sp_values" -f "$here/api.values.yaml" \
     --set-json 'api.config.defaults.store={"sharedPostgres":{}}' || return 1
   refused 'api.config.defaults.store.sharedPostgres must be the empty map' -f "$sp_values" -f "$here/api.values.yaml" \
     --set-json 'api.config.defaults.store={"cnpg":null,"sharedPostgres":{"host":"x"}}'
