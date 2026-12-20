@@ -33,6 +33,30 @@ Turn it on with `storeCnpgDatabases: true` in the chart. That adds `create`, `pa
 
 The operator only reads the `Database`. CloudNativePG makes no Secret for its owner role, so `secretRef` is required here and refused without `database`.
 
+## Set it as the default
+
+The Platform API can give every new agent a `cnpgRef`. Say it in `api.config.defaults.store`, and null `cnpg` beside it:
+
+```yaml
+api:
+  config:
+    defaults:
+      store:
+        cnpg: null
+        cnpgRef: {cluster: pg}
+```
+
+This needs `storeCnpgDatabases: true`, so the operator can make each agent's database. To use a `Database` per agent that you made, add both names, each with `{name}`:
+
+```yaml
+        cnpgRef:
+          cluster: pg
+          database: "{name}"
+          secretRef: {name: "{name}-owner", key: uri}
+```
+
+The chart and the API refuse a `database` or `secretRef` without the other, and a name without `{name}`, which would share one database.
+
 ## When it is not ready
 
 | Case | Result |

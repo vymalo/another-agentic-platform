@@ -1,0 +1,33 @@
+# Refused: the service names authorization.policyRef and also lists access.audience.
+# expect: authorization.policyRef is exclusive with access.audience
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentService
+metadata:
+  name: invalid-policy-ref-and-audience
+  namespace: another-agentic-system
+spec:
+  description: A chat assistant.
+  configRef:
+    name: chat
+  interfaces:
+    a2a:
+      enabled: true
+      bearerTokensSecretRef:
+        name: chat-secrets
+        key: A2A_BEARER_TOKENS
+  scaling:
+    topology: combined
+    workers: 1
+  store:
+    postgres:
+      secretRef: # the system chart's CNPG Secret of the `agent` database
+        name: chat-db-app
+        key: uri
+  registry:
+    title: Chat
+    tags: [chat]
+  access:
+    audience: ["agent.use:chat"]
+  authorization:
+    policyRef:
+      name: shared

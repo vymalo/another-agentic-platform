@@ -268,6 +268,23 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "!has(self.externalMcp) || !self.externalMcp",
         "visibility.externalMcp is false while the MCP interface is refused (interfaces.mcp.enabled must be false)",
     ),
+    // AD-088 to AD-091: a shared kind is named by a `*Ref` or written inline, never both
+    (
+        "(!has(self.environmentRef) || !has(self.environment) || (!has(self.environment.image) && !has(self.environment.resources) && !has(self.environment.cache) && !has(self.environment.terminationGracePeriodSeconds) && (!has(self.environment.volumes) || self.environment.volumes.size() == 0) && (!has(self.environment.audienceTokens) || self.environment.audienceTokens.size() == 0)))",
+        "environmentRef is exclusive with environment",
+    ),
+    (
+        "(!has(self.securityRef) || !has(self.security) || (!has(self.security.runAsUser) && !has(self.security.runAsGroup) && !has(self.security.fsGroup) && !has(self.security.fsGroupChangePolicy)))",
+        "securityRef is exclusive with security",
+    ),
+    (
+        "(!has(self.toolUniverseRef) || !has(self.tools) || (!has(self.tools.githubMcp) && (!has(self.tools.mcpServers) || self.tools.mcpServers.size() == 0) && (!has(self.tools.allowInsecureHttp) || !self.tools.allowInsecureHttp)))",
+        "toolUniverseRef is exclusive with tools",
+    ),
+    (
+        "!(has(self.authorization) && has(self.access) && has(self.access.audience))",
+        "authorization.policyRef is exclusive with access.audience",
+    ),
 ];
 
 #[test]

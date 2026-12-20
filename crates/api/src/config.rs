@@ -45,6 +45,9 @@ use crate::status::AgentConfigStatus;
 )]
 #[serde(rename_all = "camelCase")]
 #[x_kube(validation = Rule::new("self.harness.type != 'adam-rs' || has(self.model)").message("harness.type adam-rs needs spec.model"))]
+#[x_kube(validation = Rule::new("(!has(self.environmentRef) || !has(self.environment) || (!has(self.environment.image) && !has(self.environment.resources) && !has(self.environment.cache) && !has(self.environment.terminationGracePeriodSeconds) && (!has(self.environment.volumes) || self.environment.volumes.size() == 0) && (!has(self.environment.audienceTokens) || self.environment.audienceTokens.size() == 0)))").message("environmentRef is exclusive with environment"))]
+#[x_kube(validation = Rule::new("(!has(self.securityRef) || !has(self.security) || (!has(self.security.runAsUser) && !has(self.security.runAsGroup) && !has(self.security.fsGroup) && !has(self.security.fsGroupChangePolicy)))").message("securityRef is exclusive with security"))]
+#[x_kube(validation = Rule::new("(!has(self.toolUniverseRef) || !has(self.tools) || (!has(self.tools.githubMcp) && (!has(self.tools.mcpServers) || self.tools.mcpServers.size() == 0) && (!has(self.tools.allowInsecureHttp) || !self.tools.allowInsecureHttp)))").message("toolUniverseRef is exclusive with tools"))]
 pub struct AgentConfigSpec {
     /// The agent framework that runs.
     pub harness: Harness,
@@ -54,16 +57,32 @@ pub struct AgentConfigSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<Model>,
 
-    /// The tools the agent may use.
+    /// The tools the agent may use. Exclusive with `toolUniverseRef`: with a reference, leave it empty.
     #[serde(default)]
     pub tools: Tools,
 
-    /// The image, resources and volumes of the agent's pods.
+    /// A shared `ToolUniverse` of the same namespace that stands for `tools` (AD-089). Exclusive with `tools`. The kind is
+    /// not served yet: a config that names one is `ConfigInvalid` until it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_universe_ref: Option<NameRef>,
+
+    /// The image, resources and volumes of the agent's pods. Exclusive with `environmentRef`: with a reference, leave it empty.
+    #[serde(default)]
     pub environment: Environment,
 
-    /// The pod's security context. Everything else of it is fixed by the operator.
+    /// A shared `AgentEnvironment` of the same namespace that stands for `environment`. Exclusive with `environment`. The
+    /// kind is not served yet: a config that names one is `ConfigInvalid` until it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment_ref: Option<NameRef>,
+
+    /// The pod's security context. Everything else of it is fixed by the operator. Exclusive with `securityRef`: with a reference, leave it empty.
     #[serde(default)]
     pub security: Security,
+
+    /// A shared `SecurityProfile` of the same namespace that stands for `security`. Exclusive with `security`. The kind is
+    /// not served yet: a config that names one is `ConfigInvalid` until it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub security_ref: Option<NameRef>,
 
     /// Literal environment variables. Names only the adam binaries do not own; never a secret.
     #[serde(default)]
@@ -929,7 +948,7 @@ pub struct McpHeader {
 
 /// The image, resources and volumes of the agent's pods. It has the shape of the spec of the
 /// later `AgentEnvironment` (§8), so a `*Ref` can join it additively.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Environment {
     /// The image. adam-rs ships one image for both binaries. Absent: the operator's default coder
@@ -1100,4 +1119,28 @@ pub enum FsGroupChangePolicy {
     OnRootMismatch,
     /// Always.
     Always,
+}
+
+impl Tools {
+    /// Nothing is set: the form the inline field has when a config names none (and when it names a `toolUniverseRef`).
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Environment {
+    /// Nothing is set: the form the inline field has when a config names none (and when it names an `environmentRef`).
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Security {
+    /// Nothing is set: the form the inline field has when a config names none (and when it names a `securityRef`).
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
