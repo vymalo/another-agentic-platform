@@ -604,8 +604,12 @@ impl RuntimeProvider for Leaky {
     async fn suspend(&self, i: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
         self.0.suspend(i).await
     }
-    async fn delete(&self, i: &RuntimeId) -> Result<DeleteOutcome, RuntimeError> {
-        self.0.delete(i).await
+    async fn delete(
+        &self,
+        i: &RuntimeId,
+        present: aap_ports::DeletionPolicy,
+    ) -> Result<DeleteOutcome, RuntimeError> {
+        self.0.delete(i, present).await
     }
     async fn status(&self, i: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
         self.0.status(i).await
@@ -647,8 +651,12 @@ impl RuntimeProvider for Silent {
     async fn suspend(&self, i: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
         self.0.suspend(i).await
     }
-    async fn delete(&self, i: &RuntimeId) -> Result<DeleteOutcome, RuntimeError> {
-        self.0.delete(i).await
+    async fn delete(
+        &self,
+        i: &RuntimeId,
+        present: aap_ports::DeletionPolicy,
+    ) -> Result<DeleteOutcome, RuntimeError> {
+        self.0.delete(i, present).await
     }
     async fn status(&self, i: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
         self.0.status(i).await
@@ -725,7 +733,10 @@ async fn an_unreachable_backend_is_a_transient_error_everywhere() {
     for err in [
         rt.ensure(&id, &spec).await.unwrap_err(),
         rt.status(&id).await.unwrap_err(),
-        rt.delete(&id).await.map(|_| ()).unwrap_err(),
+        rt.delete(&id, aap_ports::DeletionPolicy::Delete)
+            .await
+            .map(|_| ())
+            .unwrap_err(),
     ] {
         assert_eq!(err.class(), ErrorClass::Transient);
     }

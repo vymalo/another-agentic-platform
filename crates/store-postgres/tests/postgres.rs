@@ -165,7 +165,11 @@ async fn an_agent_logs_in_to_its_own_database_and_to_no_other() {
 
     // A release under Delete leaves nothing.
     for n in [&a, &b] {
-        let outcome = w.store.release(&StoreId::new(ns, n)).await.unwrap();
+        let outcome = w
+            .store
+            .release(&StoreId::new(ns, n), aap_ports::DeletionPolicy::Delete)
+            .await
+            .unwrap();
         assert!(outcome.existed && !outcome.retained);
     }
     let admin = connect(&w.admin_uri).await;
@@ -179,7 +183,7 @@ async fn an_agent_logs_in_to_its_own_database_and_to_no_other() {
     assert!(left.is_empty(), "a database or role was left");
     assert!(
         !w.store
-            .release(&StoreId::new(ns, &a))
+            .release(&StoreId::new(ns, &a), aap_ports::DeletionPolicy::Delete)
             .await
             .unwrap()
             .existed
@@ -201,7 +205,13 @@ async fn a_retained_database_keeps_its_data_and_a_lost_secret_is_made_again() {
         .await
         .unwrap();
 
-    assert!(w.store.release(&id).await.unwrap().retained);
+    assert!(
+        w.store
+            .release(&id, aap_ports::DeletionPolicy::Delete)
+            .await
+            .unwrap()
+            .retained
+    );
     assert_eq!(w.store.retained("agents").await.unwrap().len(), 1);
 
     // The service comes back; its Secret was collected with it.
@@ -227,7 +237,10 @@ async fn a_retained_database_keeps_its_data_and_a_lost_secret_is_made_again() {
     );
 
     // Clean up through the retention path.
-    w.store.release(&id).await.unwrap();
+    w.store
+        .release(&id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     let purged = w.store.purge(&id).await.unwrap();
     assert!(purged.existed);
 }
