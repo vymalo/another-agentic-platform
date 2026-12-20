@@ -462,7 +462,7 @@ helm template aap-operator-crds "$repo/deploy/operator-crds" | kubectl apply --s
 kubectl apply --server-side -f "$repo/crates/objects-kubernetes/tests/crds/external-secrets.io_externalsecrets.yaml"
 kubectl wait --for=condition=Established --timeout=60s crd/agentconfigs.agents.vymalo.com crd/agentservices.agents.vymalo.com \
   crd/modelendpoints.agents.vymalo.com crd/toolproviders.agents.vymalo.com crd/externalsecrets.external-secrets.io
-ok "the four CRDs of the platform and the ExternalSecret's are installed and Established"
+ok "the CRDs of the platform the run uses and the ExternalSecret's are installed and Established"
 "$issuer_bin" --bind 0.0.0.0:0 --public-host "$host_addr" --audience "$audience" --roles-claim "$roles_claim" > "$work/issuer.log" 2>&1 &
 issuer_pid=$!
 n=0

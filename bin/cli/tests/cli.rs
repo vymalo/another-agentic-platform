@@ -287,14 +287,6 @@ fn validate_accepts_every_example() {
 /// rules when a config uses it (the operator judges every endpoint; the CLI judges only the endpoints no config reaches).
 /// The CLI does not read a schema and does not evaluate CEL, so it cannot refuse them: it accepts them, and says so in its
 /// README.
-/// The invalid examples that are about a reference field `aapctl` does not resolve yet.
-const NAMED_BY_A_REF_FIELD: [&str; 4] = [
-    "environment-ref-and-inline.yaml",
-    "policy-ref-and-audience.yaml",
-    "security-ref-and-inline.yaml",
-    "tool-universe-ref-and-inline.yaml",
-];
-
 const REFUSED_BY_THE_API_SERVER_ONLY: [&str; 37] = [
     // ANR-1100's bound (`spec.account` is at most 128 bytes): a schema bound, like the audience's.
     "account-too-long.yaml",
@@ -350,12 +342,6 @@ fn validate_refuses_every_invalid_example() {
     let mut accepted = Vec::new();
     for file in files {
         let name = file.file_name().unwrap().to_str().unwrap().to_owned();
-        // `aapctl` does not resolve the four reference fields of a config or a service (`environmentRef`, `securityRef`,
-        // `toolUniverseRef`, `authorization.policyRef`): the ref wiring of `aap-domain` does, and these four examples are the CEL rule
-        // that a ref and its inline form are exclusive. The CRD's own tests hold them.
-        if NAMED_BY_A_REF_FIELD.contains(&name.as_str()) {
-            continue;
-        }
         let paired = invalid_with_partner(&file, &dir);
         let out = aapctl(&["validate", "-f", s(&paired)], None);
         if REFUSED_BY_THE_API_SERVER_ONLY.contains(&name.as_str()) {
@@ -402,6 +388,131 @@ fn validate_refuses_every_invalid_example() {
     }
     assert!(refused >= 34, "{refused} refused");
     assert_eq!(accepted, REFUSED_BY_THE_API_SERVER_ONLY);
+}
+
+/// The four reusable kinds a config or a service names, read from the documents given with them as the operator reads them
+/// from the cluster: found, they are used; missing, each is an issue that names it (a warning with `--allow-missing-refs`).
+#[test]
+fn the_reusable_kinds_a_config_names_are_read_from_the_documents() {
+    let dir = scratch("reusable-refs");
+    let ns = "another-agentic-system";
+    let mut docs = read_docs(&example("coder.yaml"));
+    for file in [
+        "environment.yaml",
+        "security-profile.yaml",
+        "tool-universes.yaml",
+        "access-policy.yaml",
+    ] {
+        for mut d in read_docs(&example(file)) {
+            set(&mut d, "/metadata/namespace", json!(ns));
+            docs.push(d);
+        }
+    }
+    // The providers the two universes name, and an image the profile accepts (it requires a digest).
+    let provider = read_docs(&example("coder-me.yaml"))
+        .into_iter()
+        .find(|d| d["kind"] == "ToolProvider")
+        .unwrap();
+    for name in ["github", "search"] {
+        let mut p = provider.clone();
+        set(&mut p, "/metadata/name", json!(name));
+        set(&mut p, "/metadata/namespace", json!(ns));
+        set(
+            &mut p,
+            "/spec/mcp/url",
+            json!("https://tools.example.invalid/mcp"),
+        );
+        docs.push(p);
+    }
+    for d in &mut docs {
+        match d["kind"].as_str().unwrap() {
+            "AgentEnvironment" => set(
+                d,
+                "/spec/image/ref",
+                json!(format!(
+                    "ghcr.io/example/agent:1.0.0@sha256:{}",
+                    "a".repeat(64)
+                )),
+            ),
+            "AgentConfig" => {
+                let spec = d["spec"].as_object_mut().unwrap();
+                spec.remove("environment");
+                spec.remove("security");
+                spec.remove("tools");
+                spec.insert("environmentRef".into(), json!({"name": "coder-pods"}));
+                spec.insert("securityRef".into(), json!({"name": "strict"}));
+                spec.insert("toolUniverseRef".into(), json!({"name": "review"}));
+            }
+            "AgentService" => {
+                d["spec"].as_object_mut().unwrap().remove("access");
+                set(
+                    d,
+                    "/spec/authorization",
+                    json!({"policyRef": {"name": "engineering-agents"}}),
+                );
+            }
+            _ => {}
+        }
+    }
+    let file = dir.join("refs.yaml");
+    write_docs(&file, &docs);
+    let out = aapctl(&["validate", "-f", s(&file)], None);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+
+    for (kind, name) in [
+        ("AgentEnvironment", "coder-pods"),
+        ("SecurityProfile", "strict"),
+        ("ToolUniverse", "review"),
+        ("AccessPolicy", "engineering-agents"),
+    ] {
+        let mut without = docs.clone();
+        without.retain(|d| d["kind"] != kind);
+        write_docs(&file, &without);
+        let out = aapctl(&["validate", "-f", s(&file)], None);
+        assert_eq!(out.code, 1, "{kind}: {}", out.stderr);
+        assert!(
+            out.stderr.contains(kind) && out.stderr.contains(name),
+            "{kind}: {}",
+            out.stderr
+        );
+        let out = aapctl(&["validate", "-f", s(&file), "--allow-missing-refs"], None);
+        assert_eq!(out.code, 0, "{kind}: {}", out.stderr);
+        assert!(out.stderr.contains("warning"), "{kind}: {}", out.stderr);
+    }
+}
+
+/// A reusable object that is there and cannot be read is said once, by its own file: the config that names it is not also told
+/// that it is missing.
+#[test]
+fn a_reusable_object_that_cannot_be_read_is_not_also_missing() {
+    let dir = scratch("unreadable-reusable");
+    let mut docs = read_docs(&example("coder.yaml"));
+    for d in &mut docs {
+        if d["kind"] == "AgentConfig" {
+            d["spec"].as_object_mut().unwrap().remove("security");
+            set(d, "/spec/securityRef", json!({"name": "strict"}));
+        }
+    }
+    let agent = dir.join("agent.yaml");
+    write_docs(&agent, &docs);
+    let mut profile = read_docs(&example("security-profile.yaml"));
+    set(&mut profile[0], "/spec/runAsUser", json!("not a number"));
+    set(
+        &mut profile[0],
+        "/metadata/namespace",
+        json!("another-agentic-system"),
+    );
+    let file = dir.join("profile.yaml");
+    write_docs(&file, &profile);
+    let out = aapctl(&["validate", "-f", s(&agent), "-f", s(&file)], None);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert!(!out.stderr.contains("was not found"), "{}", out.stderr);
+    assert!(out.stderr.contains("cannot be read"), "{}", out.stderr);
+    assert!(
+        out.stderr.lines().all(|l| l.starts_with(s(&file))),
+        "every line is the profile's: {}",
+        out.stderr
+    );
 }
 
 #[test]

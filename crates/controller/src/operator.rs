@@ -83,7 +83,7 @@ use crate::route::{
 use crate::service::{reconcile_service, service_error_policy};
 use crate::shared::{
     Shared, SharedContext, reconcile_shared, shared_error_policy, touched_by_config,
-    touched_by_service,
+    touched_by_service, touched_by_universe,
 };
 use crate::watches::{
     endpoint_of_config, environment_of_config, no_policy_of_config,
@@ -737,6 +737,9 @@ async fn run_shard<R, S>(
     // are found through the universes that extend it, and the chain is read from here.
     let (universes, universe_events) =
         reflected_by_generation(api_in::<ToolUniverse>(&client, namespace.as_deref()));
+    // The universes' changes go to the services' controller and to the status controller of the tool providers.
+    let mut universe_fan = Fan::new(universe_events);
+    let universe_events = universe_fan.subscribe();
     let (universe_services, universe_configs, universe_cache) =
         (reader.clone(), config_reader.clone(), universes.clone());
     let provider_universes = universes.clone();
@@ -874,6 +877,7 @@ async fn run_shard<R, S>(
         universes: universes.clone(),
         config_events: Fan::new(config_events),
         service_events: Fan::new(service_events),
+        universe_events: universe_fan,
     };
     // One line a kind: its controller, in the order they are listed in the log.
     let kinds: Vec<Pin<Box<dyn Future<Output = ()> + Send>>> = vec![
@@ -881,31 +885,37 @@ async fn run_shard<R, S>(
             &mut deps,
             endpoint_of_config,
             "modelendpoint",
+            false,
         )),
         Box::pin(shared_controller(
             &mut deps,
             tool_universes_of_config(universes.clone()),
             "tooluniverse",
+            false,
         )),
         Box::pin(shared_controller(
             &mut deps,
             security_profile_of_config,
             "securityprofile",
+            false,
         )),
         Box::pin(shared_controller(
             &mut deps,
             no_policy_of_config,
             "accesspolicy",
+            false,
         )),
         Box::pin(shared_controller(
             &mut deps,
             environment_of_config,
             "agentenvironment",
+            false,
         )),
         Box::pin(shared_controller(
             &mut deps,
             providers_of_config_through_universes(universes.clone()),
             "toolprovider",
+            true,
         )),
     ];
     let feeds = deps.feeds();
@@ -996,20 +1006,25 @@ struct SharedDeps {
     universes: Store<ToolUniverse>,
     config_events: Fan<AgentConfig>,
     service_events: Fan<AgentService>,
+    universe_events: Fan<ToolUniverse>,
 }
 
 impl SharedDeps {
     /// The future that drives both feeds. Every controller must have been made first: a copy is made for each.
     fn feeds(self) -> impl Future<Output = ()> {
         let (scope, stopped) = (self.scope, self.stopped);
-        let (configs, services) = (self.config_events.drive(), self.service_events.drive());
+        let (configs, services, universes) = (
+            self.config_events.drive(),
+            self.service_events.drive(),
+            self.universe_events.drive(),
+        );
         async move {
             until_stopped(
                 "the shared kinds' watches",
                 &scope,
                 GRACE,
                 async {
-                    futures::join!(configs, services);
+                    futures::join!(configs, services, universes);
                 },
                 signal_of(stopped),
             )
@@ -1019,11 +1034,13 @@ impl SharedDeps {
 }
 
 /// The controller of one shared kind `K` (K2): its own cache and watch, the configs and services that name it, and the pass
-/// that writes its status. `named` gives the objects of `K` a config names.
+/// that writes its status. `named` gives the objects of `K` a config names. `through_universes` also wakes the controller when
+/// a `ToolUniverse` changes, for the objects of the agents that run it (the providers a universe names).
 fn shared_controller<K: Shared, N>(
     deps: &mut SharedDeps,
     named: N,
     label: &'static str,
+    through_universes: bool,
 ) -> impl Future<Output = ()> + Send + use<K, N>
 where
     N: Fn(&AgentConfig) -> Vec<ObjectRef<K>> + Clone + Send + Sync + 'static,
@@ -1051,14 +1068,36 @@ where
     let service_events = deps.service_events.subscribe();
     let leader = deps.leader.clone();
     let (scope, stopped) = (deps.scope.clone(), deps.stopped.clone());
-    let run = controller
+    // A universe that changes reaches the objects its users' configs name, and those that list those users (a name it dropped).
+    let universe_events = through_universes.then(|| deps.universe_events.subscribe());
+    let (universes, users_services, users_configs) = (
+        deps.universes.clone(),
+        deps.services.clone(),
+        deps.configs.clone(),
+    );
+    let (own_u, named_u) = (own.clone(), named.clone());
+    let controller = controller
         .watches_stream(config_events, {
             let named = named.clone();
             move |config| touched_by_config(&config, &services_c, &own_c, &named)
         })
         .watches_stream(service_events, move |service| {
             touched_by_service(&service, &configs_s, &own, &named)
-        })
+        });
+    let controller = match universe_events {
+        Some(events) => controller.watches_stream(events, move |universe| {
+            touched_by_universe(
+                &universe,
+                &users_services,
+                &users_configs,
+                &universes,
+                &own_u,
+                &named_u,
+            )
+        }),
+        None => controller,
+    };
+    let run = controller
         .run(
             move |object, ctx| {
                 let leader = leader.clone();

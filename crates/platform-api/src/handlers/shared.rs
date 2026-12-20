@@ -53,8 +53,8 @@ pub(crate) trait SharedForm: DeserializeOwned + Serialize + Send + Sync + 'stati
         universes: &[Stored],
     ) -> Result<Self::Object, Vec<FormError>>;
     fn draft(&self) -> SharedDraft;
-    /// What the operator's rules for the agents that name the object are asked about. `None` for a kind
-    /// `aap_domain::validate` does not read yet: the write is then judged on the object alone.
+    /// What the operator's rules for the agents that name the object are asked about. `None` for a kind no agent names (a
+    /// route): the write is then judged on the object alone.
     fn change(object: &Self::Object) -> Option<SharedChange<'_>>;
     fn load(stored: &Stored) -> Loaded<Self>;
     fn target() -> FormTarget<'static>;
@@ -155,8 +155,8 @@ impl SharedForm for EnvironmentForm {
     fn draft(&self) -> SharedDraft {
         EnvironmentForm::draft(self)
     }
-    fn change(_object: &Self::Object) -> Option<SharedChange<'_>> {
-        None
+    fn change(object: &Self::Object) -> Option<SharedChange<'_>> {
+        Some(SharedChange::Environment(object))
     }
     fn load(stored: &Stored) -> Loaded<Self> {
         EnvironmentForm::load(stored)
@@ -191,8 +191,8 @@ impl SharedForm for SecurityProfileForm {
     fn draft(&self) -> SharedDraft {
         SecurityProfileForm::draft(self)
     }
-    fn change(_object: &Self::Object) -> Option<SharedChange<'_>> {
-        None
+    fn change(object: &Self::Object) -> Option<SharedChange<'_>> {
+        Some(SharedChange::SecurityProfile(object))
     }
     fn load(stored: &Stored) -> Loaded<Self> {
         SecurityProfileForm::load(stored)
@@ -227,8 +227,8 @@ impl SharedForm for ToolUniverseForm {
     fn draft(&self) -> SharedDraft {
         ToolUniverseForm::draft(self)
     }
-    fn change(_object: &Self::Object) -> Option<SharedChange<'_>> {
-        None
+    fn change(object: &Self::Object) -> Option<SharedChange<'_>> {
+        Some(SharedChange::ToolUniverse(object))
     }
     fn load(stored: &Stored) -> Loaded<Self> {
         ToolUniverseForm::load(stored)
@@ -263,8 +263,8 @@ impl SharedForm for PolicyForm {
     fn draft(&self) -> SharedDraft {
         PolicyForm::draft(self)
     }
-    fn change(_object: &Self::Object) -> Option<SharedChange<'_>> {
-        None
+    fn change(object: &Self::Object) -> Option<SharedChange<'_>> {
+        Some(SharedChange::Policy(object))
     }
     fn load(stored: &Stored) -> Loaded<Self> {
         PolicyForm::load(stored)
@@ -467,7 +467,18 @@ where
         .await
         .map_err(|e| from_port(&e))?;
     if let (false, Some(change)) = (created, F::change(&object)) {
-        let referents = around.referents();
+        // The reusable kinds an agent can name are read here and not in every write: only this check asks for them.
+        let (environments, profiles, tool_universes, policies) = futures::try_join!(
+            state.objects.list_shared(SharedKind::Environment),
+            state.objects.list_shared(SharedKind::SecurityProfile),
+            state.objects.list_shared(SharedKind::ToolUniverse),
+            state.objects.list_shared(SharedKind::Policy),
+        )
+        .map_err(|e| from_port(&e))?;
+        let referents =
+            around
+                .referents()
+                .with_reusable(&environments, &profiles, &tool_universes, &policies);
         let mut broken = Vec::new();
         let mut errors = Vec::new();
         for agent in &agents {
