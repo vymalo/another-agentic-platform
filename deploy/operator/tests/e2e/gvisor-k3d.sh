@@ -69,6 +69,14 @@ podman5=quay.io/podman/stable:v5.8.9@sha256:f7a17ef911a2b9b866ada8a9426a07e29a6e
 # (its binary holds that name beside K3D_IMAGE_LOADBALANCER, which `--no-lb` leaves unused). Whether k3d honours it is not assumed: the script watches the
 # Docker daemon's container-create events while the cluster is made and prints the image the k3d-tools container was made from ("the tools container ran").
 k3d_tools=ghcr.io/k3d-io/k3d-tools:5.9.0@sha256:c57abce697e66feeb826922718738fe186b47779312d49d4e51e6fb9b8a6f34d
+
+# The images k3s's local-path provisioner and kubelet need when the coder's claim is made (k3s v1.37.2+k3s1 names them in its manifests/local-storage.yaml and
+# scripts/airgap/image-list.txt, read 2026-12-20). The digests are those of the index of each tag, read from the Docker Hub registry on 2026-12-20. They are
+# pulled here and imported into the node, so the helper pod and the pods' sandboxes do not wait for a pull on a loaded runner (owner decision 2026-12-20).
+helper_image=rancher/mirrored-library-busybox:1.37.0@sha256:101b4afd76732482eff9b95cae5f94bcf295e521fbec4e01b69c5421f3f3f3e5
+pause_image=rancher/mirrored-pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
+# The provisioner's wait for its helper pod, in seconds (`cmdTimeoutSeconds` of the `local-path-config` ConfigMap; its default is 120). Raised for this script only.
+provisioner_cmd_timeout=300
 export K3D_IMAGE_TOOLS=$k3d_tools
 
 cluster=aap-gvisor-404
@@ -201,6 +209,30 @@ printf 'images created while k3d made the cluster: %s\n' "$(sort -u "$work/event
 tools_ran=$(grep 'k3d-tools' "$work/events.out" | sort -u | tr '\n' ' ')
 if [ -n "$tools_ran" ]; then printf 'the tools container ran: %s (pinned: %s)\n' "$tools_ran" "$k3d_tools"; else note "no k3d-tools container was seen in the daemon's events, so which tools image ran is not shown by this log"; fi
 ok "a k3d cluster ($(kubectl version -o json 2>/dev/null | jq -r '.serverVersion.gitVersion // "?"')), one server, no agent"
+
+# The coder's claim is made by k3s's local-path provisioner, which starts a helper pod and gives up on it after `cmdTimeoutSeconds` (120 s). On a loaded runner the
+# helper image's pull and the pods' sandboxes ran out of time (9 failures on 2026-12-19 and -20). So: the two images are in the node's containerd before the
+# chart is installed, and the provisioner waits longer. Same import as the operator image below, and for the same reason: not `k3d image import`.
+for img in "$helper_image" "$pause_image"; do
+  docker pull -q "$img" >/dev/null || die "cannot pull $img"
+  # The kubelet and the provisioner ask for the tag, so the image is saved under it (its digest is the one pulled above).
+  docker tag "$img" "${img%@*}"
+  docker save "${img%@*}" | docker exec -i "k3d-$cluster-server-0" ctr --address /run/k3s/containerd/containerd.sock -n k8s.io images import - >"$work/import.out" 2>&1 \
+    || die "the image ${img%@*} could not be imported into the node's containerd: $(tail -c 400 "$work/import.out")"
+  ok "${img%@*} is in the node's containerd"
+done
+until_ok 180 "the local-path provisioner" kubectl -n kube-system get deployment/local-path-provisioner -o name
+until_ok 60 "the local-path-config ConfigMap" kubectl -n kube-system get configmap/local-path-config -o name
+kubectl -n kube-system get configmap local-path-config -o jsonpath='{.data.config\.json}' \
+  | jq --argjson t "$provisioner_cmd_timeout" -c '{data: {"config.json": (.cmdTimeoutSeconds = $t | tojson)}}' > "$work/provisioner-patch.json" \
+  || die "cannot read the local-path-config ConfigMap"
+kubectl -n kube-system patch configmap local-path-config --type merge --patch-file "$work/provisioner-patch.json" >/dev/null || die "cannot set cmdTimeoutSeconds in local-path-config"
+# The provisioner reloads the file by itself after a delay; the restart makes it certain and the wait shows it back.
+kubectl -n kube-system rollout restart deployment/local-path-provisioner >/dev/null || die "cannot restart the local-path provisioner"
+until_ok 180 "the local-path provisioner to be Available again" kubectl -n kube-system rollout status deployment/local-path-provisioner --timeout=10s
+[ "$(kubectl -n kube-system get configmap local-path-config -o jsonpath='{.data.config\.json}' | jq -r '.cmdTimeoutSeconds')" = "$provisioner_cmd_timeout" ] \
+  || die "local-path-config does not hold cmdTimeoutSeconds=$provisioner_cmd_timeout"
+ok "the local-path provisioner waits ${provisioner_cmd_timeout}s for its helper pod (default 120) and is Available"
 
 printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata:\n  name: %s\n  labels:\n    %s: %s\nhandler: runsc\n' "$class" "$made_by_key" "$made_by" | kubectl create -f - >/dev/null
 ok "RuntimeClass $class (handler runsc)"
