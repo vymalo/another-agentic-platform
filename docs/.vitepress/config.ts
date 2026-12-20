@@ -71,6 +71,7 @@ const sidebar = [
           "replicas.md",
           "replicas/what-the-chart-refuses.md",
           "read-a-revision-snapshot.md",
+          "roll-back-by-moving-a-channel.md",
           "metrics.md",
           "metrics/the-values.md",
           "dashboards.md",

@@ -1576,11 +1576,14 @@ spec:
                   channels:
                     additionalProperties:
                       description: |-
-                        What a channel points at: the `AgentConfig` whose revision serves it. The same shape as `configRef`, so a
-                        channel's image, model and tools are what that config says.
+                        What a channel points at: an `AgentConfig`, or a snapshot of a revision made earlier (AD-088). Exactly one of the two.
+
+                        `configRef` serves what that config says now. `revisionRef` serves the revision an `AgentRevision` recorded, rebuilt from
+                        the snapshot alone, so moving a channel to an older revision is a rollback that needs no config.
                       properties:
                         configRef:
                           description: The `AgentConfig`, in the service's namespace, the channel points at.
+                          nullable: true
                           properties:
                             name:
                               description: Name of the referenced object.
@@ -1589,9 +1592,21 @@ spec:
                           required:
                           - name
                           type: object
-                      required:
-                      - configRef
+                        revisionRef:
+                          description: The `AgentRevision` of this service, in its namespace, the channel points at. Named `<service>-r<n>`.
+                          nullable: true
+                          properties:
+                            name:
+                              description: Name of the referenced object.
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          type: object
                       type: object
+                      x-kubernetes-validations:
+                      - message: a channel names exactly one of configRef and revisionRef
+                        rule: has(self.configRef) != has(self.revisionRef)
                     description: 'Channel name to what it points at: at most 8 channels.'
                     maxProperties: 8
                     type: object

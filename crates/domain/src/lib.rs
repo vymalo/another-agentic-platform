@@ -30,7 +30,9 @@ pub use externals::{
     ActivityConfigError, ActivityExternals, ActivitySecret, Externals, OperatorPeer, References,
     references,
 };
-pub use release::{LiveRevision, ReleaseIssue, ReleasePlan, resolve_release};
+pub use release::{
+    LiveRevision, ReleaseIssue, ReleasePlan, resolve_release, resolve_release_pinned,
+};
 pub use resolve::{ResolvedAgent, resolve};
 pub use run_pods::{
     ContainerResources, EgressProxySettings, EgressResources, GitSandboxSettings, NodeTypeSettings,

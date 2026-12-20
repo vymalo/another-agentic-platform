@@ -55,6 +55,23 @@ async fn a_released_service_gives_the_map_its_status_describes() {
 }
 
 #[tokio::test]
+async fn a_channel_that_pins_a_revision_needs_no_config_to_be_read() {
+    // AD-088: `revisionRef` names an `AgentRevision`. The map comes from the status alone, and no AgentConfig is read.
+    let mut o = released();
+    o["spec"]["release"]["channels"] = json!({
+        "production": {"revisionRef": {"name": "coder-r1"}},
+        "staging": {"configRef": {"name": "b"}},
+    });
+    let fake = Fake::new();
+    fake.put(o.clone());
+    let source = KubernetesReleases::new(fake.client());
+    let map = source.releases(&id()).await.unwrap().expect("a map");
+    assert_eq!(map.select(None).unwrap().revision, "coder-r1");
+    assert_eq!(map.select(Some("staging")).unwrap().revision, "coder-r2");
+    assert!(release_map(&service(&o)).unwrap().is_some());
+}
+
+#[tokio::test]
 async fn a_service_without_spec_release_has_no_channels() {
     let fake = Fake::new();
     fake.put(agent("team-a", "coder"));

@@ -322,6 +322,11 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "self.defaultChannel in self.channels",
         "release.defaultChannel names one of release.channels",
     ),
+    // AD-088: a channel names a config or a revision, never both and never neither
+    (
+        "has(self.configRef) != has(self.revisionRef)",
+        "a channel names exactly one of configRef and revisionRef",
+    ),
     // AD-090: the hostnames of an AgentRoute
     (
         "self.all(h, size(h) <= 253 && h.matches('^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?[.])+[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$'))",

@@ -118,6 +118,19 @@ pub fn resolve_revision(
     externals: &Externals,
     owner: &OwnerHandle,
 ) -> Result<ResolvedAgent, Vec<ConfigIssue>> {
+    let store_name = service.metadata.name.clone().unwrap_or_default();
+    resolve_revision_as(service, revision, externals, owner, &store_name)
+}
+
+/// [`resolve_revision`] for `service` under its own name, which may be a revision's (`<service>-r<n>`): `store_name` is the
+/// service whose run ledger the workload reads and writes. A release channel that pins a revision resolves it this way.
+pub(crate) fn resolve_revision_as(
+    service: &AgentService,
+    revision: &AgentRevisionSpec,
+    externals: &Externals,
+    owner: &OwnerHandle,
+    store_name: &str,
+) -> Result<ResolvedAgent, Vec<ConfigIssue>> {
     let spec = revision.config_spec().map_err(|e| {
         vec![ConfigIssue {
             field: "AgentRevision spec.config".to_owned(),
@@ -159,8 +172,7 @@ pub fn resolve_revision(
         },
         issues: Vec::new(),
     };
-    let store_name = as_service.metadata.name.clone().unwrap_or_default();
-    resolve_read(&as_service, &read, externals, owner.clone(), &store_name)
+    resolve_read(&as_service, &read, externals, owner.clone(), store_name)
 }
 
 /// Resolve the config a revision recorded again and compare the digest ([`resolve_revision`]).

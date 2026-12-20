@@ -83,7 +83,7 @@ server). [`examples/a2a.yaml`](../../examples/a2a.yaml). The dashboard's forms a
 | Field | Shape |
 |---|---|
 | `AgentService.spec.release` | Optional `{ defaultChannel, channels }` (`aap_api::Release`). **Absent: one revision, replaced in place**, the workload keeps the name `<service>`, and the object serialises as it did. It is in no form: YAML only. |
-| `release.channels` | Channel name to `{ configRef: { name } }` (`ChannelTarget`), at most 8. A channel is a **pointer** to an `AgentConfig`, not a copy: promoting is one edit, a rollback moves it back. |
+| `release.channels` | Channel name to `{ configRef }` or `{ revisionRef }` (`ChannelTarget`), at most 8, exactly one. A channel is a **pointer**: `configRef` names an `AgentConfig`, `revisionRef` an `AgentRevision` (AD-088). |
 | `release.defaultChannel` | The channel a request that names none gets. One of `channels`, at most 32 characters. |
 | `status.revisions[]` | `name` (`<service>-r<n>`, `n` counting the service's digests), `digest` (`sha256:<hex>`, as `status.config.digest`), `phase` (`Current`, `Draining`, `Retired`), `readyReplicas`, and `epochs` and `openRuns`, **deprecated and no longer written** (R4b: per-revision activity is a record, AD-016). They stay for one release |
 | `status.channels` | Channel name to revision name (`<service>-r<n>`), written by the controller with `status.revisions` (R5b). Every value names a `status.revisions` entry. Absent: no `spec.release`, or not resolved yet |

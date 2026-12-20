@@ -976,6 +976,8 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
             "model-endpoint-title-too-long.yaml",
             "model-wire-anthropic.yaml",
             "release-channel-name.yaml",
+            "release-channel-names-config-and-revision.yaml",
+            "release-channel-names-nothing.yaml",
             "release-channels-too-many.yaml",
             "release-default-channel-not-a-channel.yaml",
             "release-default-channel-too-long.yaml",
