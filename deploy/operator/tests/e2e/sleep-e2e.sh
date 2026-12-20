@@ -360,7 +360,7 @@ step "1. the CRDs, the Secrets, a Postgres, the scripted model, and the operator
 helm template aap-operator-crds "$repo/deploy/operator-crds" | kubectl apply --server-side -f -
 kubectl wait --for=condition=Established --timeout=60s crd/agentconfigs.agents.vymalo.com crd/agentservices.agents.vymalo.com \
   crd/modelendpoints.agents.vymalo.com crd/toolproviders.agents.vymalo.com
-ok "the four CRDs are installed and Established"
+ok "the CRDs the run uses are installed and Established"
 secret e2e-secrets "--from-literal=A2A_BEARER_TOKENS=$a2a_token" "--from-literal=MODEL_API_KEY=$model_sentinel" "--from-literal=GITHUB_TOKEN=$github_sentinel"
 secret e2e-db-uris "--from-literal=sleep-uri=postgres://postgres:e2e-throwaway@e2e-postgres.$ns.svc:5432/sleep"
 # The activity bearer: the operator reads it from this Secret in the watched namespace (the chart mounts it as a file in its pod and

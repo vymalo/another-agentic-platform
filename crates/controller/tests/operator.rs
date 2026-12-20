@@ -1210,6 +1210,59 @@ async fn a_shared_tool_universe_is_read_through_its_chain_followed_and_given_a_s
     r.stop().await;
 }
 
+/// An edit of a `ToolUniverse` reaches the status of the providers it names, and of those it no longer names, at once:
+/// nothing else about the agent, its config or the providers changes.
+#[tokio::test]
+async fn an_edited_tool_universe_updates_the_status_of_the_providers_it_names() {
+    let r = start(&[]).await;
+    let (_, _, _, provider) = dashboard("team");
+    let mut second = provider.clone();
+    second["metadata"]["name"] = json!("wiki");
+    let (service, mut config) = example("chat", "team");
+    config["spec"]["tools"] = json!({});
+    config["spec"]["toolUniverseRef"] = json!({ "name": "tools" });
+    let names = |servers: &[&str]| {
+        let servers: serde_json::Map<String, Value> = servers
+            .iter()
+            .map(|n| (n.to_string(), json!({"providerRef": {"name": n}})))
+            .collect();
+        universe(
+            "team",
+            "tools",
+            json!({"mcpServers": servers, "allowInsecureHttp": true}),
+        )
+    };
+    r.fake.put(PROVIDERS, provider);
+    r.fake.put(PROVIDERS, second);
+    r.fake.put(UNIVERSES, names(&["websearch"]));
+    r.fake.put(CONFIGS, config);
+    r.fake.put(SERVICES, service);
+    let used_by =
+        |name: &str| r.fake.get(PROVIDERS, "team", name).unwrap()["status"]["usedBy"].clone();
+    eventually("the provider the universe names to list the user", || {
+        used_by("websearch") == json!(["chat"])
+    })
+    .await;
+    assert_ne!(used_by("wiki"), json!(["chat"]));
+
+    // The universe starts to name a second provider: it lists the user, with no change to anything but the universe.
+    r.fake.put(UNIVERSES, names(&["websearch", "wiki"]));
+    eventually("a provider the universe now names to list the user", || {
+        used_by("wiki") == json!(["chat"])
+    })
+    .await;
+
+    // The universe stops naming the first: it lists nobody.
+    r.fake.put(UNIVERSES, names(&["wiki"]));
+    eventually(
+        "a provider the universe no longer names to list nobody",
+        || used_by("websearch") == json!([]),
+    )
+    .await;
+    assert_eq!(used_by("wiki"), json!(["chat"]));
+    r.stop().await;
+}
+
 /// The `chat` example in `ns` whose security is a `SecurityProfile` named `shared`: its service, its config and the object.
 fn chat_with_shared_profile(ns: &str) -> (Value, Value, Value) {
     let (service, mut config) = example("chat", ns);
