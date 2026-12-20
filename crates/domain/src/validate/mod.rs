@@ -7,6 +7,7 @@ mod config;
 mod deployment;
 mod environment;
 mod model;
+mod security;
 mod service;
 pub(crate) use self::service::release_name_message;
 mod standalone;
@@ -21,8 +22,10 @@ use crate::refs::{Materialized, materialize};
 use crate::syntax::is_dns_subdomain;
 
 use self::deployment::{check_deployment_limits, check_run_pods_offered};
+use self::security::check_security_images;
 pub use self::standalone::{
     validate_config, validate_endpoint, validate_environment, validate_provider,
+    validate_security_profile,
 };
 use self::{config::check_config, model::check_reasoning, service::check_service};
 
@@ -104,6 +107,7 @@ pub(crate) fn check_all(
     check_config(&mut v, &read.config, &read.origins, profiles_owned);
     check_reasoning(&mut v, &read.config, &read.origins, externals);
     check_run_pods_offered(&mut v, &read.config, externals);
+    check_security_images(&mut v, &read.config, &read.origins, externals);
     check_deployment_limits(&mut v, service, &read.config, externals);
     if v.0.is_empty() { Ok(()) } else { Err(v.0) }
 }

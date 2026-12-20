@@ -1,21 +1,59 @@
-//! `securityRef`: a shared security profile. The kind is not served yet, so a reference is an issue; its pull request fills this file.
+//! `securityRef`: a shared `SecurityProfile` read into the inline `spec.security` (AD-023, AD-089).
 
 use aap_api::AgentConfig;
 
-use super::{exclusive, not_served};
+use super::{Origins, exclusive, find};
+use crate::externals::Externals;
+use crate::security_profile::resolve_security;
 use crate::validate::ConfigIssue;
 
-pub(super) fn read(config: &AgentConfig, issues: &mut Vec<ConfigIssue>) {
+/// Copy the four numbers of the profile the config names into `out`, and keep the profile as the origin (its
+/// `requireDigest` is read by `validate`). A profile of another namespace is refused as every shared object is, and
+/// one that restates an invariant at an unsafe value is never read. A reference that cannot be read stays in
+/// `out`, with the issue that says why.
+pub(super) fn read(
+    config: &AgentConfig,
+    externals: &Externals,
+    out: &mut AgentConfig,
+    origins: &mut Origins,
+    issues: &mut Vec<ConfigIssue>,
+) {
     let Some(r) = &config.spec.security_ref else {
         return;
     };
+    let field = "spec.securityRef";
     if !config.spec.security.is_default() {
-        issues.push(exclusive("spec.securityRef", "spec.security"));
+        issues.push(exclusive(field, "spec.security"));
+        return;
     }
-    issues.push(not_served(
-        "spec.securityRef",
+    let found = find(
+        &externals.security_profiles,
         "SecurityProfile",
+        &externals.kinds_not_installed,
         &r.name,
-        "security",
-    ));
+        config.metadata.namespace.as_deref(),
+        |p| &p.metadata,
+        "set spec.security inline",
+    );
+    let profile = match found {
+        Ok(profile) => profile,
+        Err(message) => {
+            issues.push(ConfigIssue {
+                field: format!("AgentConfig {field}"),
+                message,
+            });
+            return;
+        }
+    };
+    match resolve_security(None, Some(&r.name), Some(profile)) {
+        Ok(read) => {
+            out.spec.security = read.security.clone();
+            out.spec.security_ref = None;
+            origins.security = Some(read);
+        }
+        Err(issue) => issues.push(ConfigIssue {
+            field: format!("AgentConfig {field}"),
+            message: issue.to_string(),
+        }),
+    }
 }

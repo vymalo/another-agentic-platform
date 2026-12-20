@@ -55,7 +55,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider};
+use aap_api::{AgentConfig, AgentService, ModelEndpoint, SecurityProfile, ToolProvider};
 use aap_ports::{AlwaysLeader, LeaderElection, RuntimeId, RuntimeProvider, StoreProvisioner};
 use futures::stream::BoxStream;
 use futures::{FutureExt, Stream, StreamExt};
@@ -76,7 +76,8 @@ use crate::shared::{
     touched_by_service,
 };
 use crate::watches::{
-    endpoint_of_config, providers_of_config, services_of_endpoint, services_of_provider,
+    endpoint_of_config, providers_of_config, security_profile_of_config, services_of_endpoint,
+    services_of_provider, services_of_security_profile,
 };
 
 /// A handle that says whether the controllers have listed the cluster. `/readyz` reads it.
@@ -649,6 +650,7 @@ async fn run_shard<R, S>(
     let mapper_reader = reader.clone();
     let (endpoint_services, endpoint_configs) = (reader.clone(), config_reader.clone());
     let (provider_services, provider_configs) = (reader.clone(), config_reader.clone());
+    let (profile_services, profile_configs) = (reader.clone(), config_reader.clone());
     let service_leader = leader.clone();
     let services = services
         .with_config(cfg.clone())
@@ -665,6 +667,12 @@ async fn run_shard<R, S>(
         .watches_stream(
             isolated(api_in::<ToolProvider>(&client, namespace.as_deref())),
             move |provider| services_of_provider(&provider_services, &provider_configs, &provider),
+        )
+        .watches_stream(
+            isolated(api_in::<SecurityProfile>(&client, namespace.as_deref())),
+            move |profile| {
+                services_of_security_profile(&profile_services, &profile_configs, &profile)
+            },
         )
         .reconcile_on(signals)
         .run(
@@ -744,6 +752,11 @@ async fn run_shard<R, S>(
             &mut deps,
             endpoint_of_config,
             "modelendpoint",
+        )),
+        Box::pin(shared_controller(
+            &mut deps,
+            security_profile_of_config,
+            "securityprofile",
         )),
         Box::pin(shared_controller(
             &mut deps,

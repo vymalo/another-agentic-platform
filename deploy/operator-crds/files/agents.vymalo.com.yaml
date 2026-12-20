@@ -943,8 +943,8 @@ spec:
                 type: object
               securityRef:
                 description: |-
-                  A shared `SecurityProfile` of the same namespace that stands for `security`. Exclusive with `security`. The kind is
-                  not served yet: a config that names one is `ConfigInvalid` until it is.
+                  A shared `SecurityProfile` of the same namespace that stands for `security`. Exclusive with `security`. A missing
+                  profile is `ConfigInvalid`, naming it.
                 nullable: true
                 properties:
                   name:
