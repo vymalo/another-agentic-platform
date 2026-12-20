@@ -1021,7 +1021,7 @@ impl KubernetesRuntime {
                 // agent has taken it over and written its own policy (an `ensure` takes the mark off), so a delete of an agent that never
                 // got that far, with `Delete` on both sides, must not drop what a first agent kept.
                 // Nothing is stripped here: the claims that this provider makes carry no owner reference (`render.rs`), and the delete with
-                // `Retain` that set the mark took off any that a claim had.
+                // `Retain` that set the mark took off those of a workload and of our own kinds. An owner that somebody else set stays.
                 let mut kept_volumes = BTreeSet::new();
                 for c in &claims {
                     // Each claim decides by its OWN note and mark: a shared claim that says `Delete` does not decide for the

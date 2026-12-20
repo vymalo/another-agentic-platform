@@ -95,6 +95,17 @@ impl RuntimeProvider for Scripted {
         self.inner.delete(id, present).await
     }
 
+    async fn retained_volumes(
+        &self,
+        scope: &str,
+    ) -> Result<Vec<aap_ports::RetainedVolumes>, RuntimeError> {
+        self.inner.retained_volumes(scope).await
+    }
+
+    async fn purge_volumes(&self, id: &RuntimeId) -> Result<DeleteOutcome, RuntimeError> {
+        self.inner.purge_volumes(id).await
+    }
+
     async fn status(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
         let real = self.inner.status(id).await?;
         Ok(self.scripted().unwrap_or(real))
