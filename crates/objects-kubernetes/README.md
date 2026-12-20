@@ -30,11 +30,7 @@ so they cannot drift from the CRDs; a body is read and written as the JSON the s
 
 ## A delete
 
-The operator puts the finalizer `agents.vymalo.com/runtime` on every service, and what runs on its removal **reads the `AgentConfig`** to honour `deletionPolicy`
-([`cleanup`](../controller/src/service.rs)): a person who saved `Retain` over `Delete` and deleted at once has had no reconcile in between, and the operator applies the
-objects it can read once more before it deletes the compute, so that `Delete` to `Retain` does not lose data. **A config it cannot read leaves the policy it remembers standing**, which is `Delete`:
-the volumes and the database go. A delete that removed the config one round trip after the service did exactly that (found by review, 2026-10-16; the controller test
-`a_config_that_is_gone_when_the_finalizer_runs_leaves_the_remembered_policy_standing` is the premise, `a_policy_changed_just_before_the_delete_is_the_one_honoured` the guarantee). So:
+The operator puts the finalizer `agents.vymalo.com/runtime` on every service. On its removal the operator reads the policy **from the AgentService itself**. That is `spec.deletionPolicy`, and it needs no resolving. The operator passes it to the providers as the present policy ([`cleanup`](../controller/src/service.rs)). A provider also remembers the policy of its last `ensure`. **Data is dropped only if both say `Delete`**, and the present `Retain` always wins. Take a person who saved `Retain` over `Delete` and deleted at once. The config may be gone or not resolve, or a provider may refuse the spec. The volumes and the database are kept all the same. Before 2026-12-20 a config the operator could not read left the remembered `Delete` standing (found by review, 2026-10-16). The controller tests `a_present_retain_wins_when_the_config_is_gone_when_the_finalizer_runs` and its two neighbours are the guarantee, and the ports' testkit makes every provider keep it. The order below is still the order of a clean delete:
 
 ```mermaid
 sequenceDiagram

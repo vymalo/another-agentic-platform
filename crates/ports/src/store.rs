@@ -214,12 +214,19 @@ pub trait StoreProvisioner: Send + Sync {
     /// Let go of the store, deleting its data only when the deletion policy is `Delete`. Releasing
     /// what is not there is a success with `existed: false`.
     ///
+    /// `present` is the policy the service has NOW, read from the object itself. The provisioner also remembers the policy of its
+    /// last `ensure`, which may be older (a person changed `Delete` to `Retain` and deleted at once, or the config did not
+    /// resolve, so no `ensure` carried the change). **Data is dropped only if both say `Delete`**: either `Retain` keeps it, and
+    /// the present one always wins. A kept store is marked and its data objects are set to keep it (a reclaim policy that
+    /// would drop the data later is turned to retain).
+    ///
     /// # Errors
     ///
     /// `Unavailable` when the backend cannot be reached.
     fn release(
         &self,
         id: &StoreId,
+        present: DeletionPolicy,
     ) -> impl Future<Output = Result<ReleaseOutcome, StoreError>> + Send;
 
     /// The stores of `scope` whose data was kept by a `release` with `Retain` and not claimed since, with the time of
@@ -287,8 +294,9 @@ impl<T: StoreProvisioner + ?Sized> StoreProvisioner for std::sync::Arc<T> {
     fn release(
         &self,
         id: &StoreId,
+        present: DeletionPolicy,
     ) -> impl Future<Output = Result<ReleaseOutcome, StoreError>> + Send {
-        (**self).release(id)
+        (**self).release(id, present)
     }
 
     fn retained(

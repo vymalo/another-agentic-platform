@@ -683,7 +683,10 @@ async fn deleting_the_service_clears_its_run_pods_too() {
     fake.put(K::Pod, NS, "adam-run-aaa", run_pod("coder"));
     fake.put(K::Pod, NS, "adam-run-other", run_pod("another-coder"));
     fake.clear_calls();
-    let outcome = runtime.delete(&on.id).await.unwrap();
+    let outcome = runtime
+        .delete(&on.id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(outcome.existed);
     let deleted = writes(&fake.calls(), "DELETE");
     let at = |kind: K, name: &str| {
@@ -908,7 +911,10 @@ async fn a_provider_that_is_not_looking_for_run_pods_reads_and_writes_none_of_th
     runtime.ensure(&off.id, &off.runtime).await.unwrap();
     runtime.ensure(&off.id, &off.runtime).await.unwrap();
     runtime.status(&off.id).await.unwrap();
-    runtime.delete(&off.id).await.unwrap();
+    runtime
+        .delete(&off.id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     let calls = fake.calls();
     assert!(!calls.is_empty());
     for c in &calls {

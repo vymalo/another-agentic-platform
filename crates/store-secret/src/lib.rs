@@ -68,7 +68,11 @@ impl StoreProvisioner for SecretStore {
         }
     }
 
-    async fn release(&self, id: &StoreId) -> Result<ReleaseOutcome, StoreError> {
+    async fn release(
+        &self,
+        id: &StoreId,
+        _present: aap_ports::DeletionPolicy,
+    ) -> Result<ReleaseOutcome, StoreError> {
         // A Secret someone else owns holds no data of ours: nothing is retained and nothing deleted,
         // whatever the deletion policy says.
         let existed = self.known.lock().await.remove(id);
