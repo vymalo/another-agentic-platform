@@ -5,7 +5,7 @@ use aap_api::AgentConfig;
 use super::{Origins, exclusive, find};
 use crate::externals::Externals;
 use crate::security_profile::resolve_security;
-use crate::validate::ConfigIssue;
+use crate::validate::{ConfigIssue, name_issue};
 
 /// Copy the four numbers of the profile the config names into `out`, and keep the profile as the origin (its
 /// `requireDigest` is read by `validate`). A profile of another namespace is refused as every shared object is, and
@@ -24,6 +24,11 @@ pub(super) fn read(
     let field = "spec.securityRef";
     if !config.spec.security.is_default() {
         issues.push(exclusive(field, "spec.security"));
+        return;
+    }
+    // A name that is not an object's name is never looked for (it goes into a request's path): say so, as the model's read does.
+    if let Some(issue) = name_issue(format!("AgentConfig {field}.name"), &r.name) {
+        issues.push(issue);
         return;
     }
     let found = find(

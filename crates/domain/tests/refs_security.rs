@@ -145,6 +145,13 @@ fn a_missing_profile_another_namespace_both_forms_a_loosened_profile_and_a_missi
     let (_, config) = example("coder");
     let ok = spec_like(&config, json!({}));
 
+    let issues = issues_with("coder", &operator(), |_, c| use_profile(c, "Not A Name"));
+    assert_issue(
+        &issues,
+        "spec.securityRef.name",
+        "is not the name of an object",
+    );
+
     let issues = issues_with("coder", &operator(), |_, c| use_profile(c, "absent"));
     assert_issue(
         &issues,
