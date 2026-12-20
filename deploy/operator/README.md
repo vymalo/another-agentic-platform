@@ -62,10 +62,10 @@ walks a cluster from nothing, and [Install the CRDs and the operator](../../docs
 
 ### Upgrading
 
-**Install or upgrade the CRDs first, then the operator.** An operator from slice D2 onward expects all four CRDs (`agentservices`,
-`agentconfigs`, `modelendpoints`, `toolproviders`): without the last two it no longer stalls (it watches those kinds apart, so a
+**Install or upgrade the CRDs first, then the operator.** An operator from slice D2 onward expects every CRD of the chart (`agentservices`,
+`agentconfigs` and the shared kinds): without a shared kind's CRD it no longer stalls (it watches those kinds apart, so a
 list that fails holds no other agent back), but an agent whose config references a shared object stays `ConfigInvalid`, saying the
-kind is not installed, until they are there. Never run an operator older than D1 against CRDs that store a reference
+kind is not installed, until it is there. Never run an operator older than D1 against CRDs that store a reference
 (`endpointRef`, `providerRef`): it types `baseUrl` as required and cannot decode such an `AgentConfig`. The same rule is in
 [`deploy/operator-crds`](../operator-crds/README.md#upgrading), with the reasons. The two Argo CD Applications sync apart:
 sequence them with the CRDs first (a sync wave, or their Application first). **K2:** the operator writes the `status` of `modelendpoints` and `toolproviders`, which only a CRDs chart from K2 onward gives them a subresource for. With an older CRDs chart the API server answers `404` to every such write: the operator logs a warning that says to install the CRDs chart, retries with the back-off of an internal error (30 s, doubling, 10 minutes at most: not every 5 s) and reconciles every agent as before, so nothing is lost but the status until the chart is there.

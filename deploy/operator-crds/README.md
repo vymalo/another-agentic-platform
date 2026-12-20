@@ -36,10 +36,10 @@ cp deploy/crds/agents.vymalo.com.yaml deploy/operator-crds/files/agents.vymalo.c
 
 ## Upgrading
 
-**Install or upgrade the CRDs first, then the operator.** An operator from slice D2 onward expects all four CRDs (`agentservices`,
-`agentconfigs`, `modelendpoints`, `toolproviders`): without the last two it no longer stalls (it watches those kinds apart, so a
+**Install or upgrade the CRDs first, then the operator.** An operator from slice D2 onward expects every CRD of the chart (`agentservices`,
+`agentconfigs` and the shared kinds): without a shared kind's CRD it no longer stalls (it watches those kinds apart, so a
 list that fails holds no other agent back), but an agent whose config references a shared object stays `ConfigInvalid`, saying the
-kind is not installed, until they are there. Never run an operator older than D1 against CRDs that store a reference
+kind is not installed, until it is there. Never run an operator older than D1 against CRDs that store a reference
 (`endpointRef`, `providerRef`): it types `baseUrl` as required and cannot decode such an `AgentConfig`. The other order was the
 guidance of D1, when an operator read nothing new and the CRDs were the risk; for a D2 operator it is the one that leaves agents
 blocked, so it is withdrawn. The CRDs over an older operator are safe as long as nobody has stored a reference: an operator from
