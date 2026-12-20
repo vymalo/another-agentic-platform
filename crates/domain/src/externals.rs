@@ -224,6 +224,19 @@ impl Externals {
         self
     }
 
+    /// Whether `wanted` names an object that this does not hold: one that is missing, or whose whole kind is not served.
+    #[must_use]
+    pub fn lacks(&self, wanted: &References) -> bool {
+        wanted
+            .model_endpoint
+            .as_ref()
+            .is_some_and(|n| !self.model_endpoints.contains_key(n))
+            || wanted
+                .tool_providers
+                .iter()
+                .any(|n| !self.tool_providers.contains_key(n))
+    }
+
     /// A `ToolProvider`, kept under its name.
     #[must_use]
     pub fn with_tool_provider(mut self, provider: ToolProvider) -> Self {

@@ -464,17 +464,7 @@ fn blocked(
             .channels
             .get(channel)
             .and_then(|t| configs.get(&t.config_ref.name))
-            .is_some_and(|c| {
-                let wanted = references(c);
-                wanted
-                    .model_endpoint
-                    .as_ref()
-                    .is_some_and(|n| !externals.model_endpoints.contains_key(n))
-                    || wanted
-                        .tool_providers
-                        .iter()
-                        .any(|n| !externals.tool_providers.contains_key(n))
-            }),
+            .is_some_and(|c| externals.lacks(&references(c))),
         _ => false,
     });
     if referent_missing {
