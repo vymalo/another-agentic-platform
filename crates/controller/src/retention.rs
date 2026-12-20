@@ -174,7 +174,13 @@ mod tests {
             .ensure(&id, &cnpg(DeletionPolicy::Retain))
             .await
             .unwrap();
-        assert!(store.release(&id).await.unwrap().retained);
+        assert!(
+            store
+                .release(&id, aap_ports::DeletionPolicy::Delete)
+                .await
+                .unwrap()
+                .retained
+        );
         let period = Duration::from_secs(90 * DAY);
 
         // One second short of the period: nothing is deleted.
@@ -214,7 +220,10 @@ mod tests {
         assert!(store.spec(&id).is_some());
 
         // Released and then brought back before the period: the mark is cleared, and it is safe again.
-        store.release(&id).await.unwrap();
+        store
+            .release(&id, aap_ports::DeletionPolicy::Delete)
+            .await
+            .unwrap();
         store
             .ensure(&id, &cnpg(DeletionPolicy::Retain))
             .await
@@ -246,6 +255,7 @@ mod tests {
         async fn release(
             &self,
             _: &StoreId,
+            _: aap_ports::DeletionPolicy,
         ) -> Result<aap_ports::ReleaseOutcome, aap_ports::StoreError> {
             Ok(aap_ports::ReleaseOutcome::default())
         }
@@ -315,7 +325,10 @@ mod tests {
             .ensure(&id, &cnpg(DeletionPolicy::Delete))
             .await
             .unwrap();
-        store.release(&id).await.unwrap();
+        store
+            .release(&id, aap_ports::DeletionPolicy::Delete)
+            .await
+            .unwrap();
         assert!(store.retained("ns").await.unwrap().is_empty());
         let _ = rt;
     }

@@ -34,7 +34,10 @@ async fn it_reports_the_reference_it_was_given_under_both_policies() {
             .unwrap();
         assert_eq!(status.state, StoreState::SecretReferenced);
         assert_eq!(status.connection, SecretRef::new("coder-db-uri", "uri"));
-        let outcome = store.release(&id).await.unwrap();
+        let outcome = store
+            .release(&id, aap_ports::DeletionPolicy::Delete)
+            .await
+            .unwrap();
         assert!(outcome.existed);
         assert!(
             !outcome.retained,
@@ -72,6 +75,18 @@ async fn two_services_are_two_stores() {
         .ensure(&a, &spec("s", "uri", DeletionPolicy::Retain))
         .await
         .unwrap();
-    assert!(!store.release(&b).await.unwrap().existed);
-    assert!(store.release(&a).await.unwrap().existed);
+    assert!(
+        !store
+            .release(&b, aap_ports::DeletionPolicy::Delete)
+            .await
+            .unwrap()
+            .existed
+    );
+    assert!(
+        store
+            .release(&a, aap_ports::DeletionPolicy::Delete)
+            .await
+            .unwrap()
+            .existed
+    );
 }
