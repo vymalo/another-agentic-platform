@@ -347,10 +347,12 @@ rules:
   - apiGroups: [""]
     resources: [pods]
     verbs: [list, watch]
-  # aap-store-cnpg: the Cluster of a service that asks for one. None on databases, poolers or clusters/status.
+  # aap-store-cnpg: the Cluster of a service that asks for one. `list` is for the retention sweep (the retained Clusters, and the
+  # `ensure: absent` role entries of deleted cnpgRef agents that it removes once CloudNativePG has dropped the role). None on
+  # databases, poolers or clusters/status.
   - apiGroups: [postgresql.cnpg.io]
     resources: [clusters]
-    verbs: [get, patch, create, delete]
+    verbs: [get, list, patch, create, delete]
   # AD-024, cnpgRef (proposed): a Cluster or Database someone else made is only read. `databases` has `get` alone; no right on Secrets.
   - apiGroups: [postgresql.cnpg.io]
     resources: [databases]
