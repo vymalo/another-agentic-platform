@@ -87,7 +87,7 @@ A service with `spec.release` gets one workload per live revision, `<service>-r<
 
 ### Revision snapshots (AD-088)
 
-After each pass that resolves a release, `revision_snapshot.rs` makes one `AgentRevision` for each live revision that has none. It creates the object and never patches its spec, which is immutable; the service owns it. It then deletes the snapshots past `Options::revisions_keep` (the file's `revisions.keep`, default 20). It never deletes one that is live, named by a channel or `Draining`. It writes the `Reproducible` condition: whether the recorded config resolves, now, to the recorded digest. The step is best effort. A cluster without the CRD, or an API error, is a warning, and the service runs. The Role gains `create` and `delete` on `agentrevisions`, and `patch` on their status.
+The controller makes one `AgentRevision` for each live revision and prunes the old ones, best effort: [revision snapshots](docs/revision-snapshots.md).
 
 ## Retention sweep (ANR-770)
 
