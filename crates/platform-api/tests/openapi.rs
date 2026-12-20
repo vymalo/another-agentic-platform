@@ -60,7 +60,7 @@ fn openapi_lists_every_route() {
         documented, table,
         "the document and the table of routes list different operations"
     );
-    assert_eq!(ROUTES.len(), 22);
+    assert_eq!(ROUTES.len(), 42);
     // Each operation is documented once, with an id of its own.
     let ids: Vec<&str> = operations(&doc)
         .values()
@@ -464,6 +464,22 @@ fn the_examples_in_the_document_are_valid() {
                 "ToolServerForm" => {
                     serde_json::from_value::<ToolServerForm>(example.clone()).unwrap();
                 }
+                "EnvironmentForm" => {
+                    serde_json::from_value::<aap_forms::EnvironmentForm>(example.clone()).unwrap();
+                }
+                "SecurityProfileForm" => {
+                    serde_json::from_value::<aap_forms::SecurityProfileForm>(example.clone())
+                        .unwrap();
+                }
+                "ToolUniverseForm" => {
+                    serde_json::from_value::<aap_forms::ToolUniverseForm>(example.clone()).unwrap();
+                }
+                "PolicyForm" => {
+                    serde_json::from_value::<aap_forms::PolicyForm>(example.clone()).unwrap();
+                }
+                "AgentRouteForm" => {
+                    serde_json::from_value::<aap_forms::AgentRouteForm>(example.clone()).unwrap();
+                }
                 other => panic!("{label}: a request body of {other}"),
             }
             checked += 1;
@@ -545,6 +561,11 @@ fn form_for(template: &str, name: &str) -> Value {
         "/v1/agents/{name}" | "/v1/owners/{owner}/agents/{name}" => folder_body(name),
         "/v1/models/{name}" => model_body(name),
         "/v1/tool-servers/{name}" => open_tool_body(name),
+        "/v1/environments/{name}" => environment_body(name),
+        "/v1/security-profiles/{name}" => security_profile_body(name),
+        "/v1/tool-universes/{name}" => tool_universe_body(name),
+        "/v1/policies/{name}" => policy_body(name),
+        "/v1/routes/{name}" => route_body(name),
         other => panic!("{other}"),
     }
 }
@@ -640,28 +661,42 @@ async fn session() -> Vec<Seen> {
             "/v1/tool-servers/{name}",
             open_tool_body("docs"),
         ),
+        (
+            "/v1/environments",
+            "/v1/environments/shared",
+            "/v1/environments/{name}",
+            environment_body("shared"),
+        ),
+        (
+            "/v1/security-profiles",
+            "/v1/security-profiles/shared",
+            "/v1/security-profiles/{name}",
+            security_profile_body("shared"),
+        ),
+        (
+            "/v1/tool-universes",
+            "/v1/tool-universes/shared",
+            "/v1/tool-universes/{name}",
+            tool_universe_body("shared"),
+        ),
+        (
+            "/v1/policies",
+            "/v1/policies/shared",
+            "/v1/policies/{name}",
+            policy_body("shared"),
+        ),
+        (
+            "/v1/routes",
+            "/v1/routes/shared",
+            "/v1/routes/{name}",
+            route_body("shared"),
+        ),
     ] {
         let r = api.get(listing).token(&admin).send().await;
-        rec.add(
-            "GET",
-            if listing == "/v1/models" {
-                "/v1/models"
-            } else {
-                "/v1/tool-servers"
-            },
-            r,
-        );
+        rec.add("GET", template_static(listing), r);
         let r = api.get(one).token(&admin).send().await;
         let tag = r.etag();
-        rec.add(
-            "GET",
-            if listing == "/v1/models" {
-                "/v1/models/{name}"
-            } else {
-                "/v1/tool-servers/{name}"
-            },
-            r,
-        );
+        rec.add("GET", template_static(put_template), r);
         let r = api
             .put(one)
             .token(&admin)
@@ -695,6 +730,31 @@ async fn session() -> Vec<Seen> {
             "/v1/tool-servers/{name}",
             "spare-tool",
             open_tool_body("spare-tool"),
+        ),
+        (
+            "/v1/environments/{name}",
+            "spare-env",
+            environment_body("spare-env"),
+        ),
+        (
+            "/v1/security-profiles/{name}",
+            "spare-profile",
+            security_profile_body("spare-profile"),
+        ),
+        (
+            "/v1/tool-universes/{name}",
+            "spare-universe",
+            tool_universe_body("spare-universe"),
+        ),
+        (
+            "/v1/policies/{name}",
+            "spare-policy",
+            policy_body("spare-policy"),
+        ),
+        (
+            "/v1/routes/{name}",
+            "spare-route",
+            route_body("spare-route"),
         ),
     ] {
         let path = at(template, listing);
@@ -928,6 +988,20 @@ async fn session() -> Vec<Seen> {
         rec.add("PUT", template_static(template), r);
     }
 
+    // An agent GitOps owns names one object of each reusable kind, so that a delete of it is a 409.
+    api.objects.seed_foreign(
+        Kind::AgentConfig,
+        "namer",
+        json!({ "environmentRef": { "name": "shared" }, "securityRef": { "name": "shared" }, "toolUniverseRef": { "name": "shared" } }),
+        Foreign::Unlabelled,
+    );
+    api.objects.seed_foreign(
+        Kind::AgentService,
+        "namer",
+        json!({ "configRef": { "name": "namer" }, "authorization": { "policyRef": { "name": "shared" } } }),
+        Foreign::Unlabelled,
+    );
+
     // ---- an object that is not there (404), and the answers of a precondition.
     for route in &ROUTES {
         if !route.path.contains("{name}") {
@@ -967,6 +1041,11 @@ async fn session() -> Vec<Seen> {
             "/v1/agents/{name}" => "chat",
             "/v1/owners/{owner}/agents/{name}" => "mine",
             "/v1/models/{name}" => "gateway",
+            "/v1/environments/{name}"
+            | "/v1/security-profiles/{name}"
+            | "/v1/tool-universes/{name}"
+            | "/v1/policies/{name}"
+            | "/v1/routes/{name}" => "shared",
             _ => "docs",
         };
         let path = at(route.path, name);
@@ -1022,7 +1101,15 @@ async fn session() -> Vec<Seen> {
                     .await;
                 rec.add(verb, route.path, r);
                 let mut invalid = form_for(route.path, name);
-                invalid["title"] = json!("");
+                if route.path == "/v1/environments/{name}" {
+                    invalid["terminationGracePeriodSeconds"] = json!(-1);
+                } else if route.path == "/v1/tool-universes/{name}" {
+                    invalid["extends"] = json!(["no-such-universe"]);
+                } else if route.path == "/v1/routes/{name}" {
+                    invalid["hostnames"] = json!([]);
+                } else {
+                    invalid["title"] = json!("");
+                }
                 let r = api
                     .put(&path)
                     .token(&admin)
@@ -1078,6 +1165,24 @@ async fn session() -> Vec<Seen> {
         .send()
         .await;
     rec.add("DELETE", "/v1/agents/{name}", r);
+
+    // 409: no agent names a route, so a delete is refused only for a route GitOps owns.
+    api.objects.seed_foreign(
+        Kind::AgentRoute,
+        "git-route",
+        json!({ "agentRef": { "name": "chat" }, "hostnames": ["git.agents.example.com"], "providerRef": { "name": "internal" } }),
+        Foreign::Unlabelled,
+    );
+    let r = api.get("/v1/routes/git-route").token(&admin).send().await;
+    let tag = r.etag();
+    rec.add("GET", "/v1/routes/{name}", r);
+    let r = api
+        .delete("/v1/routes/git-route")
+        .token(&admin)
+        .replace(&tag)
+        .send()
+        .await;
+    rec.add("DELETE", "/v1/routes/{name}", r);
 
     // ---- the cluster is out (503).
     api.objects.set_unavailable(true);
@@ -1377,6 +1482,44 @@ const MAY_BE_ABSENT: &[&str] = &[
     // A shared object has no status before the operator wrote one (`skip_serializing_if`).
     "ModelDetail/status",
     "ToolServerDetail/status",
+    // The four reusable kinds (AD-023, AD-089, AD-091): every member of a form is the spec's, and every one has a default or may be absent.
+    "EnvironmentDetail/status",
+    "EnvironmentForm/audienceTokens",
+    "EnvironmentForm/cache",
+    "EnvironmentForm/image",
+    "EnvironmentForm/resources",
+    "EnvironmentForm/terminationGracePeriodSeconds",
+    "EnvironmentForm/volumes",
+    "PolicyDetail/status",
+    "PolicyForm/audience",
+    "SecurityProfileDetail/status",
+    "SecurityProfileForm/capabilities",
+    "SecurityProfileForm/filesystem",
+    "SecurityProfileForm/fsGroup",
+    "SecurityProfileForm/fsGroupChangePolicy",
+    "SecurityProfileForm/hostNetwork",
+    "SecurityProfileForm/hostPID",
+    "SecurityProfileForm/images",
+    "SecurityProfileForm/networking",
+    "SecurityProfileForm/privileged",
+    "SecurityProfileForm/runAsGroup",
+    "SecurityProfileForm/runAsNonRoot",
+    "SecurityProfileForm/runAsUser",
+    "RouteDetail/status",
+    "AgentRouteForm/hostnames",
+    "AgentRouteForm/public",
+    "AgentRouteForm/tlsSecret",
+    "ToolUniverseDetail/status",
+    "ToolUniverseForm/allowInsecureHttp",
+    "ToolUniverseForm/extends",
+    "ToolUniverseForm/githubMcp",
+    "ToolUniverseForm/mcpServers",
+    "UniverseServerForm/files",
+    "UniverseServerForm/include",
+    "UniverseServerForm/optional",
+    "UniverseServerForm/provider",
+    "UniverseServerForm/url",
+    "UniverseServerForm/when",
     // Forms: a member with a serde default may be left out of a request.
     "AgentForm/description",
     "AgentForm/owner",
@@ -1451,7 +1594,13 @@ fn every_member_of_a_closed_object_is_required_unless_it_is_on_the_list_of_membe
 /// Component schemas that accept `{}` and `{"x":1}` **on purpose**: the custom resources' own statuses, passed through as the
 /// operator wrote them (it writes a member only when it has something to say); and `SessionsForm` (#72), whose four limits are each
 /// adam's own default when absent, so `{}` is a form that changes nothing.
-const OPEN_SCHEMAS: &[&str] = &["ConfigStatus", "ServiceStatus", "SessionsForm"];
+const OPEN_SCHEMAS: &[&str] = &[
+    "ConfigStatus",
+    "ServiceStatus",
+    "SessionsForm",
+    // A server of a universe: exactly one of `provider` and `url` is a rule across two members, which the schema does not say.
+    "UniverseServerForm",
+];
 
 #[test]
 fn no_schema_accepts_anything_unless_it_is_on_the_list_of_open_schemas() {

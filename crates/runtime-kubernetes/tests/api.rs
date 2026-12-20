@@ -577,7 +577,10 @@ fn seed_runtime(fake: &Fake, policy: &str) {
 async fn retain_removes_the_compute_keeps_the_claims_and_lets_the_garbage_collector_go_by_them() {
     let (fake, runtime) = setup();
     seed_runtime(&fake, "Retain");
-    let outcome = runtime.delete(&id()).await.unwrap();
+    let outcome = runtime
+        .delete(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(outcome.existed);
     assert_eq!(outcome.retained_volumes, ["work"]);
 
@@ -609,16 +612,151 @@ async fn retain_removes_the_compute_keeps_the_claims_and_lets_the_garbage_collec
     assert_eq!(status_of(&runtime).await, Phase::Absent);
 
     // The second delete finds nothing and says so.
-    let again = runtime.delete(&id()).await.unwrap();
+    let again = runtime
+        .delete(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(!again.existed);
     assert!(again.retained_volumes.is_empty());
+}
+
+#[tokio::test]
+async fn a_present_retain_marks_the_claims_retain_and_they_are_dropped_only_after_a_later_agent_took_them_over()
+ {
+    let (fake, runtime) = setup();
+    seed_runtime(&fake, "Delete");
+    let kept = runtime
+        .delete(&id(), aap_ports::DeletionPolicy::Retain)
+        .await
+        .unwrap();
+    assert_eq!(kept.retained_volumes, ["work"]);
+    let note = |claim: &str, key: &str| {
+        fake.get(K::Claim, NS, claim).unwrap()["metadata"]["annotations"][key].clone()
+    };
+    for claim in ["work-rt-0", "work-rt-1"] {
+        assert_eq!(
+            note(claim, "agents.vymalo.com/deletion-policy"),
+            "Retain",
+            "{claim}"
+        );
+        assert!(
+            note(claim, "agents.vymalo.com/retained-at").is_string(),
+            "{claim}"
+        );
+    }
+    // An agent of the same name whose config never resolved: no `ensure` ran, and a delete with `Delete` drops nothing that was kept.
+    fake.clear_calls();
+    runtime
+        .delete(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
+    assert!(
+        !kinds_written(&fake.calls(), "DELETE")
+            .iter()
+            .any(|(k, _)| *k == K::Claim),
+        "a kept claim is never dropped without an ensure that took it over"
+    );
+    assert_eq!(
+        fake.all(K::Claim, NS).len(),
+        3,
+        "the claims, and the other service's"
+    );
+    // The later agent is ensured with `Delete` (it takes the claims over: the mark goes), and then deleted: now they go.
+    let mut spec = sample_spec(&id());
+    spec.deletion = aap_ports::DeletionPolicy::Delete;
+    runtime.ensure(&id(), &spec).await.unwrap();
+    for claim in ["work-rt-0", "work-rt-1"] {
+        assert!(
+            note(claim, "agents.vymalo.com/retained-at").is_null(),
+            "{claim}: the mark is off"
+        );
+    }
+    runtime
+        .delete(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
+    assert!(fake.get(K::Claim, NS, "work-rt-0").is_none());
+    assert!(fake.get(K::Claim, NS, "work-rt-1").is_none());
+}
+
+/// The contract of `delete(id, present)` for this provider, here and not only in the CI cluster job: the present `Retain` wins over the
+/// `Delete` that the workloads remember.
+#[tokio::test]
+async fn a_present_retain_keeps_the_claims_that_the_workloads_remember_as_delete() {
+    let (fake, runtime) = setup();
+    seed_runtime(&fake, "Delete");
+    let out = runtime
+        .delete(&id(), aap_ports::DeletionPolicy::Retain)
+        .await
+        .unwrap();
+    assert_eq!(out.retained_volumes, ["work"]);
+    assert!(
+        !kinds_written(&fake.calls(), "DELETE")
+            .iter()
+            .any(|(k, _)| *k == K::Claim),
+        "no claim is deleted"
+    );
+}
+
+/// Each claim decides by its own note and mark: a shared claim that says `Delete` does not take the kept per-replica claims with it.
+#[tokio::test]
+async fn a_claim_kept_with_its_mark_is_not_dropped_by_a_shared_claim_that_says_delete() {
+    let (fake, runtime) = setup();
+    seed_runtime(&fake, "Delete");
+    // The per-replica claims were kept by an agent before (marked, Retain)...
+    for name in ["work-rt-0", "work-rt-1"] {
+        let mut c = fake.get(K::Claim, NS, name).unwrap();
+        c["metadata"]["annotations"] = json!({
+            "agents.vymalo.com/deletion-policy": "Retain",
+            "agents.vymalo.com/retained-at": "1",
+        });
+        fake.put(K::Claim, NS, name, c);
+    }
+    // ...and a shared claim beside them says `Delete`, with no mark.
+    let mut shared = claim("rt-shared", json!([]));
+    shared["metadata"]["annotations"] = json!({"agents.vymalo.com/deletion-policy": "Delete"});
+    fake.put(K::Claim, NS, "rt-shared", shared);
+    runtime
+        .delete(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
+    assert!(fake.get(K::Claim, NS, "work-rt-0").is_some());
+    assert!(fake.get(K::Claim, NS, "work-rt-1").is_some());
+    assert!(
+        fake.get(K::Claim, NS, "rt-shared").is_none(),
+        "the shared claim goes"
+    );
+}
+
+/// An agent that never got a workload and goes with `Retain` still has claims: they are marked, or they would never be swept.
+#[tokio::test]
+async fn claims_are_marked_also_when_no_workload_exists() {
+    let (fake, runtime) = setup();
+    fake.put(K::Claim, NS, "work-rt-0", claim("work-rt-0", json!([])));
+    let out = runtime
+        .delete(&id(), aap_ports::DeletionPolicy::Retain)
+        .await
+        .unwrap();
+    assert!(!out.existed);
+    let c = fake.get(K::Claim, NS, "work-rt-0").unwrap();
+    assert!(
+        c["metadata"]["annotations"]["agents.vymalo.com/retained-at"].is_string(),
+        "{c}"
+    );
+    assert_eq!(
+        c["metadata"]["annotations"]["agents.vymalo.com/deletion-policy"],
+        "Retain"
+    );
 }
 
 #[tokio::test]
 async fn delete_removes_the_claims_after_the_compute_and_only_this_services() {
     let (fake, runtime) = setup();
     seed_runtime(&fake, "Delete");
-    let outcome = runtime.delete(&id()).await.unwrap();
+    let outcome = runtime
+        .delete(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(outcome.existed);
     assert!(outcome.retained_volumes.is_empty());
 
@@ -652,7 +790,10 @@ async fn an_unannotated_runtime_is_deleted_as_retain() {
         workload("agent", 1, json!({}), json!(null)),
     );
     fake.put(K::Claim, NS, "work-rt-0", claim("work-rt-0", json!([])));
-    runtime.delete(&id()).await.unwrap();
+    runtime
+        .delete(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(fake.get(K::Claim, NS, "work-rt-0").is_some());
 }
 
@@ -663,7 +804,10 @@ async fn status_of(runtime: &KubernetesRuntime) -> Phase {
 #[tokio::test]
 async fn deleting_what_is_not_there_asks_and_deletes_nothing() {
     let (fake, runtime) = setup();
-    let outcome = runtime.delete(&id()).await.unwrap();
+    let outcome = runtime
+        .delete(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(!outcome.existed);
     assert!(fake.writes().is_empty());
 }
@@ -739,7 +883,10 @@ async fn the_endpoint_is_the_service_of_ours() {
         "a Service that is not ours is not the runtime's"
     );
 
-    runtime.delete(&id()).await.unwrap();
+    runtime
+        .delete(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     let mut service = ours("rt", json!({}));
     service["spec"] = json!({"ports": [{"name": "http", "port": 9090}]});
     fake.put(K::Service, NS, "rt", service);
@@ -782,7 +929,11 @@ async fn an_api_server_that_fails_is_unavailable_and_changes_nothing() {
     for err in [
         runtime.ensure(&id(), &spec).await.unwrap_err(),
         runtime.status(&id()).await.unwrap_err(),
-        runtime.delete(&id()).await.map(|_| ()).unwrap_err(),
+        runtime
+            .delete(&id(), aap_ports::DeletionPolicy::Delete)
+            .await
+            .map(|_| ())
+            .unwrap_err(),
         runtime.suspend(&id()).await.unwrap_err(),
     ] {
         assert_eq!(err.class(), ErrorClass::Transient, "{err}");

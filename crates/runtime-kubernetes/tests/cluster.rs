@@ -208,8 +208,36 @@ impl RuntimeProvider for Harness {
         self.runtime.resume(id).await
     }
 
-    async fn delete(&self, id: &RuntimeId) -> Result<DeleteOutcome, RuntimeError> {
-        self.runtime.delete(id).await
+    async fn delete(
+        &self,
+        id: &RuntimeId,
+        present: aap_ports::DeletionPolicy,
+    ) -> Result<DeleteOutcome, RuntimeError> {
+        self.runtime.delete(id, present).await
+    }
+
+    // Each question that the port answers by itself is passed on: a wrapper that forgets one hears "none" instead of what the cluster holds.
+    async fn retained_volumes(
+        &self,
+        scope: &str,
+    ) -> Result<Vec<aap_ports::RetainedVolumes>, RuntimeError> {
+        self.runtime.retained_volumes(scope).await
+    }
+
+    async fn purge_volumes(&self, id: &RuntimeId) -> Result<DeleteOutcome, RuntimeError> {
+        self.runtime.purge_volumes(id).await
+    }
+
+    async fn revision_ids(
+        &self,
+        scope: &str,
+        service: &str,
+    ) -> Result<Vec<RuntimeId>, RuntimeError> {
+        self.runtime.revision_ids(scope, service).await
+    }
+
+    async fn applied_digest(&self, id: &RuntimeId) -> Result<Option<String>, RuntimeError> {
+        self.runtime.applied_digest(id).await
     }
 
     async fn status(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
@@ -376,7 +404,10 @@ async fn a_runtime_gets_ready_and_its_claims_outlive_a_retained_delete() {
     );
 
     // Retain: the compute goes, the claims stay.
-    let outcome = h.delete(&id).await.unwrap();
+    let outcome = h
+        .delete(&id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(outcome.existed);
     assert_eq!(outcome.retained_volumes, ["work"]);
     assert_eq!(h.status(&id).await.unwrap().phase, Phase::Absent);
@@ -397,7 +428,10 @@ async fn a_runtime_gets_ready_and_its_claims_outlive_a_retained_delete() {
     // Delete: the data goes too, once the pods are gone.
     spec.deletion = DeletionPolicy::Delete;
     h.ensure(&id, &spec).await.unwrap();
-    let outcome = h.delete(&id).await.unwrap();
+    let outcome = h
+        .delete(&id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(outcome.retained_volumes.is_empty());
     eventually("the claims to be deleted", 120, || async {
         claims_of(&h.client, &id).await.is_empty().then_some(())
@@ -462,7 +496,9 @@ async fn an_object_that_is_not_ours_is_never_overwritten() {
         made.metadata.labels.unwrap()["app.kubernetes.io/managed-by"],
         "aap-operator"
     );
-    h.delete(&id).await.unwrap();
+    h.delete(&id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -499,7 +535,9 @@ async fn a_missing_secret_is_named_by_the_reason_and_the_runtime_recovers_when_i
     // The Secret appears: the kubelet retries and the pod starts, with no change to the spec.
     make_secrets(&h.client, &spec).await;
     ready(&h, &id, 240).await;
-    h.delete(&id).await.unwrap();
+    h.delete(&id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -537,7 +575,9 @@ async fn pods_that_fail_in_the_ways_adam_and_kubernetes_do_are_read() {
         assert_eq!(status.phase, Phase::Failed, "{want:?}");
     }
     for ((id, _), _) in &cases {
-        h.delete(id).await.unwrap();
+        h.delete(id, aap_ports::DeletionPolicy::Delete)
+            .await
+            .unwrap();
     }
 }
 
@@ -629,7 +669,9 @@ async fn a_claim_template_cannot_change_and_the_refusal_is_a_class() {
         Phase::Absent,
         "nothing was deleted"
     );
-    h.delete(&id).await.unwrap();
+    h.delete(&id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -664,7 +706,9 @@ async fn a_superseded_file_set_goes_after_the_rollout() {
     })
     .await;
     assert!(maps.get_opt(&new).await.unwrap().is_some());
-    h.delete(&id).await.unwrap();
+    h.delete(&id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
 }
 
 /// Run pods stopped: the workload stops naming the account, **by both of its names**, and only then does the account go.
@@ -755,7 +799,9 @@ async fn a_service_that_stops_asking_for_run_pods_stops_naming_its_account_befor
     // And it stays so: another pass changes nothing (a server-side apply must not bring the name back).
     h.ensure(&id, &off).await.unwrap();
     assert_eq!(accounts(&sets.get(id.name()).await.unwrap()), (None, None));
-    h.delete(&id).await.unwrap();
+    h.delete(&id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -778,7 +824,9 @@ async fn the_deployment_of_a_folder_agent_becomes_ready() {
     // Suspend scales to zero, and ensure wakes it.
     assert_eq!(h.suspend(&id).await.unwrap().phase, Phase::Suspended);
     ready_after_wake(&h, &id, &spec).await;
-    h.delete(&id).await.unwrap();
+    h.delete(&id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
 }
 
 async fn ready_after_wake(h: &Harness, id: &RuntimeId, spec: &RuntimeSpec) {

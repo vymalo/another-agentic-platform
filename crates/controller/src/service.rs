@@ -15,8 +15,8 @@
 use std::sync::Arc;
 
 use aap_api::{
-    AgentConfig, AgentService, AgentServiceStatus, ConfigStatus, Endpoints, ModelEndpoint,
-    RevisionPhase, ServiceState, ToolProvider,
+    AccessPolicy, AgentConfig, AgentService, AgentServiceStatus, ConfigStatus, Endpoints,
+    ModelEndpoint, RevisionPhase, SecurityProfile, ServiceState, ToolProvider, ToolUniverse,
 };
 use aap_domain::{Externals, ResolvedAgent, name_issue, references, resolve};
 use aap_ports::{
@@ -245,9 +245,64 @@ pub(crate) async fn read_referents<R, S>(
             }
         }
     }
-    if !wanted.tool_providers.is_empty() {
+    if let Some(name) = &wanted.security_profile {
+        let api: Api<SecurityProfile> = Api::namespaced(ctx.client.clone(), ns);
+        match read_referent(&api, name).await? {
+            Referent::Found(found) => {
+                externals.security_profiles.insert(name.clone(), found);
+            }
+            Referent::Absent => {}
+            Referent::KindNotInstalled => {
+                externals
+                    .kinds_not_installed
+                    .insert(SecurityProfile::kind(&()).into_owned());
+            }
+        }
+    }
+    if let Some(root) = &wanted.tool_universe {
+        // The universe the config names and every one it extends: each is read once, and at most as many as one resolution
+        // reads (the domain refuses a chain that reaches more).
+        let api: Api<ToolUniverse> = Api::namespaced(ctx.client.clone(), ns);
+        let mut todo = vec![root.clone()];
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(name) = todo.pop() {
+            if seen.len() > aap_api::MAX_UNIVERSES_PER_RESOLUTION
+                || !aap_domain::is_dns_subdomain(&name)
+                || !seen.insert(name.clone())
+            {
+                continue;
+            }
+            match read_referent(&api, &name).await? {
+                Referent::Found(found) => {
+                    todo.extend(found.spec.extends.iter().map(|e| e.name.clone()));
+                    externals.tool_universes.insert(name, found);
+                }
+                Referent::Absent => {}
+                Referent::KindNotInstalled => {
+                    externals
+                        .kinds_not_installed
+                        .insert(ToolUniverse::kind(&()).into_owned());
+                    break;
+                }
+            }
+        }
+    }
+    // The providers the config names, and those the servers of its universes name.
+    let mut providers = wanted.tool_providers.clone();
+    for universe in externals.tool_universes.values() {
+        providers.extend(
+            universe
+                .spec
+                .mcp_servers
+                .values()
+                .filter_map(|s| s.provider_ref.as_ref())
+                .map(|r| r.name.clone())
+                .filter(|n| aap_domain::is_dns_subdomain(n)),
+        );
+    }
+    if !providers.is_empty() {
         let api: Api<ToolProvider> = Api::namespaced(ctx.client.clone(), ns);
-        for name in &wanted.tool_providers {
+        for name in &providers {
             match read_referent(&api, name).await? {
                 Referent::Found(found) => {
                     externals.tool_providers.insert(name.clone(), found);
@@ -266,18 +321,40 @@ pub(crate) async fn read_referents<R, S>(
     Ok(())
 }
 
+/// Read the `AccessPolicy` the service names (`authorization.policyRef`) into `externals`. A name that is not an object's
+/// name is not asked for: `validate` reports it.
+pub(crate) async fn read_policy<R, S>(
+    svc: &AgentService,
+    ns: &str,
+    ctx: &Context<R, S>,
+    externals: &mut Externals,
+) -> Result<(), Error> {
+    let Some(authorization) = &svc.spec.authorization else {
+        return Ok(());
+    };
+    let name = &authorization.policy_ref.name;
+    if !aap_domain::is_dns_subdomain(name) {
+        return Ok(());
+    }
+    let api: Api<AccessPolicy> = Api::namespaced(ctx.client.clone(), ns);
+    match read_referent(&api, name).await? {
+        Referent::Found(found) => {
+            externals.access_policies.insert(name.clone(), found);
+        }
+        Referent::Absent => {}
+        Referent::KindNotInstalled => {
+            externals
+                .kinds_not_installed
+                .insert(AccessPolicy::kind(&()).into_owned());
+        }
+    }
+    Ok(())
+}
+
 /// Whether `config` names an object that `externals` does not have: a referent that is missing, or
 /// whose whole kind is not served.
-fn is_missing_a_referent(config: &AgentConfig, externals: &Externals) -> bool {
-    let wanted = references(config);
-    wanted
-        .model_endpoint
-        .as_ref()
-        .is_some_and(|n| !externals.model_endpoints.contains_key(n))
-        || wanted
-            .tool_providers
-            .iter()
-            .any(|n| !externals.tool_providers.contains_key(n))
+fn is_missing_a_referent(svc: &AgentService, config: &AgentConfig, externals: &Externals) -> bool {
+    externals.lacks(&references(config)) || externals.lacks_policy(svc)
 }
 
 async fn fetch_and_resolve<R, S>(
@@ -309,6 +386,7 @@ async fn fetch_and_resolve<R, S>(
     };
     let mut externals = read_externals(&config, &ns, ctx).await?;
     externals.github_app = read_github_app(svc, &config, ctx).await?;
+    read_policy(svc, &ns, ctx, &mut externals).await?;
     match resolve(svc, &config, &externals, (ctx.owner)(svc)) {
         Err(issues) => {
             let message = issues
@@ -317,7 +395,7 @@ async fn fetch_and_resolve<R, S>(
                 .collect::<Vec<_>>()
                 .join("; ");
             Ok(Resolution::Blocked(
-                if is_missing_a_referent(&config, &externals) {
+                if is_missing_a_referent(svc, &config, &externals) {
                     ConfigOutcome::ReferentMissing { message }
                 } else {
                     ConfigOutcome::Invalid { message }
@@ -372,6 +450,7 @@ where
         // AD-059, §10a: what they were, until a pass with a resolved release writes them (R4a).
         revisions: previous.revisions.clone(),
         channels: previous.channels.clone(),
+        routes: ctx.routes_naming(&ns, &svc.name_any()),
     };
 
     // 2. The config.
@@ -565,7 +644,12 @@ where
     if matches!(release, Release::Planned { .. })
         && status_of(ctx, &id).await?.phase != Phase::Absent
     {
-        step(Step::RuntimeDelete, ctx.runtime.delete(&id), class_of).await?;
+        step(
+            Step::RuntimeDelete,
+            ctx.runtime.delete(&id, present_policy(svc)),
+            class_of,
+        )
+        .await?;
         tracing::info!(service = %id.name(), "the service's own workload is replaced by its default channel's revision");
     }
     let targets = ensure_targets(&release, &ns, &id, &agent.runtime);
@@ -633,7 +717,7 @@ where
         // R4b: a draining revision whose activity port says "drained" is retired and its workload deleted. Nothing else
         // retires one.
         revisions::keep_draining_up(ctx, &ns, plan, &mut obs.revisions, svc.spec.suspend).await?;
-        revisions::retire_drained(ctx, &ns, plan, &mut obs.revisions).await?;
+        revisions::retire_drained(ctx, &ns, plan, &mut obs.revisions, present_policy(svc)).await?;
         // AD-088: one `AgentRevision` for each live revision, the oldest beyond `revisions.keep` removed, and whether each can be
         // rebuilt. Best effort: a snapshot is a record, and a service that runs does not wait for one.
         if let Release::Planned { externals, .. } = &release {
@@ -966,22 +1050,34 @@ fn config_is_the_problem(conditions: &[Condition]) -> bool {
         .any(|c| c.type_ == aap_api::condition_type::CONFIG_RESOLVED && c.status == "False")
 }
 
+/// The deletion policy the service has NOW, read from the object itself (it needs no resolving: a config that does not resolve,
+/// or a provider that refuses a spec, does not change what the person asked to keep). Providers also remember the policy of their last
+/// `ensure`, which may be older: data is dropped only if both say `Delete`.
+fn present_policy(svc: &AgentService) -> aap_ports::DeletionPolicy {
+    match svc.spec.deletion_policy {
+        aap_api::DeletionPolicy::Retain => aap_ports::DeletionPolicy::Retain,
+        aap_api::DeletionPolicy::Delete => aap_ports::DeletionPolicy::Delete,
+    }
+}
+
 /// The finalizer ran: remove the compute, release the store, and let the object go.
 async fn cleanup<R, S>(svc: &Arc<AgentService>, ctx: &Context<R, S>) -> Result<Action, Error>
 where
     R: RuntimeProvider,
     S: StoreProvisioner,
 {
+    let present = present_policy(svc);
     let ns = svc
         .namespace()
         .ok_or(Error::Malformed("an AgentService has no namespace"))?;
     let id = RuntimeId::new(&ns, svc.name_any());
     let store_id = aap_ports::StoreId::new(&ns, svc.name_any());
 
-    // The policy a provider honours is the one of its last `ensure`. A person who changes it and
-    // deletes in one breath has not had a pass in between, and Delete -> Retain must not lose data:
-    // so when something exists and the objects still resolve, apply them once more. Anything that
-    // does not resolve, or that a provider refuses, is left: the remembered policy stands.
+    // A provider remembers the policy of its last `ensure`. A person who changes it and deletes in one
+    // breath has not had a pass in between: so when something exists and the objects still resolve, apply
+    // them once more, to carry the change. Anything that does not resolve, or that a provider refuses, is
+    // left, and does not matter for the data: the deletes below are given the present policy, from the
+    // AgentService itself, and drop data only if the remembered one and the present one both say `Delete`.
     if status_of(ctx, &id).await?.phase != Phase::Absent
         && let Resolution::Resolved { agent, .. } =
             step(Step::ConfigRead, fetch_and_resolve(svc, ctx), class_of).await?
@@ -1042,17 +1138,32 @@ where
     let mut revisions_removed = false;
     let mut revision_volumes = Vec::new();
     for rid in &revision_ids {
-        let gone = step(Step::RuntimeDelete, ctx.runtime.delete(rid), class_of).await?;
+        let gone = step(
+            Step::RuntimeDelete,
+            ctx.runtime.delete(rid, present),
+            class_of,
+        )
+        .await?;
         revisions_removed |= gone.existed;
         revision_volumes.extend(gone.retained_volumes);
     }
 
     ctx.sleepers.forget(&id);
     ctx.sleepers.set_listenerless(&id, false);
-    let mut deleted = step(Step::RuntimeDelete, ctx.runtime.delete(&id), class_of).await?;
+    let mut deleted = step(
+        Step::RuntimeDelete,
+        ctx.runtime.delete(&id, present),
+        class_of,
+    )
+    .await?;
     deleted.existed |= revisions_removed;
     deleted.retained_volumes.extend(revision_volumes);
-    let released = step(Step::StoreRelease, ctx.store.release(&store_id), class_of).await?;
+    let released = step(
+        Step::StoreRelease,
+        ctx.store.release(&store_id, present),
+        class_of,
+    )
+    .await?;
     ctx.metrics.inc(name::SERVICES_DELETED, &[]);
 
     let mut note = if deleted.existed {
@@ -1060,14 +1171,24 @@ where
     } else {
         "there was no compute to remove".to_owned()
     };
+    // The spec says `Delete` and data was kept all the same: the provider remembers `Retain` (or the data carried the retention mark of an
+    // agent before this one), and the last change of the policy did not reach it. Say so, or the person reads "Retain" over a `Delete`.
+    let why = if present == aap_ports::DeletionPolicy::Delete {
+        "; the spec says Delete, but this data was kept before and no check of this agent has taken it over"
+    } else {
+        ""
+    };
     if !deleted.retained_volumes.is_empty() {
         note.push_str(&format!(
-            "; kept the volumes {} (deletionPolicy: Retain)",
-            deleted.retained_volumes.join(", ")
+            "; kept the volumes {} (deletionPolicy: Retain{})",
+            deleted.retained_volumes.join(", "),
+            why
         ));
     }
     if released.retained {
-        note.push_str("; kept the database (deletionPolicy: Retain)");
+        note.push_str(&format!(
+            "; kept the database (deletionPolicy: Retain{why})"
+        ));
     }
     let event = KubeEvent {
         type_: EventType::Normal,

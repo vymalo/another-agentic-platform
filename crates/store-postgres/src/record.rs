@@ -33,8 +33,11 @@ impl Record {
 
     /// The same record, with the retention mark set.
     pub fn retained(&self, at: i64) -> Self {
+        // A kept record says `retain`, whatever it said before: a release that kept the data because the service's policy is
+        // `Retain` now must not leave a record that says `delete`.
         Self {
             retained_at: Some(at),
+            policy: DeletionPolicy::Retain,
             ..self.clone()
         }
     }

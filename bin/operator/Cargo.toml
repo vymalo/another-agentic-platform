@@ -38,6 +38,7 @@ aap-usage.workspace = true
 aap-usage-broker.workspace = true
 aap-usage-kubernetes.workspace = true
 aap-usage-otlp.workspace = true
+aap-route-ingress.workspace = true
 aap-registry = { workspace = true, optional = true }
 aap-activity-http.workspace = true
 aap-leader-kubernetes = { workspace = true, optional = true }

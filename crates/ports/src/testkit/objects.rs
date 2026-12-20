@@ -86,15 +86,103 @@ pub fn sample_shared(kind: SharedKind, name: &str) -> SharedDraft {
                 "optional": true,
             },
         }),
-        SharedKind::Environment
-        | SharedKind::SecurityProfile
-        | SharedKind::ToolUniverse
-        | SharedKind::Policy => unreachable!("the conformance runs the served kinds"),
+        SharedKind::Environment => json!({
+            "image": { "ref": "registry.example.invalid/agent:1.0.0" },
+            "terminationGracePeriodSeconds": 30,
+        }),
+        SharedKind::SecurityProfile => json!({
+            "title": "Strict",
+            "runAsUser": 10001,
+            "runAsGroup": 10001,
+            "fsGroup": 10001,
+            "images": { "requireDigest": false },
+        }),
+        SharedKind::ToolUniverse => json!({
+            "mcpServers": { "search": { "providerRef": { "name": "search" } } },
+        }),
+        SharedKind::Policy => json!({
+            "title": "Engineering agents",
+            "audience": ["agent.use:coder", "agent.use:reviewer"],
+        }),
+        SharedKind::Route => json!({
+            "agentRef": { "name": "route-target" },
+            "hostnames": ["route.example.invalid"],
+            "providerRef": { "name": "edge" },
+        }),
     };
     SharedDraft {
         name: name.to_owned(),
         spec,
     }
+}
+
+/// Change a shared object's spec: its title, or, for a kind that has none (an `AgentEnvironment`), its grace period.
+/// What was written is what a read gives back, so a case can tell that a write took.
+pub fn edit(kind: SharedKind, spec: &mut Value, text: &str) {
+    match kind {
+        SharedKind::Environment => {
+            spec["terminationGracePeriodSeconds"] = json!(30 + text.len());
+        }
+        // A universe has no `title`: a real API server refuses an undeclared field, so the edit is the keywords of its server.
+        SharedKind::ToolUniverse => {
+            spec["mcpServers"]["search"]["when"] = json!({ "keywords": [text] });
+        }
+        // A route has no `title` either: the edit is its one hostname, which the length of the text makes new.
+        SharedKind::Route => {
+            spec["hostnames"] = json!([format!("edit-{}.example.invalid", text.len())]);
+        }
+        SharedKind::Model
+        | SharedKind::ToolServer
+        | SharedKind::SecurityProfile
+        | SharedKind::Policy => spec["title"] = json!(text),
+    }
+}
+
+/// A status the operator might write for a shared object: a route's has no `usedBy`.
+fn status_with_users(kind: SharedKind, generation: i64, users: &[&str]) -> Value {
+    let mut status = json!({ "observedGeneration": generation });
+    if kind.agents_name_it() {
+        status["usedBy"] = json!(users);
+    }
+    status
+}
+
+fn remove(object: &mut Value, key: &str) {
+    if let Some(map) = object.as_object_mut() {
+        map.remove(key);
+    }
+}
+
+/// As [`sample_agent`], naming the shared object `shared` of `kind`, the way a form writes it: a model by `endpointRef`, a
+/// tool server by `providerRef`, an environment, a security profile and a tool universe by the config's own `*Ref`, and
+/// an `AccessPolicy` by the service's `authorization.policyRef` (which replaces the audience).
+pub fn sample_agent_naming(name: &str, kind: SharedKind, shared: &str) -> AgentDraft {
+    let mut draft = match kind {
+        SharedKind::Model => return sample_agent_using(name, Some(shared), &[]),
+        // The same provider twice, under two names: one agent, once in the answer.
+        SharedKind::ToolServer => return sample_agent_using(name, None, &[shared]),
+        _ => sample_agent(name),
+    };
+    let name_ref = json!({ "name": shared });
+    match kind {
+        SharedKind::Environment => {
+            remove(&mut draft.config, "environment");
+            draft.config["environmentRef"] = name_ref;
+        }
+        SharedKind::SecurityProfile => draft.config["securityRef"] = name_ref,
+        SharedKind::ToolUniverse => {
+            remove(&mut draft.config, "tools");
+            draft.config["toolUniverseRef"] = name_ref;
+        }
+        SharedKind::Policy => {
+            remove(&mut draft.service, "access");
+            draft.service["authorization"] = json!({ "policyRef": name_ref });
+        }
+        SharedKind::Model | SharedKind::ToolServer => {}
+        // No agent names a route: callers skip it ([`SharedKind::agents_name_it`]).
+        SharedKind::Route => unreachable!("no agent names a route"),
+    }
+    draft
 }
 
 /// A `Warning` about the object `object_name` of `kind`, whose last occurrence is `n` seconds into an hour (so that a bigger `n`
@@ -1304,7 +1392,7 @@ pub mod cases {
     }
 
     pub async fn shared_objects_have_the_same_life<O: ObjectsUnderTest>(p: O) {
-        for kind in [SharedKind::Model, SharedKind::ToolServer] {
+        for kind in SharedKind::ALL {
             let name = unique("sh");
             let draft = sample_shared(kind, &name);
             let made = p
@@ -1333,12 +1421,12 @@ pub mod cases {
             );
 
             let mut changed = draft.clone();
-            changed.spec["title"] = json!("Renamed");
+            edit(kind, &mut changed.spec, "Renamed");
             let second = p
                 .put_shared(kind, &changed, &Precondition::Matches(made.etag()))
                 .await
                 .unwrap();
-            assert_eq!(second.spec["title"], "Renamed");
+            assert_eq!(second.spec, changed.spec);
             assert_ne!(second.etag(), made.etag());
             assert!(second.generation > made.generation);
 
@@ -1398,7 +1486,7 @@ pub mod cases {
     }
 
     pub async fn shared_objects_are_listed_by_name<O: ObjectsUnderTest>(p: O) {
-        for kind in [SharedKind::Model, SharedKind::ToolServer] {
+        for kind in SharedKind::ALL {
             let prefix = unique("sl");
             let names: Vec<String> = ["z", "m", "a"]
                 .iter()
@@ -1428,7 +1516,7 @@ pub mod cases {
     }
 
     pub async fn a_gitops_shared_object_is_read_and_never_written<O: ObjectsUnderTest>(p: O) {
-        for kind in [SharedKind::Model, SharedKind::ToolServer] {
+        for kind in SharedKind::ALL {
             for how in [Foreign::Unlabelled, Foreign::ArgoTracked] {
                 let name = unique("gitops");
                 let draft = sample_shared(kind, &name);
@@ -1440,7 +1528,7 @@ pub mod cases {
                 assert!(p.list_shared(kind).await.unwrap().contains(&seen));
 
                 let mut changed = draft.clone();
-                changed.spec["title"] = json!("Dashboard's edit");
+                edit(kind, &mut changed.spec, "Dashboard's edit");
                 let err = refused(
                     format!("{kind:?} {how:?}: a replace of a GitOps shared object"),
                     p.put_shared(kind, &changed, &Precondition::Matches(seen.etag()))
@@ -1477,7 +1565,10 @@ pub mod cases {
     }
 
     pub async fn a_shared_object_that_agents_name_is_not_deleted<O: ObjectsUnderTest>(p: O) {
-        for kind in [SharedKind::Model, SharedKind::ToolServer] {
+        for kind in SharedKind::ALL {
+            if !kind.agents_name_it() {
+                continue;
+            }
             let shared = unique("used");
             let prefix = unique("user");
             let (a, b, bystander, gitops) = (
@@ -1493,15 +1584,7 @@ pub mod cases {
             )
             .await
             .unwrap();
-            let using = |name: &str| match kind {
-                SharedKind::Model => sample_agent_using(name, Some(&shared), &[]),
-                // The same provider twice, under two names: one agent, once in the answer.
-                SharedKind::ToolServer => sample_agent_using(name, None, &[&shared]),
-                SharedKind::Environment
-                | SharedKind::SecurityProfile
-                | SharedKind::ToolUniverse
-                | SharedKind::Policy => unreachable!("the conformance runs the served kinds"),
-            };
+            let using = |name: &str| sample_agent_naming(name, kind, &shared);
             for name in [&b, &a] {
                 p.put_agent(&using(name), &Precondition::DoesNotExist)
                     .await
@@ -1570,7 +1653,10 @@ pub mod cases {
     }
 
     pub async fn a_shared_object_nobody_names_is_deleted<O: ObjectsUnderTest>(p: O) {
-        for kind in [SharedKind::Model, SharedKind::ToolServer] {
+        for kind in SharedKind::ALL {
+            if !kind.agents_name_it() {
+                continue;
+            }
             let shared = unique("free");
             let name = unique("ag");
             p.put_shared(
@@ -1580,14 +1666,7 @@ pub mod cases {
             )
             .await
             .unwrap();
-            let draft = match kind {
-                SharedKind::Model => sample_agent_using(&name, Some(&shared), &[]),
-                SharedKind::ToolServer => sample_agent_using(&name, None, &[&shared]),
-                SharedKind::Environment
-                | SharedKind::SecurityProfile
-                | SharedKind::ToolUniverse
-                | SharedKind::Policy => unreachable!("the conformance runs the served kinds"),
-            };
+            let draft = sample_agent_naming(&name, kind, &shared);
             p.put_agent(&draft, &Precondition::DoesNotExist)
                 .await
                 .unwrap();
@@ -1646,10 +1725,7 @@ pub mod cases {
     pub async fn the_status_of_a_shared_object_is_read_back<O: ObjectsUnderTest>(p: O) {
         // K2: the operator writes a status on a model and on a tool server (who uses it, whether it is valid); the dashboard
         // reads it with the object and never writes it.
-        for (shared, kind) in [
-            (SharedKind::Model, Kind::ModelEndpoint),
-            (SharedKind::ToolServer, Kind::ToolProvider),
-        ] {
+        for (shared, kind) in SharedKind::ALL.map(|k| (k, k.kind())) {
             let name = unique("sh");
             let draft = sample_shared(shared, &name);
             let made = p
@@ -1660,12 +1736,15 @@ pub mod cases {
                 made.status, None,
                 "{shared:?}: no status before the operator"
             );
-            let status = json!({
+            let mut status = json!({
                 "observedGeneration": 1,
-                "usedBy": ["alpha", "beta"],
                 "conditions": [{ "type": "Accepted", "status": "True", "reason": "Valid", "message": "ok",
                                  "lastTransitionTime": "2026-11-14T00:00:00Z" }]
             });
+            // A route has no `usedBy`: no agent names it, and its status schema does not declare one.
+            if shared.agents_name_it() {
+                status["usedBy"] = json!(["alpha", "beta"]);
+            }
             p.set_status(kind, &name, status.clone()).await;
             let seen = p.get_shared(shared, &name).await.unwrap().unwrap();
             assert_eq!(seen.status, Some(status.clone()), "{shared:?}");
@@ -1688,22 +1767,15 @@ pub mod cases {
     ) {
         // K2: the operator writes a status after every create and every change of the spec. The token the dashboard
         // read must survive that, and must not survive a change of the spec or an object made again.
-        for (shared, kind) in [
-            (SharedKind::Model, Kind::ModelEndpoint),
-            (SharedKind::ToolServer, Kind::ToolProvider),
-        ] {
+        for (shared, kind) in SharedKind::ALL.map(|k| (k, k.kind())) {
             let name = unique("sh");
             let draft = sample_shared(shared, &name);
             let made = p
                 .put_shared(shared, &draft, &Precondition::DoesNotExist)
                 .await
                 .unwrap();
-            p.set_status(
-                kind,
-                &name,
-                json!({ "observedGeneration": 1, "usedBy": ["a"] }),
-            )
-            .await;
+            p.set_status(kind, &name, status_with_users(shared, 1, &["a"]))
+                .await;
             let seen = p.get_shared(shared, &name).await.unwrap().unwrap();
             assert_ne!(
                 seen.version, made.version,
@@ -1717,7 +1789,7 @@ pub mod cases {
 
             // A replace with the token read before the status is accepted ...
             let mut changed = draft.clone();
-            changed.spec["title"] = json!("After the status");
+            edit(shared, &mut changed.spec, "After the status");
             let second = p
                 .put_shared(shared, &changed, &Precondition::Matches(made.etag()))
                 .await
@@ -1725,12 +1797,8 @@ pub mod cases {
                     panic!("{shared:?}: a status write made the token stale: {e:?}")
                 });
             // ... and the operator's answer to the change does not make the new token stale either.
-            p.set_status(
-                kind,
-                &name,
-                json!({ "observedGeneration": 2, "usedBy": [] }),
-            )
-            .await;
+            p.set_status(kind, &name, status_with_users(shared, 2, &[]))
+                .await;
 
             // A change of the spec by someone else still does.
             let late = p
@@ -1745,7 +1813,7 @@ pub mod cases {
                 "{shared:?}: {err:?}"
             );
             let mut other = draft.clone();
-            other.spec["title"] = json!("Someone else's");
+            edit(shared, &mut other.spec, "Someone else's");
             let third = p
                 .put_shared(shared, &other, &Precondition::Matches(second.etag()))
                 .await

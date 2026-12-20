@@ -1,0 +1,13 @@
+# Refused: an audience token name has 64 characters; at most 63 (a bound of the schema, not a CEL rule).
+# expect: Too long: may not be more than 63 bytes
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentEnvironment
+metadata:
+  name: environment-token-name-too-long
+  namespace: another-agentic-system
+spec:
+  audienceTokens:
+    - name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      audience: pki.example
+      expirationSeconds: 3600
+      mountPath: /var/run/pki

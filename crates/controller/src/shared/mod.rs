@@ -22,8 +22,11 @@
 //! config, updates the endpoint it left; and a timer ([`RESYNC`]), because a signal is never the truth (a user beyond the
 //! 64 listed is found by the timer when it leaves).
 
+mod access_policy;
 mod endpoint;
 mod provider;
+mod security_profile;
+mod tool_universe;
 
 pub use endpoint::{endpoint_error_policy, reconcile_endpoint};
 pub use provider::{provider_error_policy, reconcile_provider};
@@ -32,7 +35,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aap_api::{
-    AgentConfig, AgentService, MAX_USED_BY, ProbeStatus, ServiceState, SharedStatus,
+    AgentConfig, AgentService, MAX_USED_BY, ProbeStatus, ServiceState, SharedStatus, ToolUniverse,
     condition_type, reason,
 };
 use aap_domain::ConfigIssue;
@@ -68,6 +71,8 @@ pub struct SharedContext {
     pub(crate) services: Store<AgentService>,
     pub(crate) tracer: aap_trace::Tracer,
     pub(crate) probe: Probe,
+    /// The cache of the `ToolUniverse`s, for the users of one: a universe's users are those of the universes that extend it.
+    pub(crate) universes: Option<Store<ToolUniverse>>,
 }
 
 impl SharedContext {
@@ -88,7 +93,15 @@ impl SharedContext {
             services,
             tracer: aap_trace::Tracer::off(),
             probe: Probe::default(),
+            universes: None,
         }
+    }
+
+    /// Read the users of a `ToolUniverse` through the universes that extend it, from this cache.
+    #[must_use]
+    pub fn with_universes(mut self, universes: Store<ToolUniverse>) -> Self {
+        self.universes = Some(universes);
+        self
     }
 
     /// Probe the MCP servers of `ToolProvider`s with `probe` (K3b, AD-053). Off by default: no request is made and the
@@ -136,13 +149,22 @@ pub(crate) trait Shared:
     fn judge(&self) -> Result<(), Vec<ConfigIssue>>;
     fn users(&self, ctx: &SharedContext) -> Vec<Arc<AgentService>>;
     fn current(&self) -> Option<&SharedStatus>;
+    /// The objects of this kind a `service` names itself, and not through its config. Most kinds are named through the
+    /// config only, and take the default: none.
+    fn named_by_service(_service: &AgentService) -> Vec<ObjectRef<Self>> {
+        Vec::new()
+    }
     /// Probe the object's MCP server, if it has one and the deployment probes (K3b, AD-053). `accepted` is the verdict of
     /// [`judge`](Self::judge): an invalid object is not probed.
-    async fn probe(&self, ctx: &SharedContext, accepted: bool) -> Option<ProbeOutcome>;
+    fn probe(
+        &self,
+        ctx: &SharedContext,
+        accepted: bool,
+    ) -> impl std::future::Future<Output = Option<ProbeOutcome>> + Send;
 }
 
 /// The condition `type_`, keeping the time of the transition when the truth did not change.
-fn condition(
+pub(crate) fn condition(
     previous: &[Condition],
     type_: &str,
     status: &str,
@@ -434,7 +456,11 @@ async fn pass<K: Shared>(object: &K, ctx: &SharedContext) -> Result<Action, Erro
     Ok(Action::requeue(RESYNC))
 }
 
-async fn reconcile<K: Shared>(object: Arc<K>, ctx: Arc<SharedContext>) -> Result<Action, Error> {
+/// One pass over a shared object of any kind.
+pub(crate) async fn reconcile_shared<K: Shared>(
+    object: Arc<K>,
+    ctx: Arc<SharedContext>,
+) -> Result<Action, Error> {
     let key = format!(
         "{}/{}",
         object.namespace().unwrap_or_default(),
@@ -451,7 +477,7 @@ async fn reconcile<K: Shared>(object: Arc<K>, ctx: Arc<SharedContext>) -> Result
     .await
 }
 
-fn policy<K: Shared>(object: &K, err: &Error, ctx: &SharedContext) -> Action {
+pub(crate) fn policy<K: Shared>(object: &K, err: &Error, ctx: &SharedContext) -> Action {
     let key = format!(
         "{}/{}",
         object.namespace().unwrap_or_default(),
@@ -460,13 +486,22 @@ fn policy<K: Shared>(object: &K, err: &Error, ctx: &SharedContext) -> Action {
     failed(K::CONTROLLER, &key, &ctx.retries, &ctx.metrics, err)
 }
 
+/// The error policy of every shared kind.
+pub(crate) fn shared_error_policy<K: Shared>(
+    object: Arc<K>,
+    err: &Error,
+    ctx: Arc<SharedContext>,
+) -> Action {
+    policy(&*object, err, &ctx)
+}
+
 /// The objects of kind `K` a changed or deleted `config` concerns: those it names, and those that list as a user a
 /// service that runs it (a config that stops naming an endpoint updates the endpoint it left).
 pub(crate) fn touched_by_config<K: Shared>(
     config: &AgentConfig,
     services: &Store<AgentService>,
     shared: &Store<K>,
-    named: fn(&AgentConfig) -> Vec<ObjectRef<K>>,
+    named: impl Fn(&AgentConfig) -> Vec<ObjectRef<K>>,
 ) -> Vec<ObjectRef<K>> {
     let mut out = named(config);
     let (ns, name_of) = (config.namespace(), config.name_any());
@@ -485,7 +520,7 @@ pub(crate) fn touched_by_service<K: Shared>(
     service: &AgentService,
     configs: &Store<AgentConfig>,
     shared: &Store<K>,
-    named: fn(&AgentConfig) -> Vec<ObjectRef<K>>,
+    named: impl Fn(&AgentConfig) -> Vec<ObjectRef<K>>,
 ) -> Vec<ObjectRef<K>> {
     let ns = service.namespace();
     let mut out = ns
@@ -495,6 +530,7 @@ pub(crate) fn touched_by_service<K: Shared>(
         })
         .map(|c| named(&c))
         .unwrap_or_default();
+    out.extend(K::named_by_service(service));
     out.extend(listing(shared, ns.as_deref(), &[service.name_any()]));
     dedup(out)
 }

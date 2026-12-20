@@ -592,9 +592,14 @@ pub mod auth;
 pub mod client_auth;
 pub mod leader;
 pub mod objects;
+pub mod route;
 pub mod workload_identity;
 
-pub use objects::{SECRET_VALUE, event_seed, sample_agent, sample_agent_using, sample_shared};
+pub use objects::{
+    SECRET_VALUE, edit, event_seed, sample_agent, sample_agent_naming, sample_agent_using,
+    sample_shared,
+};
+pub use route::RouteProviderUnderTest;
 
 /// Cases of the runtime suite, as plain async functions for harnesses that do not use the macro.
 #[allow(missing_docs)] // each case is named for what it asserts
@@ -633,7 +638,7 @@ pub mod runtime {
             Phase::Absent,
             "an ensured runtime is not absent"
         );
-        p.delete(&id).await.unwrap();
+        p.delete(&id, DeletionPolicy::Delete).await.unwrap();
     }
 
     pub async fn status_of_an_unknown_runtime_is_absent<R: RuntimeUnderTest>(p: R) {
@@ -648,7 +653,7 @@ pub mod runtime {
         let spec = sample_spec(&id);
         ready_or_rolling(&p, &id, &spec).await;
         ready_or_rolling(&p, &id, &spec).await;
-        p.delete(&id).await.unwrap();
+        p.delete(&id, DeletionPolicy::Delete).await.unwrap();
         assert_eq!(
             p.status(&id).await.unwrap().phase,
             Phase::Absent,
@@ -665,7 +670,7 @@ pub mod runtime {
         spec.workloads[0].container.image = "registry.example/agent:sha-1111111".to_owned();
         spec.workloads[0].replicas = 3;
         ready_or_rolling(&p, &id, &spec).await;
-        p.delete(&id).await.unwrap();
+        p.delete(&id, DeletionPolicy::Delete).await.unwrap();
     }
 
     pub async fn ensure_rejects_a_malformed_spec<R: RuntimeUnderTest>(p: R) {
@@ -710,7 +715,7 @@ pub mod runtime {
         asleep.suspend = true;
         let status = p.ensure(&id, &asleep).await.unwrap();
         assert_eq!(status.phase, Phase::Suspended);
-        p.delete(&id).await.unwrap();
+        p.delete(&id, DeletionPolicy::Delete).await.unwrap();
     }
 
     pub async fn suspend_of_an_unknown_runtime_is_not_found<R: RuntimeUnderTest>(p: R) {
@@ -728,7 +733,7 @@ pub mod runtime {
         let mut spec = sample_spec(&id);
         spec.deletion = DeletionPolicy::Retain;
         ready_or_rolling(&p, &id, &spec).await;
-        let outcome = p.delete(&id).await.unwrap();
+        let outcome = p.delete(&id, DeletionPolicy::Delete).await.unwrap();
         assert!(outcome.existed);
         assert_eq!(
             outcome.retained_volumes,
@@ -743,7 +748,7 @@ pub mod runtime {
         let mut spec = sample_spec(&id);
         spec.deletion = DeletionPolicy::Delete;
         ready_or_rolling(&p, &id, &spec).await;
-        let outcome = p.delete(&id).await.unwrap();
+        let outcome = p.delete(&id, DeletionPolicy::Delete).await.unwrap();
         assert!(outcome.existed);
         assert!(
             outcome.retained_volumes.is_empty(),
@@ -753,14 +758,61 @@ pub mod runtime {
         assert_eq!(p.status(&id).await.unwrap().phase, Phase::Absent);
     }
 
+    /// The contract of `delete(id, present)`: the policy the service has NOW wins over the one the provider remembers. A runtime
+    /// ensured with `Delete` and deleted with a present `Retain` keeps its data, so a change that no `ensure` carried (the config did
+    /// not resolve, a provider refused the spec) cannot drop what the person said to keep.
+    pub async fn a_present_retain_keeps_what_the_remembered_delete_would_drop<
+        R: RuntimeUnderTest,
+    >(
+        p: R,
+    ) {
+        let id = id();
+        let mut spec = sample_spec(&id);
+        spec.deletion = DeletionPolicy::Delete;
+        ready_or_rolling(&p, &id, &spec).await;
+        let outcome = p.delete(&id, DeletionPolicy::Retain).await.unwrap();
+        assert!(outcome.existed);
+        assert_eq!(
+            outcome.retained_volumes,
+            vec!["work".to_owned()],
+            "the present Retain keeps the work volume that the remembered Delete would drop"
+        );
+        assert_eq!(p.status(&id).await.unwrap().phase, Phase::Absent);
+    }
+
+    /// Kept data is dropped only after an `ensure` of a later agent has taken it over and written ITS policy on it. A runtime ensured
+    /// with `Delete` and deleted with a present `Retain` is kept; deleted again with `Delete` (an agent of the same name whose config
+    /// never resolved, so no `ensure` ran) it is still there; after an `ensure` with `Delete` and a delete, it is gone. Without the
+    /// last step kept data could never be removed.
+    pub async fn kept_data_is_dropped_only_after_a_later_agent_took_it_over<R: RuntimeUnderTest>(
+        p: R,
+    ) {
+        let id = id();
+        let mut spec = sample_spec(&id);
+        spec.deletion = DeletionPolicy::Delete;
+        ready_or_rolling(&p, &id, &spec).await;
+        let kept = p.delete(&id, DeletionPolicy::Retain).await.unwrap();
+        assert_eq!(kept.retained_volumes, vec!["work".to_owned()]);
+        p.delete(&id, DeletionPolicy::Delete).await.unwrap();
+        let listed = |all: Vec<crate::RetainedVolumes>| all.iter().any(|r| r.id == id);
+        assert!(
+            listed(p.retained_volumes(id.scope()).await.unwrap()),
+            "a delete with Delete, with no ensure in between, does not drop what was kept"
+        );
+        ready_or_rolling(&p, &id, &spec).await;
+        let out = p.delete(&id, DeletionPolicy::Delete).await.unwrap();
+        assert!(out.retained_volumes.is_empty(), "taken over, then dropped");
+        assert!(!listed(p.retained_volumes(id.scope()).await.unwrap()));
+    }
+
     pub async fn delete_is_idempotent<R: RuntimeUnderTest>(p: R) {
         let id = id();
-        let outcome = p.delete(&id).await.unwrap();
+        let outcome = p.delete(&id, DeletionPolicy::Delete).await.unwrap();
         assert!(!outcome.existed, "nothing to delete is not an error");
         ready_or_rolling(&p, &id, &sample_spec(&id)).await;
-        assert!(p.delete(&id).await.unwrap().existed);
+        assert!(p.delete(&id, DeletionPolicy::Delete).await.unwrap().existed);
         assert!(
-            !p.delete(&id).await.unwrap().existed,
+            !p.delete(&id, DeletionPolicy::Delete).await.unwrap().existed,
             "the second delete finds nothing"
         );
     }
@@ -790,7 +842,7 @@ pub mod runtime {
         ready_or_rolling(&p, &id, &custom).await;
         let card = p.endpoint(&id, crate::Surface::AgentCard).await.unwrap();
         assert!(card.url.ends_with("/cards/agent.json"), "{}", card.url);
-        p.delete(&id).await.unwrap();
+        p.delete(&id, DeletionPolicy::Delete).await.unwrap();
     }
 
     pub async fn watch_reports_a_change<R: RuntimeUnderTest>(p: R) {
@@ -813,21 +865,21 @@ pub mod runtime {
             Ok(true),
             "the change of {id} was not reported by watch()"
         );
-        p.delete(&id).await.unwrap();
+        p.delete(&id, DeletionPolicy::Delete).await.unwrap();
     }
 
     pub async fn runtimes_are_independent<R: RuntimeUnderTest>(p: R) {
         let (a, b) = (id(), id());
         ready_or_rolling(&p, &a, &sample_spec(&a)).await;
         ready_or_rolling(&p, &b, &sample_spec(&b)).await;
-        p.delete(&a).await.unwrap();
+        p.delete(&a, DeletionPolicy::Delete).await.unwrap();
         assert_eq!(p.status(&a).await.unwrap().phase, Phase::Absent);
         assert_ne!(
             p.status(&b).await.unwrap().phase,
             Phase::Absent,
             "deleting a leaves b"
         );
-        p.delete(&b).await.unwrap();
+        p.delete(&b, DeletionPolicy::Delete).await.unwrap();
     }
 
     pub async fn no_secret_value_materialises<R: RuntimeUnderTest>(p: R) {
@@ -855,7 +907,7 @@ pub mod runtime {
                 issue.message
             );
         }
-        p.delete(&id).await.unwrap();
+        p.delete(&id, DeletionPolicy::Delete).await.unwrap();
     }
 }
 
@@ -902,7 +954,7 @@ pub mod store {
             &status.connection, secret,
             "the connection is the referenced key"
         );
-        p.release(&id).await.unwrap();
+        p.release(&id, DeletionPolicy::Delete).await.unwrap();
     }
 
     pub async fn ensure_is_idempotent<S: StoreUnderTest>(p: S) {
@@ -911,7 +963,7 @@ pub mod store {
         let first = p.ensure(&id, &spec).await.unwrap();
         let second = p.ensure(&id, &spec).await.unwrap();
         assert_eq!(first, second);
-        p.release(&id).await.unwrap();
+        p.release(&id, DeletionPolicy::Delete).await.unwrap();
     }
 
     pub async fn a_cluster_names_its_connection_secret<S: StoreUnderTest>(p: S) {
@@ -928,14 +980,14 @@ pub mod store {
             StoreState::ClusterReady | StoreState::ClusterNotReady
         ));
         assert_eq!(status.connection, cnpg_connection(id.name()));
-        p.release(&id).await.unwrap();
+        p.release(&id, DeletionPolicy::Delete).await.unwrap();
     }
 
     pub async fn release_honours_the_deletion_policy<S: StoreUnderTest>(p: S) {
         // A Secret someone else owns is never ours to retain or delete.
         let id = id();
         p.ensure(&id, &secret_spec("db")).await.unwrap();
-        let outcome = p.release(&id).await.unwrap();
+        let outcome = p.release(&id, DeletionPolicy::Delete).await.unwrap();
         assert!(outcome.existed);
         assert!(
             !outcome.retained,
@@ -948,7 +1000,7 @@ pub mod store {
         p.ensure(&kept, &cnpg_spec(DeletionPolicy::Retain))
             .await
             .unwrap();
-        let outcome = p.release(&kept).await.unwrap();
+        let outcome = p.release(&kept, DeletionPolicy::Delete).await.unwrap();
         assert!(
             outcome.existed && outcome.retained,
             "Retain keeps the cluster's data"
@@ -957,20 +1009,78 @@ pub mod store {
         p.ensure(&gone, &cnpg_spec(DeletionPolicy::Delete))
             .await
             .unwrap();
-        let outcome = p.release(&gone).await.unwrap();
+        let outcome = p.release(&gone, DeletionPolicy::Delete).await.unwrap();
         assert!(
             outcome.existed && !outcome.retained,
             "Delete takes the data too"
         );
     }
 
+    /// The contract of `release(id, present)`: the policy the service has NOW wins over the one the provisioner remembers. A store
+    /// ensured with `Delete` and released with a present `Retain` keeps its data, and says so.
+    pub async fn a_present_retain_keeps_what_the_remembered_delete_would_drop<S: StoreUnderTest>(
+        p: S,
+    ) {
+        if !p.capabilities().cnpg {
+            return;
+        }
+        let gone = id();
+        p.ensure(&gone, &cnpg_spec(DeletionPolicy::Delete))
+            .await
+            .unwrap();
+        let outcome = p.release(&gone, DeletionPolicy::Retain).await.unwrap();
+        assert!(
+            outcome.existed && outcome.retained,
+            "the present Retain keeps the data that the remembered Delete would drop"
+        );
+    }
+
+    /// Kept data is dropped only after an `ensure` of a later agent has taken it over and written ITS policy on it: a store released
+    /// with a present `Retain` is kept; released again with `Delete` (no `ensure` in between) it is still kept; after an `ensure` with
+    /// `Delete` and a release, it is gone.
+    pub async fn kept_data_is_dropped_only_after_a_later_agent_took_it_over<S: StoreUnderTest>(
+        p: S,
+    ) {
+        if !p.capabilities().cnpg {
+            return;
+        }
+        let id = id();
+        p.ensure(&id, &cnpg_spec(DeletionPolicy::Delete))
+            .await
+            .unwrap();
+        let kept = p.release(&id, DeletionPolicy::Retain).await.unwrap();
+        assert!(kept.existed && kept.retained);
+        let listed = |all: Vec<crate::RetainedStore>| all.iter().any(|r| r.id == id);
+        p.release(&id, DeletionPolicy::Delete).await.unwrap();
+        assert!(
+            listed(p.retained(id.scope()).await.unwrap()),
+            "a release with Delete, with no ensure in between, does not drop what was kept"
+        );
+        p.ensure(&id, &cnpg_spec(DeletionPolicy::Delete))
+            .await
+            .unwrap();
+        let out = p.release(&id, DeletionPolicy::Delete).await.unwrap();
+        assert!(out.existed && !out.retained, "taken over, then dropped");
+        assert!(!listed(p.retained(id.scope()).await.unwrap()));
+    }
+
     pub async fn release_is_idempotent<S: StoreUnderTest>(p: S) {
-        let outcome = p.release(&id()).await.unwrap();
+        let outcome = p.release(&id(), DeletionPolicy::Delete).await.unwrap();
         assert!(!outcome.existed);
         let id = id();
         p.ensure(&id, &secret_spec("db")).await.unwrap();
-        assert!(p.release(&id).await.unwrap().existed);
-        assert!(!p.release(&id).await.unwrap().existed);
+        assert!(
+            p.release(&id, DeletionPolicy::Delete)
+                .await
+                .unwrap()
+                .existed
+        );
+        assert!(
+            !p.release(&id, DeletionPolicy::Delete)
+                .await
+                .unwrap()
+                .existed
+        );
     }
 
     pub async fn an_invalid_spec_is_refused<S: StoreUnderTest>(p: S) {
@@ -1001,7 +1111,7 @@ pub mod store {
                 "a secret reference reached plain text: {text}"
             );
         }
-        p.release(&id).await.unwrap();
+        p.release(&id, DeletionPolicy::Delete).await.unwrap();
     }
 }
 
@@ -1658,7 +1768,8 @@ macro_rules! runtime_provider_conformance {
             ensure_twice_is_one_runtime, ensure_accepts_a_changed_spec,
             ensure_rejects_a_malformed_spec, suspend_scales_to_zero_and_ensure_wakes,
             suspend_of_an_unknown_runtime_is_not_found, delete_retains_data_under_retain,
-            delete_removes_data_under_delete, delete_is_idempotent, endpoints_name_the_service,
+            delete_removes_data_under_delete, a_present_retain_keeps_what_the_remembered_delete_would_drop,
+            kept_data_is_dropped_only_after_a_later_agent_took_it_over, delete_is_idempotent, endpoints_name_the_service,
             watch_reports_a_change, runtimes_are_independent, no_secret_value_materialises,
         );
     };
@@ -1684,7 +1795,8 @@ macro_rules! store_provisioner_conformance {
         $crate::store_provisioner_conformance!(@cases $make;
             a_referenced_secret_is_reported_as_such, ensure_is_idempotent,
             a_cluster_names_its_connection_secret, release_honours_the_deletion_policy,
-            release_is_idempotent, an_invalid_spec_is_refused, no_secret_value_materialises,
+            a_present_retain_keeps_what_the_remembered_delete_would_drop,
+            kept_data_is_dropped_only_after_a_later_agent_took_it_over, release_is_idempotent, an_invalid_spec_is_refused, no_secret_value_materialises,
         );
     };
     (@cases $make:path; $($case:ident),* $(,)?) => {

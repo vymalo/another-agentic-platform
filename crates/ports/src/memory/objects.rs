@@ -11,7 +11,7 @@ use crate::{
     ARGO_TRACKING_ANNOTATION, Agent, AgentDraft, AgentEvent, AgentEvents, AgentObjects,
     Attribution, ETag, EventType, FieldError, Kind, MANAGED_BY_DASHBOARD, MANAGED_BY_LABEL,
     ObjectsError, OfferedSecret, Precondition, ResourceVersion, SharedDraft, SharedKind, Stored,
-    config_name, config_references,
+    config_name, universe_extends,
 };
 
 #[derive(Default)]
@@ -122,13 +122,20 @@ impl State {
     /// The agents that name the shared object `name` of `kind`, in byte order.
     fn referenced_by(&self, kind: SharedKind, name: &str) -> Vec<String> {
         let mut by = BTreeSet::new();
+        // A universe another universe extends is named by it: deleting it would leave the child unflattenable.
+        if kind == SharedKind::ToolUniverse {
+            for ((k, other), o) in &self.objects {
+                if *k == Kind::ToolUniverse && other != name && universe_extends(&o.spec, name) {
+                    by.insert(other.clone());
+                }
+            }
+        }
         for (k, service) in self.objects.keys() {
             if *k != Kind::AgentService {
                 continue;
             }
             if let Some(agent) = self.agent(service)
-                && let Some(config) = &agent.config
-                && config_references(&config.spec).names(kind, name)
+                && agent.names(kind, name)
             {
                 by.insert(service.clone());
             }

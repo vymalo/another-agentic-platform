@@ -54,6 +54,46 @@ pub enum RouteId {
     PutToolServer,
     /// `DELETE /v1/tool-servers/{name}`.
     DeleteToolServer,
+    /// `GET /v1/environments`.
+    ListEnvironments,
+    /// `GET /v1/environments/{name}`.
+    GetEnvironment,
+    /// `PUT /v1/environments/{name}`.
+    PutEnvironment,
+    /// `DELETE /v1/environments/{name}`.
+    DeleteEnvironment,
+    /// `GET /v1/security-profiles`.
+    ListSecurityProfiles,
+    /// `GET /v1/security-profiles/{name}`.
+    GetSecurityProfile,
+    /// `PUT /v1/security-profiles/{name}`.
+    PutSecurityProfile,
+    /// `DELETE /v1/security-profiles/{name}`.
+    DeleteSecurityProfile,
+    /// `GET /v1/tool-universes`.
+    ListToolUniverses,
+    /// `GET /v1/tool-universes/{name}`.
+    GetToolUniverse,
+    /// `PUT /v1/tool-universes/{name}`.
+    PutToolUniverse,
+    /// `DELETE /v1/tool-universes/{name}`.
+    DeleteToolUniverse,
+    /// `GET /v1/policies`.
+    ListPolicies,
+    /// `GET /v1/policies/{name}`.
+    GetPolicy,
+    /// `PUT /v1/policies/{name}`.
+    PutPolicy,
+    /// `DELETE /v1/policies/{name}`.
+    DeletePolicy,
+    /// `GET /v1/routes`.
+    ListRoutes,
+    /// `GET /v1/routes/{name}`.
+    GetRoute,
+    /// `PUT /v1/routes/{name}`.
+    PutRoute,
+    /// `DELETE /v1/routes/{name}`.
+    DeleteRoute,
     /// `GET /v1/secret-keys`.
     SecretKeys,
 }
@@ -132,7 +172,7 @@ const fn route(
 }
 
 /// Every route, in the order of §60a's table.
-pub const ROUTES: [Route; 22] = [
+pub const ROUTES: [Route; 42] = [
     route(RouteId::Me, Verb::Get, "/v1/me", Needs::Token, false),
     route(
         RouteId::Info,
@@ -272,6 +312,146 @@ pub const ROUTES: [Route; 22] = [
         Verb::Delete,
         "/v1/tool-servers/{name}",
         Needs::Permission(permission::TOOLPROVIDERS_WRITE),
+        false,
+    ),
+    route(
+        RouteId::ListEnvironments,
+        Verb::Get,
+        "/v1/environments",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::GetEnvironment,
+        Verb::Get,
+        "/v1/environments/{name}",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::PutEnvironment,
+        Verb::Put,
+        "/v1/environments/{name}",
+        Needs::Permission(permission::ENVIRONMENTS_WRITE),
+        false,
+    ),
+    route(
+        RouteId::DeleteEnvironment,
+        Verb::Delete,
+        "/v1/environments/{name}",
+        Needs::Permission(permission::ENVIRONMENTS_WRITE),
+        false,
+    ),
+    route(
+        RouteId::ListSecurityProfiles,
+        Verb::Get,
+        "/v1/security-profiles",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::GetSecurityProfile,
+        Verb::Get,
+        "/v1/security-profiles/{name}",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::PutSecurityProfile,
+        Verb::Put,
+        "/v1/security-profiles/{name}",
+        Needs::Permission(permission::SECURITYPROFILES_WRITE),
+        false,
+    ),
+    route(
+        RouteId::DeleteSecurityProfile,
+        Verb::Delete,
+        "/v1/security-profiles/{name}",
+        Needs::Permission(permission::SECURITYPROFILES_WRITE),
+        false,
+    ),
+    route(
+        RouteId::ListToolUniverses,
+        Verb::Get,
+        "/v1/tool-universes",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::GetToolUniverse,
+        Verb::Get,
+        "/v1/tool-universes/{name}",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::PutToolUniverse,
+        Verb::Put,
+        "/v1/tool-universes/{name}",
+        Needs::Permission(permission::TOOLUNIVERSES_WRITE),
+        false,
+    ),
+    route(
+        RouteId::DeleteToolUniverse,
+        Verb::Delete,
+        "/v1/tool-universes/{name}",
+        Needs::Permission(permission::TOOLUNIVERSES_WRITE),
+        false,
+    ),
+    route(
+        RouteId::ListPolicies,
+        Verb::Get,
+        "/v1/policies",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::GetPolicy,
+        Verb::Get,
+        "/v1/policies/{name}",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::PutPolicy,
+        Verb::Put,
+        "/v1/policies/{name}",
+        Needs::Permission(permission::POLICIES_WRITE),
+        false,
+    ),
+    route(
+        RouteId::DeletePolicy,
+        Verb::Delete,
+        "/v1/policies/{name}",
+        Needs::Permission(permission::POLICIES_WRITE),
+        false,
+    ),
+    route(
+        RouteId::ListRoutes,
+        Verb::Get,
+        "/v1/routes",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::GetRoute,
+        Verb::Get,
+        "/v1/routes/{name}",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::PutRoute,
+        Verb::Put,
+        "/v1/routes/{name}",
+        Needs::Permission(permission::ROUTES_WRITE),
+        false,
+    ),
+    route(
+        RouteId::DeleteRoute,
+        Verb::Delete,
+        "/v1/routes/{name}",
+        Needs::Permission(permission::ROUTES_WRITE),
         false,
     ),
     route(

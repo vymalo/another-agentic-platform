@@ -22,6 +22,7 @@ mod ids;
 mod leader;
 mod objects;
 mod revision_activity;
+mod route;
 mod runtime;
 mod spec;
 mod store;
@@ -59,9 +60,13 @@ pub use objects::{
     ARGO_TRACKING_ANNOTATION, Agent, AgentDraft, AgentObjects, ETag, FieldError, Kind,
     MANAGED_BY_DASHBOARD, MANAGED_BY_LABEL, OFFER_LABEL, ObjectsError, OfferedSecret, Owner,
     Precondition, References, ResourceVersion, SharedDraft, SharedKind, Stored, config_name,
-    config_references,
+    config_references, policy_name, universe_extends,
 };
 pub use revision_activity::{Drain, NoRevisionActivity, RevisionActivity, RevisionActivityError};
+pub use route::{
+    MAX_HOSTNAME_CHARS, MAX_HOSTNAMES, NoRouteProvider, RouteError, RouteId, RouteProvider,
+    RouteRefusal, RouteSpec, RouteState,
+};
 pub use runtime::{
     Capabilities, DeleteOutcome, Endpoint, Issue, IssueReason, Phase, RetainedVolumes,
     RuntimeProvider, RuntimeStatus, Surface, is_revision_of,

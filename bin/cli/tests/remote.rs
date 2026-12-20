@@ -226,6 +226,125 @@ fn apply_creates_then_unchanged() {
     assert_eq!(api_etag(&api, "chat"), before);
 }
 
+/// The four reusable kinds go through `apply` as the models do: a form is made of each, written once, and a second apply writes
+/// nothing. `get` lists them by their own nouns.
+#[test]
+fn apply_creates_the_four_reusable_kinds_then_unchanged_and_get_lists_them() {
+    let api = Api::start("apply-reusable");
+    let docs: Vec<Value> = [
+        "environment.yaml",
+        "security-profile.yaml",
+        "access-policy.yaml",
+        "tool-universes.yaml",
+    ]
+    .iter()
+    .flat_map(|name| common::read_docs(&common::example(name)))
+    .collect();
+    let path = file(&api.dir, "reusable.yaml", &docs);
+    let f = path.to_str().unwrap();
+    let first = api.ctl(&["apply", "-f", f], Some(TOKEN));
+    assert_eq!(first.code, 0, "{}", first.stderr);
+    for line in [
+        "environment/coder-pods created",
+        "security-profile/strict created",
+        "tool-universe/base created",
+        "tool-universe/review created",
+        "policy/engineering-agents created",
+    ] {
+        assert!(first.stdout.contains(line), "{line}: {}", first.stdout);
+    }
+    let again = api.ctl(&["apply", "-f", f, "--verbose"], Some(TOKEN));
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    assert!(!again.stderr.contains("> PUT"), "{}", again.stderr);
+    assert_eq!(
+        again
+            .stdout
+            .lines()
+            .filter(|l| l.ends_with("unchanged"))
+            .count(),
+        5
+    );
+    for (noun, name) in [
+        ("environments", "coder-pods"),
+        ("security-profiles", "strict"),
+        ("tool-universes", "review"),
+        ("policies", "engineering-agents"),
+    ] {
+        let listed = api.ctl(&["get", noun], Some(TOKEN));
+        assert_eq!(listed.code, 0, "{noun}: {}", listed.stderr);
+        assert!(listed.stdout.contains(name), "{noun}: {}", listed.stdout);
+    }
+}
+
+/// A route goes through `apply` like the shared kinds, after the agent it names. A second apply writes nothing, `get routes` lists it with
+/// its agent and hostnames, and `delete route` removes it.
+#[test]
+fn apply_creates_a_route_then_unchanged_and_get_and_delete_know_it() {
+    let api = Api::start("apply-route");
+    let mut docs = vec![json!({
+        "apiVersion": "agents.vymalo.com/v1alpha1", "kind": "AgentRoute",
+        "metadata": { "name": "coder-web", "namespace": api::NS },
+        "spec": {
+            "agentRef": { "name": "coder" },
+            "hostnames": ["coder.agents.example.com"],
+            "providerRef": { "name": "external" },
+            "visibility": { "public": true },
+            "tlsSecretRef": { "name": "coder-tls" },
+        },
+    })];
+    let path = file(&api.dir, "route.yaml", &docs);
+    let f = path.to_str().unwrap();
+    let first = api.ctl(&["apply", "-f", f], Some(TOKEN));
+    assert_eq!(first.code, 0, "{}", first.stderr);
+    assert!(
+        first.stdout.contains("route/coder-web created"),
+        "{}",
+        first.stdout
+    );
+    let again = api.ctl(&["apply", "-f", f, "--verbose"], Some(TOKEN));
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    assert!(!again.stderr.contains("> PUT"), "{}", again.stderr);
+    assert!(
+        again.stdout.contains("route/coder-web unchanged"),
+        "{}",
+        again.stdout
+    );
+
+    let listed = api.ctl(&["get", "routes"], Some(TOKEN));
+    assert_eq!(listed.code, 0, "{}", listed.stderr);
+    for word in [
+        "coder-web",
+        "coder",
+        "coder.agents.example.com",
+        "dashboard",
+    ] {
+        assert!(listed.stdout.contains(word), "{word}: {}", listed.stdout);
+    }
+    // The singular noun is an alias, and `-o json` is the API's own body.
+    let one = api.ctl(&["get", "route", "coder-web", "-o", "json"], Some(TOKEN));
+    assert_eq!(one.code, 0, "{}", one.stderr);
+    assert_eq!(
+        serde_json::from_str::<Value>(&one.stdout).unwrap(),
+        api_body(&api, Collection::Routes, Some("coder-web"))
+    );
+
+    // A change of the file is a replace.
+    docs[0]["spec"]["hostnames"] = json!(["coder.agents.example.com", "coder2.agents.example.com"]);
+    let path = file(&api.dir, "route.yaml", &docs);
+    let changed = api.ctl(&["apply", "-f", path.to_str().unwrap()], Some(TOKEN));
+    assert_eq!(changed.code, 0, "{}", changed.stderr);
+    assert!(
+        changed.stdout.contains("route/coder-web configured"),
+        "{}",
+        changed.stdout
+    );
+
+    let gone = api.ctl(&["delete", "route", "coder-web"], Some(TOKEN));
+    assert_eq!(gone.code, 0, "{}", gone.stderr);
+    let missing = api.ctl(&["get", "route", "coder-web"], Some(TOKEN));
+    assert_ne!(missing.code, 0);
+}
+
 #[test]
 fn apply_in_cbor_creates_then_writes_nothing_and_reads_the_same_values() {
     // AD-061: `--encoding cbor` is the same exchange on another media type.

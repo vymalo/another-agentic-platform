@@ -23,6 +23,8 @@ mod image;
 mod referents;
 mod represent;
 mod resources;
+mod reuse;
+mod route;
 mod secret;
 mod shared;
 mod syntax;
@@ -35,7 +37,7 @@ pub use agent::{
     SessionsForm,
 };
 pub use defaults::{
-    A2aDefaults, CoderDefaults, CoderDeployment, Defaults, Deployment,
+    A2aDefaults, CnpgRefDefault, CoderDefaults, CoderDeployment, Defaults, Deployment,
     FOLDER_DEFAULT_FILES_MAX_BYTES, FolderDefaults, SecretPattern, StoreDefault,
     is_deployment_file,
 };
@@ -45,9 +47,14 @@ pub use image::ImagePolicy;
 pub use referents::{Referents, SharedChange, dependents_after, externals};
 pub use represent::{Loaded, Representation, Unrepresentable};
 pub use resources::{AgentView, Resources, load_agent, to_resources};
+pub use reuse::{
+    EnvironmentForm, PolicyForm, SecurityProfileForm, ToolUniverseForm, UniverseServerForm,
+};
+pub use route::{AgentRouteForm, route_issues};
 pub use secret::{OfferedKeys, SecretPick};
 pub use shared::{BaseUrlForm, HeaderForm, ModelEndpointForm, ToolServerForm, WhenForm};
 pub use validate::{
     DEFAULT_IMAGE_STANDIN, FormTarget, check_replace, from_object_errors, validate_agent,
-    validate_model, validate_tool_server,
+    validate_environment, validate_model, validate_policy, validate_route,
+    validate_security_profile, validate_tool_server, validate_tool_universe,
 };

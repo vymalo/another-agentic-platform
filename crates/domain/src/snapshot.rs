@@ -155,6 +155,7 @@ pub fn resolve_revision(
                 })
                 .collect(),
             recorded_profiles: revision.resolved.model_profiles.clone(),
+            ..Origins::default()
         },
         issues: Vec::new(),
     };

@@ -5,7 +5,7 @@
 //! document, and every status in [`Op::statuses`] is documented for that operation. A route renamed in the API fails that test, not
 //! a person at a terminal.
 
-/// The three collections the API serves objects of.
+/// The collections the API serves objects of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Collection {
     /// `/v1/agents`: an `AgentService` and its `AgentConfig` as one unit.
@@ -14,13 +14,32 @@ pub enum Collection {
     Models,
     /// `/v1/tool-servers`: `ToolProvider`s.
     ToolServers,
+    /// `/v1/environments`: `AgentEnvironment`s.
+    Environments,
+    /// `/v1/security-profiles`: `SecurityProfile`s.
+    SecurityProfiles,
+    /// `/v1/tool-universes`: `ToolUniverse`s.
+    ToolUniverses,
+    /// `/v1/policies`: `AccessPolicy`s.
+    Policies,
+    /// `/v1/routes`: `AgentRoute`s.
+    Routes,
 }
 
 impl Collection {
     /// Every collection. A collection added to the enum does not compile until [`Collection::index`] has a line for it, and a test
     /// holds that this list has one of each index.
-    pub const fn all() -> [Self; 3] {
-        [Self::Agents, Self::Models, Self::ToolServers]
+    pub const fn all() -> [Self; 8] {
+        [
+            Self::Agents,
+            Self::Models,
+            Self::ToolServers,
+            Self::Environments,
+            Self::SecurityProfiles,
+            Self::ToolUniverses,
+            Self::Policies,
+            Self::Routes,
+        ]
     }
 
     /// A number for each collection. **No wildcard.**
@@ -30,6 +49,11 @@ impl Collection {
             Self::Agents => 0,
             Self::Models => 1,
             Self::ToolServers => 2,
+            Self::Environments => 3,
+            Self::SecurityProfiles => 4,
+            Self::ToolUniverses => 5,
+            Self::Policies => 6,
+            Self::Routes => 7,
         }
     }
 
@@ -39,6 +63,11 @@ impl Collection {
             Self::Agents => "agents",
             Self::Models => "models",
             Self::ToolServers => "tool-servers",
+            Self::Environments => "environments",
+            Self::SecurityProfiles => "security-profiles",
+            Self::ToolUniverses => "tool-universes",
+            Self::Policies => "policies",
+            Self::Routes => "routes",
         }
     }
 }

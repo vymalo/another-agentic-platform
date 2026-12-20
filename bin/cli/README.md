@@ -19,20 +19,17 @@ cargo run -q -p aap-cli -- render -f examples/ --default-agent-image ghcr.io/exa
 |---|---|
 | `aapctl validate -f <file\|dir\|->...` | Judge the documents as the operator does. One line per issue on stderr. Nothing on stdout |
 | `aapctl render -f <file\|dir\|->...` | Print the objects the operator would apply for each `AgentService`, as a YAML stream on stdout. Each service starts with a comment line that holds its digest. Prints nothing when anything is invalid |
-| `aapctl get agents\|models\|tool-servers [name]` | List, or read one: a table, or `-o json` (the API's body), `-o yaml`, `-o etag` (the tag of one object) |
-| `aapctl apply -f <file\|dir\|->...` | Create or replace through the API: models, then tool servers, then agents. See *Phase 2* |
-| `aapctl delete agent\|model\|tool-server <name>` | `If-Match` the tag just read. `--wait` polls until an agent is gone (`--timeout`, default 120 s) |
+| `aapctl get agents\|models\|tool-servers\|environments\|security-profiles\|tool-universes\|policies\|routes [name]` | List, or read one: a table, or `-o json` (the API's body), `-o yaml`, `-o etag` (the tag of one object) |
+| `aapctl apply -f <file\|dir\|->...` | Create or replace through the API: the shared objects, then agents, then routes. See *Phase 2* |
+| `aapctl delete agent\|model\|tool-server\|environment\|security-profile\|tool-universe\|policy\|route <name>` | `If-Match` the tag just read. `--wait` polls until an agent is gone (`--timeout`, default 120 s) |
 | `aapctl export agent <name>` | What `GET /v1/agents/{name}/yaml` serves, unchanged: `apply` reads it back as `unchanged` |
 | `aapctl whoami` | The server, the permissions of the token (`GET /v1/me`) and when it expires |
 | `aapctl login --token-stdin` | Read an access token from standard input (at most 16 KiB), ask the server, and keep it in the config file. Plain `login` is the browser sign-in below |
 | `aapctl logout [--force]` | Forget the kept tokens, keep the server. A file that is not aapctl's is never deleted: `--force` moves it aside to `<file>.unusable-<time>` |
 | `aapctl version`, `aapctl --help` | |
 
-The documents are `AgentService`, `AgentConfig`, `ModelEndpoint` and `ToolProvider` of `agents.vymalo.com/v1alpha1`. A
-service is judged with the config its `configRef` names and the shared objects that config names, **in the same
-namespace**, among the documents given: the call is `aap_domain::resolve`, which runs `validate`, as the operator's
-controller makes it. A config, a model endpoint or a tool provider that no service reaches is judged on its own
-(`validate_config`, `validate_endpoint`, `validate_provider`).
+The documents are `AgentService`, `AgentConfig`, `ModelEndpoint`, `ToolProvider`, `AgentEnvironment`, `SecurityProfile`, `ToolUniverse`, `AccessPolicy` and `AgentRoute` of `agents.vymalo.com/v1alpha1`. The call is `aap_domain::resolve`, which runs `validate`, as the operator's controller does. It judges each service with the config its `configRef` names and the shared objects that config names, **in the same namespace**, among the documents given. A config, a model endpoint or a tool provider that no service reaches is judged on its own
+(`validate_config`, `validate_endpoint`, `validate_provider`). An environment, a security profile, a tool universe, an access policy and a route are always judged on their own. The CLI does not look for a route's agent. The CLI does not read a schema or run CEL, so `src/reuse.rs` says their bounds again in Rust. A config that names one by `environmentRef`, `securityRef` or `toolUniverseRef`, and a service that names a policy, are not resolved yet.
 
 ## What is read
 

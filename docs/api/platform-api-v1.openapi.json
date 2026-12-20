@@ -1268,6 +1268,54 @@
         ],
         "type": "object"
       },
+      "AgentRouteForm": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "description": "The agent the route exposes (`spec.agentRef.name`): an `AgentService` of the namespace. A `PUT` also needs `platform:agents.read`.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "hostnames": {
+            "description": "Lowercase DNS names of two or more labels, no wildcard, each once. A hostname names one route of a namespace: another route that holds it is `Accepted=False` (`HostnameClaimed`).",
+            "items": {
+              "maxLength": 253,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
+          "name": {
+            "description": "Fixed after the create.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "provider": {
+            "description": "A key of `routes.providers` in the operator's file (`spec.providerRef.name`). It is not an object: an unknown name is `Accepted=False` (`UnknownProvider`).",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "public": {
+            "description": "Reachable beyond the cluster's own network. Refused (`PublicNotAllowed`) unless the provider allows public routes. Absent: false.",
+            "type": "boolean"
+          },
+          "tlsSecret": {
+            "description": "The name of a TLS Secret of the namespace. Never a value.",
+            "maxLength": 253,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "agent",
+          "name",
+          "provider"
+        ],
+        "type": "object"
+      },
       "AgentSummary": {
         "additionalProperties": false,
         "properties": {
@@ -1741,7 +1789,7 @@
             "type": "object"
           },
           "store": {
-            "description": "Exactly one of `cnpg` (a CloudNativePG cluster per agent: instances, storage), `secretRef` (a Secret name pattern) and `sharedPostgres` (a database of its own on the operator's one shared cluster, `{}`); their members are the operator's CRD members, not repeated here.",
+            "description": "Exactly one of `cnpg` (a CloudNativePG cluster per agent: instances, storage), `secretRef` (a Secret name pattern), `sharedPostgres` (a database of its own on the operator's one shared cluster, `{}`) and `cnpgRef` (a database on a CloudNativePG Cluster someone else made: `cluster`, and `database` with `secretRef`, each with `{name}`); their members are the operator's CRD members, not repeated here.",
             "type": "object"
           }
         },
@@ -1862,6 +1910,232 @@
           "security",
           "store",
           "volumes"
+        ],
+        "type": "object"
+      },
+      "EnvironmentDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "deleting": {
+            "type": "boolean"
+          },
+          "managedBy": {
+            "$ref": "#/components/schemas/Owner"
+          },
+          "name": {
+            "type": "string"
+          },
+          "representation": {
+            "description": "A form, or the reasons there is none: an object with fields no form says is edited as YAML and a save from a form would lose them.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "form": {
+                    "$ref": "#/components/schemas/EnvironmentForm"
+                  }
+                },
+                "required": [
+                  "form"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "yamlOnly": {
+                    "items": {
+                      "$ref": "#/components/schemas/Unrepresentable"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "yamlOnly"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/SharedStatus"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usedBy": {
+            "description": "The agents that name it, in byte order, GitOps's included. Empty in the answer to a write by a caller who holds the write permission and not platform:agents.read (a read needs it): the count is in usedByCount.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "usedByCount": {
+            "description": "How many agents name it: what a caller without platform:agents.read is told instead of their names.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deleting",
+          "managedBy",
+          "name",
+          "representation",
+          "title",
+          "usedBy",
+          "usedByCount"
+        ],
+        "type": "object"
+      },
+      "EnvironmentForm": {
+        "additionalProperties": false,
+        "properties": {
+          "audienceTokens": {
+            "description": "Each name once, and not the name of a volume.",
+            "items": {
+              "properties": {
+                "audience": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "expirationSeconds": {
+                  "maximum": 86400,
+                  "minimum": 600,
+                  "type": "integer"
+                },
+                "mountPath": {
+                  "pattern": "^/",
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "audience",
+                "expirationSeconds",
+                "mountPath"
+              ],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "cache": {
+            "additionalProperties": false,
+            "description": "A `ReadWriteMany` claim the agent mounts as a cache; the operator makes nothing.",
+            "properties": {
+              "existingClaim": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "existingClaim"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "image": {
+            "additionalProperties": false,
+            "description": "The agent image (`spec.image`). Absent: the operator's default.",
+            "properties": {
+              "ref": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "ref"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Fixed after the create.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "resources": {
+            "description": "Kubernetes `ResourceRequirements` of the agent container: `requests` and `limits` of quantities.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "terminationGracePeriodSeconds": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "volumes": {
+            "description": "Each name once.",
+            "items": {
+              "properties": {
+                "mountPath": {
+                  "pattern": "^/",
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 63,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "scope": {
+                  "enum": [
+                    "agent",
+                    "pod"
+                  ],
+                  "type": "string"
+                },
+                "source": {
+                  "description": "`persistent: { size }` or `emptyDir`.",
+                  "type": "object"
+                }
+              },
+              "required": [
+                "name",
+                "scope",
+                "mountPath",
+                "source"
+              ],
+              "type": "object"
+            },
+            "maxItems": 16,
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "EnvironmentList": {
+        "additionalProperties": false,
+        "properties": {
+          "environments": {
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentDetail"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "environments"
         ],
         "type": "object"
       },
@@ -2471,6 +2745,128 @@
         ],
         "type": "string"
       },
+      "PolicyDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "deleting": {
+            "type": "boolean"
+          },
+          "managedBy": {
+            "$ref": "#/components/schemas/Owner"
+          },
+          "name": {
+            "type": "string"
+          },
+          "representation": {
+            "description": "A form, or the reasons there is none: an object with fields no form says is edited as YAML and a save from a form would lose them.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "form": {
+                    "$ref": "#/components/schemas/PolicyForm"
+                  }
+                },
+                "required": [
+                  "form"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "yamlOnly": {
+                    "items": {
+                      "$ref": "#/components/schemas/Unrepresentable"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "yamlOnly"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/SharedStatus"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usedBy": {
+            "description": "The agents that name it, in byte order, GitOps's included. Empty in the answer to a write by a caller who holds the write permission and not platform:agents.read (a read needs it): the count is in usedByCount.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "usedByCount": {
+            "description": "How many agents name it: what a caller without platform:agents.read is told instead of their names.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deleting",
+          "managedBy",
+          "name",
+          "representation",
+          "title",
+          "usedBy",
+          "usedByCount"
+        ],
+        "type": "object"
+      },
+      "PolicyForm": {
+        "additionalProperties": false,
+        "properties": {
+          "audience": {
+            "description": "As an agent's `audience`: `[\"*\"]` is only allowed alone. It grants nothing by itself; the roles are Keycloak's.",
+            "items": {
+              "pattern": "^[!-~]{1,64}$",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
+          "name": {
+            "description": "Fixed after the create.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title"
+        ],
+        "type": "object"
+      },
+      "PolicyList": {
+        "additionalProperties": false,
+        "properties": {
+          "policies": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyDetail"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "policies"
+        ],
+        "type": "object"
+      },
       "Problem": {
         "additionalProperties": false,
         "allOf": [
@@ -2654,6 +3050,99 @@
         ],
         "type": "object"
       },
+      "RouteDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "deleting": {
+            "type": "boolean"
+          },
+          "managedBy": {
+            "$ref": "#/components/schemas/Owner"
+          },
+          "name": {
+            "type": "string"
+          },
+          "representation": {
+            "description": "A form, or the reasons there is none: an object with fields no form says is edited as YAML and a save from a form would lose them.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "form": {
+                    "$ref": "#/components/schemas/AgentRouteForm"
+                  }
+                },
+                "required": [
+                  "form"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "yamlOnly": {
+                    "items": {
+                      "$ref": "#/components/schemas/Unrepresentable"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "yamlOnly"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/SharedStatus"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usedBy": {
+            "description": "The agents that name it, in byte order, GitOps's included. Empty in the answer to a write by a caller who holds the write permission and not platform:agents.read (a read needs it): the count is in usedByCount.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "usedByCount": {
+            "description": "How many agents name it: what a caller without platform:agents.read is told instead of their names.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deleting",
+          "managedBy",
+          "name",
+          "representation",
+          "title",
+          "usedBy",
+          "usedByCount"
+        ],
+        "type": "object"
+      },
+      "RouteList": {
+        "additionalProperties": false,
+        "properties": {
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/RouteDetail"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "routes"
+        ],
+        "type": "object"
+      },
       "SecretKeys": {
         "additionalProperties": false,
         "properties": {
@@ -2687,6 +3176,234 @@
         "required": [
           "key",
           "secret"
+        ],
+        "type": "object"
+      },
+      "SecurityProfileDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "deleting": {
+            "type": "boolean"
+          },
+          "managedBy": {
+            "$ref": "#/components/schemas/Owner"
+          },
+          "name": {
+            "type": "string"
+          },
+          "representation": {
+            "description": "A form, or the reasons there is none: an object with fields no form says is edited as YAML and a save from a form would lose them.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "form": {
+                    "$ref": "#/components/schemas/SecurityProfileForm"
+                  }
+                },
+                "required": [
+                  "form"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "yamlOnly": {
+                    "items": {
+                      "$ref": "#/components/schemas/Unrepresentable"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "yamlOnly"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/SharedStatus"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usedBy": {
+            "description": "The agents that name it, in byte order, GitOps's included. Empty in the answer to a write by a caller who holds the write permission and not platform:agents.read (a read needs it): the count is in usedByCount.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "usedByCount": {
+            "description": "How many agents name it: what a caller without platform:agents.read is told instead of their names.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deleting",
+          "managedBy",
+          "name",
+          "representation",
+          "title",
+          "usedBy",
+          "usedByCount"
+        ],
+        "type": "object"
+      },
+      "SecurityProfileForm": {
+        "additionalProperties": false,
+        "properties": {
+          "capabilities": {
+            "description": "Only `drop: [ALL]` and no `add`.",
+            "properties": {
+              "add": {
+                "maxItems": 0,
+                "type": "array"
+              },
+              "drop": {
+                "items": {
+                  "const": "ALL"
+                },
+                "maxItems": 1,
+                "type": "array"
+              }
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "filesystem": {
+            "properties": {
+              "allowHostPath": {
+                "const": false
+              }
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "fsGroup": {
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "fsGroupChangePolicy": {
+            "enum": [
+              "OnRootMismatch",
+              "Always",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hostNetwork": {
+            "description": "Only `false`.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "hostPID": {
+            "description": "Only `false`.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "images": {
+            "properties": {
+              "requireDigest": {
+                "description": "Refuse an agent whose image has no `@sha256:` digest.",
+                "type": "boolean"
+              }
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Fixed after the create.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "networking": {
+            "properties": {
+              "defaultEgress": {
+                "const": "allow",
+                "description": "`deny` is refused: egress allow-lists are not built."
+              }
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "privileged": {
+            "description": "Only `false`.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "runAsGroup": {
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "runAsNonRoot": {
+            "description": "Only `true`.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "runAsUser": {
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "title": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "title"
+        ],
+        "type": "object"
+      },
+      "SecurityProfileList": {
+        "additionalProperties": false,
+        "properties": {
+          "securityProfiles": {
+            "items": {
+              "$ref": "#/components/schemas/SecurityProfileDetail"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "securityProfiles"
         ],
         "type": "object"
       },
@@ -2973,6 +3690,186 @@
         ],
         "type": "object"
       },
+      "ToolUniverseDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "deleting": {
+            "type": "boolean"
+          },
+          "managedBy": {
+            "$ref": "#/components/schemas/Owner"
+          },
+          "name": {
+            "type": "string"
+          },
+          "representation": {
+            "description": "A form, or the reasons there is none: an object with fields no form says is edited as YAML and a save from a form would lose them.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "form": {
+                    "$ref": "#/components/schemas/ToolUniverseForm"
+                  }
+                },
+                "required": [
+                  "form"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "yamlOnly": {
+                    "items": {
+                      "$ref": "#/components/schemas/Unrepresentable"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "yamlOnly"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/SharedStatus"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usedBy": {
+            "description": "The agents that name it, in byte order, GitOps's included. Empty in the answer to a write by a caller who holds the write permission and not platform:agents.read (a read needs it): the count is in usedByCount.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "usedByCount": {
+            "description": "How many agents name it: what a caller without platform:agents.read is told instead of their names.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deleting",
+          "managedBy",
+          "name",
+          "representation",
+          "title",
+          "usedBy",
+          "usedByCount"
+        ],
+        "type": "object"
+      },
+      "ToolUniverseForm": {
+        "additionalProperties": false,
+        "properties": {
+          "allowInsecureHttp": {
+            "description": "Read only from the universe an agent names, never inherited.",
+            "type": "boolean"
+          },
+          "extends": {
+            "description": "Universes it builds on, in order; a later one wins, per server name, whole entry. Each must exist; a loop, or a chain deeper than 4 or over 16 universes, is 422 on `extends`.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "githubMcp": {
+            "description": "The `github-mcp` sidecar: `sidecar`, `port`, `host`.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "mcpServers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/UniverseServerForm"
+            },
+            "maxProperties": 32,
+            "type": "object"
+          },
+          "name": {
+            "description": "Fixed after the create.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ToolUniverseList": {
+        "additionalProperties": false,
+        "properties": {
+          "toolUniverses": {
+            "items": {
+              "$ref": "#/components/schemas/ToolUniverseDetail"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "toolUniverses"
+        ],
+        "type": "object"
+      },
+      "UniverseServerForm": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "type": "boolean"
+          },
+          "include": {
+            "description": "The tools of the provider to keep. Needs `provider`.",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
+          "optional": {
+            "type": "boolean"
+          },
+          "provider": {
+            "description": "The ToolProvider the server is. Exactly one of `provider` and `url`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "A URL with no header. Exactly one of `provider` and `url`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "when": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WhenForm"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
       "Unrepresentable": {
         "additionalProperties": false,
         "properties": {
@@ -2981,7 +3878,12 @@
               "AgentService",
               "AgentConfig",
               "ModelEndpoint",
-              "ToolProvider"
+              "ToolProvider",
+              "AgentEnvironment",
+              "SecurityProfile",
+              "ToolUniverse",
+              "AccessPolicy",
+              "AgentRoute"
             ],
             "type": "string"
           },
@@ -4396,6 +5298,705 @@
           "agents"
         ],
         "x-permission": "platform:agents.read"
+      }
+    },
+    "/v1/environments": {
+      "get": {
+        "description": "As `listModels`: each with the agents that use it (an agent names it by its own `*Ref`), not paginated. An AgentConfig names one with `spec.environmentRef`.",
+        "operationId": "listEnvironments",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "environments": [
+                    {
+                      "deleting": false,
+                      "managedBy": "dashboard",
+                      "name": "coder-pods",
+                      "representation": {
+                        "form": {
+                          "image": {
+                            "ref": "ghcr.io/example/agent:1.0.0"
+                          },
+                          "name": "coder-pods",
+                          "terminationGracePeriodSeconds": 120,
+                          "volumes": [
+                            {
+                              "mountPath": "/work",
+                              "name": "work",
+                              "scope": "agent",
+                              "source": {
+                                "persistent": {
+                                  "size": "20Gi"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "status": {
+                        "conditions": [
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:00Z",
+                            "message": "the object is valid",
+                            "reason": "Valid",
+                            "status": "True",
+                            "type": "Accepted"
+                          }
+                        ],
+                        "observedGeneration": 1,
+                        "usedBy": [
+                          "chat"
+                        ]
+                      },
+                      "title": "Coder pods",
+                      "usedBy": [
+                        "chat"
+                      ],
+                      "usedByCount": 1
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentList"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "environments": [
+                    {
+                      "deleting": false,
+                      "managedBy": "dashboard",
+                      "name": "coder-pods",
+                      "representation": {
+                        "form": {
+                          "image": {
+                            "ref": "ghcr.io/example/agent:1.0.0"
+                          },
+                          "name": "coder-pods",
+                          "terminationGracePeriodSeconds": 120,
+                          "volumes": [
+                            {
+                              "mountPath": "/work",
+                              "name": "work",
+                              "scope": "agent",
+                              "source": {
+                                "persistent": {
+                                  "size": "20Gi"
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      "status": {
+                        "conditions": [
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:00Z",
+                            "message": "the object is valid",
+                            "reason": "Valid",
+                            "status": "True",
+                            "type": "Accepted"
+                          }
+                        ],
+                        "observedGeneration": 1,
+                        "usedBy": [
+                          "chat"
+                        ]
+                      },
+                      "title": "Coder pods",
+                      "usedBy": [
+                        "chat"
+                      ],
+                      "usedByCount": 1
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentList"
+                }
+              }
+            },
+            "description": "The environments."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The environments",
+        "tags": [
+          "environments"
+        ],
+        "x-permission": "platform:agents.read"
+      }
+    },
+    "/v1/environments/{name}": {
+      "delete": {
+        "description": "As `deleteModel`: `If-Match` is required, and a 409 `referenced` while an agent names it.",
+        "operationId": "deleteEnvironment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchRequired"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Gone."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a environment",
+        "tags": [
+          "environments"
+        ],
+        "x-permission": "platform:environments.write"
+      },
+      "get": {
+        "description": "As `getModel`.",
+        "operationId": "getEnvironment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-pods",
+                  "representation": {
+                    "form": {
+                      "image": {
+                        "ref": "ghcr.io/example/agent:1.0.0"
+                      },
+                      "name": "coder-pods",
+                      "terminationGracePeriodSeconds": 120,
+                      "volumes": [
+                        {
+                          "mountPath": "/work",
+                          "name": "work",
+                          "scope": "agent",
+                          "source": {
+                            "persistent": {
+                              "size": "20Gi"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Coder pods",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-pods",
+                  "representation": {
+                    "form": {
+                      "image": {
+                        "ref": "ghcr.io/example/agent:1.0.0"
+                      },
+                      "name": "coder-pods",
+                      "terminationGracePeriodSeconds": 120,
+                      "volumes": [
+                        {
+                          "mountPath": "/work",
+                          "name": "work",
+                          "scope": "agent",
+                          "source": {
+                            "persistent": {
+                              "size": "20Gi"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Coder pods",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentDetail"
+                }
+              }
+            },
+            "description": "The environment.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One environment",
+        "tags": [
+          "environments"
+        ],
+        "x-permission": "platform:agents.read"
+      },
+      "put": {
+        "description": "As `putModel`. The form holds no secret, so the write needs its own permission and no `platform:secrets.pick`.",
+        "operationId": "putEnvironment",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/cbor": {
+              "example": {
+                "image": {
+                  "ref": "ghcr.io/example/agent:1.0.0"
+                },
+                "name": "coder-pods",
+                "terminationGracePeriodSeconds": 120,
+                "volumes": [
+                  {
+                    "mountPath": "/work",
+                    "name": "work",
+                    "scope": "agent",
+                    "source": {
+                      "persistent": {
+                        "size": "20Gi"
+                      }
+                    }
+                  }
+                ]
+              },
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentForm"
+              }
+            },
+            "application/json": {
+              "example": {
+                "image": {
+                  "ref": "ghcr.io/example/agent:1.0.0"
+                },
+                "name": "coder-pods",
+                "terminationGracePeriodSeconds": 120,
+                "volumes": [
+                  {
+                    "mountPath": "/work",
+                    "name": "work",
+                    "scope": "agent",
+                    "source": {
+                      "persistent": {
+                        "size": "20Gi"
+                      }
+                    }
+                  }
+                ]
+              },
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-pods",
+                  "representation": {
+                    "form": {
+                      "image": {
+                        "ref": "ghcr.io/example/agent:1.0.0"
+                      },
+                      "name": "coder-pods",
+                      "terminationGracePeriodSeconds": 120,
+                      "volumes": [
+                        {
+                          "mountPath": "/work",
+                          "name": "work",
+                          "scope": "agent",
+                          "source": {
+                            "persistent": {
+                              "size": "20Gi"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Coder pods",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-pods",
+                  "representation": {
+                    "form": {
+                      "image": {
+                        "ref": "ghcr.io/example/agent:1.0.0"
+                      },
+                      "name": "coder-pods",
+                      "terminationGracePeriodSeconds": 120,
+                      "volumes": [
+                        {
+                          "mountPath": "/work",
+                          "name": "work",
+                          "scope": "agent",
+                          "source": {
+                            "persistent": {
+                              "size": "20Gi"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Coder pods",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentDetail"
+                }
+              }
+            },
+            "description": "Replaced.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-pods",
+                  "representation": {
+                    "form": {
+                      "image": {
+                        "ref": "ghcr.io/example/agent:1.0.0"
+                      },
+                      "name": "coder-pods",
+                      "terminationGracePeriodSeconds": 120,
+                      "volumes": [
+                        {
+                          "mountPath": "/work",
+                          "name": "work",
+                          "scope": "agent",
+                          "source": {
+                            "persistent": {
+                              "size": "20Gi"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Coder pods",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-pods",
+                  "representation": {
+                    "form": {
+                      "image": {
+                        "ref": "ghcr.io/example/agent:1.0.0"
+                      },
+                      "name": "coder-pods",
+                      "terminationGracePeriodSeconds": 120,
+                      "volumes": [
+                        {
+                          "mountPath": "/work",
+                          "name": "work",
+                          "scope": "agent",
+                          "source": {
+                            "persistent": {
+                              "size": "20Gi"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Coder pods",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentDetail"
+                }
+              }
+            },
+            "description": "Created.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create or replace a environment",
+        "tags": [
+          "environments"
+        ],
+        "x-permission": "platform:environments.write"
       }
     },
     "/v1/info": {
@@ -6395,6 +7996,1228 @@
         "x-secrets-pick": "platform:secrets.pick"
       }
     },
+    "/v1/policies": {
+      "get": {
+        "description": "As `listModels`: each with the agents that use it (an agent names it by its own `*Ref`), not paginated. An AgentService names one with `spec.authorization.policyRef`.",
+        "operationId": "listPolicies",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "policies": [
+                    {
+                      "deleting": false,
+                      "managedBy": "dashboard",
+                      "name": "engineering-agents",
+                      "representation": {
+                        "form": {
+                          "audience": [
+                            "agent.use:coder",
+                            "agent.use:reviewer"
+                          ],
+                          "name": "engineering-agents",
+                          "title": "Engineering agents"
+                        }
+                      },
+                      "status": {
+                        "conditions": [
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:00Z",
+                            "message": "the object is valid",
+                            "reason": "Valid",
+                            "status": "True",
+                            "type": "Accepted"
+                          }
+                        ],
+                        "observedGeneration": 1,
+                        "usedBy": [
+                          "chat"
+                        ]
+                      },
+                      "title": "Engineering agents",
+                      "usedBy": [
+                        "chat"
+                      ],
+                      "usedByCount": 1
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyList"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "policies": [
+                    {
+                      "deleting": false,
+                      "managedBy": "dashboard",
+                      "name": "engineering-agents",
+                      "representation": {
+                        "form": {
+                          "audience": [
+                            "agent.use:coder",
+                            "agent.use:reviewer"
+                          ],
+                          "name": "engineering-agents",
+                          "title": "Engineering agents"
+                        }
+                      },
+                      "status": {
+                        "conditions": [
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:00Z",
+                            "message": "the object is valid",
+                            "reason": "Valid",
+                            "status": "True",
+                            "type": "Accepted"
+                          }
+                        ],
+                        "observedGeneration": 1,
+                        "usedBy": [
+                          "chat"
+                        ]
+                      },
+                      "title": "Engineering agents",
+                      "usedBy": [
+                        "chat"
+                      ],
+                      "usedByCount": 1
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyList"
+                }
+              }
+            },
+            "description": "The access policys."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The access policys",
+        "tags": [
+          "policies"
+        ],
+        "x-permission": "platform:agents.read"
+      }
+    },
+    "/v1/policies/{name}": {
+      "delete": {
+        "description": "As `deleteModel`: `If-Match` is required, and a 409 `referenced` while an agent names it.",
+        "operationId": "deletePolicy",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchRequired"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Gone."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a access policy",
+        "tags": [
+          "policies"
+        ],
+        "x-permission": "platform:policies.write"
+      },
+      "get": {
+        "description": "As `getModel`.",
+        "operationId": "getPolicy",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "engineering-agents",
+                  "representation": {
+                    "form": {
+                      "audience": [
+                        "agent.use:coder",
+                        "agent.use:reviewer"
+                      ],
+                      "name": "engineering-agents",
+                      "title": "Engineering agents"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Engineering agents",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "engineering-agents",
+                  "representation": {
+                    "form": {
+                      "audience": [
+                        "agent.use:coder",
+                        "agent.use:reviewer"
+                      ],
+                      "name": "engineering-agents",
+                      "title": "Engineering agents"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Engineering agents",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDetail"
+                }
+              }
+            },
+            "description": "The access policy.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One access policy",
+        "tags": [
+          "policies"
+        ],
+        "x-permission": "platform:agents.read"
+      },
+      "put": {
+        "description": "As `putModel`. The form holds no secret, so the write needs its own permission and no `platform:secrets.pick`.",
+        "operationId": "putPolicy",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/cbor": {
+              "example": {
+                "audience": [
+                  "agent.use:coder",
+                  "agent.use:reviewer"
+                ],
+                "name": "engineering-agents",
+                "title": "Engineering agents"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/PolicyForm"
+              }
+            },
+            "application/json": {
+              "example": {
+                "audience": [
+                  "agent.use:coder",
+                  "agent.use:reviewer"
+                ],
+                "name": "engineering-agents",
+                "title": "Engineering agents"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/PolicyForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "engineering-agents",
+                  "representation": {
+                    "form": {
+                      "audience": [
+                        "agent.use:coder",
+                        "agent.use:reviewer"
+                      ],
+                      "name": "engineering-agents",
+                      "title": "Engineering agents"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Engineering agents",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "engineering-agents",
+                  "representation": {
+                    "form": {
+                      "audience": [
+                        "agent.use:coder",
+                        "agent.use:reviewer"
+                      ],
+                      "name": "engineering-agents",
+                      "title": "Engineering agents"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Engineering agents",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDetail"
+                }
+              }
+            },
+            "description": "Replaced.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "engineering-agents",
+                  "representation": {
+                    "form": {
+                      "audience": [
+                        "agent.use:coder",
+                        "agent.use:reviewer"
+                      ],
+                      "name": "engineering-agents",
+                      "title": "Engineering agents"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Engineering agents",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "engineering-agents",
+                  "representation": {
+                    "form": {
+                      "audience": [
+                        "agent.use:coder",
+                        "agent.use:reviewer"
+                      ],
+                      "name": "engineering-agents",
+                      "title": "Engineering agents"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Engineering agents",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDetail"
+                }
+              }
+            },
+            "description": "Created.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create or replace a access policy",
+        "tags": [
+          "policies"
+        ],
+        "x-permission": "platform:policies.write"
+      }
+    },
+    "/v1/routes": {
+      "get": {
+        "description": "As `listModels`, except that no agent names a route: `usedBy` is empty. Each route carries the `Accepted` and `Programmed` conditions the operator wrote.",
+        "operationId": "listRoutes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "routes": [
+                    {
+                      "deleting": false,
+                      "managedBy": "dashboard",
+                      "name": "coder-public",
+                      "representation": {
+                        "form": {
+                          "agent": "coder",
+                          "hostnames": [
+                            "coder.agents.example.com"
+                          ],
+                          "name": "coder-public",
+                          "provider": "external",
+                          "public": false,
+                          "tlsSecret": "coder-tls"
+                        }
+                      },
+                      "status": {
+                        "conditions": [
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:00Z",
+                            "message": "the route passed every check",
+                            "reason": "Accepted",
+                            "status": "True",
+                            "type": "Accepted"
+                          },
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:01Z",
+                            "message": "the provider made the hostnames reach the agent",
+                            "reason": "Programmed",
+                            "status": "True",
+                            "type": "Programmed"
+                          }
+                        ],
+                        "observedGeneration": 1,
+                        "usedBy": []
+                      },
+                      "title": null,
+                      "usedBy": [],
+                      "usedByCount": 0
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteList"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "routes": [
+                    {
+                      "deleting": false,
+                      "managedBy": "dashboard",
+                      "name": "coder-public",
+                      "representation": {
+                        "form": {
+                          "agent": "coder",
+                          "hostnames": [
+                            "coder.agents.example.com"
+                          ],
+                          "name": "coder-public",
+                          "provider": "external",
+                          "public": false,
+                          "tlsSecret": "coder-tls"
+                        }
+                      },
+                      "status": {
+                        "conditions": [
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:00Z",
+                            "message": "the route passed every check",
+                            "reason": "Accepted",
+                            "status": "True",
+                            "type": "Accepted"
+                          },
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:01Z",
+                            "message": "the provider made the hostnames reach the agent",
+                            "reason": "Programmed",
+                            "status": "True",
+                            "type": "Programmed"
+                          }
+                        ],
+                        "observedGeneration": 1,
+                        "usedBy": []
+                      },
+                      "title": null,
+                      "usedBy": [],
+                      "usedByCount": 0
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteList"
+                }
+              }
+            },
+            "description": "The routes."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The routes",
+        "tags": [
+          "routes"
+        ],
+        "x-permission": "platform:agents.read"
+      }
+    },
+    "/v1/routes/{name}": {
+      "delete": {
+        "description": "As `deleteModel`: `If-Match` is required. No agent names a route, so a delete is never `referenced`. The provider's objects go with the route.",
+        "operationId": "deleteRoute",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchRequired"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Gone."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a route",
+        "tags": [
+          "routes"
+        ],
+        "x-permission": "platform:routes.write"
+      },
+      "get": {
+        "description": "As `getModel`, with the same `status`: `Accepted`, then `Programmed`.",
+        "operationId": "getRoute",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-public",
+                  "representation": {
+                    "form": {
+                      "agent": "coder",
+                      "hostnames": [
+                        "coder.agents.example.com"
+                      ],
+                      "name": "coder-public",
+                      "provider": "external",
+                      "public": false,
+                      "tlsSecret": "coder-tls"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the route passed every check",
+                        "reason": "Accepted",
+                        "status": "True",
+                        "type": "Accepted"
+                      },
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:01Z",
+                        "message": "the provider made the hostnames reach the agent",
+                        "reason": "Programmed",
+                        "status": "True",
+                        "type": "Programmed"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": []
+                  },
+                  "title": null,
+                  "usedBy": [],
+                  "usedByCount": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-public",
+                  "representation": {
+                    "form": {
+                      "agent": "coder",
+                      "hostnames": [
+                        "coder.agents.example.com"
+                      ],
+                      "name": "coder-public",
+                      "provider": "external",
+                      "public": false,
+                      "tlsSecret": "coder-tls"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the route passed every check",
+                        "reason": "Accepted",
+                        "status": "True",
+                        "type": "Accepted"
+                      },
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:01Z",
+                        "message": "the provider made the hostnames reach the agent",
+                        "reason": "Programmed",
+                        "status": "True",
+                        "type": "Programmed"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": []
+                  },
+                  "title": null,
+                  "usedBy": [],
+                  "usedByCount": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDetail"
+                }
+              }
+            },
+            "description": "The route.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One route",
+        "tags": [
+          "routes"
+        ],
+        "x-permission": "platform:agents.read"
+      },
+      "put": {
+        "description": "As `putModel`. A route puts an agent on a hostname, so the write needs `platform:routes.write` **and** `platform:agents.read`, and no composite role holds the first. The form holds no secret. The API does not check that the agent exists, the provider is known, the hostname is free or a public route is allowed: the operator does, and says so in the `Accepted` condition.",
+        "operationId": "putRoute",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/cbor": {
+              "example": {
+                "agent": "coder",
+                "hostnames": [
+                  "coder.agents.example.com"
+                ],
+                "name": "coder-public",
+                "provider": "external",
+                "public": false,
+                "tlsSecret": "coder-tls"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/AgentRouteForm"
+              }
+            },
+            "application/json": {
+              "example": {
+                "agent": "coder",
+                "hostnames": [
+                  "coder.agents.example.com"
+                ],
+                "name": "coder-public",
+                "provider": "external",
+                "public": false,
+                "tlsSecret": "coder-tls"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/AgentRouteForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-public",
+                  "representation": {
+                    "form": {
+                      "agent": "coder",
+                      "hostnames": [
+                        "coder.agents.example.com"
+                      ],
+                      "name": "coder-public",
+                      "provider": "external",
+                      "public": false,
+                      "tlsSecret": "coder-tls"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the route passed every check",
+                        "reason": "Accepted",
+                        "status": "True",
+                        "type": "Accepted"
+                      },
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:01Z",
+                        "message": "the provider made the hostnames reach the agent",
+                        "reason": "Programmed",
+                        "status": "True",
+                        "type": "Programmed"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": []
+                  },
+                  "title": null,
+                  "usedBy": [],
+                  "usedByCount": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-public",
+                  "representation": {
+                    "form": {
+                      "agent": "coder",
+                      "hostnames": [
+                        "coder.agents.example.com"
+                      ],
+                      "name": "coder-public",
+                      "provider": "external",
+                      "public": false,
+                      "tlsSecret": "coder-tls"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the route passed every check",
+                        "reason": "Accepted",
+                        "status": "True",
+                        "type": "Accepted"
+                      },
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:01Z",
+                        "message": "the provider made the hostnames reach the agent",
+                        "reason": "Programmed",
+                        "status": "True",
+                        "type": "Programmed"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": []
+                  },
+                  "title": null,
+                  "usedBy": [],
+                  "usedByCount": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDetail"
+                }
+              }
+            },
+            "description": "Replaced.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-public",
+                  "representation": {
+                    "form": {
+                      "agent": "coder",
+                      "hostnames": [
+                        "coder.agents.example.com"
+                      ],
+                      "name": "coder-public",
+                      "provider": "external",
+                      "public": false,
+                      "tlsSecret": "coder-tls"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the route passed every check",
+                        "reason": "Accepted",
+                        "status": "True",
+                        "type": "Accepted"
+                      },
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:01Z",
+                        "message": "the provider made the hostnames reach the agent",
+                        "reason": "Programmed",
+                        "status": "True",
+                        "type": "Programmed"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": []
+                  },
+                  "title": null,
+                  "usedBy": [],
+                  "usedByCount": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-public",
+                  "representation": {
+                    "form": {
+                      "agent": "coder",
+                      "hostnames": [
+                        "coder.agents.example.com"
+                      ],
+                      "name": "coder-public",
+                      "provider": "external",
+                      "public": false,
+                      "tlsSecret": "coder-tls"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the route passed every check",
+                        "reason": "Accepted",
+                        "status": "True",
+                        "type": "Accepted"
+                      },
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:01Z",
+                        "message": "the provider made the hostnames reach the agent",
+                        "reason": "Programmed",
+                        "status": "True",
+                        "type": "Programmed"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": []
+                  },
+                  "title": null,
+                  "usedBy": [],
+                  "usedByCount": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDetail"
+                }
+              }
+            },
+            "description": "Created.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create or replace a route",
+        "tags": [
+          "routes"
+        ],
+        "x-permission": "platform:routes.write"
+      }
+    },
     "/v1/secret-keys": {
       "get": {
         "description": "The keys of the ExternalSecrets that carry the offer label. **Never a value**: no Secret is read.",
@@ -6462,6 +9285,615 @@
           "platform"
         ],
         "x-permission": "platform:secrets.pick"
+      }
+    },
+    "/v1/security-profiles": {
+      "get": {
+        "description": "As `listModels`: each with the agents that use it (an agent names it by its own `*Ref`), not paginated. An AgentConfig names one with `spec.securityRef`.",
+        "operationId": "listSecurityProfiles",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "securityProfiles": [
+                    {
+                      "deleting": false,
+                      "managedBy": "dashboard",
+                      "name": "strict",
+                      "representation": {
+                        "form": {
+                          "fsGroup": 10001,
+                          "images": {
+                            "requireDigest": true
+                          },
+                          "name": "strict",
+                          "runAsGroup": 10001,
+                          "runAsUser": 10001,
+                          "title": "Strict"
+                        }
+                      },
+                      "status": {
+                        "conditions": [
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:00Z",
+                            "message": "the object is valid",
+                            "reason": "Valid",
+                            "status": "True",
+                            "type": "Accepted"
+                          }
+                        ],
+                        "observedGeneration": 1,
+                        "usedBy": [
+                          "chat"
+                        ]
+                      },
+                      "title": "Strict",
+                      "usedBy": [
+                        "chat"
+                      ],
+                      "usedByCount": 1
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityProfileList"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "securityProfiles": [
+                    {
+                      "deleting": false,
+                      "managedBy": "dashboard",
+                      "name": "strict",
+                      "representation": {
+                        "form": {
+                          "fsGroup": 10001,
+                          "images": {
+                            "requireDigest": true
+                          },
+                          "name": "strict",
+                          "runAsGroup": 10001,
+                          "runAsUser": 10001,
+                          "title": "Strict"
+                        }
+                      },
+                      "status": {
+                        "conditions": [
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:00Z",
+                            "message": "the object is valid",
+                            "reason": "Valid",
+                            "status": "True",
+                            "type": "Accepted"
+                          }
+                        ],
+                        "observedGeneration": 1,
+                        "usedBy": [
+                          "chat"
+                        ]
+                      },
+                      "title": "Strict",
+                      "usedBy": [
+                        "chat"
+                      ],
+                      "usedByCount": 1
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityProfileList"
+                }
+              }
+            },
+            "description": "The security profiles."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The security profiles",
+        "tags": [
+          "security-profiles"
+        ],
+        "x-permission": "platform:agents.read"
+      }
+    },
+    "/v1/security-profiles/{name}": {
+      "delete": {
+        "description": "As `deleteModel`: `If-Match` is required, and a 409 `referenced` while an agent names it.",
+        "operationId": "deleteSecurityProfile",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchRequired"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Gone."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a security profile",
+        "tags": [
+          "security-profiles"
+        ],
+        "x-permission": "platform:securityprofiles.write"
+      },
+      "get": {
+        "description": "As `getModel`.",
+        "operationId": "getSecurityProfile",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "strict",
+                  "representation": {
+                    "form": {
+                      "fsGroup": 10001,
+                      "images": {
+                        "requireDigest": true
+                      },
+                      "name": "strict",
+                      "runAsGroup": 10001,
+                      "runAsUser": 10001,
+                      "title": "Strict"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Strict",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityProfileDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "strict",
+                  "representation": {
+                    "form": {
+                      "fsGroup": 10001,
+                      "images": {
+                        "requireDigest": true
+                      },
+                      "name": "strict",
+                      "runAsGroup": 10001,
+                      "runAsUser": 10001,
+                      "title": "Strict"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Strict",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityProfileDetail"
+                }
+              }
+            },
+            "description": "The security profile.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One security profile",
+        "tags": [
+          "security-profiles"
+        ],
+        "x-permission": "platform:agents.read"
+      },
+      "put": {
+        "description": "As `putModel`. The form holds no secret, so the write needs its own permission and no `platform:secrets.pick`.",
+        "operationId": "putSecurityProfile",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/cbor": {
+              "example": {
+                "fsGroup": 10001,
+                "images": {
+                  "requireDigest": true
+                },
+                "name": "strict",
+                "runAsGroup": 10001,
+                "runAsUser": 10001,
+                "title": "Strict"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/SecurityProfileForm"
+              }
+            },
+            "application/json": {
+              "example": {
+                "fsGroup": 10001,
+                "images": {
+                  "requireDigest": true
+                },
+                "name": "strict",
+                "runAsGroup": 10001,
+                "runAsUser": 10001,
+                "title": "Strict"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/SecurityProfileForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "strict",
+                  "representation": {
+                    "form": {
+                      "fsGroup": 10001,
+                      "images": {
+                        "requireDigest": true
+                      },
+                      "name": "strict",
+                      "runAsGroup": 10001,
+                      "runAsUser": 10001,
+                      "title": "Strict"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Strict",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityProfileDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "strict",
+                  "representation": {
+                    "form": {
+                      "fsGroup": 10001,
+                      "images": {
+                        "requireDigest": true
+                      },
+                      "name": "strict",
+                      "runAsGroup": 10001,
+                      "runAsUser": 10001,
+                      "title": "Strict"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Strict",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityProfileDetail"
+                }
+              }
+            },
+            "description": "Replaced.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "strict",
+                  "representation": {
+                    "form": {
+                      "fsGroup": 10001,
+                      "images": {
+                        "requireDigest": true
+                      },
+                      "name": "strict",
+                      "runAsGroup": 10001,
+                      "runAsUser": 10001,
+                      "title": "Strict"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Strict",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityProfileDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "strict",
+                  "representation": {
+                    "form": {
+                      "fsGroup": 10001,
+                      "images": {
+                        "requireDigest": true
+                      },
+                      "name": "strict",
+                      "runAsGroup": 10001,
+                      "runAsUser": 10001,
+                      "title": "Strict"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Strict",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityProfileDetail"
+                }
+              }
+            },
+            "description": "Created.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create or replace a security profile",
+        "tags": [
+          "security-profiles"
+        ],
+        "x-permission": "platform:securityprofiles.write"
       }
     },
     "/v1/tool-servers": {
@@ -7133,6 +10565,675 @@
         "x-permission": "platform:toolproviders.write",
         "x-secrets-pick": "platform:secrets.pick"
       }
+    },
+    "/v1/tool-universes": {
+      "get": {
+        "description": "As `listModels`: each with the agents that use it (an agent names it by its own `*Ref`), not paginated. An AgentConfig names one with `spec.toolUniverseRef`.",
+        "operationId": "listToolUniverses",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "toolUniverses": [
+                    {
+                      "deleting": false,
+                      "managedBy": "dashboard",
+                      "name": "review",
+                      "representation": {
+                        "form": {
+                          "allowInsecureHttp": false,
+                          "extends": [
+                            "base"
+                          ],
+                          "mcpServers": {
+                            "github": {
+                              "include": [
+                                "issue_read",
+                                "pull_request_read"
+                              ],
+                              "provider": "github"
+                            }
+                          },
+                          "name": "review"
+                        }
+                      },
+                      "status": {
+                        "conditions": [
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:00Z",
+                            "message": "the object is valid",
+                            "reason": "Valid",
+                            "status": "True",
+                            "type": "Accepted"
+                          }
+                        ],
+                        "observedGeneration": 1,
+                        "usedBy": [
+                          "chat"
+                        ]
+                      },
+                      "title": "Review tools",
+                      "usedBy": [
+                        "chat"
+                      ],
+                      "usedByCount": 1
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ToolUniverseList"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "toolUniverses": [
+                    {
+                      "deleting": false,
+                      "managedBy": "dashboard",
+                      "name": "review",
+                      "representation": {
+                        "form": {
+                          "allowInsecureHttp": false,
+                          "extends": [
+                            "base"
+                          ],
+                          "mcpServers": {
+                            "github": {
+                              "include": [
+                                "issue_read",
+                                "pull_request_read"
+                              ],
+                              "provider": "github"
+                            }
+                          },
+                          "name": "review"
+                        }
+                      },
+                      "status": {
+                        "conditions": [
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:00Z",
+                            "message": "the object is valid",
+                            "reason": "Valid",
+                            "status": "True",
+                            "type": "Accepted"
+                          }
+                        ],
+                        "observedGeneration": 1,
+                        "usedBy": [
+                          "chat"
+                        ]
+                      },
+                      "title": "Review tools",
+                      "usedBy": [
+                        "chat"
+                      ],
+                      "usedByCount": 1
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ToolUniverseList"
+                }
+              }
+            },
+            "description": "The tool universes."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The tool universes",
+        "tags": [
+          "tool-universes"
+        ],
+        "x-permission": "platform:agents.read"
+      }
+    },
+    "/v1/tool-universes/{name}": {
+      "delete": {
+        "description": "As `deleteModel`: `If-Match` is required, and a 409 `referenced` while an agent names it.",
+        "operationId": "deleteToolUniverse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchRequired"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Gone."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a tool universe",
+        "tags": [
+          "tool-universes"
+        ],
+        "x-permission": "platform:tooluniverses.write"
+      },
+      "get": {
+        "description": "As `getModel`.",
+        "operationId": "getToolUniverse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "review",
+                  "representation": {
+                    "form": {
+                      "allowInsecureHttp": false,
+                      "extends": [
+                        "base"
+                      ],
+                      "mcpServers": {
+                        "github": {
+                          "include": [
+                            "issue_read",
+                            "pull_request_read"
+                          ],
+                          "provider": "github"
+                        }
+                      },
+                      "name": "review"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Review tools",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ToolUniverseDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "review",
+                  "representation": {
+                    "form": {
+                      "allowInsecureHttp": false,
+                      "extends": [
+                        "base"
+                      ],
+                      "mcpServers": {
+                        "github": {
+                          "include": [
+                            "issue_read",
+                            "pull_request_read"
+                          ],
+                          "provider": "github"
+                        }
+                      },
+                      "name": "review"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Review tools",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ToolUniverseDetail"
+                }
+              }
+            },
+            "description": "The tool universe.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One tool universe",
+        "tags": [
+          "tool-universes"
+        ],
+        "x-permission": "platform:agents.read"
+      },
+      "put": {
+        "description": "As `putModel`. The form holds no secret, so the write needs its own permission and no `platform:secrets.pick`.",
+        "operationId": "putToolUniverse",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/cbor": {
+              "example": {
+                "allowInsecureHttp": false,
+                "extends": [
+                  "base"
+                ],
+                "mcpServers": {
+                  "github": {
+                    "include": [
+                      "issue_read",
+                      "pull_request_read"
+                    ],
+                    "provider": "github"
+                  }
+                },
+                "name": "review"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ToolUniverseForm"
+              }
+            },
+            "application/json": {
+              "example": {
+                "allowInsecureHttp": false,
+                "extends": [
+                  "base"
+                ],
+                "mcpServers": {
+                  "github": {
+                    "include": [
+                      "issue_read",
+                      "pull_request_read"
+                    ],
+                    "provider": "github"
+                  }
+                },
+                "name": "review"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/ToolUniverseForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "review",
+                  "representation": {
+                    "form": {
+                      "allowInsecureHttp": false,
+                      "extends": [
+                        "base"
+                      ],
+                      "mcpServers": {
+                        "github": {
+                          "include": [
+                            "issue_read",
+                            "pull_request_read"
+                          ],
+                          "provider": "github"
+                        }
+                      },
+                      "name": "review"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Review tools",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ToolUniverseDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "review",
+                  "representation": {
+                    "form": {
+                      "allowInsecureHttp": false,
+                      "extends": [
+                        "base"
+                      ],
+                      "mcpServers": {
+                        "github": {
+                          "include": [
+                            "issue_read",
+                            "pull_request_read"
+                          ],
+                          "provider": "github"
+                        }
+                      },
+                      "name": "review"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Review tools",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ToolUniverseDetail"
+                }
+              }
+            },
+            "description": "Replaced.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "review",
+                  "representation": {
+                    "form": {
+                      "allowInsecureHttp": false,
+                      "extends": [
+                        "base"
+                      ],
+                      "mcpServers": {
+                        "github": {
+                          "include": [
+                            "issue_read",
+                            "pull_request_read"
+                          ],
+                          "provider": "github"
+                        }
+                      },
+                      "name": "review"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Review tools",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ToolUniverseDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "review",
+                  "representation": {
+                    "form": {
+                      "allowInsecureHttp": false,
+                      "extends": [
+                        "base"
+                      ],
+                      "mcpServers": {
+                        "github": {
+                          "include": [
+                            "issue_read",
+                            "pull_request_read"
+                          ],
+                          "provider": "github"
+                        }
+                      },
+                      "name": "review"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the object is valid",
+                        "reason": "Valid",
+                        "status": "True",
+                        "type": "Accepted"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": [
+                      "chat"
+                    ]
+                  },
+                  "title": "Review tools",
+                  "usedBy": [
+                    "chat"
+                  ],
+                  "usedByCount": 1
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ToolUniverseDetail"
+                }
+              }
+            },
+            "description": "Created.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create or replace a tool universe",
+        "tags": [
+          "tool-universes"
+        ],
+        "x-permission": "platform:tooluniverses.write"
+      }
     }
   },
   "security": [
@@ -7164,6 +11265,26 @@
     {
       "description": "Shared MCP tool servers that agents name.",
       "name": "tool-servers"
+    },
+    {
+      "description": "Shared environments (image, resources, volumes) that agent configs name.",
+      "name": "environments"
+    },
+    {
+      "description": "Shared security profiles that agent configs name.",
+      "name": "security-profiles"
+    },
+    {
+      "description": "Shared, composable tool sets that agent configs name.",
+      "name": "tool-universes"
+    },
+    {
+      "description": "Shared access policies (an audience) that agent services name.",
+      "name": "policies"
+    },
+    {
+      "description": "The hostnames of one agent. A route names the agent; no agent names a route.",
+      "name": "routes"
     },
     {
       "description": "The caller, the capabilities, the secret keys a form may name, and this document.",

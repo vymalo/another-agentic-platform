@@ -59,6 +59,13 @@ rules:
   - apiGroups: [networking.k8s.io]
     resources: [networkpolicies]
     verbs: [get, list, patch, create, delete]
+  {{- if include "aap.routesIngress" $ }}
+  # aap-route-ingress (AD-090): the Ingress of each AgentRoute whose provider is `ingress`, listed to find the hostnames the namespace's routes hold, applied
+  # and deleted by name, and only the ones it labelled (`app.kubernetes.io/managed-by: aap-route`). Its additive NetworkPolicy is the rule above.
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list, patch, create, delete]
+  {{- end }}
   - apiGroups: [policy]
     resources: [poddisruptionbudgets]
     verbs: [get, list, patch, create, delete]

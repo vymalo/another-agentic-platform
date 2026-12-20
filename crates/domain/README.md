@@ -33,8 +33,7 @@ flowchart LR
     R --> SS[StoreSpec]
 ```
 
-Dependency direction, as §59a's table has it: `aap-domain` depends on `aap-api` (inputs) and `aap-ports`
-(outputs); `aap-ports` depends on neither.
+`aap-domain` reads `aap-api` (inputs) and writes `aap-ports` (outputs); `aap-ports` depends on neither.
 
 ## Public API
 
@@ -44,55 +43,23 @@ Dependency direction, as §59a's table has it: `aap-domain` depends on `aap-api`
 | `name_issue(field, name)` | the issue for a name that is not an object's (a DNS-1123 subdomain), or `None`; the controller uses it for the service's `configRef.name` before it reads the config |
 | `validate_endpoint(&ModelEndpoint)`, `validate_provider(&ToolProvider)` | K2 (§60a): a shared object judged **on its own**, by the same code the inline model and MCP server meet inside a config (the address, the headers, the Secret references, the allow-list of tools; a provider's header key must also be a variable name the operator does not set), each issue naming its field (`ToolProvider websearch spec.mcp.tools[1]`), URLs shown without credentials. What needs the config stays with it: a plain `http://` URL to another machine (`tools.allowInsecureHttp`) and a tool's length with the server's name (**here the object's own name stands for the server's**: a provider whose name leaves no room for its tools, `<name>__<tool>` over 64 characters, is not valid; an agent that names it under another key is judged again by `validate`). `a_provider_header_key_the_operator_sets_is_invalid` and `a_tool_is_judged_with_the_name_of_the_provider_as_its_server` hold both. The controller writes the result as the `Accepted` condition; `tests/shared_objects.rs` |
 | `validate_config(config)` | the config's own rules alone (added in S5 for the `AgentConfig` controller's `Valid` condition). A reference is only checked to name something. A config that passes can still fail `validate`: against a service, against the objects it references, and for want of an image when the operator has no default |
-| `Externals { model_endpoints, tool_providers, default_image, kinds_not_installed }` | what `validate` and `resolve` read besides the two objects: the `ModelEndpoint`s and `ToolProvider`s of the config's namespace by name, the operator's default agent image, and the shared kinds the cluster does not serve (their CRD is not installed: the composition root found out when its read answered a 404 that names no object). `Externals::default()` is empty, which is all an inline config needs; `with_model_endpoint`, `with_tool_provider`, `with_default_image`, `with_kind_not_installed` build one |
+| `Externals { model_endpoints, tool_providers, security_profiles, access_policies, default_image, kinds_not_installed }` | what `validate` and `resolve` read besides the two objects: the `ModelEndpoint`s, `ToolProvider`s and `SecurityProfile`s of the config's namespace by name, the `AccessPolicy`s of the service's, the operator's default agent image, and the shared kinds the cluster does not serve (their CRD is not installed: the composition root found out when its read answered a 404 that names no object). `Externals::default()` is empty, which is all an inline config needs; `with_model_endpoint`, `with_tool_provider`, `with_default_image`, `with_kind_not_installed` build one |
+| `validate_access_policy`, `Externals::lacks_policy` | `authorization.policyRef` (AD-091): `validate` finds the `AccessPolicy` in `Externals` (same namespace only) and a missing one, one of another namespace, both forms, a bad name and a kind the cluster does not serve are `ConfigInvalid` issues that name it (`tests/refs_access_policy.rs`). The audience reaches no pod, so the resolved agent and its digest equal the inline audience's. `validate_access_policy` judges the object alone, for its status. |
+| `resolve_security`, `check_images`, `validate_security_profile` | `spec.securityRef` (AD-089): `materialize` copies the four numbers of the `SecurityProfile` into `spec.security` and keeps the profile as the origin; `validate` then calls `check_images` with the agent image (the a2a image for that harness), the sidecars that run it (git sandbox, GitHub MCP) and the run pods' workspace image, so `images.requireDigest` refuses one with no `@sha256:`. A missing object, one of another namespace, both forms, an invariant restated unsafely and a kind the cluster does not serve are `ConfigInvalid` issues. A config with the reference resolves to the same agent, digest included, as the same numbers inline (`tests/refs_security.rs`). `validate_security_profile` is the object judged alone, for its status. |
 | `references(config)` → `References { model_endpoint, tool_providers }` | the names a config asks for, so a composition root knows what to read, and a controller that watches the kinds knows which configs a changed object concerns |
 | `ConfigIssue { field, message }` | one reason an object pair cannot be resolved; `field` is `AgentConfig spec.tools.mcpServers[search].url`. The controller joins them into the `ConfigInvalid` condition. (Named apart from `aap_ports::Issue`, which is a runtime's) |
 | `resolve(service, config, externals, owner)` | `validate`, then the specs. The owner is the opaque handle the controller got from the object; it is copied into the specs unread and is not part of the digest |
 | `ResolvedAgent { id, store_id, runtime, store, digest, public_url }` | what the controller needs to reconcile. `runtime.digest == digest` |
 | `resolve_release(service, configs, externals, owner, previous)` → `Option<ReleasePlan>` | **Release channels, R2 and R3a (AD-059, §10a)**: each channel's `AgentConfig` goes through `resolve`, each distinct digest is a `LiveRevision` named `<service>-r<n>` with its own `workload`, and a service without `spec.release` gives `None`. See *Release channels* below |
+| `flatten`, `narrow`, `validate_tool_universe` | `spec.toolUniverseRef` (AD-089): `materialize` folds the chain into `spec.tools` first and reads the providers second, so a `providerRef` inside a universe is read as today, then `narrow` applies each server's `include` to its provider's tool list (an empty result is `ConfigInvalid`; a name the provider lacks is dropped silently). A missing universe or parent, a loop, one of another namespace, both forms and a kind the cluster does not serve are issues. Issues about the folded tools name `ToolUniverse <name> spec.…`. A config with the reference resolves to the same agent, digest included, as the same tools inline (`tests/refs_tool_universe.rs`). `validate_tool_universe` judges one universe alone, without its parents. |
+| `resolve_security`, `check_images` | Read a `SecurityProfile` (AD-089) |
 | `spec_digest(&RuntimeSpec)`, `digest_json`, `canonical_json` | the digest and the canonical serialisation it is of, so a provider or a test can recompute it |
 | `contract` | the names, paths, ports, probe periods, sidecar command and defaults of adam, as constants (`contract::env::OPERATOR_SET` lists every variable the operator may set; `contract::run_pods` is the contract of run pods, D15a) |
 | `RunPodSettings`, `RunPodClass`, `SizeWeight`, `NodeTypeSettings`, `RunImage`, `RunPodQuotaSettings`, `RunPodNetworkSettings`, `EgressProxySettings`, `GitSandboxSettings`, `ContainerResources` (`EgressResources` is the same type by its D15c name); `Externals::with_run_pods` | **Run pods (D15a)**: what the deployment gives, read by the operator from the `runPods` block of its configuration file (was `RUN_PODS_FILE`): the classes, the image, the quota, the network policy, **the egress proxy (D15c: its allow-list, extra hosts, names that bypass it, replicas, ports and resources)**, **the git sandbox (D15d: its resources, the size of its `/tmp`, the number of commands at once)**, **the `RuntimeClass` (K14a: `runtimeClassName`, none by default)**, the node placement, the names of the `PriorityClass` and the Role. `RunPodSettings::validate()` returns every mistake of the file, each naming its key, and the operator refuses to start with one; `RunPodSettings::offering(names)` is the stand-in a client that only knows the class names validates with (the Platform API) |
 
 ## Release channels
 
-R2 and the first part of R3 of AD-059 (§10a) are the pure resolver. It reads the channels, resolves what they point at, says which revisions are live, and gives each one its workload. It writes no status and applies nothing.
-
-```mermaid
-sequenceDiagram
-    participant C as Controller (R3b, R4)
-    participant D as resolve_release
-    participant R as resolve
-    C->>D: service, the configs the channels name, status.revisions as it was
-    loop each channel
-        D->>R: the service with that channel's configRef
-        R-->>D: ResolvedAgent and its digest, or issues
-    end
-    loop each revision
-        D->>R: the same config, as the service named service-r(n)
-        R-->>D: the revision's workload, or issues
-    end
-    D-->>C: ReleasePlan (live revisions and their channels), or every issue
-```
-
-```mermaid
-stateDiagram-v2
-    [*] --> Known: the digest is in status.revisions
-    [*] --> New: the digest is not
-    Known --> Live: keeps its number
-    New --> Live: takes the highest number plus one
-    Live --> [*]: a channel points at it
-```
-
-* A channel is judged as a service of its own config, so a channel that does not resolve says why, by channel name.
-* Two channels on one digest are one revision. A digest the service has run keeps its number, so a rollback gets the old name back.
-* A number is never given twice: a new digest takes one more than the highest `status.revisions` holds. A previous name that is not `<service>-r<n>`, or a number that cannot grow, blocks the release instead.
-* Any issue blocks the whole release. A channel that did not resolve must not leave the others to run alone.
-* A new digest takes its number in the order of its first channel's name: `production` is `r1`, `staging` `r2`, whatever their digests.
-* `LiveRevision.workload` is the config resolved as the service `<service>-r<n>`, so no two revisions share a workload, file set, volume or Service. Its `store_id` and `store` stay the service's: one run ledger, one CNPG database.
-* Its `digest` stamps the revision's pods. `LiveRevision.digest` is the one under the service's own name, which `status.revisions` keeps.
-* A service with `spec.release` has a name of at most 40 characters, not 52: `<name>-r<n>`, with `n` up to ten digits, must fit 52. `validate` and `resolve_release` (`ReleaseIssue::NameTooLong`) refuse a longer name, and say why.
-* Not here: `readyReplicas`; the controller writes `status.revisions` (R4a) and retires drained revisions (R4b). Routing a channel is R5. The controller calls this and applies one workload per live revision (R3b, `crates/controller/src/revisions.rs`).
+The pure release resolver (R2 and the first part of R3 of AD-059) has its own page: [release channels](docs/release-channels.md).
 
 ## What `resolve` makes
 

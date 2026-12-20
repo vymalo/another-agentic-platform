@@ -1,0 +1,13 @@
+# Refused: an audience token's audience is 257 bytes; at most 256 (a bound of the schema, not a CEL rule).
+# expect: Too long: may not be more than 256 bytes
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentEnvironment
+metadata:
+  name: environment-token-audience-too-long
+  namespace: another-agentic-system
+spec:
+  audienceTokens:
+    - name: issuer
+      audience: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      expirationSeconds: 3600
+      mountPath: /var/run/pki

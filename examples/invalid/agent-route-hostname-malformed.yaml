@@ -1,0 +1,15 @@
+# Refused: a hostname is not a lowercase DNS name of two or more labels.
+# expect: hostnames: each is a lowercase DNS name of two or more labels, at most 253 characters
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentRoute
+metadata:
+  name: invalid-agent-route-hostname-malformed
+  namespace: another-agentic-system
+spec:
+  agentRef:
+    name: coder
+  providerRef:
+    name: external
+  hostnames:
+    - Coder
+    - nodot

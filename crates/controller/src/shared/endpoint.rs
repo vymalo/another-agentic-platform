@@ -7,7 +7,7 @@ use aap_domain::{ConfigIssue, validate_endpoint};
 use aap_tool_probe::ProbeOutcome;
 use kube::runtime::controller::Action;
 
-use super::{Shared, SharedContext, policy, reconcile};
+use super::{Shared, SharedContext, policy, reconcile_shared};
 use crate::error::Error;
 use crate::watches::users_of_endpoint;
 
@@ -36,7 +36,7 @@ pub async fn reconcile_endpoint(
     endpoint: Arc<ModelEndpoint>,
     ctx: Arc<SharedContext>,
 ) -> Result<Action, Error> {
-    reconcile(endpoint, ctx).await
+    reconcile_shared(endpoint, ctx).await
 }
 
 /// The error policy of [`reconcile_endpoint`].

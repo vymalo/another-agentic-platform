@@ -18,7 +18,8 @@
 use std::collections::BTreeMap;
 
 use aap_api::{
-    Cnpg, GitAuthor, GithubMcp, PostgresStore, SecretEnv, SecretKeyRef, Security, Store, Volume,
+    Cnpg, CnpgRef, GitAuthor, GithubMcp, PostgresStore, SecretEnv, SecretKeyRef, Security, Store,
+    Volume,
 };
 use k8s_openapi::api::core::v1::ResourceRequirements;
 use k8s_openapi::api::networking::v1::NetworkPolicyPeer;
@@ -100,8 +101,9 @@ fn default_offer_label() -> String {
 }
 
 /// Where a new agent's ledger lives: exactly one of an operator-owned CloudNativePG cluster per agent
-/// (`cnpg`: instances and size), a Secret key per agent named by a pattern (`secretRef`), and a database of its own on
-/// the one shared PostgreSQL cluster the operator is configured with (`sharedPostgres: {}`). In the
+/// (`cnpg`: instances and size), a Secret key per agent named by a pattern (`secretRef`), a database of its own on
+/// the one shared PostgreSQL cluster the operator is configured with (`sharedPostgres: {}`), and a database on a CloudNativePG
+/// `Cluster` that someone else made (`cnpgRef`, AD-024, proposed). In the
 /// configuration file it is the map the CRD has (`store: { cnpg: { … } }`); a file that says both or neither is
 /// refused with that sentence.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -114,6 +116,72 @@ pub enum StoreDefault {
     /// A database and a role per agent on the one shared PostgreSQL cluster, made by the operator. Nothing more is said here: where the
     /// cluster is and the credential that reaches it are the operator's own configuration.
     SharedPostgres,
+    /// A database on a CloudNativePG `Cluster` of the agents' namespace that someone else made. Without `database` the operator
+    /// makes each agent's database, role and Secret on it.
+    CnpgRef(CnpgRefDefault),
+}
+
+/// `store.cnpgRef` of the defaults: the member of the CRD, with a `{name}` in the names that are an agent's own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CnpgRefDefault {
+    /// The name of the `Cluster`. It is the same for every agent.
+    pub cluster: String,
+    /// The name of a `Database` that someone else made, with `{name}` for the agent's name. Absent: the operator makes the
+    /// agent's database. With it, `secret_ref` is required, and only then (the CRD's rule).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database: Option<String>,
+    /// The Secret key that holds the connection string of that `Database`, with `{name}` in its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_ref: Option<SecretPattern>,
+}
+
+impl CnpgRefDefault {
+    /// What it says about the agent `name`.
+    fn for_agent(&self, name: &str) -> CnpgRef {
+        CnpgRef {
+            cluster: self.cluster.clone(),
+            database: self.database.as_ref().map(|d| d.replace("{name}", name)),
+            secret_ref: self.secret_ref.as_ref().map(|p| SecretKeyRef {
+                name: p.name.replace("{name}", name),
+                key: p.key.clone(),
+            }),
+        }
+    }
+
+    /// What is wrong with it, as the CRD's rules and the shared-ledger rule see it.
+    pub(crate) fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.cluster.is_empty() {
+            out.push("store.cnpgRef.cluster is the name of a Cluster".to_owned());
+        }
+        if self.database.as_ref().is_some_and(String::is_empty) {
+            out.push("store.cnpgRef.database is a database name, or absent".to_owned());
+        }
+        if self.database.is_some() != self.secret_ref.is_some() {
+            out.push("store.cnpgRef.secretRef is required with database, and only then".to_owned());
+        }
+        if self
+            .database
+            .as_ref()
+            .is_some_and(|d| !d.is_empty() && !d.contains("{name}"))
+        {
+            out.push(
+                "store.cnpgRef.database has no {name} in it: every agent would share one database"
+                    .to_owned(),
+            );
+        }
+        if self
+            .secret_ref
+            .as_ref()
+            .is_some_and(|s| !s.name.contains("{name}"))
+        {
+            out.push(
+                "store.cnpgRef.secretRef.name has no {name} in it: every agent would share one ledger".to_owned(),
+            );
+        }
+        out
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -125,6 +193,8 @@ struct RawStoreDefault {
     secret_ref: Option<SecretPattern>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shared_postgres: Option<NoMember>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cnpg_ref: Option<CnpgRefDefault>,
 }
 
 /// The empty map: `sharedPostgres: {}`. A member is refused.
@@ -136,11 +206,14 @@ impl TryFrom<RawStoreDefault> for StoreDefault {
     type Error = &'static str;
 
     fn try_from(raw: RawStoreDefault) -> Result<Self, Self::Error> {
-        match (raw.cnpg, raw.secret_ref, raw.shared_postgres) {
-            (Some(c), None, None) => Ok(Self::Cnpg(c)),
-            (None, Some(s), None) => Ok(Self::SecretRef(s)),
-            (None, None, Some(_)) => Ok(Self::SharedPostgres),
-            _ => Err("exactly one of store.cnpg, store.secretRef and store.sharedPostgres"),
+        match (raw.cnpg, raw.secret_ref, raw.shared_postgres, raw.cnpg_ref) {
+            (Some(c), None, None, None) => Ok(Self::Cnpg(c)),
+            (None, Some(s), None, None) => Ok(Self::SecretRef(s)),
+            (None, None, Some(_), None) => Ok(Self::SharedPostgres),
+            (None, None, None, Some(r)) => Ok(Self::CnpgRef(r)),
+            _ => Err(
+                "exactly one of store.cnpg, store.secretRef, store.sharedPostgres and store.cnpgRef",
+            ),
         }
     }
 }
@@ -152,16 +225,25 @@ impl From<StoreDefault> for RawStoreDefault {
                 cnpg: Some(c),
                 secret_ref: None,
                 shared_postgres: None,
+                cnpg_ref: None,
             },
             StoreDefault::SecretRef(s) => Self {
                 cnpg: None,
                 secret_ref: Some(s),
                 shared_postgres: None,
+                cnpg_ref: None,
             },
             StoreDefault::SharedPostgres => Self {
                 cnpg: None,
                 secret_ref: None,
                 shared_postgres: Some(NoMember {}),
+                cnpg_ref: None,
+            },
+            StoreDefault::CnpgRef(r) => Self {
+                cnpg: None,
+                secret_ref: None,
+                shared_postgres: None,
+                cnpg_ref: Some(r),
             },
         }
     }
@@ -329,6 +411,14 @@ impl Defaults {
                     cnpg: None,
                     shared: Some(aap_api::SharedPostgres {}),
                     cnpg_ref: None,
+                },
+            },
+            StoreDefault::CnpgRef(r) => Store {
+                postgres: PostgresStore {
+                    secret_ref: None,
+                    cnpg: None,
+                    shared: None,
+                    cnpg_ref: Some(r.for_agent(name)),
                 },
             },
         };

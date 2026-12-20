@@ -1,0 +1,10 @@
+# Refused: a profile asks for a privileged container; only false is accepted.
+# expect: SecurityProfile privileged can only be false: an agent never runs privileged
+apiVersion: agents.vymalo.com/v1alpha1
+kind: SecurityProfile
+metadata:
+  name: invalid-security-profile-privileged
+  namespace: another-agentic-system
+spec:
+  title: Invalid
+  privileged: true

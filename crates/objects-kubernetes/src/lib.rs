@@ -88,11 +88,14 @@ mod stored;
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider};
+use aap_api::{
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentRoute, AgentService, ModelEndpoint,
+    SecurityProfile, ToolProvider, ToolUniverse,
+};
 use aap_ports::{
     Agent, AgentDraft, AgentEvent, AgentEvents, AgentObjects, ETag, FieldError, Kind,
     MANAGED_BY_DASHBOARD, MANAGED_BY_LABEL, OFFER_LABEL, ObjectsError, OfferedSecret, Precondition,
-    SharedDraft, SharedKind, Stored, config_name, config_references,
+    SharedDraft, SharedKind, Stored, config_name, config_references, policy_name, universe_extends,
 };
 pub use external::EXTERNAL_SECRET_API_VERSION;
 use failure::{Failure, classify};
@@ -473,13 +476,29 @@ impl KubernetesObjects {
         kind: SharedKind,
         name: &str,
     ) -> Result<Vec<String>, ObjectsError> {
+        // A route names an agent; no agent names it.
+        if !kind.agents_name_it() {
+            return Ok(Vec::new());
+        }
         let services = self.list(Kind::AgentService).await?;
         let configs = self.list(Kind::AgentConfig).await?;
         let mut by = BTreeSet::new();
+        // A universe another universe extends is named by it.
+        if kind == SharedKind::ToolUniverse {
+            for other in self.list(Kind::ToolUniverse).await? {
+                if other.stored.name != name && universe_extends(&other.stored.spec, name) {
+                    by.insert(other.stored.name.clone());
+                }
+            }
+        }
         for service in &services {
             let named = config_name(&service.stored.spec)
                 .and_then(|n| configs.iter().find(|c| c.stored.name == n));
-            if named.is_some_and(|c| config_references(&c.stored.spec).names(kind, name)) {
+            let by_config =
+                named.is_some_and(|c| config_references(&c.stored.spec).names(kind, name));
+            let by_service =
+                kind == SharedKind::Policy && policy_name(&service.stored.spec) == Some(name);
+            if by_config || by_service {
                 by.insert(service.stored.name.clone());
             }
         }
@@ -635,12 +654,12 @@ fn resource(kind: Kind) -> ApiResource {
         Kind::AgentConfig => ApiResource::erase::<AgentConfig>(&()),
         Kind::ModelEndpoint => ApiResource::erase::<ModelEndpoint>(&()),
         Kind::ToolProvider => ApiResource::erase::<ToolProvider>(&()),
-        // The kinds that arrive one by one: their types join `aap-api` with them, and `served` refuses them until then.
-        Kind::AgentEnvironment => later(kind, "agentenvironments"),
-        Kind::SecurityProfile => later(kind, "securityprofiles"),
-        Kind::ToolUniverse => later(kind, "tooluniverses"),
-        Kind::AccessPolicy => later(kind, "accesspolicies"),
-        Kind::AgentRoute => later(kind, "agentroutes"),
+        Kind::AgentEnvironment => ApiResource::erase::<AgentEnvironment>(&()),
+        Kind::SecurityProfile => ApiResource::erase::<SecurityProfile>(&()),
+        Kind::ToolUniverse => ApiResource::erase::<ToolUniverse>(&()),
+        Kind::AccessPolicy => ApiResource::erase::<AccessPolicy>(&()),
+        Kind::AgentRoute => ApiResource::erase::<AgentRoute>(&()),
+        // The kind the dashboard does not write: `served` refuses it.
         Kind::AgentRevision => later(kind, "agentrevisions"),
     }
 }
