@@ -6,7 +6,7 @@
 //! an `AgentConfig`. The phase of a revision stays in `AgentService.status.revisions`; this object repeats nothing that changes.
 
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::{
-    CustomResourceDefinition, ValidationRule,
+    CustomResourceDefinition, JSONSchemaProps, ValidationRule,
 };
 use kube::{CustomResource, CustomResourceExt, KubeSchema};
 use schemars::JsonSchema;
@@ -17,7 +17,10 @@ use crate::common::NameRef;
 use crate::config::{AgentConfigSpec, Binary, HarnessType};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::Condition;
 
-/// What the operator recorded of one revision. The whole `spec` is immutable: an update that changes it is refused.
+/// What the operator recorded of one revision. Its identity and its digests are immutable: an update that changes `serviceRef`,
+/// `number`, `source` or `resolved` is refused. `config` is free-form, so its size cannot be bounded and no rule can
+/// compare it; the operator never patches the spec of a snapshot, and `resolved.digest` (immutable) is what the
+/// `Reproducible` condition checks, so a `config` that was changed shows as `Reproducible=False`.
 // kube-derive's repeated `printcolumn(type_ = …)` trips this lint (a false positive).
 #[allow(clippy::duplicated_attributes)]
 #[derive(CustomResource, KubeSchema, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,24 +51,29 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::Condition;
     )
 )]
 #[serde(rename_all = "camelCase")]
-#[x_kube(validation = Rule::new("self == oldSelf").message("an AgentRevision is immutable: its spec cannot change"))]
 pub struct AgentRevisionSpec {
     /// The service this is a revision of.
+    #[schemars(schema_with = "service_ref_schema")]
+    #[x_kube(validation = Rule::new("self == oldSelf").message(IMMUTABLE_MESSAGE))]
     pub service_ref: NameRef,
 
     /// `n` of `<service>-r<n>`, from 1. The service's own count: a number is never given twice.
     #[schemars(range(min = 1))]
+    #[x_kube(validation = Rule::new("self == oldSelf").message(IMMUTABLE_MESSAGE))]
     pub number: u32,
 
     /// Where the revision came from.
+    #[x_kube(validation = Rule::new("self == oldSelf").message(IMMUTABLE_MESSAGE))]
     pub source: RevisionSource,
 
     /// What the revision resolved to when it was made.
+    #[x_kube(validation = Rule::new("self == oldSelf").message(IMMUTABLE_MESSAGE))]
     pub resolved: RevisionResolved,
 
     /// The `AgentConfig` spec the revision ran, with every reference read: the model endpoint, the tool providers and the
     /// default image are in it as values. The operator checks it by reading it as an `AgentConfig` spec; the schema does not
-    /// repeat that one, so this CRD does not copy its rules.
+    /// repeat that one, so this CRD does not copy its rules. It is not covered by the immutability rules, which an API
+    /// server only accepts on a bounded value.
     #[schemars(schema_with = "free_form_config")]
     pub config: Value,
 }
@@ -75,6 +83,7 @@ pub struct AgentRevisionSpec {
 #[serde(rename_all = "camelCase")]
 pub struct RevisionSource {
     /// The `AgentConfig` a release channel named when the revision was made. It may have changed or gone since.
+    #[schemars(schema_with = "config_ref_schema")]
     pub config_ref: NameRef,
 
     /// That config's `metadata.generation` then, when the operator knew it.
@@ -87,6 +96,7 @@ pub struct RevisionSource {
 #[serde(rename_all = "camelCase")]
 pub struct RevisionResolved {
     /// `sha256:<hex>` of the resolved runtime: the `digest` of this revision in `AgentService.status.revisions`.
+    #[schemars(length(min = 71, max = 71))]
     pub digest: String,
 
     /// The harness type of the config.
@@ -94,26 +104,32 @@ pub struct RevisionResolved {
 
     /// The agent image the revision ran. Absent for none (an image the harness names itself is here too).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 512))]
     pub image: Option<String>,
 
     /// The tools each MCP server of the config may offer, by server name, as the `ToolProvider` it was read from allowed them
     /// (`mcp.tools`). A provider's allow-list has no field in an inline server, so it is kept beside the config. A server
     /// with no entry offers every tool.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[schemars(schema_with = "provider_tools_schema")]
     pub provider_tools: std::collections::BTreeMap<String, Vec<String>>,
 
     /// The text of the model's profile file (JSON), when the `ModelEndpoint` the model was read from gave the model a reasoning
     /// wire. Like the allow-lists, it is read from an object the config no longer names, so it is kept beside the config.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 65536))]
     pub model_profiles: Option<String>,
 
     /// `sha256:<hex>` of the canonical JSON of the config's environment, after its reference was read.
+    #[schemars(length(min = 71, max = 71))]
     pub environment_digest: String,
 
     /// The same, for the tools.
+    #[schemars(length(min = 71, max = 71))]
     pub tools_digest: String,
 
     /// The same, for the security block.
+    #[schemars(length(min = 71, max = 71))]
     pub security_digest: String,
 }
 
@@ -128,6 +144,47 @@ pub struct RevisionHarness {
     /// The adam binary, for `adam-rs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub binary: Option<Binary>,
+}
+
+/// The message of the immutability rules.
+const IMMUTABLE_MESSAGE: &str = "an AgentRevision is immutable: its spec cannot change";
+
+/// The longest name of a service: a DNS label.
+pub const MAX_SERVICE_NAME: u64 = 63;
+/// The longest name of an object (a DNS subdomain), for the config a revision was cut from.
+pub const MAX_OBJECT_NAME: u64 = 253;
+/// The most servers `providerTools` names, and the most tools it lists for one: the ToolUniverse include limits.
+pub const MAX_PROVIDER_TOOLS: u64 = 32;
+/// The longest tool name of `providerTools`.
+pub const MAX_TOOL_NAME: u64 = 64;
+
+/// A reference by name with its length bounded, so a rule that reads it has a cost.
+fn bounded_ref(max: u64) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "object",
+        "properties": { "name": { "type": "string", "minLength": 1, "maxLength": max } },
+        "required": ["name"]
+    })
+}
+
+fn service_ref_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    bounded_ref(MAX_SERVICE_NAME)
+}
+
+fn config_ref_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    bounded_ref(MAX_OBJECT_NAME)
+}
+
+fn provider_tools_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "object",
+        "maxProperties": MAX_PROVIDER_TOOLS,
+        "additionalProperties": {
+            "type": "array",
+            "maxItems": MAX_PROVIDER_TOOLS,
+            "items": { "type": "string", "maxLength": MAX_TOOL_NAME }
+        }
+    })
 }
 
 /// An object whose members the schema does not describe: the typed `AgentConfig` spec is read from it by the operator.
@@ -161,8 +218,10 @@ pub struct AgentRevisionStatus {
 
 /// The rule that holds the name to the spec. It is at the root of the schema, the one place a rule may read
 /// `metadata.name`, so the derive cannot write it.
-const NAME_RULE: &str =
-    "self.metadata.name == self.spec.serviceRef.name + '-r' + string(self.spec.number)";
+///
+/// It says `name == service + '-r' + string(number)` in two parts: an API server prices `string(number)` inside a
+/// concatenation as an unbounded string and refuses the one-line form, but accepts the comparison of a suffix with it.
+const NAME_RULE: &str = "self.metadata.name.startsWith(self.spec.serviceRef.name + '-r') && self.metadata.name.substring(self.spec.serviceRef.name.size() + 2) == string(self.spec.number)";
 
 /// The message of [`NAME_RULE`].
 pub const NAME_MESSAGE: &str = "an AgentRevision is named <serviceRef.name>-r<number>";
@@ -178,6 +237,10 @@ pub fn revision_crd() -> CustomResourceDefinition {
         .and_then(|v| v.schema.as_mut())
         .and_then(|s| s.open_api_v3_schema.as_mut())
     {
+        // The name has a length in the schema, so the rule that reads it has a cost: a name is a DNS subdomain.
+        root.properties
+            .get_or_insert_with(Default::default)
+            .insert("metadata".to_owned(), metadata_schema());
         root.x_kubernetes_validations
             .get_or_insert_with(Vec::new)
             .push(ValidationRule {
@@ -187,4 +250,23 @@ pub fn revision_crd() -> CustomResourceDefinition {
             });
     }
     crd
+}
+
+/// `metadata` with the one constraint a schema may put on it: the length of the name.
+fn metadata_schema() -> JSONSchemaProps {
+    JSONSchemaProps {
+        type_: Some("object".to_owned()),
+        properties: Some(
+            [(
+                "name".to_owned(),
+                JSONSchemaProps {
+                    type_: Some("string".to_owned()),
+                    max_length: Some(MAX_OBJECT_NAME as i64),
+                    ..JSONSchemaProps::default()
+                },
+            )]
+            .into(),
+        ),
+        ..JSONSchemaProps::default()
+    }
 }

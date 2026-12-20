@@ -11,7 +11,7 @@ kubectl -n agents get agentrevision chat-r3 -o yaml
 
 The name is the service and the revision number: `chat-r3`. The spec holds the config the revision came from, the digests it resolved to, and the config itself with its references read. It holds no Secret value.
 
-You cannot change the spec. An update that changes it is refused.
+The API server refuses an update that changes the service, the number, the source or the resolved digests. It cannot hold the recorded config, because the config has no size bound. The operator never patches a snapshot's spec, and a changed config shows as `Reproducible` `False`.
 
 ## Can it be rebuilt?
 
