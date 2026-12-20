@@ -42,22 +42,38 @@ pub(crate) fn names_to_delete(
         .collect()
 }
 
-/// The revisions that must not be deleted whatever their age: the live ones, the ones a channel names and the draining ones.
+/// The revisions that must not be deleted whatever their age: the live ones, the ones a channel names, the ones a channel's
+/// `revisionRef` pins in the service's spec, and the draining ones.
+///
+/// The pins come from the spec, not from the plan: a pinned record whose digest no longer reproduces is served under a new
+/// number, so the plan names that number while the channel still names the record (`pinned`).
 pub(crate) fn protected(
     plan: &ReleasePlan,
     revisions: &[RevisionStatus],
     channels: &BTreeMap<String, String>,
+    pinned: &BTreeSet<String>,
 ) -> BTreeSet<String> {
     plan.live
         .iter()
         .map(|r| r.name.clone())
         .chain(channels.values().cloned())
+        .chain(pinned.iter().cloned())
         .chain(
             revisions
                 .iter()
                 .filter(|r| r.phase == RevisionPhase::Draining)
                 .map(|r| r.name.clone()),
         )
+        .collect()
+}
+
+/// The `AgentRevision`s the service's channels pin by `revisionRef`.
+pub(crate) fn pinned_by(svc: &AgentService) -> BTreeSet<String> {
+    svc.spec
+        .release
+        .iter()
+        .flat_map(|r| r.channels.values())
+        .filter_map(|t| t.revision_ref.as_ref().map(|r| r.name.clone()))
         .collect()
 }
 
@@ -181,7 +197,7 @@ pub(crate) async fn sync<R, S>(
     let doomed = names_to_delete(
         &numbered,
         ctx.options.revisions_keep,
-        &protected(plan, revisions, channels),
+        &protected(plan, revisions, channels, &pinned_by(svc)),
     );
     for name in &doomed {
         match api.delete(name, &DeleteParams::default()).await {
@@ -257,6 +273,37 @@ mod tests {
         );
         assert!(names_to_delete(&existing, 6, &none).is_empty());
         assert!(names_to_delete(&existing, 20, &none).is_empty());
+    }
+
+    #[test]
+    fn a_revision_a_channel_pins_is_protected_even_when_the_plan_renumbers_it() {
+        let svc: AgentService = serde_yaml::from_str(
+            "apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentService
+metadata: { name: coder, namespace: a }
+spec:
+  configRef: { name: coder }
+  store: { postgres: { secretRef: { name: coder-db, key: uri } } }
+  release:
+    defaultChannel: stable
+    channels:
+      stable: { revisionRef: { name: coder-r3 } }
+      canary: { configRef: { name: coder } }
+",
+        )
+        .expect("a service");
+        let pinned = pinned_by(&svc);
+        assert_eq!(pinned, BTreeSet::from(["coder-r3".to_owned()]));
+        // The plan serves the drifted record as coder-r7: the channel map names r7, the spec still names r3.
+        let plan = ReleasePlan {
+            default_channel: "stable".to_owned(),
+            live: Vec::new(),
+        };
+        let channels = BTreeMap::from([("stable".to_owned(), "coder-r7".to_owned())]);
+        let keep = protected(&plan, &[], &channels, &pinned);
+        assert!(keep.contains("coder-r3") && keep.contains("coder-r7"));
+        let existing: Vec<_> = (1..=8).map(at).collect();
+        assert!(!names_to_delete(&existing, 1, &keep).contains(&"coder-r3".to_owned()));
     }
 
     #[test]
