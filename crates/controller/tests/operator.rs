@@ -28,6 +28,7 @@ const SERVICES: &str = "agentservices";
 const CONFIGS: &str = "agentconfigs";
 const ENDPOINTS: &str = "modelendpoints";
 const PROVIDERS: &str = "toolproviders";
+const ENVIRONMENTS: &str = "agentenvironments";
 
 const DEFAULT_IMAGE: &str = "ghcr.io/vymalo/another-adam-rs/coder:sha-9a1fd4e@sha256:c3c178b7d73599f40d53f798616e510346abd3300a622b09b2bc233109f12b44";
 
@@ -117,7 +118,11 @@ async fn start_on(fake: Fake, namespaces: &[&str], shared: bool) -> Running {
                 .iter()
                 .all(|ns| fake.watchers_in(SERVICES, ns) >= 1 && fake.watchers_in(CONFIGS, ns) >= 2)
         };
-        kinds && (!shared || (fake.watchers(ENDPOINTS) >= 1 && fake.watchers(PROVIDERS) >= 1))
+        kinds
+            && (!shared
+                || (fake.watchers(ENDPOINTS) >= 1
+                    && fake.watchers(PROVIDERS) >= 1
+                    && fake.watchers(ENVIRONMENTS) >= 1))
     })
     .await
 }
@@ -976,6 +981,66 @@ async fn a_shared_object_gets_its_status_and_follows_the_agents_that_use_it() {
         status(PROVIDERS, "websearch")["usedBy"] == json!([])
     })
     .await;
+    r.stop().await;
+}
+
+/// The `chat` example in `ns` whose environment is an `AgentEnvironment` named `shared`: its service, its config and the object.
+fn chat_with_shared_environment(ns: &str) -> (Value, Value, Value) {
+    let (service, mut config) = example("chat", ns);
+    let environment = json!({
+        "apiVersion": "agents.vymalo.com/v1alpha1", "kind": "AgentEnvironment",
+        "metadata": {"name": "shared", "namespace": ns},
+        "spec": config["spec"]["environment"].clone(),
+    });
+    config["spec"]["environment"] = json!({});
+    config["spec"]["environmentRef"] = json!({ "name": "shared" });
+    (service, config, environment)
+}
+
+/// An agent that names an `AgentEnvironment` runs it, follows an edit of it, is blocked by its deletion, and the object
+/// says who uses it.
+#[tokio::test]
+async fn a_shared_environment_is_read_followed_and_given_a_status() {
+    let r = start(&[]).await;
+    let (service, config, environment) = chat_with_shared_environment("team");
+    r.fake.put(ENVIRONMENTS, environment.clone());
+    r.fake.put(CONFIGS, config);
+    r.fake.put(SERVICES, service);
+    eventually("Ready", || {
+        r.state("team", "chat").as_deref() == Some("Ready")
+    })
+    .await;
+    eventually("the environment to list its user, Ready", || {
+        let s = r.fake.get(ENVIRONMENTS, "team", "shared").unwrap()["status"].clone();
+        s["usedBy"] == json!(["chat"])
+            && s["conditions"].as_array().is_some_and(|c| {
+                c.iter()
+                    .any(|c| c["type"] == "Accepted" && c["status"] == "True")
+                    && c.iter()
+                        .any(|c| c["type"] == "AgentsReady" && c["status"] == "True")
+            })
+    })
+    .await;
+    let running = r.digest("team", "chat");
+
+    // The service and its config do not change: only the environment they name does.
+    let mut edited = environment.clone();
+    edited["spec"]["terminationGracePeriodSeconds"] = json!(77);
+    r.fake.put(ENVIRONMENTS, edited);
+    eventually("the service to follow its environment", || {
+        r.digest("team", "chat") != running
+    })
+    .await;
+    let followed = r.digest("team", "chat");
+
+    r.fake.delete(ENVIRONMENTS, "team", "shared");
+    eventually("Blocked by the deletion", || {
+        r.state("team", "chat").as_deref() == Some("Blocked")
+    })
+    .await;
+    let message = r.message("team", "chat");
+    assert!(message.contains("AgentEnvironment \"shared\""), "{message}");
+    assert_eq!(r.digest("team", "chat"), followed, "what runs is what ran");
     r.stop().await;
 }
 

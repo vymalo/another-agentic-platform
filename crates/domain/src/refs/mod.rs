@@ -30,6 +30,8 @@ use crate::validate::ConfigIssue;
 pub(crate) struct Origins {
     /// The `ModelEndpoint` `model.baseUrl` and `model.apiKeySecretRef` were read from.
     pub endpoint: Option<String>,
+    /// The `AgentEnvironment` `spec.environment` was read from.
+    pub environment: Option<String>,
     /// The `ToolProvider` each server of `tools.mcpServers` was read from, by server name.
     pub servers: BTreeMap<String, ProviderOrigin>,
 }
@@ -200,8 +202,9 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
         }
     }
 
-    // The shared kinds that are not served yet: a reference to one is an issue, and the inline field is what the config has.
-    environment::read(config, &mut issues);
+    // The shared environment: read into `spec.environment`, or an issue that names it.
+    environment::read(config, externals, &mut out, &mut origins, &mut issues);
+    // The kinds not served yet: a reference to one is an issue, and the inline field is what the config has.
     security::read(config, &mut issues);
     tool_universe::read(config, &mut issues);
 
@@ -239,9 +242,10 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
 
     // The image: the config's own, else the operator's default, else nothing to start. An A2A image
     // names its own in the harness and never takes the operator's (AD-054).
+    // A reference that could not be read is still there, and its issue is the one to fix: no second one about the image.
     if crate::plan::a2a(config).is_none()
-        && config.spec.environment.image.is_none()
-        && config.spec.environment_ref.is_none()
+        && out.spec.environment.image.is_none()
+        && out.spec.environment_ref.is_none()
     {
         let default = externals
             .default_image

@@ -17,7 +17,7 @@ use std::fmt;
 use aap_api::{AgentConfig, AgentService, SecretKeyRef};
 
 use crate::externals::Externals;
-use crate::refs::{Materialized, materialize};
+use crate::refs::{Materialized, Origins, materialize};
 use crate::syntax::is_dns_subdomain;
 
 use self::deployment::{check_deployment_limits, check_run_pods_offered};
@@ -105,7 +105,20 @@ pub(crate) fn check_all(
     check_reasoning(&mut v, &read.config, &read.origins, externals);
     check_run_pods_offered(&mut v, &read.config, externals);
     check_deployment_limits(&mut v, service, &read.config, externals);
+    name_shared_origins(&mut v, &read.origins);
     if v.0.is_empty() { Ok(()) } else { Err(v.0) }
+}
+
+/// An issue about a field the config took from a shared object names that object and the field in it, as
+/// the check of the object on its own does (`AgentEnvironment shared spec.image.ref`), and not the config.
+fn name_shared_origins(v: &mut Issues, origins: &Origins) {
+    if let Some(name) = &origins.environment {
+        for issue in &mut v.0 {
+            if let Some(rest) = issue.field.strip_prefix("AgentConfig spec.environment") {
+                issue.field = format!("AgentEnvironment {name} spec{rest}");
+            }
+        }
+    }
 }
 
 /// The issue for `name`, written in `field`, when it cannot be the name of an object: not a DNS-1123

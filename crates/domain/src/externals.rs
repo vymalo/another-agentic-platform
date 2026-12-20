@@ -7,7 +7,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use aap_api::{AccessTierCap, AgentConfig, GithubApp, ModelEndpoint, ToolProvider};
+use aap_api::{
+    AccessTierCap, AgentConfig, AgentEnvironment, GithubApp, ModelEndpoint, ToolProvider,
+};
 
 use crate::run_pods::RunPodSettings;
 use crate::syntax::is_dns_subdomain;
@@ -21,6 +23,8 @@ pub struct Externals {
     pub model_endpoints: BTreeMap<String, ModelEndpoint>,
     /// The `ToolProvider`s of the config's namespace, by name.
     pub tool_providers: BTreeMap<String, ToolProvider>,
+    /// The `AgentEnvironment`s of the config's namespace, by name.
+    pub environments: BTreeMap<String, AgentEnvironment>,
     /// The operator's default agent image (the file's `defaults.agentImage`), used by a config that names none.
     /// `None` (or only white space): the operator has no default, and such a config is invalid.
     pub default_image: Option<String>,
@@ -232,9 +236,21 @@ impl Externals {
             .as_ref()
             .is_some_and(|n| !self.model_endpoints.contains_key(n))
             || wanted
+                .environment
+                .as_ref()
+                .is_some_and(|n| !self.environments.contains_key(n))
+            || wanted
                 .tool_providers
                 .iter()
                 .any(|n| !self.tool_providers.contains_key(n))
+    }
+
+    /// An `AgentEnvironment`, kept under its name.
+    #[must_use]
+    pub fn with_environment(mut self, environment: AgentEnvironment) -> Self {
+        let name = environment.metadata.name.clone().unwrap_or_default();
+        self.environments.insert(name, environment);
+        self
     }
 
     /// A `ToolProvider`, kept under its name.
@@ -251,6 +267,8 @@ impl Externals {
 pub struct References {
     /// `spec.model.endpointRef.name`.
     pub model_endpoint: Option<String>,
+    /// `spec.environmentRef.name`.
+    pub environment: Option<String>,
     /// Every `spec.tools.mcpServers.<n>.providerRef.name`, once each, in name order.
     pub tool_providers: BTreeSet<String>,
 }
@@ -258,7 +276,9 @@ pub struct References {
 impl References {
     /// Whether the config references nothing.
     pub fn is_empty(&self) -> bool {
-        self.model_endpoint.is_none() && self.tool_providers.is_empty()
+        self.model_endpoint.is_none()
+            && self.environment.is_none()
+            && self.tool_providers.is_empty()
     }
 }
 
@@ -273,6 +293,11 @@ pub fn references(config: &AgentConfig) -> References {
             .model
             .as_ref()
             .and_then(|m| m.endpoint_ref.as_ref())
+            .map(|r| r.name.clone())
+            .filter(|n| is_dns_subdomain(n)),
+        environment: spec
+            .environment_ref
+            .as_ref()
             .map(|r| r.name.clone())
             .filter(|n| is_dns_subdomain(n)),
         tool_providers: spec

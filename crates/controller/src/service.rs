@@ -15,8 +15,8 @@
 use std::sync::Arc;
 
 use aap_api::{
-    AgentConfig, AgentService, AgentServiceStatus, ConfigStatus, Endpoints, ModelEndpoint,
-    RevisionPhase, ServiceState, ToolProvider,
+    AgentConfig, AgentEnvironment, AgentService, AgentServiceStatus, ConfigStatus, Endpoints,
+    ModelEndpoint, RevisionPhase, ServiceState, ToolProvider,
 };
 use aap_domain::{Externals, ResolvedAgent, name_issue, references, resolve};
 use aap_ports::{
@@ -242,6 +242,20 @@ pub(crate) async fn read_referents<R, S>(
                 externals
                     .kinds_not_installed
                     .insert(ModelEndpoint::kind(&()).into_owned());
+            }
+        }
+    }
+    if let Some(name) = &wanted.environment {
+        let api: Api<AgentEnvironment> = Api::namespaced(ctx.client.clone(), ns);
+        match read_referent(&api, name).await? {
+            Referent::Found(found) => {
+                externals.environments.insert(name.clone(), found);
+            }
+            Referent::Absent => {}
+            Referent::KindNotInstalled => {
+                externals
+                    .kinds_not_installed
+                    .insert(AgentEnvironment::kind(&()).into_owned());
             }
         }
     }

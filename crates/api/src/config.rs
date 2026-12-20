@@ -70,8 +70,8 @@ pub struct AgentConfigSpec {
     #[serde(default)]
     pub environment: Environment,
 
-    /// A shared `AgentEnvironment` of the same namespace that stands for `environment`. Exclusive with `environment`. The
-    /// kind is not served yet: a config that names one is `ConfigInvalid` until it is.
+    /// A shared `AgentEnvironment` of the same namespace that stands for `environment`. Exclusive with `environment`. A
+    /// missing object is `ConfigInvalid`, naming it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment_ref: Option<NameRef>,
 
