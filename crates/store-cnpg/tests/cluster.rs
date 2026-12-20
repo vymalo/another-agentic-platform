@@ -165,7 +165,10 @@ async fn a_cluster_becomes_ready_and_its_secret_is_the_connection_the_status_nam
         reference.key
     );
 
-    let outcome = store.release(&id).await.unwrap();
+    let outcome = store
+        .release(&id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(outcome.existed && !outcome.retained);
     eventually(
         "the Cluster to be gone",
@@ -197,7 +200,10 @@ async fn a_retained_cluster_is_found_again_by_the_next_ensure() {
     let uid = clusters(&client).get(&name).await.unwrap().metadata.uid;
     assert!(uid.is_some());
 
-    let outcome = store.release(&id).await.unwrap();
+    let outcome = store
+        .release(&id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(outcome.existed && outcome.retained);
     let kept = clusters(&client).get(&name).await.unwrap();
     assert_eq!(kept.metadata.uid, uid, "the Cluster is the same object");
@@ -218,7 +224,10 @@ async fn a_retained_cluster_is_found_again_by_the_next_ensure() {
         clusters(&client).get(&name).await.unwrap().metadata.uid,
         uid
     );
-    store.release(&id).await.unwrap();
+    store
+        .release(&id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -253,7 +262,10 @@ async fn a_cluster_that_is_not_ours_is_left_alone() {
         matches!(err, aap_ports::StoreError::InvalidSpec(_)),
         "{err}"
     );
-    let outcome = store.release(&id).await.unwrap();
+    let outcome = store
+        .release(&id, aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(!outcome.existed);
 
     let after = clusters(&client).get(&name).await.unwrap();

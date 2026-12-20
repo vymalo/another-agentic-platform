@@ -39,8 +39,8 @@ use kube::{Api, Client};
 use serde_json::json;
 
 use crate::cluster::{
-    FIELD_MANAGER, INSTANCE_LABEL, MANAGED_BY_LABEL, MANAGED_BY_VALUE, RETAINED_AT_ANNOTATION,
-    cluster_name, is_ours,
+    DELETION_POLICY_ANNOTATION, FIELD_MANAGER, INSTANCE_LABEL, MANAGED_BY_LABEL, MANAGED_BY_VALUE,
+    RETAINED_AT_ANNOTATION, cluster_name, is_ours,
 };
 use crate::error::map;
 
@@ -325,7 +325,11 @@ impl CnpgStore {
     /// Let go of the `Database` this operator made. `Delete`: the Database goes (CloudNativePG drops the data by its reclaim policy),
     /// the role entry becomes `ensure: absent`, and the Secret is deleted. `Retain`: all stay, marked with the time. Only objects with
     /// this service's labels are touched.
-    async fn release_managed(&self, id: &StoreId) -> Result<ReleaseOutcome, StoreError> {
+    async fn release_managed(
+        &self,
+        id: &StoreId,
+        present: aap_ports::DeletionPolicy,
+    ) -> Result<ReleaseOutcome, StoreError> {
         let name = managed::object_name(id.name());
         let databases = self.databases(id.scope());
         let Some(found) = Self::get(&databases, &name)
@@ -334,7 +338,20 @@ impl CnpgStore {
         else {
             return Ok(ReleaseOutcome::default());
         };
-        match cluster::policy_of(&found.metadata) {
+        // What carries the retention mark is KEPT, whatever its annotation says: the mark means no `ensure` of a later agent has taken it
+        // over and written its own policy on it (an `ensure` takes the mark off), so a delete of an agent that never got that far, with
+        // an old `Delete` beside the mark, must not drop it.
+        let marked = found
+            .metadata
+            .annotations
+            .as_ref()
+            .is_some_and(|a| a.contains_key(RETAINED_AT_ANNOTATION));
+        let policy = if marked {
+            aap_ports::DeletionPolicy::Retain
+        } else {
+            effective(cluster::policy_of(&found.metadata), present)
+        };
+        match policy {
             aap_ports::DeletionPolicy::Delete => {
                 self.drop_managed(id, &databases, &name, &found).await?;
                 Ok(ReleaseOutcome {
@@ -343,14 +360,31 @@ impl CnpgStore {
                 })
             }
             aap_ports::DeletionPolicy::Retain => {
-                if !found
-                    .metadata
-                    .annotations
-                    .as_ref()
-                    .is_some_and(|a| a.contains_key(RETAINED_AT_ANNOTATION))
-                {
-                    self.patch_annotation(&databases, &name, Some(&unix_now().to_string()))
-                        .await?;
+                // ONE write: the policy `Retain`, the reclaim policy CloudNativePG reads when the object goes (a `delete` there would still
+                // drop the data later), and the mark. A stop between two writes would leave a mark beside a `Delete`, or a `Retain` with no
+                // mark. Nothing is written when it is all there already.
+                let policy_is_retain =
+                    cluster::policy_of(&found.metadata) == aap_ports::DeletionPolicy::Retain;
+                if !marked || !policy_is_retain {
+                    let mut annotations = json!({DELETION_POLICY_ANNOTATION: "Retain"});
+                    if !marked {
+                        // Stamped once: a release that finds the mark leaves it, or the retention period would restart at every pass.
+                        annotations[RETAINED_AT_ANNOTATION] = json!(unix_now().to_string());
+                    }
+                    databases
+                        .patch(
+                            &name,
+                            &PatchParams {
+                                field_manager: Some(FIELD_MANAGER.to_owned()),
+                                ..PatchParams::default()
+                            },
+                            &Patch::Merge(json!({
+                                "metadata": {"annotations": annotations},
+                                "spec": {"databaseReclaimPolicy": "retain"},
+                            })),
+                        )
+                        .await
+                        .map_err(|e| map(format!("Database {name}"), e))?;
                 }
                 Ok(ReleaseOutcome {
                     existed: true,
@@ -444,7 +478,11 @@ impl CnpgStore {
         }
     }
 
-    async fn release_cluster(&self, id: &StoreId) -> Result<ReleaseOutcome, StoreError> {
+    async fn release_cluster(
+        &self,
+        id: &StoreId,
+        present: aap_ports::DeletionPolicy,
+    ) -> Result<ReleaseOutcome, StoreError> {
         let name = cluster_name(id.name());
         let api = self.api(id.scope());
         // A missing API is a missing Cluster: there is nothing to release.
@@ -454,7 +492,18 @@ impl CnpgStore {
         else {
             return Ok(ReleaseOutcome::default());
         };
-        match cluster::policy_of(&found.metadata) {
+        // What carries the retention mark is KEPT, whatever its annotation says (see `release_managed`).
+        let marked = found
+            .metadata
+            .annotations
+            .as_ref()
+            .is_some_and(|a| a.contains_key(RETAINED_AT_ANNOTATION));
+        let policy = if marked {
+            aap_ports::DeletionPolicy::Retain
+        } else {
+            effective(cluster::policy_of(&found.metadata), present)
+        };
+        match policy {
             aap_ports::DeletionPolicy::Delete => {
                 match api.delete(&name, &DeleteParams::background()).await {
                     Ok(_) => {}
@@ -469,18 +518,29 @@ impl CnpgStore {
                 })
             }
             aap_ports::DeletionPolicy::Retain => {
-                self.strip_owners(&api, &name, &found).await?;
-                // Stamped once: a release that finds the mark leaves it, or every reconcile of a
-                // retained store would restart its retention period and it would never fall due.
-                let marked = found
-                    .metadata
-                    .annotations
-                    .as_ref()
-                    .is_some_and(|a| a.contains_key(RETAINED_AT_ANNOTATION));
-                if !marked {
-                    self.patch_annotation(&api, &name, Some(&unix_now().to_string()))
-                        .await?;
+                // The policy `Retain` and the mark in one write, BEFORE the owner references go: a stop between two writes leaves the
+                // safe state (the owners stay, and the finalizer holds the service until this release has gone through).
+                let policy_is_retain =
+                    cluster::policy_of(&found.metadata) == aap_ports::DeletionPolicy::Retain;
+                if !marked || !policy_is_retain {
+                    let mut annotations = json!({DELETION_POLICY_ANNOTATION: "Retain"});
+                    if !marked {
+                        // Stamped once: a release that finds the mark leaves it, or every reconcile of a retained store would restart
+                        // its retention period and it would never fall due.
+                        annotations[RETAINED_AT_ANNOTATION] = json!(unix_now().to_string());
+                    }
+                    api.patch(
+                        &name,
+                        &PatchParams {
+                            field_manager: Some(FIELD_MANAGER.to_owned()),
+                            ..PatchParams::default()
+                        },
+                        &Patch::Merge(json!({"metadata": {"annotations": annotations}})),
+                    )
+                    .await
+                    .map_err(|e| map(format!("Cluster {name}"), e))?;
                 }
+                self.strip_owners(&api, &name, &found).await?;
                 Ok(ReleaseOutcome {
                     existed: true,
                     retained: true,
@@ -583,6 +643,20 @@ fn has_absent_entry(cluster: &serde_json::Value) -> bool {
         .is_some_and(|roles| roles.iter().any(|r| r["ensure"] == "absent"))
 }
 
+/// The policy that governs a release: data is dropped only if the policy the provisioner remembers (the last `ensure`) and the one the
+/// service has now both say `Delete`. The present `Retain` always wins, and so does a remembered one.
+fn effective(
+    remembered: aap_ports::DeletionPolicy,
+    present: aap_ports::DeletionPolicy,
+) -> aap_ports::DeletionPolicy {
+    match (remembered, present) {
+        (aap_ports::DeletionPolicy::Delete, aap_ports::DeletionPolicy::Delete) => {
+            aap_ports::DeletionPolicy::Delete
+        }
+        _ => aap_ports::DeletionPolicy::Retain,
+    }
+}
+
 fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -609,10 +683,14 @@ impl StoreProvisioner for CnpgStore {
         }
     }
 
-    async fn release(&self, id: &StoreId) -> Result<ReleaseOutcome, StoreError> {
-        let secret = self.secrets.release(id).await?;
-        let cluster = self.release_cluster(id).await?;
-        let database = self.release_managed(id).await?;
+    async fn release(
+        &self,
+        id: &StoreId,
+        present: aap_ports::DeletionPolicy,
+    ) -> Result<ReleaseOutcome, StoreError> {
+        let secret = self.secrets.release(id, present).await?;
+        let cluster = self.release_cluster(id, present).await?;
+        let database = self.release_managed(id, present).await?;
         Ok(ReleaseOutcome {
             existed: secret.existed || cluster.existed || database.existed,
             retained: cluster.retained || database.retained,

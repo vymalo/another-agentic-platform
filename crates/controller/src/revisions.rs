@@ -24,7 +24,7 @@ use crate::context::Context;
 use crate::derive::ConfigOutcome;
 use crate::error::Error;
 use crate::pass::class_of;
-use crate::service::{base_externals, read_referents};
+use crate::service::{base_externals, read_policy, read_referents};
 
 /// What reading the channels of a service found.
 pub(crate) enum Release {
@@ -125,6 +125,7 @@ pub(crate) async fn retire_drained<R: RuntimeProvider, S>(
     ns: &str,
     plan: &ReleasePlan,
     revisions: &mut [RevisionStatus],
+    present: aap_ports::DeletionPolicy,
 ) -> Result<(), Error> {
     for revision in revisions.iter_mut() {
         if revision.phase != RevisionPhase::Draining
@@ -135,7 +136,12 @@ pub(crate) async fn retire_drained<R: RuntimeProvider, S>(
         let id = RuntimeId::new(ns, &revision.name);
         match ctx.revision_activity.drain_of(&id).await {
             Ok(drain) if drain.is_drained() => {
-                step(Step::RuntimeDelete, ctx.runtime.delete(&id), class_of).await?;
+                step(
+                    Step::RuntimeDelete,
+                    ctx.runtime.delete(&id, present),
+                    class_of,
+                )
+                .await?;
                 revision.phase = RevisionPhase::Retired;
                 tracing::info!(revision = %revision.name, "revision drained: workload deleted, retired");
             }
@@ -407,6 +413,7 @@ pub(crate) async fn read_release<R: RuntimeProvider, S>(
         }
         configs.insert(wanted.clone(), config);
     }
+    read_policy(svc, &ns, ctx, &mut externals).await?;
     if !missing.is_empty() {
         // An object a person or a tool applies in its own request: look again soon.
         return Ok(Release::Blocked(ConfigOutcome::ReferentMissing {
@@ -436,7 +443,7 @@ pub(crate) async fn read_release<R: RuntimeProvider, S>(
             Ok(None) => return Ok(Release::None),
             Err(issues) => {
                 return Ok(Release::Blocked(blocked(
-                    release, &configs, &externals, &issues,
+                    svc, release, &configs, &externals, &issues,
                 )));
             }
         };
@@ -487,6 +494,7 @@ const MAX_ROUNDS: usize = 16;
 
 /// A release that does not resolve, as a blocked config.
 fn blocked(
+    svc: &AgentService,
     release: &aap_api::Release,
     configs: &BTreeMap<String, AgentConfig>,
     externals: &aap_domain::Externals,
@@ -503,17 +511,7 @@ fn blocked(
             .get(channel)
             .and_then(|t| t.config_ref.as_ref())
             .and_then(|r| configs.get(&r.name))
-            .is_some_and(|c| {
-                let wanted = references(c);
-                wanted
-                    .model_endpoint
-                    .as_ref()
-                    .is_some_and(|n| !externals.model_endpoints.contains_key(n))
-                    || wanted
-                        .tool_providers
-                        .iter()
-                        .any(|n| !externals.tool_providers.contains_key(n))
-            }),
+            .is_some_and(|c| externals.lacks(&references(c)) || externals.lacks_policy(svc)),
         _ => false,
     });
     if referent_missing {

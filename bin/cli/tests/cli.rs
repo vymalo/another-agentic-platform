@@ -259,6 +259,10 @@ fn validate_accepts_every_example() {
         "chat.yaml",
         "coder-run-pods.yaml",
         "coder-me.yaml",
+        "environment.yaml",
+        "security-profile.yaml",
+        "access-policy.yaml",
+        "tool-universes.yaml",
     ] {
         let dir = scratch("accepts");
         let settings = chart_run_pod_settings(&dir);
@@ -279,11 +283,19 @@ fn validate_accepts_every_example() {
     }
 }
 
+/// The invalid examples that are about a reference field `aapctl` does not resolve yet.
+const NAMED_BY_A_REF_FIELD: [&str; 4] = [
+    "environment-ref-and-inline.yaml",
+    "policy-ref-and-audience.yaml",
+    "security-ref-and-inline.yaml",
+    "tool-universe-ref-and-inline.yaml",
+];
+
 /// The invalid examples the CLI accepts: a bound of the CRD's schema, which only an API server reads, and an endpoint's own
 /// rules when a config uses it (the operator judges every endpoint; the CLI judges only the endpoints no config reaches).
 /// The CLI does not read a schema and does not evaluate CEL, so it cannot refuse them: it accepts them, and says so in its
 /// README.
-const REFUSED_BY_THE_API_SERVER_ONLY: [&str; 38] = [
+const REFUSED_BY_THE_API_SERVER_ONLY: [&str; 39] = [
     // ANR-1100's bound (`spec.account` is at most 128 bytes): a schema bound, like the audience's.
     "account-too-long.yaml",
     "audience-star-with-others.yaml",
@@ -320,6 +332,7 @@ const REFUSED_BY_THE_API_SERVER_ONLY: [&str; 38] = [
     "scaling-wake-ahead-out-of-range.yaml",
     "scaling-wake-timeout-out-of-range.yaml",
     "scaling-wake-without-idle-timeout.yaml",
+    "tool-provider-external-mcp.yaml",
     "tool-provider-headers-too-many.yaml",
     "tool-provider-title-empty.yaml",
     "tool-provider-title-too-long.yaml",
@@ -339,6 +352,12 @@ fn validate_refuses_every_invalid_example() {
     let mut accepted = Vec::new();
     for file in files {
         let name = file.file_name().unwrap().to_str().unwrap().to_owned();
+        // `aapctl` does not resolve the four reference fields of a config or a service (`environmentRef`, `securityRef`,
+        // `toolUniverseRef`, `authorization.policyRef`): the ref wiring of `aap-domain` does, and these four examples are the CEL rule
+        // that a ref and its inline form are exclusive. The CRD's own tests hold them.
+        if NAMED_BY_A_REF_FIELD.contains(&name.as_str()) {
+            continue;
+        }
         let paired = invalid_with_partner(&file, &dir);
         let out = aapctl(&["validate", "-f", s(&paired)], None);
         if REFUSED_BY_THE_API_SERVER_ONLY.contains(&name.as_str()) {
@@ -361,6 +380,11 @@ fn validate_refuses_every_invalid_example() {
                     "AgentConfig/",
                     "ModelEndpoint/",
                     "ToolProvider/",
+                    "AgentEnvironment/",
+                    "SecurityProfile/",
+                    "ToolUniverse/",
+                    "AccessPolicy/",
+                    "AgentRoute/",
                 ]
                 .iter()
                 .any(|k| rest.starts_with(k))

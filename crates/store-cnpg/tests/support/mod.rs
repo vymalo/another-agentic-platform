@@ -112,6 +112,13 @@ impl Fake {
         });
     }
 
+    /// Put a Database there exactly as given (labels and annotations included).
+    pub fn put_database_object(&self, ns: &str, name: &str, object: Value) {
+        self.state.with(|s| {
+            s.objects.insert(database_path(ns, name), object);
+        });
+    }
+
     /// A `Database` whose `spec` names no Cluster.
     pub fn put_database_without_cluster(&self, ns: &str, name: &str) {
         let object = json!({

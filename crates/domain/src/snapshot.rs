@@ -168,6 +168,7 @@ pub(crate) fn resolve_revision_as(
                 })
                 .collect(),
             recorded_profiles: revision.resolved.model_profiles.clone(),
+            ..Origins::default()
         },
         issues: Vec::new(),
     };

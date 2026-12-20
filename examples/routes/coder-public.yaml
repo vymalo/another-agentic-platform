@@ -1,0 +1,19 @@
+# One route: the hostname the `coder` agent answers to. `external` is a provider of the operator's file
+# (`routes.providers.external`); an unknown name makes the route `Accepted=False`. The agent must serve A2A with a
+# bearer token, or the route is refused. A public route is refused unless the provider sets `allowPublic`.
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentRoute
+metadata:
+  name: coder-public
+  namespace: another-agentic-system
+spec:
+  agentRef:
+    name: coder
+  hostnames:
+    - coder.agents.example.com
+  providerRef:
+    name: external
+  visibility:
+    public: true
+  tlsSecretRef:
+    name: coder-tls

@@ -1,0 +1,30 @@
+# An AgentEnvironment: the image, resources, cache, volumes and audience token of an agent's pods, set once. An AgentConfig
+# that names it with `spec.environmentRef` runs as if it had written these fields under `spec.environment`; a config uses one
+# or the other. The object holds no secret: a volume names a size, the cache an existing claim, the token an audience.
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentEnvironment
+metadata:
+  name: coder-pods
+  namespace: another-agentic-system
+spec:
+  image:
+    ref: ghcr.io/example/agent:1.0.0
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      memory: 4Gi
+  volumes:
+    - name: work
+      scope: agent
+      mountPath: /work
+      source:
+        persistent:
+          size: 20Gi
+  terminationGracePeriodSeconds: 120
+  audienceTokens:
+    - name: issuer
+      audience: pki.example
+      expirationSeconds: 3600
+      mountPath: /var/run/pki

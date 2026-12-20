@@ -1,0 +1,12 @@
+# Refused: a ToolProvider's mcp.transport is stdio; only streamable-http is served (a closed enum of the schema).
+# expect: spec.mcp.transport: Unsupported value: "stdio": supported values: "streamable-http"
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolProvider
+metadata:
+  name: invalid-provider-transport-stdio
+  namespace: another-agentic-system
+spec:
+  title: Web search
+  mcp:
+    url: https://search.example.invalid/mcp
+    transport: stdio

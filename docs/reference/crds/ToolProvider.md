@@ -22,10 +22,15 @@ The object is `agents.vymalo.com/v1alpha1`, namespaced, kind `ToolProvider`, plu
 | <code>spec.mcp.headers{}.secretRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the Secret. |
 | <code>spec.mcp.optional</code> | boolean | no | <code>false</code> | — | The agent starts without it when it is unreachable. |
 | <code>spec.mcp.tools</code> | array of string | no | <code>[]</code> | maxItems <code>32</code> | The tools of the server the agent may call, at most 32. Empty: every tool of the server. The operator writes it as the server's `tools` in the MCP file, which adam-rs reads as an allow-list; an entry adam cannot name for the model (letters, digits, `-` and `_… |
+| <code>spec.mcp.transport</code> | string | no | — | one of <code>"streamable-http"</code> | The transports a provider's MCP server is reached over. A closed enum: a stdio server is a process the agent starts, not a provider. |
 | <code>spec.mcp.url</code> | string | yes | — | minLength <code>1</code>; maxLength <code>2048</code> | Its `http` or `https` URL, 1 to 2048 characters. The operator checks it as an inline server's: no user name, password or `${…}` in it, which would put a secret in a log. |
 | <code>spec.mcp.when</code> | object | no | — | — | Load the server on demand (`when` of adam-rs `mcp.json`, ADR 0066): its tools are offered only to a run whose task mentions a keyword, and the model loads them otherwise. The server's name in the agent's `mcpServers` becomes the group's name (lowercase letter… |
 | <code>spec.mcp.when.keywords</code> | array of string | yes | — | minItems <code>1</code>; maxItems <code>16</code> | The words, any one of which in the run's task (ignoring case) loads the server's tools: 1 to 16, each 1 to 64 characters with no control character (checked by the reconciler). |
 | <code>spec.title</code> | string | yes | — | minLength <code>1</code>; maxLength <code>128</code> | What the dashboard shows. 1 to 128 characters. |
+| <code>spec.type</code> | string | no | — | one of <code>"mcp"</code> | The kinds of provider the platform serves. A closed enum: another kind is a schema error until the platform serves it. |
+| <code>spec.visibility</code> | object | no | — | rule: visibility.externalMcp is false while the MCP interface is refused (interfaces.mcp.enabled must be false) | Who may see the provider's tools. Absent means visible to the agent and not to an external MCP client. Kept for the day the MCP interface is served: it has no effect now. |
+| <code>spec.visibility.agent</code> | boolean | no | <code>true</code> | — | The agent that names the provider sees its tools. Default `true`. |
+| <code>spec.visibility.externalMcp</code> | boolean | no | <code>false</code> | — | An external MCP client sees its tools. Only `false` is accepted now. |
 
 ::: in-depth The status the operator writes
 

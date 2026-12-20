@@ -40,49 +40,45 @@ pub const MODELS_WRITE: &str = "platform:models.write";
 /// Create, edit and delete `ToolProvider`s. Guards `PUT` and `DELETE` of `/v1/tool-servers/{name}`.
 pub const TOOLPROVIDERS_WRITE: &str = "platform:toolproviders.write";
 
+/// Create, edit and delete `AgentEnvironment`s. Guards `PUT` and `DELETE` of `/v1/environments/{name}`. A shared environment
+/// sets the image of many agents: as sensitive as `platform:agents.write`, and held apart from it.
+pub const ENVIRONMENTS_WRITE: &str = "platform:environments.write";
+
+/// Create, edit and delete `SecurityProfile`s. Guards `PUT` and `DELETE` of `/v1/security-profiles/{name}`. **Never part of a
+/// default composite role**: a weaker profile reaches every agent that names it.
+pub const SECURITYPROFILES_WRITE: &str = "platform:securityprofiles.write";
+
+/// Create, edit and delete `ToolUniverse`s. Guards `PUT` and `DELETE` of `/v1/tool-universes/{name}`.
+pub const TOOLUNIVERSES_WRITE: &str = "platform:tooluniverses.write";
+
+/// Create, edit and delete `AccessPolicy`s. Guards `PUT` and `DELETE` of `/v1/policies/{name}`. Authorization data: **never part
+/// of a default composite role**, and separate from agent write.
+pub const POLICIES_WRITE: &str = "platform:policies.write";
+
+/// Create, edit and delete `AgentRoute`s. Guards `PUT` and `DELETE` of `/v1/routes/{name}`. A route exposes an agent: **never part
+/// of a default composite role**, and separate from agent write. A `PUT` also needs [`AGENTS_READ`]: the caller must be able to
+/// see the agent they expose.
+pub const ROUTES_WRITE: &str = "platform:routes.write";
+
 /// See the offered Secret keys and name one in a write (AD-030). Guards `GET /v1/secret-keys`, **and
 /// any write whose body names a secret key**, in addition to the write's own permission.
 pub const SECRETS_PICK: &str = "platform:secrets.pick";
 
 /// Every permission of the dashboard, in the order of the table of AD-032.
-pub const ALL: [&str; 7] = [
+pub const ALL: [&str; 12] = [
     AGENTS_READ,
     AGENTS_WRITE,
     AGENTS_OWN,
     AGENTS_READ_OWNER,
     MODELS_WRITE,
     TOOLPROVIDERS_WRITE,
+    ENVIRONMENTS_WRITE,
+    SECURITYPROFILES_WRITE,
+    TOOLUNIVERSES_WRITE,
+    POLICIES_WRITE,
+    ROUTES_WRITE,
     SECRETS_PICK,
 ];
-
-/// Permissions of kinds whose routes are not built yet, one per kind (the names are *proposed*, as the others were). A kind's pull
-/// request moves its constant into [`ALL`], with its routes and its row in the table of AD-032: until then no route checks it,
-/// and the table does not list it.
-pub mod later {
-    /// Create, edit and delete `AgentEnvironment`s. Guards `/v1/environments`.
-    pub const ENVIRONMENTS_WRITE: &str = "platform:environments.write";
-
-    /// Create, edit and delete `SecurityProfile`s. Guards `/v1/security-profiles`. Never part of a default composite role.
-    pub const SECURITYPROFILES_WRITE: &str = "platform:securityprofiles.write";
-
-    /// Create, edit and delete `ToolUniverse`s. Guards `/v1/tool-universes`.
-    pub const TOOLUNIVERSES_WRITE: &str = "platform:tooluniverses.write";
-
-    /// Create, edit and delete `AccessPolicy`s. Guards `/v1/policies`. Authorization data: separate from agent write.
-    pub const POLICIES_WRITE: &str = "platform:policies.write";
-
-    /// Create, edit and delete `AgentRoute`s. Guards `/v1/routes`. A route exposes an agent: separate from agent write.
-    pub const ROUTES_WRITE: &str = "platform:routes.write";
-
-    /// Every permission of a kind not served yet.
-    pub const ALL: [&str; 5] = [
-        ENVIRONMENTS_WRITE,
-        SECURITYPROFILES_WRITE,
-        TOOLUNIVERSES_WRITE,
-        POLICIES_WRITE,
-        ROUTES_WRITE,
-    ];
-}
 
 /// The convention of AD-028: the use permission of an agent, which its `audience` lists. At most 50
 /// characters for a name of at most 40.

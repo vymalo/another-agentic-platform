@@ -84,7 +84,7 @@ pub struct AgentServiceSpec {
     pub access: Access,
 
     /// Who may use the agent, by a shared `AccessPolicy` of the same namespace (AD-091). Exclusive with
-    /// `access.audience`. The kind is not served yet: a service that names a policy is `ConfigInvalid` until it is.
+    /// `access.audience`. A missing policy is `ConfigInvalid`, naming it, and the audience is empty meanwhile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authorization: Option<Authorization>,
 

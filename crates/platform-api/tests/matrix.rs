@@ -9,15 +9,16 @@
 mod common;
 
 use aap_api::permission::{
-    AGENTS_OWN, AGENTS_READ, AGENTS_READ_OWNER, AGENTS_WRITE, ALL, MODELS_WRITE, SECRETS_PICK,
-    TOOLPROVIDERS_WRITE,
+    AGENTS_OWN, AGENTS_READ, AGENTS_READ_OWNER, AGENTS_WRITE, ALL, ENVIRONMENTS_WRITE,
+    MODELS_WRITE, POLICIES_WRITE, ROUTES_WRITE, SECRETS_PICK, SECURITYPROFILES_WRITE,
+    TOOLPROVIDERS_WRITE, TOOLUNIVERSES_WRITE,
 };
 use aap_platform_api::{Needs, ROUTES};
 use axum::http::Method;
 use common::*;
 
 /// (method, template, the one permission it needs; `None`: any valid token).
-const EXPECTED: [(&str, &str, Option<&str>); 22] = [
+const EXPECTED: [(&str, &str, Option<&str>); 42] = [
     ("GET", "/v1/me", None),
     ("GET", "/v1/info", Some(AGENTS_READ)),
     ("GET", "/v1/agents", Some(AGENTS_READ)),
@@ -51,6 +52,46 @@ const EXPECTED: [(&str, &str, Option<&str>); 22] = [
         "/v1/tool-servers/{name}",
         Some(TOOLPROVIDERS_WRITE),
     ),
+    ("GET", "/v1/environments", Some(AGENTS_READ)),
+    ("GET", "/v1/environments/{name}", Some(AGENTS_READ)),
+    ("PUT", "/v1/environments/{name}", Some(ENVIRONMENTS_WRITE)),
+    (
+        "DELETE",
+        "/v1/environments/{name}",
+        Some(ENVIRONMENTS_WRITE),
+    ),
+    ("GET", "/v1/security-profiles", Some(AGENTS_READ)),
+    ("GET", "/v1/security-profiles/{name}", Some(AGENTS_READ)),
+    (
+        "PUT",
+        "/v1/security-profiles/{name}",
+        Some(SECURITYPROFILES_WRITE),
+    ),
+    (
+        "DELETE",
+        "/v1/security-profiles/{name}",
+        Some(SECURITYPROFILES_WRITE),
+    ),
+    ("GET", "/v1/tool-universes", Some(AGENTS_READ)),
+    ("GET", "/v1/tool-universes/{name}", Some(AGENTS_READ)),
+    (
+        "PUT",
+        "/v1/tool-universes/{name}",
+        Some(TOOLUNIVERSES_WRITE),
+    ),
+    (
+        "DELETE",
+        "/v1/tool-universes/{name}",
+        Some(TOOLUNIVERSES_WRITE),
+    ),
+    ("GET", "/v1/policies", Some(AGENTS_READ)),
+    ("GET", "/v1/policies/{name}", Some(AGENTS_READ)),
+    ("PUT", "/v1/policies/{name}", Some(POLICIES_WRITE)),
+    ("DELETE", "/v1/policies/{name}", Some(POLICIES_WRITE)),
+    ("GET", "/v1/routes", Some(AGENTS_READ)),
+    ("GET", "/v1/routes/{name}", Some(AGENTS_READ)),
+    ("PUT", "/v1/routes/{name}", Some(ROUTES_WRITE)),
+    ("DELETE", "/v1/routes/{name}", Some(ROUTES_WRITE)),
     ("GET", "/v1/secret-keys", Some(SECRETS_PICK)),
 ];
 

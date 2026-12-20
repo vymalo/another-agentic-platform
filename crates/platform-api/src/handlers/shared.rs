@@ -1,10 +1,15 @@
 //! `/v1/models` and `/v1/tool-servers`: the objects many agents name (AD-029). One code path for the two kinds; a form says
 //! how it differs.
 
-use aap_api::{ModelEndpoint, ToolProvider};
+use aap_api::{
+    AccessPolicy, AgentEnvironment, AgentRoute, ModelEndpoint, SecurityProfile, ToolProvider,
+    ToolUniverse,
+};
 use aap_forms::{
-    FormError, FormTarget, Loaded, ModelEndpointForm, OfferedKeys, Representation, SharedChange,
-    ToolServerForm, dependents_after, validate_model, validate_tool_server,
+    AgentRouteForm, EnvironmentForm, FormError, FormTarget, Loaded, ModelEndpointForm, OfferedKeys,
+    PolicyForm, Representation, SecurityProfileForm, SharedChange, ToolServerForm,
+    ToolUniverseForm, dependents_after, validate_environment, validate_model, validate_policy,
+    validate_route, validate_security_profile, validate_tool_server, validate_tool_universe,
 };
 use aap_ports::{AgentObjects, Authenticator, SharedDraft, SharedKind, Stored};
 use axum::Extension;
@@ -35,15 +40,22 @@ pub(crate) trait SharedForm: DeserializeOwned + Serialize + Send + Sync + 'stati
     /// The route's collection, for `Location`.
     const COLLECTION: &'static str;
 
+    /// Whether a write puts an agent where others can reach it, so the caller must also be able to read agents.
+    const EXPOSES_AN_AGENT: bool = false;
+
     fn name(&self) -> &str;
     fn names_a_secret(&self) -> bool;
+    /// `universes` are the stored `ToolUniverse`s, read only for that kind.
     fn validate(
         &self,
         namespace: &str,
         offered: &OfferedKeys,
+        universes: &[Stored],
     ) -> Result<Self::Object, Vec<FormError>>;
     fn draft(&self) -> SharedDraft;
-    fn change(object: &Self::Object) -> SharedChange<'_>;
+    /// What the operator's rules for the agents that name the object are asked about. `None` for a kind
+    /// `aap_domain::validate` does not read yet: the write is then judged on the object alone.
+    fn change(object: &Self::Object) -> Option<SharedChange<'_>>;
     fn load(stored: &Stored) -> Loaded<Self>;
     fn target() -> FormTarget<'static>;
 }
@@ -65,14 +77,15 @@ impl SharedForm for ModelEndpointForm {
         &self,
         namespace: &str,
         offered: &OfferedKeys,
+        _universes: &[Stored],
     ) -> Result<Self::Object, Vec<FormError>> {
         validate_model(self, namespace, offered)
     }
     fn draft(&self) -> SharedDraft {
         ModelEndpointForm::draft(self)
     }
-    fn change(object: &Self::Object) -> SharedChange<'_> {
-        SharedChange::Model(object)
+    fn change(object: &Self::Object) -> Option<SharedChange<'_>> {
+        Some(SharedChange::Model(object))
     }
     fn load(stored: &Stored) -> Loaded<Self> {
         ModelEndpointForm::load(stored)
@@ -99,20 +112,203 @@ impl SharedForm for ToolServerForm {
         &self,
         namespace: &str,
         offered: &OfferedKeys,
+        _universes: &[Stored],
     ) -> Result<Self::Object, Vec<FormError>> {
         validate_tool_server(self, namespace, offered)
     }
     fn draft(&self) -> SharedDraft {
         ToolServerForm::draft(self)
     }
-    fn change(object: &Self::Object) -> SharedChange<'_> {
-        SharedChange::ToolServer(object)
+    fn change(object: &Self::Object) -> Option<SharedChange<'_>> {
+        Some(SharedChange::ToolServer(object))
     }
     fn load(stored: &Stored) -> Loaded<Self> {
         ToolServerForm::load(stored)
     }
     fn target() -> FormTarget<'static> {
         FormTarget::ToolServer
+    }
+}
+
+impl SharedForm for EnvironmentForm {
+    type Object = AgentEnvironment;
+    const KIND: SharedKind = SharedKind::Environment;
+    const WHAT: &'static str = "environment";
+    const LIST: &'static str = "environments";
+    const COLLECTION: &'static str = "/v1/environments";
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+    /// No form of this kind holds a secret.
+    fn names_a_secret(&self) -> bool {
+        false
+    }
+    fn validate(
+        &self,
+        namespace: &str,
+        _offered: &OfferedKeys,
+        _universes: &[Stored],
+    ) -> Result<Self::Object, Vec<FormError>> {
+        validate_environment(self, namespace)
+    }
+    fn draft(&self) -> SharedDraft {
+        EnvironmentForm::draft(self)
+    }
+    fn change(_object: &Self::Object) -> Option<SharedChange<'_>> {
+        None
+    }
+    fn load(stored: &Stored) -> Loaded<Self> {
+        EnvironmentForm::load(stored)
+    }
+    fn target() -> FormTarget<'static> {
+        FormTarget::Environment
+    }
+}
+
+impl SharedForm for SecurityProfileForm {
+    type Object = SecurityProfile;
+    const KIND: SharedKind = SharedKind::SecurityProfile;
+    const WHAT: &'static str = "security profile";
+    const LIST: &'static str = "securityProfiles";
+    const COLLECTION: &'static str = "/v1/security-profiles";
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+    /// No form of this kind holds a secret.
+    fn names_a_secret(&self) -> bool {
+        false
+    }
+    fn validate(
+        &self,
+        namespace: &str,
+        _offered: &OfferedKeys,
+        _universes: &[Stored],
+    ) -> Result<Self::Object, Vec<FormError>> {
+        validate_security_profile(self, namespace)
+    }
+    fn draft(&self) -> SharedDraft {
+        SecurityProfileForm::draft(self)
+    }
+    fn change(_object: &Self::Object) -> Option<SharedChange<'_>> {
+        None
+    }
+    fn load(stored: &Stored) -> Loaded<Self> {
+        SecurityProfileForm::load(stored)
+    }
+    fn target() -> FormTarget<'static> {
+        FormTarget::SecurityProfile
+    }
+}
+
+impl SharedForm for ToolUniverseForm {
+    type Object = ToolUniverse;
+    const KIND: SharedKind = SharedKind::ToolUniverse;
+    const WHAT: &'static str = "tool universe";
+    const LIST: &'static str = "toolUniverses";
+    const COLLECTION: &'static str = "/v1/tool-universes";
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+    /// No form of this kind holds a secret.
+    fn names_a_secret(&self) -> bool {
+        false
+    }
+    fn validate(
+        &self,
+        namespace: &str,
+        _offered: &OfferedKeys,
+        universes: &[Stored],
+    ) -> Result<Self::Object, Vec<FormError>> {
+        validate_tool_universe(self, namespace, universes)
+    }
+    fn draft(&self) -> SharedDraft {
+        ToolUniverseForm::draft(self)
+    }
+    fn change(_object: &Self::Object) -> Option<SharedChange<'_>> {
+        None
+    }
+    fn load(stored: &Stored) -> Loaded<Self> {
+        ToolUniverseForm::load(stored)
+    }
+    fn target() -> FormTarget<'static> {
+        FormTarget::ToolUniverse
+    }
+}
+
+impl SharedForm for PolicyForm {
+    type Object = AccessPolicy;
+    const KIND: SharedKind = SharedKind::Policy;
+    const WHAT: &'static str = "policy";
+    const LIST: &'static str = "policies";
+    const COLLECTION: &'static str = "/v1/policies";
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+    /// No form of this kind holds a secret.
+    fn names_a_secret(&self) -> bool {
+        false
+    }
+    fn validate(
+        &self,
+        namespace: &str,
+        _offered: &OfferedKeys,
+        _universes: &[Stored],
+    ) -> Result<Self::Object, Vec<FormError>> {
+        validate_policy(self, namespace)
+    }
+    fn draft(&self) -> SharedDraft {
+        PolicyForm::draft(self)
+    }
+    fn change(_object: &Self::Object) -> Option<SharedChange<'_>> {
+        None
+    }
+    fn load(stored: &Stored) -> Loaded<Self> {
+        PolicyForm::load(stored)
+    }
+    fn target() -> FormTarget<'static> {
+        FormTarget::Policy
+    }
+}
+
+impl SharedForm for AgentRouteForm {
+    type Object = AgentRoute;
+    const KIND: SharedKind = SharedKind::Route;
+    const WHAT: &'static str = "route";
+    const LIST: &'static str = "routes";
+    const COLLECTION: &'static str = "/v1/routes";
+    /// A route exposes an agent: the caller must be able to read it (AD-090).
+    const EXPOSES_AN_AGENT: bool = true;
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+    /// No form of this kind holds a secret: `tlsSecret` is a name.
+    fn names_a_secret(&self) -> bool {
+        false
+    }
+    fn validate(
+        &self,
+        namespace: &str,
+        _offered: &OfferedKeys,
+        _universes: &[Stored],
+    ) -> Result<Self::Object, Vec<FormError>> {
+        validate_route(self, namespace)
+    }
+    fn draft(&self) -> SharedDraft {
+        AgentRouteForm::draft(self)
+    }
+    fn change(_object: &Self::Object) -> Option<SharedChange<'_>> {
+        None
+    }
+    fn load(stored: &Stored) -> Loaded<Self> {
+        AgentRouteForm::load(stored)
+    }
+    fn target() -> FormTarget<'static> {
+        FormTarget::Route
     }
 }
 
@@ -214,6 +410,11 @@ where
     if form.names_a_secret() {
         caller.require_secrets_pick()?;
     }
+    // Like a secret key, an agent named in a write is named by the body: a route puts it where others can reach it, so the caller
+    // must be able to read it. The table of routes holds the one permission the route needs; this is the second, as for a secret.
+    if F::EXPOSES_AN_AGENT {
+        caller.require_agents_read()?;
+    }
     if form.name() != name {
         return Err(Problem::validation(&[FormError {
             field: "name".to_owned(),
@@ -241,8 +442,18 @@ where
     }
 
     let around = Surroundings::read(&state).await?;
+    // The universes a tool universe builds on, and those that build on it: read for that kind only.
+    let universes = if F::KIND == SharedKind::ToolUniverse {
+        state
+            .objects
+            .list_shared(SharedKind::ToolUniverse)
+            .await
+            .map_err(|e| from_port(&e))?
+    } else {
+        Vec::new()
+    };
     let object = form
-        .validate(state.namespace(), &around.offered)
+        .validate(state.namespace(), &around.offered, &universes)
         .map_err(|errors| Problem::validation(&errors))?;
 
     // The shared write is the one that can break other people's agents: ask the operator's rules about each agent that
@@ -255,13 +466,12 @@ where
         .list_agents()
         .await
         .map_err(|e| from_port(&e))?;
-    if !created {
+    if let (false, Some(change)) = (created, F::change(&object)) {
         let referents = around.referents();
         let mut broken = Vec::new();
         let mut errors = Vec::new();
         for agent in &agents {
-            let found =
-                dependents_after(F::change(&object), std::slice::from_ref(agent), &referents);
+            let found = dependents_after(change, std::slice::from_ref(agent), &referents);
             if !found.is_empty() {
                 broken.push(agent.name().to_owned());
                 errors.extend(found);

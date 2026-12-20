@@ -807,6 +807,10 @@ fn a_folder_agent_with_many_workers_needs_no_placement() {
 /// `ToolProvider` (an address, the Secret references, the exclusive forms, the URL) is asked of it.
 fn outside_validate(file_name: &str) -> bool {
     file_name.starts_with("audience-")
+        // AD-090: a route is checked by the schema, and by the route controller when it lands; `validate` reads no route.
+        || file_name.starts_with("agent-route-")
+        // AD-089: a tool universe is checked by the schema, and read by `flatten` when `toolUniverseRef` lands; `validate` reads no universe.
+        || (file_name.starts_with("tool-universe-") && file_name != "tool-universe-ref-and-inline.yaml")
         // ANR-1100's bound (`spec.account` is at most 128 bytes): a schema bound, like the audience's.
         || file_name == "account-too-long.yaml"
         || file_name.starts_with("release-")
@@ -817,10 +821,17 @@ fn outside_validate(file_name: &str) -> bool {
         // The tier is a closed enum: the types cannot read `root`.
         || file_name == "max-access-tier-unknown.yaml"
         || file_name == "mcp-servers-too-many.yaml"
+        // A provider's `type` and `transport` are closed enums (the types cannot read `openapi` or
+        // `stdio`); `visibility.externalMcp` is a CEL rule of the schema alone.
+        || file_name == "tool-provider-type-openapi.yaml"
+        || file_name == "tool-provider-transport-stdio.yaml"
+        || file_name == "tool-provider-external-mcp.yaml"
         || file_name.starts_with("scaling-")
         || [
             "endpoint-reasoning-efforts-too-many.yaml",
             "endpoint-reasoning-too-many.yaml",
+            "environment-tokens-too-many.yaml",
+            "environment-volumes-too-many.yaml",
             "model-endpoint-models-too-many.yaml",
             "model-endpoint-title-empty.yaml",
             "model-endpoint-title-too-long.yaml",
@@ -851,8 +862,23 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
         let doc = documents(&path).remove(0);
         let file_name = path.file_name().unwrap().to_string_lossy().into_owned();
         let kind = doc["kind"].as_str().unwrap();
+        // A `SecurityProfile` (AD-089) is read by `resolve_security` once `securityRef` exists, and an `AccessPolicy` (AD-091) is the registry's: nothing here resolves either.
+        if kind == "SecurityProfile" || kind == "AccessPolicy" {
+            continue;
+        }
         if outside_validate(&file_name) {
             skipped.push(file_name);
+            continue;
+        }
+        if kind == "AgentEnvironment" {
+            // judged on its own, as the controller's `Accepted` condition is
+            let environment = serde_json::from_value(doc.clone()).unwrap();
+            assert!(
+                aap_domain::validate_environment(&environment).is_err(),
+                "{} was accepted by validate_environment",
+                path.display()
+            );
+            covered += 1;
             continue;
         }
         let (mut s, mut c) = (coder_service.clone(), coder_config.clone());
@@ -927,6 +953,11 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
         skipped,
         [
             "account-too-long.yaml",
+            "agent-route-hostname-malformed.yaml",
+            "agent-route-hostname-too-long.yaml",
+            "agent-route-hostname-twice.yaml",
+            "agent-route-hostname-wildcard.yaml",
+            "agent-route-hostnames-too-many.yaml",
             "audience-star-with-others.yaml",
             "audience-too-many.yaml",
             "audience-value-empty.yaml",
@@ -934,6 +965,8 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
             "audience-value-with-space.yaml",
             "endpoint-reasoning-efforts-too-many.yaml",
             "endpoint-reasoning-too-many.yaml",
+            "environment-tokens-too-many.yaml",
+            "environment-volumes-too-many.yaml",
             "extra-body-too-many.yaml",
             "max-access-tier-unknown.yaml",
             "mcp-servers-too-many.yaml",
@@ -962,11 +995,25 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
             "scaling-wake-ahead-out-of-range.yaml",
             "scaling-wake-timeout-out-of-range.yaml",
             "scaling-wake-without-idle-timeout.yaml",
+            "tool-provider-external-mcp.yaml",
             "tool-provider-headers-too-many.yaml",
             "tool-provider-title-empty.yaml",
             "tool-provider-title-too-long.yaml",
             "tool-provider-tools-too-many.yaml",
+            "tool-provider-transport-stdio.yaml",
+            "tool-provider-type-openapi.yaml",
             "tool-provider-url-too-long.yaml",
+            "tool-universe-extends-name-too-long.yaml",
+            "tool-universe-extends-too-many.yaml",
+            "tool-universe-extends-twice.yaml",
+            "tool-universe-include-name-too-long.yaml",
+            "tool-universe-include-too-many.yaml",
+            "tool-universe-server-include-without-provider.yaml",
+            "tool-universe-server-neither.yaml",
+            "tool-universe-server-provider-ref-and-url.yaml",
+            "tool-universe-servers-too-many.yaml",
+            "tool-universe-when-keyword-too-long.yaml",
+            "tool-universe-when-keywords-too-many.yaml",
         ],
         "an invalid example `validate` is not asked about must be named, with its reason"
     );

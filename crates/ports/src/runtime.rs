@@ -5,7 +5,7 @@ use std::future::Future;
 use futures::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 
-use crate::{Role, RuntimeError, RuntimeId, RuntimeSpec};
+use crate::{DeletionPolicy, Role, RuntimeError, RuntimeId, RuntimeSpec};
 
 /// The phase of a runtime (§18).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -198,12 +198,18 @@ pub trait RuntimeProvider: Send + Sync {
     /// Remove the runtime, and its data when the deletion policy is `Delete`. Deleting what is not
     /// there is a success with `existed: false`.
     ///
+    /// `present` is the policy the service has NOW, read from the object itself. The provider also remembers the policy of its
+    /// last `ensure`, which may be older (a person changed `Delete` to `Retain` and deleted at once, or the config did not
+    /// resolve, so no `ensure` carried the change). **Data is dropped only if both say `Delete`**: either `Retain` keeps it, and
+    /// the present one always wins. The runtime is removed in both cases.
+    ///
     /// # Errors
     ///
     /// `Unavailable` when the backend cannot be reached.
     fn delete(
         &self,
         id: &RuntimeId,
+        present: DeletionPolicy,
     ) -> impl Future<Output = Result<DeleteOutcome, RuntimeError>> + Send;
 
     /// The runtimes of `scope` whose volumes a `delete` with `Retain` kept and nobody claimed since, with the time
@@ -333,8 +339,9 @@ impl<T: RuntimeProvider + ?Sized> RuntimeProvider for std::sync::Arc<T> {
     fn delete(
         &self,
         id: &RuntimeId,
+        present: DeletionPolicy,
     ) -> impl Future<Output = Result<DeleteOutcome, RuntimeError>> + Send {
-        (**self).delete(id)
+        (**self).delete(id, present)
     }
 
     fn retained_volumes(

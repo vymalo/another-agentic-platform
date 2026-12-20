@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use aap_forms::{ModelEndpointForm, ToolServerForm};
+use aap_forms::{
+    AgentRouteForm, EnvironmentForm, ModelEndpointForm, PolicyForm, SecurityProfileForm,
+    ToolServerForm, ToolUniverseForm,
+};
 use aap_ports::{AgentObjects, Authenticator, ClientAuthenticator};
 use axum::Router;
 use axum::middleware::{from_fn, from_fn_with_state};
@@ -48,6 +51,28 @@ where
         RouteId::GetToolServer => mr.on(filter, shared::get::<ToolServerForm, O, A>),
         RouteId::PutToolServer => mr.on(filter, shared::put::<ToolServerForm, O, A>),
         RouteId::DeleteToolServer => mr.on(filter, shared::delete::<ToolServerForm, O, A>),
+        RouteId::ListEnvironments => mr.on(filter, shared::list::<EnvironmentForm, O, A>),
+        RouteId::GetEnvironment => mr.on(filter, shared::get::<EnvironmentForm, O, A>),
+        RouteId::PutEnvironment => mr.on(filter, shared::put::<EnvironmentForm, O, A>),
+        RouteId::DeleteEnvironment => mr.on(filter, shared::delete::<EnvironmentForm, O, A>),
+        RouteId::ListSecurityProfiles => mr.on(filter, shared::list::<SecurityProfileForm, O, A>),
+        RouteId::GetSecurityProfile => mr.on(filter, shared::get::<SecurityProfileForm, O, A>),
+        RouteId::PutSecurityProfile => mr.on(filter, shared::put::<SecurityProfileForm, O, A>),
+        RouteId::DeleteSecurityProfile => {
+            mr.on(filter, shared::delete::<SecurityProfileForm, O, A>)
+        }
+        RouteId::ListToolUniverses => mr.on(filter, shared::list::<ToolUniverseForm, O, A>),
+        RouteId::GetToolUniverse => mr.on(filter, shared::get::<ToolUniverseForm, O, A>),
+        RouteId::PutToolUniverse => mr.on(filter, shared::put::<ToolUniverseForm, O, A>),
+        RouteId::DeleteToolUniverse => mr.on(filter, shared::delete::<ToolUniverseForm, O, A>),
+        RouteId::ListPolicies => mr.on(filter, shared::list::<PolicyForm, O, A>),
+        RouteId::GetPolicy => mr.on(filter, shared::get::<PolicyForm, O, A>),
+        RouteId::PutPolicy => mr.on(filter, shared::put::<PolicyForm, O, A>),
+        RouteId::DeletePolicy => mr.on(filter, shared::delete::<PolicyForm, O, A>),
+        RouteId::ListRoutes => mr.on(filter, shared::list::<AgentRouteForm, O, A>),
+        RouteId::GetRoute => mr.on(filter, shared::get::<AgentRouteForm, O, A>),
+        RouteId::PutRoute => mr.on(filter, shared::put::<AgentRouteForm, O, A>),
+        RouteId::DeleteRoute => mr.on(filter, shared::delete::<AgentRouteForm, O, A>),
     }
 }
 

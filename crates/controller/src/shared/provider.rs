@@ -8,9 +8,9 @@ use aap_domain::{ConfigIssue, validate_provider};
 use aap_tool_probe::{ProbeOutcome, ProbeReason};
 use kube::runtime::controller::Action;
 
-use super::{Shared, SharedContext, policy, reconcile};
+use super::{Shared, SharedContext, policy, reconcile_shared};
 use crate::error::Error;
-use crate::watches::users_of_provider;
+use crate::watches::{users_of_provider, users_of_provider_through_universes};
 
 impl Shared for ToolProvider {
     const CONTROLLER: &'static str = "toolprovider";
@@ -18,7 +18,17 @@ impl Shared for ToolProvider {
         validate_provider(self)
     }
     fn users(&self, ctx: &SharedContext) -> Vec<Arc<AgentService>> {
-        users_of_provider(&ctx.services, &ctx.configs, self)
+        let mut users = users_of_provider(&ctx.services, &ctx.configs, self);
+        // Through the universes that name it, when the controller keeps their cache.
+        if let Some(universes) = &ctx.universes {
+            users.extend(users_of_provider_through_universes(
+                &ctx.services,
+                &ctx.configs,
+                universes,
+                self,
+            ));
+        }
+        users
     }
     fn current(&self) -> Option<&SharedStatus> {
         self.status.as_ref()
@@ -54,7 +64,7 @@ pub async fn reconcile_provider(
     provider: Arc<ToolProvider>,
     ctx: Arc<SharedContext>,
 ) -> Result<Action, Error> {
-    reconcile(provider, ctx).await
+    reconcile_shared(provider, ctx).await
 }
 
 /// The error policy of [`reconcile_provider`].

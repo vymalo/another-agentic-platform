@@ -1,0 +1,15 @@
+# Refused: a volume's mount path is relative.
+# expect: a volume's mountPath is an absolute path: it starts with `/`
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentEnvironment
+metadata:
+  name: environment-volume-mount-relative
+  namespace: another-agentic-system
+spec:
+  volumes:
+    - name: work
+      scope: agent
+      mountPath: work
+      source:
+        persistent:
+          size: 20Gi

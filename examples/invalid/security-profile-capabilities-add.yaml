@@ -1,0 +1,12 @@
+# Refused: a profile adds a capability; none is ever added.
+# expect: SecurityProfile capabilities.add must be empty: an agent never gains a capability
+apiVersion: agents.vymalo.com/v1alpha1
+kind: SecurityProfile
+metadata:
+  name: invalid-security-profile-capabilities-add
+  namespace: another-agentic-system
+spec:
+  title: Invalid
+  capabilities:
+    drop: [ALL]
+    add: [NET_ADMIN]
