@@ -18,10 +18,10 @@ provider.ensure(&route_spec).await?;   // RouteState::Programmed, or Refused(Hos
 
 For the route `r` that names the agent `a` in namespace `n`:
 
-* the `Ingress` `r`: a rule per hostname, `/` (`Prefix`) to the Service `a` on its port `http`, the provider's class and annotations, a `tls`
-  entry for `tlsSecretRef`;
-* the `NetworkPolicy` `r-ingress`, **only if the provider names peers and the agent already has a policy named `a`**: the peers may reach the
-  agent's pods on port `http`. A pod no policy selects is open already, and the first policy that selects it would close it to every other caller.
+* the `Ingress` `r`. It has a rule per hostname: `/` (`Prefix`) to the Service `a` on its port `http`. It carries the provider's class and
+  annotations, and a `tls` entry for `tlsSecretRef`.
+* the `NetworkPolicy` `r-ingress`, **only if the provider names peers and the agent already has a policy named `a`**. It lets the peers reach
+  the agent's pods on port `http`. A pod no policy selects is open already, and the first policy that selects it would close it to every other caller.
   The policy goes again when the agent's own does.
 
 Both carry an owner reference to the **route** when the API server has it (read by name), so deleting the route removes them. Neither carries
@@ -39,6 +39,7 @@ In each watched namespace: `get`, `list`, `patch`, `create` and `delete` on `ing
 
 ## Tests
 
-`tests/api.rs` runs the conformance suite (`route_provider_conformance!`) twice, with and without `allowPublic`, against a fake API server
-(`tests/support`: a `tower` service behind a real `kube::Client`; it does no garbage collection and has no field ownership), and the cases the
-suite cannot see: the shape of both objects, that the agent's own objects are never written, and the names it will not take.
+`tests/api.rs` runs the conformance suite (`route_provider_conformance!`) twice, with and without `allowPublic`, against a fake API server.
+The fake (`tests/support`) is a `tower` service behind a real `kube::Client`; it does no garbage collection and has no field ownership.
+The file also tests what the suite cannot see. It checks the shape of both objects and the names the provider refuses. It also checks that
+the agent's own objects are never written.
