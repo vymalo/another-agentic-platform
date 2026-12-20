@@ -2058,6 +2058,15 @@ spec:
                   - phase
                   type: object
                 type: array
+              routes:
+                description: |-
+                  The `AgentRoute`s of the namespace that name this agent (AD-090), sorted. The route names the agent and
+                  `AgentService` has no `routes` field, so this only reports. At most 64: the operator's
+                  bound, and the schema's. Absent: no route names the agent, or the operator runs no route provider.
+                items:
+                  type: string
+                maxItems: 64
+                type: array
               runtime:
                 description: The runtime, as the provider reports it.
                 nullable: true
@@ -3689,15 +3698,15 @@ spec:
             type: object
             x-kubernetes-validations:
             - message: two volumes have the same name
-              rule: self.volumes.all(v, self.volumes.filter(w, w.name == v.name).size() == 1)
+              rule: '!has(self.volumes) || self.volumes.all(v, self.volumes.filter(w, w.name == v.name).size() == 1)'
             - message: two audience tokens have the same name
-              rule: self.audienceTokens.all(t, self.audienceTokens.filter(u, u.name == t.name).size() == 1)
+              rule: '!has(self.audienceTokens) || self.audienceTokens.all(t, self.audienceTokens.filter(u, u.name == t.name).size() == 1)'
             - message: an audience token has the name of a volume
-              rule: self.audienceTokens.all(t, !self.volumes.exists(v, v.name == t.name))
+              rule: '!has(self.audienceTokens) || !has(self.volumes) || self.audienceTokens.all(t, !self.volumes.exists(v, v.name == t.name))'
             - message: 'a volume''s mountPath is an absolute path: it starts with `/`'
-              rule: self.volumes.all(v, v.mountPath.startsWith('/'))
+              rule: '!has(self.volumes) || self.volumes.all(v, v.mountPath.startsWith(''/''))'
             - message: 'an audience token''s mountPath is an absolute path: it starts with `/`'
-              rule: self.audienceTokens.all(t, t.mountPath.startsWith('/'))
+              rule: '!has(self.audienceTokens) || self.audienceTokens.all(t, t.mountPath.startsWith(''/''))'
           status:
             description: |-
               What the controller observed of a `ModelEndpoint` or a `ToolProvider` (§60a, K2): who uses it, whether it is valid and
