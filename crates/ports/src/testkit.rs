@@ -595,7 +595,10 @@ pub mod objects;
 pub mod route;
 pub mod workload_identity;
 
-pub use objects::{SECRET_VALUE, event_seed, sample_agent, sample_agent_using, sample_shared};
+pub use objects::{
+    SECRET_VALUE, edit, event_seed, sample_agent, sample_agent_naming, sample_agent_using,
+    sample_shared,
+};
 pub use route::RouteProviderUnderTest;
 
 /// Cases of the runtime suite, as plain async functions for harnesses that do not use the macro.

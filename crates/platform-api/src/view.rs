@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use aap_api::{AgentServiceStatus, ServiceState, SharedStatus};
 use aap_forms::{AgentKind, AgentView, Loaded, Representation, load_agent};
-use aap_ports::{Agent, ObjectsError, Owner, SharedKind, Stored, config_references};
+use aap_ports::{Agent, ObjectsError, Owner, SharedKind, Stored};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -250,12 +250,8 @@ pub fn users(
         .map(|o| (o.name.clone(), Vec::new()))
         .collect();
     for agent in agents {
-        let Some(config) = &agent.config else {
-            continue;
-        };
-        let refs = config_references(&config.spec);
         for (name, users) in &mut by {
-            if refs.names(kind, name) {
+            if agent.names(kind, name) {
                 users.push(agent.name().to_owned());
             }
         }
@@ -271,11 +267,7 @@ pub fn users(
 pub fn users_of(agents: &[Agent], kind: SharedKind, name: &str) -> Vec<String> {
     let mut names: Vec<String> = agents
         .iter()
-        .filter(|a| {
-            a.config
-                .as_ref()
-                .is_some_and(|c| config_references(&c.spec).names(kind, name))
-        })
+        .filter(|a| a.names(kind, name))
         .map(|a| a.name().to_owned())
         .collect();
     names.sort();

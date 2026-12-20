@@ -29,6 +29,8 @@ const CONFIGS: &str = "agentconfigs";
 const ENDPOINTS: &str = "modelendpoints";
 const PROVIDERS: &str = "toolproviders";
 const POLICIES: &str = "accesspolicies";
+const UNIVERSES: &str = "tooluniverses";
+const SECURITY_PROFILES: &str = "securityprofiles";
 
 const DEFAULT_IMAGE: &str = "ghcr.io/vymalo/another-adam-rs/coder:sha-9a1fd4e@sha256:c3c178b7d73599f40d53f798616e510346abd3300a622b09b2bc233109f12b44";
 
@@ -122,7 +124,9 @@ async fn start_on(fake: Fake, namespaces: &[&str], shared: bool) -> Running {
             && (!shared
                 || (fake.watchers(ENDPOINTS) >= 1
                     && fake.watchers(PROVIDERS) >= 1
-                    && fake.watchers(POLICIES) >= 1))
+                    && fake.watchers(POLICIES) >= 1
+                    && fake.watchers(UNIVERSES) >= 1
+                    && fake.watchers(SECURITY_PROFILES) >= 1))
     })
     .await
 }
@@ -1056,6 +1060,178 @@ async fn a_shared_access_policy_gives_the_audience_and_is_given_a_status() {
     let message = r.message("team", "chat");
     assert!(message.contains("AccessPolicy \"staff\""), "{message}");
     audience_becomes(&r, &[]).await;
+    r.stop().await;
+}
+
+fn universe(ns: &str, name: &str, spec: Value) -> Value {
+    json!({
+        "apiVersion": "agents.vymalo.com/v1alpha1", "kind": "ToolUniverse",
+        "metadata": {"name": name, "namespace": ns}, "spec": spec,
+    })
+}
+
+/// An agent that names a `ToolUniverse` runs the tools of the whole chain, follows an edit of any universe in it (a parent
+/// too: a third hop), is blocked by the deletion of one, and every universe of the chain says who uses it.
+#[tokio::test]
+async fn a_shared_tool_universe_is_read_through_its_chain_followed_and_given_a_status() {
+    let r = start(&[]).await;
+    let (_, _, _, provider) = dashboard("team");
+    let (service, mut config) = example("chat", "team");
+    config["spec"]["tools"] = json!({});
+    config["spec"]["toolUniverseRef"] = json!({ "name": "child" });
+    let base = universe(
+        "team",
+        "base",
+        json!({"mcpServers": {"websearch": {"providerRef": {"name": "websearch"}}}}),
+    );
+    r.fake.put(PROVIDERS, provider);
+    r.fake.put(UNIVERSES, base.clone());
+    r.fake.put(
+        UNIVERSES,
+        universe(
+            "team",
+            "child",
+            // The provider of the dashboard example is plain http: only the universe the config names may allow it.
+            json!({"extends": [{"name": "base"}], "allowInsecureHttp": true}),
+        ),
+    );
+    r.fake.put(CONFIGS, config);
+    r.fake.put(SERVICES, service);
+    eventually("Ready", || {
+        r.state("team", "chat").as_deref() == Some("Ready")
+    })
+    .await;
+    eventually("both universes to list their user", || {
+        ["base", "child"].iter().all(|name| {
+            r.fake.get(UNIVERSES, "team", name).unwrap()["status"]["usedBy"] == json!(["chat"])
+        })
+    })
+    .await;
+    eventually("the provider a parent names to list the user", || {
+        r.fake.get(PROVIDERS, "team", "websearch").unwrap()["status"]["usedBy"] == json!(["chat"])
+    })
+    .await;
+    let running = r.digest("team", "chat");
+
+    // Only the parent changes: the service and its config and the universe it names do not.
+    let mut edited = base.clone();
+    edited["spec"]["mcpServers"]["websearch"]["include"] = json!(["search"]);
+    r.fake.put(UNIVERSES, edited);
+    eventually("the service to follow a parent", || {
+        r.digest("team", "chat") != running
+    })
+    .await;
+    let after_parent = r.digest("team", "chat");
+
+    // A provider that only a parent names (a fourth hop) is followed too.
+    let mut provider = r.fake.get(PROVIDERS, "team", "websearch").unwrap();
+    let url = provider["spec"]["mcp"]["url"]
+        .as_str()
+        .unwrap()
+        .replace("/mcp", "/mcp2");
+    provider["spec"]["mcp"]["url"] = json!(url);
+    r.fake.put(PROVIDERS, provider);
+    eventually("the service to follow a provider named by a parent", || {
+        r.digest("team", "chat") != after_parent
+    })
+    .await;
+    let followed = r.digest("team", "chat");
+
+    r.fake.delete(UNIVERSES, "team", "base");
+    eventually("Blocked by the deletion of a parent", || {
+        r.state("team", "chat").as_deref() == Some("Blocked")
+    })
+    .await;
+    let message = r.message("team", "chat");
+    assert!(message.contains("\"base\""), "{message}");
+    assert_eq!(r.digest("team", "chat"), followed, "what runs is what ran");
+    r.stop().await;
+}
+
+/// The `chat` example in `ns` whose security is a `SecurityProfile` named `shared`: its service, its config and the object.
+fn chat_with_shared_profile(ns: &str) -> (Value, Value, Value) {
+    let (service, mut config) = example("chat", ns);
+    let profile = json!({
+        "apiVersion": "agents.vymalo.com/v1alpha1", "kind": "SecurityProfile",
+        "metadata": {"name": "shared", "namespace": ns},
+        "spec": {
+            "title": "Shared", "runAsUser": 20001, "runAsGroup": 20001, "fsGroup": 20001,
+            "fsGroupChangePolicy": "OnRootMismatch",
+        },
+    });
+    config["spec"]["security"] = json!({});
+    config["spec"]["securityRef"] = json!({ "name": "shared" });
+    (service, config, profile)
+}
+
+/// An agent that names a `SecurityProfile` runs it, follows an edit of it, is blocked by its deletion, and the object says
+/// who uses it. A profile that loosens an invariant is `Accepted: False` and is never read.
+#[tokio::test]
+async fn a_shared_security_profile_is_read_followed_and_given_a_status() {
+    let r = start(&[]).await;
+    let (service, config, profile) = chat_with_shared_profile("team");
+    r.fake.put(SECURITY_PROFILES, profile.clone());
+    r.fake.put(CONFIGS, config);
+    r.fake.put(SERVICES, service);
+    eventually("Ready", || {
+        r.state("team", "chat").as_deref() == Some("Ready")
+    })
+    .await;
+    eventually("the profile to list its user, Ready", || {
+        let s = r.fake.get(SECURITY_PROFILES, "team", "shared").unwrap()["status"].clone();
+        s["usedBy"] == json!(["chat"])
+            && s["conditions"].as_array().is_some_and(|c| {
+                c.iter()
+                    .any(|c| c["type"] == "Accepted" && c["status"] == "True")
+                    && c.iter()
+                        .any(|c| c["type"] == "AgentsReady" && c["status"] == "True")
+            })
+    })
+    .await;
+    let running = r.digest("team", "chat");
+    let spec = r
+        .runtime
+        .inner
+        .spec(&RuntimeId::new("team", "chat"))
+        .unwrap();
+    assert_eq!(
+        spec.workloads[0].security.run_as_user, 20001,
+        "the pods run as the profile says"
+    );
+
+    // The service and its config do not change: only the profile they name does.
+    let mut edited = profile.clone();
+    edited["spec"]["runAsUser"] = json!(20002);
+    r.fake.put(SECURITY_PROFILES, edited);
+    eventually("the service to follow its profile", || {
+        r.digest("team", "chat") != running
+    })
+    .await;
+    let followed = r.digest("team", "chat");
+
+    // A profile that loosens an invariant is refused: the agent keeps what runs, and the profile says why.
+    let mut loosened = profile.clone();
+    loosened["spec"]["privileged"] = json!(true);
+    r.fake.put(SECURITY_PROFILES, loosened);
+    eventually("the profile to be Accepted: False", || {
+        r.fake.get(SECURITY_PROFILES, "team", "shared").unwrap()["status"]["conditions"]
+            .as_array()
+            .is_some_and(|c| {
+                c.iter()
+                    .any(|c| c["type"] == "Accepted" && c["status"] == "False")
+            })
+    })
+    .await;
+    assert_eq!(r.digest("team", "chat"), followed, "what runs is what ran");
+
+    r.fake.delete(SECURITY_PROFILES, "team", "shared");
+    eventually("Blocked by the deletion", || {
+        r.state("team", "chat").as_deref() == Some("Blocked")
+    })
+    .await;
+    let message = r.message("team", "chat");
+    assert!(message.contains("SecurityProfile \"shared\""), "{message}");
+    assert_eq!(r.digest("team", "chat"), followed, "what runs is what ran");
     r.stop().await;
 }
 
