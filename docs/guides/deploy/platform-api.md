@@ -37,6 +37,8 @@ api:
 
 With `secretRef` you create the Secret `<agent>-db-app`, with the key `uri`, yourself, for each agent. The name only mimics CloudNativePG's; nothing makes the Secret for you.
 
+To give each agent a database on a CloudNativePG `Cluster` you made, set `cnpgRef` (a proposal, see [use a CloudNativePG database](use-a-cnpg-database.md#set-it-as-the-default)). The chart refuses it unless `storeCnpg` is on.
+
 With run pods on, a third value is required: `api.config.defaults.coder.workVolume`. See [Turn on run pods](run-pods.md#the-values).
 
 `allowedImageRegistries` matters because a person who may write agents can name a folder agent's image, and that pod is handed the model endpoint's API key and the A2A bearer. An entry is a registry host. It does not limit repositories: `ghcr.io` admits every image on `ghcr.io`. Name only registries whose images you trust.

@@ -38,6 +38,7 @@ use crate::status::AgentServiceStatus;
     )
 )]
 #[serde(rename_all = "camelCase")]
+#[x_kube(validation = Rule::new("!(has(self.authorization) && has(self.access) && has(self.access.audience))").message("authorization.policyRef is exclusive with access.audience"))]
 pub struct AgentServiceSpec {
     /// What the agent does, in a sentence. Listed in the agent registry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -81,6 +82,11 @@ pub struct AgentServiceSpec {
     /// Who may reach the service.
     #[serde(default)]
     pub access: Access,
+
+    /// Who may use the agent, by a shared `AccessPolicy` of the same namespace (AD-091). Exclusive with
+    /// `access.audience`. The kind is not served yet: a service that names a policy is `ConfigInvalid` until it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorization: Option<Authorization>,
 
     /// How the agent is listed in the agent registry.
     #[serde(default)]
@@ -550,6 +556,14 @@ pub struct Access {
     #[x_kube(validation = Rule::new("!self.exists(a, a == '*') || self.size() == 1").message("access.audience: the value * is only allowed alone"))]
     #[x_kube(validation = Rule::new("self.all(a, a.matches('^[!-~]+$'))").message("access.audience: a value is visible ASCII characters, with no space or control character"))]
     pub audience: Option<Vec<String>>,
+}
+
+/// Who may use the agent, by a shared policy.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Authorization {
+    /// The `AccessPolicy`, in the same namespace, whose audience the agent has.
+    pub policy_ref: NameRef,
 }
 
 /// How the agent is listed in the agent registry.

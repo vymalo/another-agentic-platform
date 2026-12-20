@@ -22,14 +22,20 @@
 //! config, updates the endpoint it left; and a timer ([`RESYNC`]), because a signal is never the truth (a user beyond the
 //! 64 listed is found by the timer when it leaves).
 
+mod endpoint;
+mod provider;
+
+pub use endpoint::{endpoint_error_policy, reconcile_endpoint};
+pub use provider::{provider_error_policy, reconcile_provider};
+
 use std::sync::Arc;
 use std::time::Duration;
 
 use aap_api::{
-    AgentConfig, AgentService, MAX_USED_BY, ModelEndpoint, ProbeStatus, ServiceState, SharedStatus,
-    ToolProvider, condition_type, reason,
+    AgentConfig, AgentService, MAX_USED_BY, ProbeStatus, ServiceState, SharedStatus,
+    condition_type, reason,
 };
-use aap_domain::{ConfigIssue, validate_endpoint, validate_provider};
+use aap_domain::ConfigIssue;
 use aap_tool_probe::{ProbeOutcome, ProbeReason};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{Condition, Time};
 use kube::api::{Patch, PatchParams};
@@ -43,7 +49,6 @@ use crate::error::Error;
 use crate::metrics::{Metrics, name};
 use crate::options::Probe;
 use crate::pass::bounded;
-use crate::watches::{users_of_endpoint, users_of_provider};
 use aap_trace::{Step, step};
 
 /// How often an object is looked at with nothing having signalled.
@@ -134,55 +139,6 @@ pub(crate) trait Shared:
     /// Probe the object's MCP server, if it has one and the deployment probes (K3b, AD-053). `accepted` is the verdict of
     /// [`judge`](Self::judge): an invalid object is not probed.
     async fn probe(&self, ctx: &SharedContext, accepted: bool) -> Option<ProbeOutcome>;
-}
-
-impl Shared for ModelEndpoint {
-    const CONTROLLER: &'static str = "modelendpoint";
-    fn judge(&self) -> Result<(), Vec<ConfigIssue>> {
-        validate_endpoint(self)
-    }
-    fn users(&self, ctx: &SharedContext) -> Vec<Arc<AgentService>> {
-        users_of_endpoint(&ctx.services, &ctx.configs, self)
-    }
-    fn current(&self) -> Option<&SharedStatus> {
-        self.status.as_ref()
-    }
-    async fn probe(&self, _ctx: &SharedContext, _accepted: bool) -> Option<ProbeOutcome> {
-        None
-    }
-}
-
-impl Shared for ToolProvider {
-    const CONTROLLER: &'static str = "toolprovider";
-    fn judge(&self) -> Result<(), Vec<ConfigIssue>> {
-        validate_provider(self)
-    }
-    fn users(&self, ctx: &SharedContext) -> Vec<Arc<AgentService>> {
-        users_of_provider(&ctx.services, &ctx.configs, self)
-    }
-    fn current(&self) -> Option<&SharedStatus> {
-        self.status.as_ref()
-    }
-    async fn probe(&self, ctx: &SharedContext, accepted: bool) -> Option<ProbeOutcome> {
-        if !ctx.probe.enabled {
-            return None;
-        }
-        if !accepted {
-            return Some(ProbeOutcome::new(ProbeReason::Invalid));
-        }
-        // A header's value is a Secret the operator does not read (AD-024): the server is `Unknown`, not probed.
-        if !self.spec.mcp.headers.is_empty() {
-            return Some(ProbeOutcome::new(ProbeReason::NeedsHeader));
-        }
-        // A probe must not outlive the pass: the pass's own deadline would cut it, and the status would never say
-        // `Timeout`. Leave five seconds of the pass for the status write, and at least one for the probe.
-        let timeout = ctx
-            .probe
-            .timeout
-            .min(ctx.pass_timeout.saturating_sub(Duration::from_secs(5)))
-            .max(Duration::from_secs(1));
-        Some(aap_tool_probe::probe(&self.spec.mcp.url, timeout).await)
-    }
 }
 
 /// The condition `type_`, keeping the time of the transition when the truth did not change.
@@ -495,30 +451,6 @@ async fn reconcile<K: Shared>(object: Arc<K>, ctx: Arc<SharedContext>) -> Result
     .await
 }
 
-/// One pass over a `ModelEndpoint`.
-///
-/// # Errors
-///
-/// The status could not be written.
-pub async fn reconcile_endpoint(
-    endpoint: Arc<ModelEndpoint>,
-    ctx: Arc<SharedContext>,
-) -> Result<Action, Error> {
-    reconcile(endpoint, ctx).await
-}
-
-/// One pass over a `ToolProvider`.
-///
-/// # Errors
-///
-/// The status could not be written.
-pub async fn reconcile_provider(
-    provider: Arc<ToolProvider>,
-    ctx: Arc<SharedContext>,
-) -> Result<Action, Error> {
-    reconcile(provider, ctx).await
-}
-
 fn policy<K: Shared>(object: &K, err: &Error, ctx: &SharedContext) -> Action {
     let key = format!(
         "{}/{}",
@@ -526,24 +458,6 @@ fn policy<K: Shared>(object: &K, err: &Error, ctx: &SharedContext) -> Action {
         object.name_any()
     );
     failed(K::CONTROLLER, &key, &ctx.retries, &ctx.metrics, err)
-}
-
-/// The error policy of [`reconcile_endpoint`].
-pub fn endpoint_error_policy(
-    endpoint: Arc<ModelEndpoint>,
-    err: &Error,
-    ctx: Arc<SharedContext>,
-) -> Action {
-    policy(&*endpoint, err, &ctx)
-}
-
-/// The error policy of [`reconcile_provider`].
-pub fn provider_error_policy(
-    provider: Arc<ToolProvider>,
-    err: &Error,
-    ctx: Arc<SharedContext>,
-) -> Action {
-    policy(&*provider, err, &ctx)
 }
 
 /// The objects of kind `K` a changed or deleted `config` concerns: those it names, and those that list as a user a
@@ -619,12 +533,14 @@ mod tests {
     use kube::runtime::watcher::Event;
     use serde_json::Value;
 
+    use aap_api::{ModelEndpoint, ToolProvider};
+
     use super::*;
     use crate::watches::{endpoint_of_config, providers_of_config};
 
     /// The four objects of the §60a example, as JSON, by kind.
     fn example(kind: &str) -> Value {
-        serde_yaml::Deserializer::from_str(include_str!("../../../examples/coder-me.yaml"))
+        serde_yaml::Deserializer::from_str(include_str!("../../../../examples/coder-me.yaml"))
             .map(|d| serde::Deserialize::deserialize(d).unwrap())
             .find(|v: &Value| v["kind"] == kind)
             .unwrap()

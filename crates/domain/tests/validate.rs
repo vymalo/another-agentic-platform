@@ -807,8 +807,10 @@ fn a_folder_agent_with_many_workers_needs_no_placement() {
 /// `ToolProvider` (an address, the Secret references, the exclusive forms, the URL) is asked of it.
 fn outside_validate(file_name: &str) -> bool {
     file_name.starts_with("audience-")
+        // AD-090: a route is checked by the schema, and by the route controller when it lands; `validate` reads no route.
+        || file_name.starts_with("agent-route-")
         // AD-089: a tool universe is checked by the schema, and read by `flatten` when `toolUniverseRef` lands; `validate` reads no universe.
-        || file_name.starts_with("tool-universe-")
+        || (file_name.starts_with("tool-universe-") && file_name != "tool-universe-ref-and-inline.yaml")
         // ANR-1100's bound (`spec.account` is at most 128 bytes): a schema bound, like the audience's.
         || file_name == "account-too-long.yaml"
         || file_name.starts_with("release-")
@@ -819,6 +821,11 @@ fn outside_validate(file_name: &str) -> bool {
         // The tier is a closed enum: the types cannot read `root`.
         || file_name == "max-access-tier-unknown.yaml"
         || file_name == "mcp-servers-too-many.yaml"
+        // A provider's `type` and `transport` are closed enums (the types cannot read `openapi` or
+        // `stdio`); `visibility.externalMcp` is a CEL rule of the schema alone.
+        || file_name == "tool-provider-type-openapi.yaml"
+        || file_name == "tool-provider-transport-stdio.yaml"
+        || file_name == "tool-provider-external-mcp.yaml"
         || file_name.starts_with("scaling-")
         || [
             "endpoint-reasoning-efforts-too-many.yaml",
@@ -929,6 +936,11 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
         skipped,
         [
             "account-too-long.yaml",
+            "agent-route-hostname-malformed.yaml",
+            "agent-route-hostname-too-long.yaml",
+            "agent-route-hostname-twice.yaml",
+            "agent-route-hostname-wildcard.yaml",
+            "agent-route-hostnames-too-many.yaml",
             "audience-star-with-others.yaml",
             "audience-too-many.yaml",
             "audience-value-empty.yaml",
@@ -962,10 +974,13 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
             "scaling-wake-ahead-out-of-range.yaml",
             "scaling-wake-timeout-out-of-range.yaml",
             "scaling-wake-without-idle-timeout.yaml",
+            "tool-provider-external-mcp.yaml",
             "tool-provider-headers-too-many.yaml",
             "tool-provider-title-empty.yaml",
             "tool-provider-title-too-long.yaml",
             "tool-provider-tools-too-many.yaml",
+            "tool-provider-transport-stdio.yaml",
+            "tool-provider-type-openapi.yaml",
             "tool-provider-url-too-long.yaml",
             "tool-universe-extends-name-too-long.yaml",
             "tool-universe-extends-too-many.yaml",

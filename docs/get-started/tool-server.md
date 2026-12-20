@@ -97,6 +97,10 @@ kubectl -n aap rollout status deployment/kubernetes-mcp --timeout=300s
 kubectl -n aap get toolprovider kubernetes
 ```
 
+A provider may also say `type`, `mcp.transport` and `visibility`. The platform serves one value of the first two: `type: mcp` and
+`transport: streamable-http`. Leave them out, as the example does, and these are the values. The API server refuses any other value when you
+apply the object. `visibility.externalMcp` must stay `false` until the platform serves its MCP interface.
+
 ## 3. Read the probe
 
 The probe runs in the operator, which asks the server for its tools. Read what it says:
