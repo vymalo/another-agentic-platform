@@ -26,6 +26,7 @@ members = [
     "crates/activity-http",
     "crates/activator",
     "crates/activator-kubernetes",
+    "crates/route-ingress",
     "crates/usage",
     "crates/usage-otlp",
     "crates/usage-broker",
@@ -74,6 +75,7 @@ aap-tool-probe = { path = "crates/tool-probe" }
 aap-activity-http = { path = "crates/activity-http" }
 aap-activator = { path = "crates/activator" }
 aap-activator-kubernetes = { path = "crates/activator-kubernetes" }
+aap-route-ingress = { path = "crates/route-ingress" }
 anyhow = "1"
 aws-lc-rs = "1.15"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }

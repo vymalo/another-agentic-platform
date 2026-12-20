@@ -75,6 +75,9 @@ pub struct Config {
     /// deployment signs nothing and nothing of it is rendered.
     #[serde(default)]
     pub signing: Option<SigningSection>,
+    /// The providers an `AgentRoute` may name (AD-090): `routes.providers.<name>`. Absent or empty: the operator watches no route.
+    #[serde(default)]
+    pub routes: RoutesSection,
     /// The `Lease` of a leader election (K7a).
     #[serde(default)]
     pub leader_election: LeaderElectionSection,
@@ -361,6 +364,72 @@ pub struct DrainSection {
     #[serde(default)]
     pub enabled: bool,
 }
+
+/// `routes` (AD-090): how an `AgentRoute` is made real. A route names one provider of this file by its key (`providerRef.name`);
+/// a provider is **not** an object of the cluster, so what a route may reach is the operator's file and nobody else's.
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RoutesSection {
+    /// The providers, at most 16, each under a name that is a DNS label. None: no route is watched, and a route is left as it was made.
+    #[serde(default)]
+    pub providers: std::collections::BTreeMap<String, RouteProviderSection>,
+}
+
+/// What a route provider is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum RouteProviderKind {
+    /// An `Ingress` per route and an additive `NetworkPolicy`.
+    Ingress,
+    /// Judge the route and expose nothing: its `Programmed` is `False`, reason `NotExposed`.
+    None,
+}
+
+/// One entry of `routes.providers`. Every key but `kind` is the `ingress` provider's: a `none` provider takes none.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RouteProviderSection {
+    /// `ingress` or `none`. Gateway API is not built.
+    pub kind: RouteProviderKind,
+    /// `spec.ingressClassName` of every Ingress. Absent: the cluster's default class.
+    #[serde(default)]
+    pub ingress_class_name: Option<String>,
+    /// Annotations put on every Ingress this provider makes (a controller's TLS issuer, say). A route cannot add one. A key that
+    /// carries configuration into the controller (it has `snippet` in it) is refused.
+    #[serde(default)]
+    pub annotations: std::collections::BTreeMap<String, String>,
+    /// Whether a route may say `visibility.public: true`. **Off by default**: a public route is then `Accepted: False`.
+    #[serde(default)]
+    pub allow_public: bool,
+    /// The pods of the ingress controller, which the route's NetworkPolicy admits to the agent's pods, and only beside a
+    /// policy the agent has. None: no policy is made.
+    #[serde(default)]
+    pub peers: Vec<RoutePeerSection>,
+}
+
+/// A peer of a route's NetworkPolicy: the ingress controller's pods. At least one selector is set.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RoutePeerSection {
+    /// Labels of the namespace the pods run in.
+    #[serde(default)]
+    pub namespace_labels: std::collections::BTreeMap<String, String>,
+    /// Labels of the pods.
+    #[serde(default)]
+    pub pod_labels: std::collections::BTreeMap<String, String>,
+}
+
+/// A route provider, as the file stated it and `validate` checked it.
+#[derive(Clone, Debug)]
+pub enum RouteProviderSetting {
+    /// The `none` provider.
+    None,
+    /// The `ingress` provider.
+    Ingress(aap_route_ingress::IngressConfig),
+}
+
+/// The most providers the file names: a route names one, and a longer list is a template gone wrong.
+const MAX_ROUTE_PROVIDERS: usize = 16;
 
 /// `githubApps`: where an agent that asks for a GitHub identity (`github.identity`, ADR 0131) finds its App: the Platform
 /// API's `/github-app/resolve-for`. Absent: no agent can ask, and one that does is `ConfigInvalid` and says why.
@@ -795,6 +864,8 @@ pub struct Settings {
     pub signing: Option<Signing>,
     /// The election.
     pub leader: Leader,
+    /// The route providers, by the name a route's `providerRef` gives (AD-090). Empty: no route controller runs.
+    pub routes: std::collections::BTreeMap<String, RouteProviderSetting>,
     /// The pod-minute meter, when `metering.enabled` is set.
     pub metering: Option<Metering>,
     /// The shared PostgreSQL cluster, when the file names one.
@@ -1116,6 +1187,7 @@ impl Config {
             );
         }
 
+        let routes = Self::route_settings(self.routes)?;
         let activator = Self::activator_settings(self.activator.as_ref())?;
         // Sleep without a wake is an agent that never answers again: a deployment that lets agents sleep has the activator.
         if self.activity.enabled && activator.is_none() {
@@ -1223,6 +1295,7 @@ impl Config {
                 retry_secs: leader.retry_secs,
             },
             metering,
+            routes,
             shared_postgres,
             activator,
             log_filter: self.log.filter,
@@ -1234,6 +1307,61 @@ impl Config {
 
     /// `activator`: absent is no activator; present, its labels are never empty (an empty selector admits and selects every pod of
     /// the namespace) and none has a blank key or value.
+    /// `routes.providers`: a name each, the `ingress` entries checked by the provider's own rules (AD-090).
+    fn route_settings(
+        section: RoutesSection,
+    ) -> Result<std::collections::BTreeMap<String, RouteProviderSetting>> {
+        if section.providers.len() > MAX_ROUTE_PROVIDERS {
+            bail!(
+                "routes.providers: {} providers, at most {MAX_ROUTE_PROVIDERS}",
+                section.providers.len()
+            );
+        }
+        let mut out = std::collections::BTreeMap::new();
+        for (name, provider) in section.providers {
+            if !is_dns_label(&name) {
+                bail!(
+                    "routes.providers.{name}: the name is a DNS label (lowercase letters, digits and '-', at most 63 characters)"
+                );
+            }
+            let setting = match provider.kind {
+                RouteProviderKind::None => {
+                    if provider.ingress_class_name.is_some()
+                        || !provider.annotations.is_empty()
+                        || provider.allow_public
+                        || !provider.peers.is_empty()
+                    {
+                        bail!(
+                            "routes.providers.{name}: a `none` provider exposes nothing and takes no other setting (ingressClassName, annotations, allowPublic, peers)"
+                        );
+                    }
+                    RouteProviderSetting::None
+                }
+                RouteProviderKind::Ingress => {
+                    let config = aap_route_ingress::IngressConfig {
+                        ingress_class: provider.ingress_class_name,
+                        annotations: provider.annotations,
+                        allow_public: provider.allow_public,
+                        peers: provider
+                            .peers
+                            .into_iter()
+                            .map(|p| aap_route_ingress::Peer {
+                                namespace_labels: p.namespace_labels,
+                                pod_labels: p.pod_labels,
+                            })
+                            .collect(),
+                    };
+                    config
+                        .check()
+                        .map_err(|why| anyhow::anyhow!("routes.providers.{name}: {why}"))?;
+                    RouteProviderSetting::Ingress(config)
+                }
+            };
+            out.insert(name, setting);
+        }
+        Ok(out)
+    }
+
     fn activator_settings(section: Option<&ActivatorSection>) -> Result<Option<Activator>> {
         let Some(section) = section else {
             return Ok(None);
@@ -1827,6 +1955,79 @@ mod tests {
         );
         let text = refused(r#"{"version":1,"drain":{"on":true}}"#);
         assert!(text.contains("on"), "an unknown key is refused: {text}");
+    }
+
+    /// AD-090: a route names a provider of the file. None named is a deployment that watches no route; `ingress` is checked
+    /// by the provider's own rules; `none` takes no other setting; and a public route is off until the provider says so.
+    #[test]
+    fn route_providers_are_checked_and_public_routes_are_off_by_default() {
+        assert!(
+            settings(&minimal()).routes.is_empty(),
+            "absent: no route is watched"
+        );
+        let with = |providers: serde_json::Value| {
+            serde_json::to_string(
+                &serde_json::json!({ "version": 1, "routes": { "providers": providers } }),
+            )
+            .expect("JSON")
+        };
+        let ok = settings(&with(serde_json::json!({
+            "external": {
+                "kind": "ingress",
+                "ingressClassName": "nginx",
+                "annotations": { "cert-manager.io/cluster-issuer": "issuer" },
+                "peers": [{ "namespaceLabels": { "a": "b" }, "podLabels": { "c": "d" } }]
+            },
+            "off": { "kind": "none" }
+        })));
+        assert_eq!(ok.routes.len(), 2);
+        let RouteProviderSetting::Ingress(config) = &ok.routes["external"] else {
+            panic!("ingress")
+        };
+        assert!(
+            !config.allow_public,
+            "a public route is refused unless the file allows it"
+        );
+        assert_eq!(config.ingress_class.as_deref(), Some("nginx"));
+        assert!(matches!(ok.routes["off"], RouteProviderSetting::None));
+        for (bad, says) in [
+            (
+                serde_json::json!({ "Bad_Name": { "kind": "none" } }),
+                "DNS label",
+            ),
+            (serde_json::json!({ "x": { "kind": "gateway" } }), "gateway"),
+            (
+                serde_json::json!({ "x": { "kind": "none", "allowPublic": true } }),
+                "takes no other setting",
+            ),
+            (
+                serde_json::json!({ "x": { "kind": "none", "peers": [{ "podLabels": { "a": "b" } }] } }),
+                "takes no other setting",
+            ),
+            (
+                serde_json::json!({ "x": { "kind": "ingress", "ingressClassName": "" } }),
+                "ingressClassName",
+            ),
+            (
+                serde_json::json!({ "x": { "kind": "ingress", "annotations": { "nginx.ingress.kubernetes.io/server-snippet": "x" } } }),
+                "injects configuration",
+            ),
+            (
+                serde_json::json!({ "x": { "kind": "ingress", "peers": [{}] } }),
+                "selects nothing",
+            ),
+            (
+                serde_json::json!({ "x": { "kind": "ingress", "wildcard": true } }),
+                "wildcard",
+            ),
+        ] {
+            let text = refused(&with(bad.clone()));
+            assert!(text.contains(says), "{bad}: {text}");
+        }
+        let many: serde_json::Map<String, serde_json::Value> = (0..17)
+            .map(|i| (format!("p{i}"), serde_json::json!({ "kind": "none" })))
+            .collect();
+        assert!(refused(&with(many.into())).contains("at most 16"));
     }
 
     /// ANR-1030b (ANR-Q143): 8081 by default; 8080 and below 1024 are refused, enabled or not; the new keys are required while

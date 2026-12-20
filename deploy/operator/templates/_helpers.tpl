@@ -103,6 +103,20 @@ plain otherwise. A DNS label may be any of those, and `namespace: on` is the boo
 {{- if and (kindIs "map" $a) $a.to -}}true{{- end -}}
 {{- end -}}
 
+{{/* Route providers (AD-090): "true" or nothing. On while `routes.providers` names one; the operator then watches `AgentRoute`s. */}}
+{{- define "aap.routes" -}}
+{{- if and (kindIs "map" .Values.routes) (kindIs "map" .Values.routes.providers) .Values.routes.providers -}}true{{- end -}}
+{{- end -}}
+
+{{/* An `ingress` provider among them: "true" or nothing. It is what the operator's Role gets the right on Ingresses for. */}}
+{{- define "aap.routesIngress" -}}
+{{- if include "aap.routes" . -}}
+{{- range $name, $p := .Values.routes.providers -}}
+{{- if and (kindIs "map" $p) (eq (toString $p.kind) "ingress") -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The Secret the agents' pods read the activity bearer from (ANR-1030b): `activity.agentTokensSecret`, else the operator's own `tokenSecret`. */}}
 {{- define "aap.activityAgentSecretName" -}}
 {{- default .Values.activity.tokenSecret.name .Values.activity.agentTokensSecret.name -}}

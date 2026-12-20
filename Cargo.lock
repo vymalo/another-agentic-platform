@@ -335,6 +335,7 @@ dependencies = [
  "aap-leader-kubernetes",
  "aap-ports",
  "aap-registry",
+ "aap-route-ingress",
  "aap-runtime-kubernetes",
  "aap-store-cnpg",
  "aap-store-postgres",
@@ -438,6 +439,23 @@ dependencies = [
  "tower",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "aap-route-ingress"
+version = "0.17.2"
+dependencies = [
+ "aap-api",
+ "aap-ports",
+ "aap-runtime-kubernetes",
+ "futures",
+ "http",
+ "k8s-openapi",
+ "kube",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]
