@@ -449,6 +449,40 @@ where
     Ok(operator.with_github_apps(std::sync::Arc::new(source)))
 }
 
+/// The route providers of the file (AD-090), made and handed to the operator: `ingress` over the cluster client, `none` as it is.
+/// With none named the operator is left as it was, and watches no route.
+#[cfg(feature = "runtime-kubernetes")]
+fn compose_routes<R, S>(
+    operator: aap_controller::Operator<R, S>,
+    routes: &std::collections::BTreeMap<String, crate::config::RouteProviderSetting>,
+    client: &kube::Client,
+) -> anyhow::Result<aap_controller::Operator<R, S>>
+where
+    R: aap_ports::RuntimeProvider + Clone + 'static,
+    S: aap_ports::StoreProvisioner + Clone + 'static,
+{
+    use crate::config::RouteProviderSetting;
+    use anyhow::Context as _;
+
+    if routes.is_empty() {
+        return Ok(operator);
+    }
+    let mut providers = aap_controller::RouteProviders::new();
+    for (name, setting) in routes {
+        let provider: std::sync::Arc<dyn aap_ports::RouteProvider> = match setting {
+            RouteProviderSetting::None => std::sync::Arc::new(aap_ports::NoRouteProvider),
+            RouteProviderSetting::Ingress(config) => std::sync::Arc::new(
+                aap_route_ingress::IngressRouteProvider::new(client.clone(), config.clone())
+                    .map_err(|why| anyhow::anyhow!("routes.providers.{name}: {why}"))
+                    .context("a route provider")?,
+            ),
+        };
+        providers = providers.with(name.clone(), provider);
+    }
+    tracing::info!(providers = %providers.names().join(","), "routes are made real by these providers");
+    Ok(operator.with_routes(providers))
+}
+
 /// Compose the pod-minute meter onto the operator (ANR-1103, AD-069): `metering.enabled` off gives it nothing and no
 /// sink; on, it gets the sink, the account sources (the broker for a run pod, the `AgentService` for an agent's own pod,
 /// AD-073) and the settings, and the sink comes back to flush on the way out.
@@ -613,6 +647,7 @@ async fn run_with(settings: crate::config::Settings, tracer: aap_trace::Tracer) 
         }
     };
     let meter_client = client.clone();
+    let routes_client = client.clone();
     // The operator's own namespace, where its `Role` is: the first namespace it watches (the chart's primary).
     let meter_home = options
         .watch_namespaces
@@ -630,6 +665,7 @@ async fn run_with(settings: crate::config::Settings, tracer: aap_trace::Tracer) 
         settings.drain,
     );
     let operator = compose_github_apps(operator, settings.github_apps.as_ref())?;
+    let operator = compose_routes(operator, &settings.routes, &routes_client)?;
     // The meter sends only while this replica leads (`Operator::run` gates it); the sink is kept to flush on the way out.
     let (operator, meter_sink) = compose_meter(operator, meter, meter_client, meter_home);
 

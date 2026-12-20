@@ -42,6 +42,7 @@ mod pass;
 mod quota;
 mod retention;
 mod revisions;
+mod route;
 mod service;
 mod shared;
 use idle::sleeper;
@@ -65,6 +66,7 @@ pub use operator::{FOLLOWER_RECHECK, Operator, Readiness};
 pub use options::{Activator, Options, Probe, RegistryMode, Resync};
 pub use quota::{HARD, QUOTA_PERIOD, QuotaUsage, USED, read_run_pods_quota, watch_run_pods_quota};
 pub use retention::{DEFAULT_AFTER_DELETE, Retention, Swept, sweep};
+pub use route::{ROUTE_RESYNC, RouteContext, RouteProviders, reconcile_route, route_error_policy};
 pub use service::{reconcile_service, service_error_policy};
 pub use shared::{
     RESYNC, SharedContext, endpoint_error_policy, provider_error_policy, reconcile_endpoint,

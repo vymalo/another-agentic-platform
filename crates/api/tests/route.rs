@@ -95,9 +95,26 @@ fn a_route_is_private_unless_it_says_otherwise() {
 fn the_route_names_the_agent_and_the_agent_has_no_route_field() {
     let service = serde_json::to_string(&AgentService::crd()).unwrap();
     let config = serde_json::to_string(&AgentConfig::crd()).unwrap();
-    for crd in [service, config] {
-        assert!(!crd.contains("routeRef") && !crd.contains("\"routes\""));
+    // Neither kind has a route in its spec or a reference to one anywhere. `AgentService` reports the routes that name it in
+    // `status.routes` (AD-090): a list of names, bounded, that only the operator writes.
+    let spec_of = |crd: &str| {
+        let crd: serde_json::Value = serde_json::from_str(crd).unwrap();
+        crd["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"].to_string()
+    };
+    for crd in [&service, &config] {
+        assert!(!crd.contains("routeRef"));
+        let spec = spec_of(crd);
+        assert!(
+            !spec.contains("\"routes\"") && !spec.contains("agentRoute"),
+            "{spec}"
+        );
     }
+    let service: serde_json::Value = serde_json::from_str(&service).unwrap();
+    let routes = &service["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["status"]
+        ["properties"]["routes"];
+    assert_eq!(routes["type"], "array");
+    assert_eq!(routes["items"]["type"], "string");
+    assert_eq!(routes["maxItems"], 64);
     let spec = &schema()["properties"]["spec"];
     assert_eq!(
         spec["required"],
