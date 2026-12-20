@@ -338,8 +338,8 @@ fn validate_refuses_every_invalid_example() {
     let mut accepted = Vec::new();
     for file in files {
         let name = file.file_name().unwrap().to_str().unwrap().to_owned();
-        // `aapctl` does not read an `AgentRoute` yet (AD-090): the CRD's own tests hold these.
-        if name.starts_with("agent-route-") {
+        // `aapctl` does not read an `AgentRoute` or a `ToolUniverse` yet (AD-089, AD-090): the CRD's own tests hold these.
+        if name.starts_with("agent-route-") || name.starts_with("tool-universe-") {
             continue;
         }
         let paired = invalid_with_partner(&file, &dir);

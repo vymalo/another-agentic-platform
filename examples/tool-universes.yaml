@@ -1,0 +1,39 @@
+# A tool universe built from another one: `base` holds the read-only GitHub server and a search provider, and `review` builds on it.
+# The `ToolProvider`s are the catalogue's (`examples/toolproviders`); a universe holds no header and no secret.
+#
+# What an agent that names `review` gets (a later slice adds `AgentConfig.spec.toolUniverseRef`):
+#   - `github`: the entry of `review`, which replaces the whole entry of `base` (no field of `base` is kept),
+#     narrowed to two of the provider's tools by `include`;
+#   - `search`: the entry of `base`;
+#   - `allowInsecureHttp`: false. It is read only from the universe the config names, so `base` setting it
+#     would change nothing for an agent that names `review`.
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolUniverse
+metadata:
+  name: base
+  namespace: another-agentic-system
+spec:
+  mcpServers:
+    github:
+      providerRef:
+        name: github
+    search:
+      providerRef:
+        name: search
+      optional: true
+---
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolUniverse
+metadata:
+  name: review
+  namespace: another-agentic-system
+spec:
+  extends:
+    - name: base
+  mcpServers:
+    github:
+      providerRef:
+        name: github
+      include:
+        - issue_read
+        - pull_request_read

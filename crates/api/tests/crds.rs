@@ -3,7 +3,8 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
 
 use aap_api::{
-    AgentConfig, AgentRoute, AgentService, GROUP, ModelEndpoint, ToolProvider, VERSION, crds,
+    AgentConfig, AgentRoute, AgentService, GROUP, ModelEndpoint, ToolProvider, ToolUniverse,
+    VERSION, crds,
 };
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use kube::core::CustomResourceExt;
@@ -59,7 +60,8 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
             "agentservices.agents.vymalo.com",
             "modelendpoints.agents.vymalo.com",
             "toolproviders.agents.vymalo.com",
-            "agentroutes.agents.vymalo.com"
+            "agentroutes.agents.vymalo.com",
+            "tooluniverses.agents.vymalo.com"
         ]
     );
     for crd in &all {
@@ -81,6 +83,7 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
     assert_eq!(ModelEndpoint::crd().spec.names.plural, "modelendpoints");
     assert_eq!(ToolProvider::crd().spec.names.plural, "toolproviders");
     assert_eq!(AgentRoute::crd().spec.names.plural, "agentroutes");
+    assert_eq!(ToolUniverse::crd().spec.names.plural, "tooluniverses");
 }
 
 /// The rules §59a, "Validation", lists for the CRD. `(rule, message)`.
@@ -301,6 +304,23 @@ const SPEC_RULES: &[(&str, &str)] = &[
     (
         "!(has(self.authorization) && has(self.access) && has(self.access.audience))",
         "authorization.policyRef is exclusive with access.audience",
+    ),
+    // AD-089: a ToolUniverse
+    (
+        "!has(self.extends) || self.extends.all(e, self.extends.exists_one(x, x.name == e.name))",
+        "extends: each universe is listed once",
+    ),
+    (
+        "!has(self.providerRef) || (!has(self.url) && (!has(self.headers) || self.headers.size() == 0))",
+        "a universe's mcpServers entry: providerRef is exclusive with url and headers",
+    ),
+    (
+        "has(self.providerRef) || has(self.url)",
+        "a universe's mcpServers entry needs a url, or a providerRef",
+    ),
+    (
+        "!has(self.include) || self.include.size() == 0 || has(self.providerRef)",
+        "a universe's mcpServers entry: include needs a providerRef",
     ),
 ];
 
