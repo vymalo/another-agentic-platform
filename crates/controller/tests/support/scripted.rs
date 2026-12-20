@@ -87,8 +87,12 @@ impl RuntimeProvider for Scripted {
         self.inner.resume(id).await
     }
 
-    async fn delete(&self, id: &RuntimeId) -> Result<DeleteOutcome, RuntimeError> {
-        self.inner.delete(id).await
+    async fn delete(
+        &self,
+        id: &RuntimeId,
+        present: aap_ports::DeletionPolicy,
+    ) -> Result<DeleteOutcome, RuntimeError> {
+        self.inner.delete(id, present).await
     }
 
     async fn status(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {

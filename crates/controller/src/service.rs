@@ -565,7 +565,12 @@ where
     if matches!(release, Release::Planned { .. })
         && status_of(ctx, &id).await?.phase != Phase::Absent
     {
-        step(Step::RuntimeDelete, ctx.runtime.delete(&id), class_of).await?;
+        step(
+            Step::RuntimeDelete,
+            ctx.runtime.delete(&id, present_policy(svc)),
+            class_of,
+        )
+        .await?;
         tracing::info!(service = %id.name(), "the service's own workload is replaced by its default channel's revision");
     }
     let targets = ensure_targets(&release, &ns, &id, &agent.runtime);
@@ -633,7 +638,7 @@ where
         // R4b: a draining revision whose activity port says "drained" is retired and its workload deleted. Nothing else
         // retires one.
         revisions::keep_draining_up(ctx, &ns, plan, &mut obs.revisions, svc.spec.suspend).await?;
-        revisions::retire_drained(ctx, &ns, plan, &mut obs.revisions).await?;
+        revisions::retire_drained(ctx, &ns, plan, &mut obs.revisions, present_policy(svc)).await?;
         // R5b: which revision each channel names, for the activator. Written with the revisions, so a value is always a name
         // in `status.revisions`.
         obs.channels = revisions::channels_of(plan);
@@ -952,22 +957,34 @@ fn config_is_the_problem(conditions: &[Condition]) -> bool {
         .any(|c| c.type_ == aap_api::condition_type::CONFIG_RESOLVED && c.status == "False")
 }
 
+/// The deletion policy the service has NOW, read from the object itself (it needs no resolving: a config that does not resolve,
+/// or a provider that refuses a spec, does not change what the person asked to keep). Providers also remember the policy of their last
+/// `ensure`, which may be older: data is dropped only if both say `Delete`.
+fn present_policy(svc: &AgentService) -> aap_ports::DeletionPolicy {
+    match svc.spec.deletion_policy {
+        aap_api::DeletionPolicy::Retain => aap_ports::DeletionPolicy::Retain,
+        aap_api::DeletionPolicy::Delete => aap_ports::DeletionPolicy::Delete,
+    }
+}
+
 /// The finalizer ran: remove the compute, release the store, and let the object go.
 async fn cleanup<R, S>(svc: &Arc<AgentService>, ctx: &Context<R, S>) -> Result<Action, Error>
 where
     R: RuntimeProvider,
     S: StoreProvisioner,
 {
+    let present = present_policy(svc);
     let ns = svc
         .namespace()
         .ok_or(Error::Malformed("an AgentService has no namespace"))?;
     let id = RuntimeId::new(&ns, svc.name_any());
     let store_id = aap_ports::StoreId::new(&ns, svc.name_any());
 
-    // The policy a provider honours is the one of its last `ensure`. A person who changes it and
-    // deletes in one breath has not had a pass in between, and Delete -> Retain must not lose data:
-    // so when something exists and the objects still resolve, apply them once more. Anything that
-    // does not resolve, or that a provider refuses, is left: the remembered policy stands.
+    // A provider remembers the policy of its last `ensure`. A person who changes it and deletes in one
+    // breath has not had a pass in between: so when something exists and the objects still resolve, apply
+    // them once more, to carry the change. Anything that does not resolve, or that a provider refuses, is
+    // left, and does not matter for the data: the deletes below are given the present policy, from the
+    // AgentService itself, and drop data only if the remembered one and the present one both say `Delete`.
     if status_of(ctx, &id).await?.phase != Phase::Absent
         && let Resolution::Resolved { agent, .. } =
             step(Step::ConfigRead, fetch_and_resolve(svc, ctx), class_of).await?
@@ -1028,17 +1045,32 @@ where
     let mut revisions_removed = false;
     let mut revision_volumes = Vec::new();
     for rid in &revision_ids {
-        let gone = step(Step::RuntimeDelete, ctx.runtime.delete(rid), class_of).await?;
+        let gone = step(
+            Step::RuntimeDelete,
+            ctx.runtime.delete(rid, present),
+            class_of,
+        )
+        .await?;
         revisions_removed |= gone.existed;
         revision_volumes.extend(gone.retained_volumes);
     }
 
     ctx.sleepers.forget(&id);
     ctx.sleepers.set_listenerless(&id, false);
-    let mut deleted = step(Step::RuntimeDelete, ctx.runtime.delete(&id), class_of).await?;
+    let mut deleted = step(
+        Step::RuntimeDelete,
+        ctx.runtime.delete(&id, present),
+        class_of,
+    )
+    .await?;
     deleted.existed |= revisions_removed;
     deleted.retained_volumes.extend(revision_volumes);
-    let released = step(Step::StoreRelease, ctx.store.release(&store_id), class_of).await?;
+    let released = step(
+        Step::StoreRelease,
+        ctx.store.release(&store_id, present),
+        class_of,
+    )
+    .await?;
     ctx.metrics.inc(name::SERVICES_DELETED, &[]);
 
     let mut note = if deleted.existed {
@@ -1046,14 +1078,24 @@ where
     } else {
         "there was no compute to remove".to_owned()
     };
+    // The spec says `Delete` and data was kept all the same: the provider remembers `Retain` (or the data carried the retention mark of an
+    // agent before this one), and the last change of the policy did not reach it. Say so, or the person reads "Retain" over a `Delete`.
+    let why = if present == aap_ports::DeletionPolicy::Delete {
+        "; the spec says Delete, but this data was kept before and no check of this agent has taken it over"
+    } else {
+        ""
+    };
     if !deleted.retained_volumes.is_empty() {
         note.push_str(&format!(
-            "; kept the volumes {} (deletionPolicy: Retain)",
-            deleted.retained_volumes.join(", ")
+            "; kept the volumes {} (deletionPolicy: Retain{})",
+            deleted.retained_volumes.join(", "),
+            why
         ));
     }
     if released.retained {
-        note.push_str("; kept the database (deletionPolicy: Retain)");
+        note.push_str(&format!(
+            "; kept the database (deletionPolicy: Retain{why})"
+        ));
     }
     let event = KubeEvent {
         type_: EventType::Normal,

@@ -361,15 +361,22 @@ impl RuntimeProvider for MemoryRuntime {
         Ok(status)
     }
 
-    async fn delete(&self, id: &RuntimeId) -> Result<DeleteOutcome, RuntimeError> {
+    async fn delete(
+        &self,
+        id: &RuntimeId,
+        present: crate::DeletionPolicy,
+    ) -> Result<DeleteOutcome, RuntimeError> {
         let outcome = self.inner.state.with(|s| {
             Self::up(s)?;
             Ok(match s.runtimes.remove(id) {
                 None => DeleteOutcome::default(),
                 Some(e) => {
-                    let retained_volumes = match e.spec.deletion {
-                        crate::DeletionPolicy::Retain => persistent_volumes(&e.spec),
-                        crate::DeletionPolicy::Delete => Vec::new(),
+                    // Dropped only if the remembered policy and the present one both say `Delete`.
+                    let retained_volumes = match (e.spec.deletion, present) {
+                        (crate::DeletionPolicy::Delete, crate::DeletionPolicy::Delete) => {
+                            Vec::new()
+                        }
+                        _ => persistent_volumes(&e.spec),
                     };
                     if !retained_volumes.is_empty() {
                         let now = s.now.unwrap_or_else(unix_now);
@@ -617,7 +624,11 @@ impl StoreProvisioner for MemoryStore {
         })
     }
 
-    async fn release(&self, id: &StoreId) -> Result<ReleaseOutcome, StoreError> {
+    async fn release(
+        &self,
+        id: &StoreId,
+        present: crate::DeletionPolicy,
+    ) -> Result<ReleaseOutcome, StoreError> {
         self.state.with(|s| {
             let now = s.now.unwrap_or_else(unix_now);
             Ok(match s.stores.remove(id) {
@@ -627,7 +638,10 @@ impl StoreProvisioner for MemoryStore {
                     let holds_data =
                         matches!(spec.kind, StoreKind::Cnpg(_) | StoreKind::SharedPostgres(_))
                             || matches!(&spec.kind, StoreKind::CnpgRef(r) if r.database.is_none());
-                    let retained = holds_data && spec.deletion == crate::DeletionPolicy::Retain;
+                    // Dropped only if the remembered policy and the present one both say `Delete`.
+                    let retained = holds_data
+                        && (spec.deletion == crate::DeletionPolicy::Retain
+                            || present == crate::DeletionPolicy::Retain);
                     if retained {
                         s.retained.insert(id.clone(), now);
                     }

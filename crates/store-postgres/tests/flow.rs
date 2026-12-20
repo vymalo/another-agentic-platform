@@ -163,7 +163,11 @@ async fn a_database_that_is_not_ours_is_never_touched() {
     assert_eq!(err.class(), ErrorClass::Invalid, "{err}");
     assert!(h.cluster.log().await.is_empty());
     // And a release of it drops nothing.
-    let outcome = h.store.release(&id("a")).await.unwrap();
+    let outcome = h
+        .store
+        .release(&id("a"), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(!outcome.existed);
     assert!(h.cluster.database("a").await.is_some());
 }
@@ -264,13 +268,21 @@ async fn release_under_delete_drops_the_database_and_the_role() {
     let h = harness();
     let s = spec("a", DeletionPolicy::Delete);
     h.store.ensure(&id("a"), &s).await.unwrap();
-    let outcome = h.store.release(&id("a")).await.unwrap();
+    let outcome = h
+        .store
+        .release(&id("a"), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(outcome.existed && !outcome.retained);
     assert!(h.cluster.database("a").await.is_none());
     assert!(h.cluster.password_of("a").await.is_none());
     assert!(h.secrets.get(NS, "a-db").await.is_none());
     // Releasing what is not there is a success.
-    let again = h.store.release(&id("a")).await.unwrap();
+    let again = h
+        .store
+        .release(&id("a"), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(!again.existed);
 }
 
@@ -281,7 +293,11 @@ async fn release_under_retain_keeps_them_and_marks_the_time_once() {
         .ensure(&id("a"), &spec("a", DeletionPolicy::Retain))
         .await
         .unwrap();
-    let outcome = h.store.release(&id("a")).await.unwrap();
+    let outcome = h
+        .store
+        .release(&id("a"), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(outcome.existed && outcome.retained);
     assert!(h.cluster.database("a").await.is_some());
     assert!(h.cluster.password_of("a").await.is_some());
@@ -293,7 +309,10 @@ async fn release_under_retain_keeps_them_and_marks_the_time_once() {
     assert!(h.store.retained("other").await.unwrap().is_empty());
 
     // A second release leaves the mark: or the period would restart at every pass.
-    h.store.release(&id("a")).await.unwrap();
+    h.store
+        .release(&id("a"), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert_eq!(h.store.retained(NS).await.unwrap()[0].retained_at, at);
 }
 
@@ -302,7 +321,10 @@ async fn a_service_that_comes_back_claims_its_database_and_clears_the_mark() {
     let h = harness();
     let s = spec("a", DeletionPolicy::Retain);
     h.store.ensure(&id("a"), &s).await.unwrap();
-    h.store.release(&id("a")).await.unwrap();
+    h.store
+        .release(&id("a"), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     h.secrets.gc(NS, "a-db").await;
     h.store.ensure(&id("a"), &s).await.unwrap();
     assert!(h.store.retained(NS).await.unwrap().is_empty());
@@ -322,7 +344,10 @@ async fn purge_drops_only_what_is_retained() {
     assert!(!outcome.existed);
     assert!(h.cluster.database("a").await.is_some());
 
-    h.store.release(&id("a")).await.unwrap();
+    h.store
+        .release(&id("a"), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     let outcome = h.store.purge(&id("a")).await.unwrap();
     assert!(outcome.existed && !outcome.retained);
     assert!(h.cluster.database("a").await.is_none());
@@ -353,6 +378,70 @@ async fn an_operator_without_the_cluster_cannot_make_the_kind_and_still_serves_t
         .unwrap_err();
     assert_eq!(err.class(), ErrorClass::Unsupported, "{err}");
     // A release of any store does not need the cluster.
-    assert!(!store.release(&id("a")).await.unwrap().existed);
+    assert!(
+        !store
+            .release(&id("a"), aap_ports::DeletionPolicy::Delete)
+            .await
+            .unwrap()
+            .existed
+    );
     assert!(store.retained(NS).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_kept_shared_database_is_dropped_only_after_a_later_agent_took_it_over() {
+    let h = harness();
+    h.store
+        .ensure(&id("a"), &spec("a", DeletionPolicy::Delete))
+        .await
+        .unwrap();
+    let kept = h
+        .store
+        .release(&id("a"), aap_ports::DeletionPolicy::Retain)
+        .await
+        .unwrap();
+    assert!(kept.existed && kept.retained);
+    // An agent of the same name whose config never resolved: no ensure ran, and `Delete` drops nothing that is marked.
+    let again = h
+        .store
+        .release(&id("a"), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
+    assert!(again.existed && again.retained);
+    assert!(h.cluster.database("a").await.is_some(), "kept");
+    // The later agent is ensured with `Delete` (the mark goes, its policy is written), then released: dropped.
+    h.store
+        .ensure(&id("a"), &spec("a", DeletionPolicy::Delete))
+        .await
+        .unwrap();
+    assert!(h.store.retained(NS).await.unwrap().is_empty());
+    let out = h
+        .store
+        .release(&id("a"), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
+    assert!(out.existed && !out.retained);
+    assert!(h.cluster.database("a").await.is_none());
+}
+
+/// The contract of `release(id, present)` for the shared cluster, here and not only through the wrapped store's contract run: the present
+/// `Retain` wins over the `delete` that the record remembers.
+#[tokio::test]
+async fn a_present_retain_keeps_the_database_that_the_record_says_to_delete() {
+    let h = harness();
+    h.store
+        .ensure(&id("a"), &spec("a", DeletionPolicy::Delete))
+        .await
+        .unwrap();
+    let out = h
+        .store
+        .release(&id("a"), aap_ports::DeletionPolicy::Retain)
+        .await
+        .unwrap();
+    assert!(out.existed && out.retained);
+    assert!(
+        h.cluster.database("a").await.is_some(),
+        "the database stays"
+    );
+    assert_eq!(h.store.retained(NS).await.unwrap().len(), 1);
 }

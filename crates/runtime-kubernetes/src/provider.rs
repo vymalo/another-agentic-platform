@@ -277,7 +277,7 @@ impl KubernetesRuntime {
             None
         };
         // A service that comes back claims its kept volumes again: the retention mark goes first.
-        self.mark_claims(id, None).await?;
+        self.mark_claims(id, None, spec.deletion).await?;
         self.apply_all(id, &rendered).await?;
         self.remove_stale(id, &rendered).await?;
         if let Some(revoked) = &revoked {
@@ -949,20 +949,31 @@ impl KubernetesRuntime {
 
     // ------------------------------------------------------------ delete
 
-    async fn delete_objects(&self, id: &RuntimeId) -> Result<DeleteOutcome> {
+    async fn delete_objects(
+        &self,
+        id: &RuntimeId,
+        present: DeletionPolicy,
+    ) -> Result<DeleteOutcome> {
         let ns = id.scope();
         let sts = self.list_ours::<StatefulSet>(id).await?;
         let deploys = self.list_ours::<Deployment>(id).await?;
         let claims = self.list_ours::<PersistentVolumeClaim>(id).await?;
 
         // What the last `ensure` asked for is on the workloads; the shared claims say it too.
-        let policy = sts
+        let remembered = sts
             .iter()
             .map(|s| &s.metadata)
             .chain(deploys.iter().map(|d| &d.metadata))
             .chain(claims.iter().map(|c| &c.metadata))
             .find_map(|m| m.annotations.as_ref()?.get(DELETION_POLICY_ANNOTATION))
             .map_or(DeletionPolicy::Retain, |p| parse_policy(Some(p)));
+        // The claims go only if the remembered policy and the one the service has now both say `Delete`: the present `Retain` always
+        // wins (a change that no `ensure` carried yet must not drop the data), and a kept claim has its owner references stripped
+        // below, so the garbage collector does not take it with the service.
+        let policy = match (remembered, present) {
+            (DeletionPolicy::Delete, DeletionPolicy::Delete) => DeletionPolicy::Delete,
+            _ => DeletionPolicy::Retain,
+        };
 
         // The volumes that exist, and those a StatefulSet will make for its next replica.
         let mut volumes: BTreeSet<String> = claims
@@ -1006,7 +1017,28 @@ impl KubernetesRuntime {
         let claims = self.list_ours::<PersistentVolumeClaim>(id).await?;
         match policy {
             DeletionPolicy::Delete => {
+                // A claim that carries the retention mark is KEPT, whatever its annotation says: the mark means no `ensure` of a later
+                // agent has taken it over and written its own policy (an `ensure` takes the mark off), so a delete of an agent that never
+                // got that far, with `Delete` on both sides, must not drop what a first agent kept.
+                let mut kept_volumes = BTreeSet::new();
                 for c in &claims {
+                    // Each claim decides by its OWN note and mark: a shared claim that says `Delete` does not decide for the
+                    // per-replica claims beside it (and the reverse).
+                    let annotations = c.metadata.annotations.as_ref();
+                    let marked =
+                        annotations.is_some_and(|a| a.contains_key(RETAINED_AT_ANNOTATION));
+                    let own_retain = annotations
+                        .and_then(|a| a.get(DELETION_POLICY_ANNOTATION))
+                        .is_some_and(|p| parse_policy(Some(p)) == DeletionPolicy::Retain);
+                    if marked || own_retain {
+                        kept_volumes.extend(
+                            c.metadata
+                                .labels
+                                .as_ref()
+                                .and_then(|l| l.get(VOLUME_LABEL).cloned()),
+                        );
+                        continue;
+                    }
                     self.delete_named::<PersistentVolumeClaim>(
                         ns,
                         c.metadata.name.as_deref().unwrap_or_default(),
@@ -1015,15 +1047,21 @@ impl KubernetesRuntime {
                 }
                 Ok(DeleteOutcome {
                     existed,
-                    retained_volumes: Vec::new(),
+                    retained_volumes: kept_volumes.into_iter().collect(),
                 })
             }
             DeletionPolicy::Retain => {
+                // The policy `Retain` and the mark go in ONE write per claim, BEFORE the owner references are stripped: a stop between
+                // two writes leaves the safe state (the owners stay, and the finalizer holds the service until the delete has gone
+                // through).
+                // Claims are marked also when no workload was found: a new agent that never got one, and goes with `Retain`, still
+                // has claims, and unmarked they would never be swept.
+                if existed || !claims.is_empty() {
+                    self.mark_claims(id, Some(&unix_now().to_string()), DeletionPolicy::Retain)
+                        .await?;
+                }
                 for c in &claims {
                     self.strip_owners(ns, &c.metadata).await?;
-                }
-                if existed {
-                    self.mark_claims(id, Some(&unix_now().to_string())).await?;
                 }
                 volumes.extend(
                     claims
@@ -1043,29 +1081,49 @@ impl KubernetesRuntime {
         }
     }
 
-    /// Set (`Some`) or remove (`None`) the retention mark of every claim of the service that is not already so.
-    async fn mark_claims(&self, id: &RuntimeId, value: Option<&str>) -> Result<()> {
+    /// Set (`Some`) or remove (`None`) the retention mark of every claim of the service, and write the policy on each one in the same
+    /// patch: `Retain` with the mark, so that a kept claim never carries a mark beside a `Delete`; and, when the mark is removed (a
+    /// later agent has taken the claims over), `adopted`, the policy of that agent. Every claim is patched by its own note and mark: one
+    /// claim's note never decides for another.
+    async fn mark_claims(
+        &self,
+        id: &RuntimeId,
+        value: Option<&str>,
+        adopted: DeletionPolicy,
+    ) -> Result<()> {
         let params = PatchParams {
             field_manager: Some(FIELD_MANAGER.to_owned()),
             ..PatchParams::default()
         };
+        let policy = if value.is_some() {
+            DeletionPolicy::Retain
+        } else {
+            adopted
+        };
         for c in self.list_ours::<PersistentVolumeClaim>(id).await? {
-            let marked = c
-                .metadata
-                .annotations
-                .as_ref()
-                .is_some_and(|a| a.contains_key(RETAINED_AT_ANNOTATION));
-            if marked == value.is_some() {
+            let annotations = c.metadata.annotations.as_ref();
+            let marked = annotations.is_some_and(|a| a.contains_key(RETAINED_AT_ANNOTATION));
+            let written = annotations
+                .and_then(|a| a.get(DELETION_POLICY_ANNOTATION))
+                .map(|p| parse_policy(Some(p)));
+            // Nothing to write when the claim already says it: the mark as asked, and the policy as it would be written (a claim that
+            // never had a note, with no mark to take off, is left as it is when adopted).
+            let mark_ok = marked == value.is_some();
+            let policy_ok = written == Some(policy) || (value.is_none() && written.is_none());
+            if mark_ok && policy_ok {
                 continue;
+            }
+            let mut patch = json!({DELETION_POLICY_ANNOTATION: render::policy_name(policy)});
+            // A claim that is marked already keeps its time: the retention period must not restart at every pass.
+            if !(value.is_some() && marked) {
+                patch[RETAINED_AT_ANNOTATION] = json!(value);
             }
             let name = c.metadata.name.clone().unwrap_or_default();
             self.api::<PersistentVolumeClaim>(id.scope())
                 .patch(
                     &name,
                     &params,
-                    &Patch::Merge(
-                        json!({"metadata": {"annotations": {RETAINED_AT_ANNOTATION: value}}}),
-                    ),
+                    &Patch::Merge(json!({"metadata": {"annotations": patch}})),
                 )
                 .await
                 .map_err(|e| Error::from_kube(what::<PersistentVolumeClaim>(&name), e))?;
@@ -1325,8 +1383,12 @@ impl RuntimeProvider for KubernetesRuntime {
             .map_err(|e| e.into_runtime(id))
     }
 
-    async fn delete(&self, id: &RuntimeId) -> Result<DeleteOutcome, RuntimeError> {
-        self.delete_objects(id)
+    async fn delete(
+        &self,
+        id: &RuntimeId,
+        present: DeletionPolicy,
+    ) -> Result<DeleteOutcome, RuntimeError> {
+        self.delete_objects(id, present)
             .await
             .map_err(|e| e.into_runtime(id))
     }

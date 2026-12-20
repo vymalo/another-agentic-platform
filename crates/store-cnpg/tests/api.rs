@@ -230,7 +230,10 @@ async fn a_cluster_that_is_not_ours_is_never_written_to() {
     assert_eq!(fake.get(NS, "coder-db").unwrap(), before);
 
     // Nor does a release touch it, whatever the policy.
-    let outcome = store.release(&id()).await.unwrap();
+    let outcome = store
+        .release(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(!outcome.existed && !outcome.retained);
     assert!(fake.writes().is_empty());
     assert!(fake.get(NS, "coder-db").is_some());
@@ -256,7 +259,10 @@ async fn retain_keeps_the_cluster_and_strips_owners_and_delete_removes_it() {
     kept["metadata"]["ownerReferences"] = json!([{"apiVersion": "agents.vymalo.com/v1alpha1",
         "kind": "AgentService", "name": "coder", "uid": "u"}]);
     fake.put(NS, "coder-db", kept);
-    let outcome = store.release(&id()).await.unwrap();
+    let outcome = store
+        .release(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(outcome.existed && outcome.retained);
     let object = fake.get(NS, "coder-db").unwrap();
     assert!(
@@ -267,17 +273,27 @@ async fn retain_keeps_the_cluster_and_strips_owners_and_delete_removes_it() {
 
     // A second release of a retained Cluster says the same and writes nothing more.
     fake.clear_calls();
-    let again = store.release(&id()).await.unwrap();
+    let again = store
+        .release(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(again.existed && again.retained);
     assert!(fake.writes().is_empty(), "{:?}", fake.writes());
 
     // Delete.
     fake.put(NS, "coder-db", ours("coder", "Delete"));
-    let outcome = store.release(&id()).await.unwrap();
+    let outcome = store
+        .release(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(outcome.existed && !outcome.retained);
     assert!(fake.get(NS, "coder-db").is_none());
     assert!(
-        !store.release(&id()).await.unwrap().existed,
+        !store
+            .release(&id(), aap_ports::DeletionPolicy::Delete)
+            .await
+            .unwrap()
+            .existed,
         "the second release finds nothing"
     );
 }
@@ -288,7 +304,10 @@ async fn a_policy_that_is_not_read_keeps_the_data() {
     let mut cluster = ours("coder", "garbage");
     cluster["metadata"]["annotations"] = json!({});
     fake.put(NS, "coder-db", cluster);
-    let outcome = store.release(&id()).await.unwrap();
+    let outcome = store
+        .release(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(outcome.existed && outcome.retained);
     assert!(fake.get(NS, "coder-db").is_some());
 }
@@ -297,7 +316,10 @@ async fn a_policy_that_is_not_read_keeps_the_data() {
 async fn releasing_without_the_api_is_a_success_with_nothing_there() {
     let (fake, store) = setup();
     fake.set_installed(false);
-    let outcome = store.release(&id()).await.unwrap();
+    let outcome = store
+        .release(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(!outcome.existed && !outcome.retained);
     assert!(fake.writes().is_empty());
 }
@@ -313,7 +335,10 @@ async fn a_referenced_secret_is_served_with_no_call_at_all() {
     let status = store.ensure(&id(), &spec).await.unwrap();
     assert_eq!(status.state, StoreState::SecretReferenced);
     assert_eq!(status.connection, SecretRef::new("coder-db-uri", "uri"));
-    let outcome = store.release(&id()).await.unwrap();
+    let outcome = store
+        .release(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(outcome.existed && !outcome.retained);
     // Only the release looks for a Cluster of that name; nothing is written.
     assert!(fake.writes().is_empty());
@@ -328,7 +353,10 @@ async fn a_failing_api_server_is_transient_and_a_refusal_is_invalid() {
         .await
         .unwrap_err();
     assert_eq!(err.class(), ErrorClass::Transient, "{err}");
-    let err = store.release(&id()).await.unwrap_err();
+    let err = store
+        .release(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap_err();
     assert_eq!(err.class(), ErrorClass::Transient, "{err}");
     fake.fail_with(Some(403));
     let err = store
@@ -586,7 +614,10 @@ async fn delete_drops_the_database_the_role_and_the_secret_and_leaves_the_roles_
     with_cluster(&fake);
     let spec = made(DeletionPolicy::Delete);
     store.ensure(&id(), &spec).await.unwrap();
-    let out = store.release(&id()).await.unwrap();
+    let out = store
+        .release(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(out.existed && !out.retained);
     assert!(fake.database(NS, "coder-db").is_none());
     assert!(fake.secret(NS, "coder-db").is_none());
@@ -594,7 +625,11 @@ async fn delete_drops_the_database_the_role_and_the_secret_and_leaves_the_roles_
     assert_eq!(roles[0], json!({"name": "other", "ensure": "present"}));
     assert_eq!(roles[1]["ensure"], "absent");
     assert!(
-        !store.release(&id()).await.unwrap().existed,
+        !store
+            .release(&id(), aap_ports::DeletionPolicy::Delete)
+            .await
+            .unwrap()
+            .existed,
         "a second release finds nothing"
     );
 }
@@ -609,7 +644,10 @@ async fn retain_keeps_all_and_marks_it_and_purge_drops_it_only_when_marked() {
         !store.purge(&id()).await.unwrap().existed,
         "a running service's database is never purged"
     );
-    let out = store.release(&id()).await.unwrap();
+    let out = store
+        .release(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     assert!(out.existed && out.retained);
     assert!(fake.database(NS, "coder-db").is_some());
     let kept = store.retained(NS).await.unwrap();
@@ -618,7 +656,10 @@ async fn retain_keeps_all_and_marks_it_and_purge_drops_it_only_when_marked() {
     // Coming back claims it again.
     store.ensure(&id(), &spec).await.unwrap();
     assert!(store.retained(NS).await.unwrap().is_empty());
-    store.release(&id()).await.unwrap();
+    store
+        .release(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     let out = store.purge(&id()).await.unwrap();
     assert!(out.existed);
     assert!(fake.database(NS, "coder-db").is_none());
@@ -630,7 +671,13 @@ async fn a_database_of_someone_else_is_never_released() {
     let (fake, store) = setup();
     with_cluster(&fake);
     fake.put_database(NS, "coder-db", "pg", true);
-    assert!(!store.release(&id()).await.unwrap().existed);
+    assert!(
+        !store
+            .release(&id(), aap_ports::DeletionPolicy::Delete)
+            .await
+            .unwrap()
+            .existed
+    );
     assert!(fake.database(NS, "coder-db").is_some());
     assert!(fake.writes().is_empty());
 }
@@ -645,7 +692,10 @@ async fn with_absent_role(fake: &Fake, store: &CnpgStore) -> i64 {
         .ensure(&id(), &made(DeletionPolicy::Delete))
         .await
         .unwrap();
-    store.release(&id()).await.unwrap();
+    store
+        .release(&id(), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
     since_of(fake)
 }
 
@@ -837,4 +887,173 @@ async fn an_entry_made_absent_before_the_stamp_is_stamped_then_reaped_and_a_fore
     assert_eq!(left.len(), 2);
     assert_eq!(left[1]["name"], "theirs");
     assert_eq!(left[1]["comment"], "someone else");
+}
+
+#[tokio::test]
+async fn a_present_retain_keeps_the_database_and_turns_its_reclaim_policy_to_retain() {
+    // Applied with `Delete`, released with the policy the service has now: `Retain`. The Database stays, and what CloudNativePG reads
+    // when the object goes later says `retain` too, or the data would still be dropped.
+    let (fake, store) = setup();
+    with_cluster(&fake);
+    store
+        .ensure(&id(), &made(DeletionPolicy::Delete))
+        .await
+        .unwrap();
+    assert_eq!(
+        fake.database(NS, "coder-db").unwrap()["spec"]["databaseReclaimPolicy"],
+        "delete"
+    );
+    let out = store.release(&id(), DeletionPolicy::Retain).await.unwrap();
+    assert!(out.existed && out.retained);
+    let db = fake.database(NS, "coder-db").unwrap();
+    assert_eq!(db["spec"]["databaseReclaimPolicy"], "retain");
+    assert_eq!(
+        db["metadata"]["annotations"]["agents.vymalo.com/deletion-policy"],
+        "Retain"
+    );
+    assert!(db["metadata"]["annotations"]["agents.vymalo.com/retained-at"].is_string());
+}
+
+#[tokio::test]
+async fn a_present_retain_keeps_a_cluster_that_was_applied_with_delete() {
+    let (fake, store) = setup();
+    store
+        .ensure(&id(), &cnpg(DeletionPolicy::Delete))
+        .await
+        .unwrap();
+    let out = store.release(&id(), DeletionPolicy::Retain).await.unwrap();
+    assert!(out.existed && out.retained);
+    assert!(fake.get(NS, "coder-db").is_some(), "the Cluster stays");
+}
+
+#[tokio::test]
+async fn a_present_delete_does_not_drop_what_was_applied_with_retain() {
+    // The remembered policy still counts: both must say `Delete`.
+    let (fake, store) = setup();
+    with_cluster(&fake);
+    store
+        .ensure(&id(), &made(DeletionPolicy::Retain))
+        .await
+        .unwrap();
+    let out = store.release(&id(), DeletionPolicy::Delete).await.unwrap();
+    assert!(out.retained);
+    assert!(fake.database(NS, "coder-db").is_some());
+}
+
+#[tokio::test]
+async fn a_kept_cluster_carries_retain_and_is_dropped_only_after_a_later_agent_took_it_over() {
+    let (fake, store) = setup();
+    store
+        .ensure(&id(), &cnpg(DeletionPolicy::Delete))
+        .await
+        .unwrap();
+    store.release(&id(), DeletionPolicy::Retain).await.unwrap();
+    let c = fake.get(NS, "coder-db").unwrap();
+    assert_eq!(
+        c["metadata"]["annotations"]["agents.vymalo.com/deletion-policy"],
+        "Retain"
+    );
+    assert!(c["metadata"]["annotations"]["agents.vymalo.com/retained-at"].is_string());
+    // An agent of the same name whose config never resolved: no ensure ran, and `Delete` drops nothing that is marked.
+    let again = store.release(&id(), DeletionPolicy::Delete).await.unwrap();
+    assert!(again.existed && again.retained);
+    assert!(fake.get(NS, "coder-db").is_some(), "kept");
+    // The later agent is ensured with `Delete`: it writes its policy and takes the mark off. Then it is deleted: gone.
+    store
+        .ensure(&id(), &cnpg(DeletionPolicy::Delete))
+        .await
+        .unwrap();
+    let c = fake.get(NS, "coder-db").unwrap();
+    assert_eq!(
+        c["metadata"]["annotations"]["agents.vymalo.com/deletion-policy"],
+        "Delete"
+    );
+    assert!(
+        c["metadata"]["annotations"]
+            .get("agents.vymalo.com/retained-at")
+            .is_none_or(Value::is_null)
+    );
+    let out = store.release(&id(), DeletionPolicy::Delete).await.unwrap();
+    assert!(out.existed && !out.retained);
+    assert!(fake.get(NS, "coder-db").is_none());
+}
+
+#[tokio::test]
+async fn a_kept_database_carries_retain_in_one_write_with_its_mark_and_is_dropped_only_after_a_later_agent_took_it_over()
+ {
+    let (fake, store) = setup();
+    with_cluster(&fake);
+    store
+        .ensure(&id(), &made(DeletionPolicy::Delete))
+        .await
+        .unwrap();
+    fake.clear_calls();
+    store.release(&id(), DeletionPolicy::Retain).await.unwrap();
+    // The policy, the reclaim policy and the mark are in the same write, so that a stop between two writes cannot leave a mark with a
+    // `Delete` beside it, or a `Retain` with no mark.
+    let writes: Vec<_> = fake
+        .writes()
+        .into_iter()
+        .filter(|c| c.path.contains("/databases/"))
+        .collect();
+    assert_eq!(writes.len(), 1, "{writes:?}");
+    let body = writes[0].body.clone().unwrap();
+    assert_eq!(body["spec"]["databaseReclaimPolicy"], "retain");
+    assert_eq!(
+        body["metadata"]["annotations"]["agents.vymalo.com/deletion-policy"],
+        "Retain"
+    );
+    assert!(body["metadata"]["annotations"]["agents.vymalo.com/retained-at"].is_string());
+    // No ensure in between: a release with `Delete` leaves it.
+    let again = store.release(&id(), DeletionPolicy::Delete).await.unwrap();
+    assert!(again.retained);
+    assert!(fake.database(NS, "coder-db").is_some());
+    // Taken over by an ensure with `Delete`, then released: gone.
+    store
+        .ensure(&id(), &made(DeletionPolicy::Delete))
+        .await
+        .unwrap();
+    let db = fake.database(NS, "coder-db").unwrap();
+    assert_eq!(db["spec"]["databaseReclaimPolicy"], "delete");
+    assert!(
+        db["metadata"]["annotations"]
+            .get("agents.vymalo.com/retained-at")
+            .is_none_or(Value::is_null)
+    );
+    store.release(&id(), DeletionPolicy::Delete).await.unwrap();
+    assert!(fake.database(NS, "coder-db").is_none());
+}
+
+#[tokio::test]
+async fn the_mark_beside_the_note_delete_keeps_a_cluster_and_a_database() {
+    // The note says `Delete`, and the mark says that no later agent has taken the data over: the mark wins, so a store that ignores the
+    // mark (its note is the only thing it reads) is red here. A note of `Retain` would hide it.
+    let (fake, store) = setup();
+    let mut cluster = ours("coder", "Delete");
+    cluster["metadata"]["annotations"]["agents.vymalo.com/retained-at"] = json!("1");
+    fake.put(NS, "coder-db", cluster);
+    let out = store.release(&id(), DeletionPolicy::Delete).await.unwrap();
+    assert!(out.existed && out.retained, "the marked Cluster is kept");
+    assert!(fake.get(NS, "coder-db").is_some());
+
+    let (fake, store) = setup();
+    with_cluster(&fake);
+    fake.put_database_object(
+        NS,
+        "coder-db",
+        json!({
+            "metadata": {
+                "name": "coder-db", "namespace": NS, "generation": 1,
+                "labels": {"app.kubernetes.io/managed-by": "aap-operator", "app.kubernetes.io/instance": "coder"},
+                "annotations": {
+                    "agents.vymalo.com/deletion-policy": "Delete",
+                    "agents.vymalo.com/retained-at": "1",
+                },
+            },
+            "spec": {"cluster": {"name": "pg"}, "name": "coder", "owner": "coder", "databaseReclaimPolicy": "delete"},
+        }),
+    );
+    let out = store.release(&id(), DeletionPolicy::Delete).await.unwrap();
+    assert!(out.existed && out.retained, "the marked Database is kept");
+    assert!(fake.database(NS, "coder-db").is_some());
 }
