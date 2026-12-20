@@ -14,7 +14,7 @@ The object is `agents.vymalo.com/v1alpha1`, namespaced, kind `ToolUniverse`, plu
 |---|---|---|---|---|---|
 | <code>spec.allowInsecureHttp</code> | boolean | no | <code>false</code> | — | Allow a plain `http://` MCP server on another machine. Read only from the universe a config names, never from a parent: a parent must not widen what the agents of its children may reach. |
 | <code>spec.extends</code> | array of object | no | <code>[]</code> | maxItems <code>8</code> | The universes this one builds on, at most 8, in order. A later one wins over an earlier one, and this universe's own entries win over all of them. The chain is at most 4 deep and 16 universes in all; a cycle makes the config that reaches it `ConfigInvalid`. |
-| <code>spec.extends[].name</code> | string | yes | — | minLength <code>1</code> | Name of the referenced object. |
+| <code>spec.extends[].name</code> | string | yes | — | minLength <code>1</code>; maxLength <code>253</code> | Name of the universe. |
 | <code>spec.githubMcp</code> | object | no | — | — | The read-only GitHub MCP server, as a native sidecar. When set, it replaces the one a parent set. |
 | <code>spec.githubMcp.host</code> | string | no | — | — | `GITHUB_HOST` of the sidecar, for GitHub Enterprise. Empty or unset: github.com. |
 | <code>spec.githubMcp.port</code> | integer | no | <code>8082</code> | format <code>int32</code>; minimum <code>1</code>; maximum <code>65535</code> | Its loopback port. Checked again by the reconciler. |

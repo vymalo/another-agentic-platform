@@ -291,7 +291,7 @@ fn sixteen_universes_are_allowed_and_seventeen_are_not() {
     let mut sixteen = spread(7);
     sixteen.extend([universe("extra", json!({}))]);
     let mut spec = sixteen["root"].spec.clone();
-    spec.extends.push(aap_api::NameRef {
+    spec.extends.push(aap_api::UniverseRef {
         name: "extra".into(),
     });
     sixteen.insert("root".into(), ToolUniverse::new("root", spec));

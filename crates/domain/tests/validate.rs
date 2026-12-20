@@ -967,6 +967,7 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
             "tool-provider-title-too-long.yaml",
             "tool-provider-tools-too-many.yaml",
             "tool-provider-url-too-long.yaml",
+            "tool-universe-extends-name-too-long.yaml",
             "tool-universe-extends-too-many.yaml",
             "tool-universe-extends-twice.yaml",
             "tool-universe-include-name-too-long.yaml",

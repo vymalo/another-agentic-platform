@@ -684,6 +684,12 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "ToolUniverse",
+        "spec.extends[].name",
+        "maxLength",
+        "tool-universe-extends-name-too-long",
+    ),
+    (
+        "ToolUniverse",
         "spec.mcpServers",
         "maxProperties",
         "tool-universe-servers-too-many",

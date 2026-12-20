@@ -2592,10 +2592,14 @@ spec:
                   universe's own entries win over all of them. The chain is at most 4 deep and 16 universes in all; a
                   cycle makes the config that reaches it `ConfigInvalid`.
                 items:
-                  description: A reference to an object of the same namespace, by name.
+                  description: |-
+                    One entry of `extends`: the name of a `ToolUniverse` of the same namespace. It has the wire shape of a `NameRef`,
+                    `{name}`, but its name is bounded at 253 characters (the longest name Kubernetes allows), so the API server can
+                    estimate the cost of the rule that checks `extends` for duplicates.
                   properties:
                     name:
-                      description: Name of the referenced object.
+                      description: Name of the universe.
+                      maxLength: 253
                       minLength: 1
                       type: string
                   required:

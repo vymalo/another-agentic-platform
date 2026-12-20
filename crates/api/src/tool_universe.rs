@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 
 use kube::{CustomResource, KubeSchema};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::common::NameRef;
@@ -24,6 +25,16 @@ pub const MAX_UNIVERSES_PER_RESOLUTION: usize = 16;
 
 /// The most servers one universe lists, and the most tools in one `include`.
 pub const MAX_UNIVERSE_SERVERS: usize = 32;
+
+/// One entry of `extends`: the name of a `ToolUniverse` of the same namespace. It has the wire shape of a `NameRef`,
+/// `{name}`, but its name is bounded at 253 characters (the longest name Kubernetes allows), so the API server can
+/// estimate the cost of the rule that checks `extends` for duplicates.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UniverseRef {
+    /// Name of the universe.
+    #[schemars(length(min = 1, max = 253))]
+    pub name: String,
+}
 
 /// A reusable set of tools. An `AgentConfig` names it with `spec.toolUniverseRef`, instead of an inline `tools`
 /// (a later slice adds that field). Parents come first, in the listed order; the later entry of a server wins
@@ -54,7 +65,7 @@ pub struct ToolUniverseSpec {
     /// cycle makes the config that reaches it `ConfigInvalid`.
     #[serde(default)]
     #[schemars(length(max = MAX_EXTENDS))]
-    pub extends: Vec<NameRef>,
+    pub extends: Vec<UniverseRef>,
 
     /// The read-only GitHub MCP server, as a native sidecar. When set, it replaces the one a parent set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
