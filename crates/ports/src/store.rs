@@ -250,6 +250,22 @@ pub trait StoreProvisioner: Send + Sync {
         let _ = id;
         async { Ok(ReleaseOutcome::default()) }
     }
+
+    /// Remove what a released store left in an object of someone else, once the backend has finished with it (`now` is seconds
+    /// since the Unix epoch). The retention sweep calls it for each scope. It returns `namespace/name` of each leftover removed. The
+    /// default removes none, for a provisioner that leaves nothing behind.
+    ///
+    /// # Errors
+    ///
+    /// `Unavailable` when the backend cannot be reached; `Conflict` when another writer changed the object each time it was tried.
+    fn clean_up(
+        &self,
+        scope: &str,
+        now: i64,
+    ) -> impl Future<Output = Result<Vec<String>, StoreError>> + Send {
+        let _ = (scope, now);
+        async { Ok(Vec::new()) }
+    }
 }
 
 /// An `Arc` of a provisioner is a provisioner: every call is the one it wraps. It is how a composition root hands
@@ -287,5 +303,13 @@ impl<T: StoreProvisioner + ?Sized> StoreProvisioner for std::sync::Arc<T> {
         id: &StoreId,
     ) -> impl Future<Output = Result<ReleaseOutcome, StoreError>> + Send {
         (**self).purge(id)
+    }
+
+    fn clean_up(
+        &self,
+        scope: &str,
+        now: i64,
+    ) -> impl Future<Output = Result<Vec<String>, StoreError>> + Send {
+        (**self).clean_up(scope, now)
     }
 }

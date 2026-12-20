@@ -92,7 +92,13 @@ sequenceDiagram
     M-->>J: the burner is at or above highFraction of its limit
 ```
 
-It does not prove that the coder flags or stops a run. That needs the real coder. The run must hold its pod for at least 180 s with no tool in use. A scripted model cannot do that. adam-rs tests the window, the flag and the stop. The parity case `coder-run-pods-cpuguard` tests the coder's variables.
+This job does not run the coder. The job `cpuguard-coder-e2e` ([`cpuguard-coder-e2e.sh`](cpuguard-coder-e2e.sh)) does: see [below](#the-cpu-guard-canary-with-the-real-coder-q213). adam-rs tests the stop. The parity case `coder-run-pods-cpuguard` tests the coder's variables.
+
+## The CPU guard canary with the real coder (Q213)
+
+The real coder holds two runs at once, each with a run pod and no tool in use for 420 s. The scripted model ([`run-pods-model.js`](run-pods-model.js)) holds its streamed answer that long and sends an SSE comment (`: keepalive`) every 15 s. The coder's model client gives up after 120 s of silence, and its parser ignores comments, so it waits. The `burn` run leaves four detached busy loops in its pod. The `calm` run leaves none. The chart uses the guard's smallest numbers: quiet 60 s, sustained 120 s, action `flag`. It also sets `runPods.idleSecs=0`. Otherwise the idle sweep would delete a quiet pod before the guard's window ends.
+
+The script asserts that the coder logs `run_pod_flagged` (rule R1, action `flag`, source `metrics-api`) for the pod of `burn` while its run works. The coder flags no other pod and `run_pod_stopped` never appears. Both runs end `COMPLETED`. The model's journal shows that each held request lasted at least 180 s and had comments but no gap of 120 s. The coder asked for it once. The job is in the workflow's `gate` and does not gate the image push, as `run-pods-e2e` does not: it pulls the 3 GB coder. It does not prove the stop, a real miner or the OpenTelemetry counter.
 
 ## Files
 
