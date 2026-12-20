@@ -635,6 +635,7 @@ fn kind_of(plural: &str) -> (&'static str, &'static str) {
         "securityprofiles" => ("agents.vymalo.com/v1alpha1", "SecurityProfile"),
         "tooluniverses" => ("agents.vymalo.com/v1alpha1", "ToolUniverse"),
         "accesspolicies" => ("agents.vymalo.com/v1alpha1", "AccessPolicy"),
+        "agentroutes" => ("agents.vymalo.com/v1alpha1", "AgentRoute"),
         "externalsecrets" => ("external-secrets.io/v1", "ExternalSecret"),
         "secrets" => ("v1", "Secret"),
         "events" => ("v1", "Event"),

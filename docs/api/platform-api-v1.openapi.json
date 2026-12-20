@@ -1268,6 +1268,54 @@
         ],
         "type": "object"
       },
+      "AgentRouteForm": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "description": "The agent the route exposes (`spec.agentRef.name`): an `AgentService` of the namespace. A `PUT` also needs `platform:agents.read`.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "hostnames": {
+            "description": "Lowercase DNS names of two or more labels, no wildcard, each once. A hostname names one route of a namespace: another route that holds it is `Accepted=False` (`HostnameClaimed`).",
+            "items": {
+              "maxLength": 253,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
+          "name": {
+            "description": "Fixed after the create.",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "provider": {
+            "description": "A key of `routes.providers` in the operator's file (`spec.providerRef.name`). It is not an object: an unknown name is `Accepted=False` (`UnknownProvider`).",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "type": "string"
+          },
+          "public": {
+            "description": "Reachable beyond the cluster's own network. Refused (`PublicNotAllowed`) unless the provider allows public routes. Absent: false.",
+            "type": "boolean"
+          },
+          "tlsSecret": {
+            "description": "The name of a TLS Secret of the namespace. Never a value.",
+            "maxLength": 253,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "agent",
+          "name",
+          "provider"
+        ],
+        "type": "object"
+      },
       "AgentSummary": {
         "additionalProperties": false,
         "properties": {
@@ -3002,6 +3050,99 @@
         ],
         "type": "object"
       },
+      "RouteDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "deleting": {
+            "type": "boolean"
+          },
+          "managedBy": {
+            "$ref": "#/components/schemas/Owner"
+          },
+          "name": {
+            "type": "string"
+          },
+          "representation": {
+            "description": "A form, or the reasons there is none: an object with fields no form says is edited as YAML and a save from a form would lose them.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "form": {
+                    "$ref": "#/components/schemas/AgentRouteForm"
+                  }
+                },
+                "required": [
+                  "form"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "yamlOnly": {
+                    "items": {
+                      "$ref": "#/components/schemas/Unrepresentable"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "yamlOnly"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/SharedStatus"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usedBy": {
+            "description": "The agents that name it, in byte order, GitOps's included. Empty in the answer to a write by a caller who holds the write permission and not platform:agents.read (a read needs it): the count is in usedByCount.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "usedByCount": {
+            "description": "How many agents name it: what a caller without platform:agents.read is told instead of their names.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deleting",
+          "managedBy",
+          "name",
+          "representation",
+          "title",
+          "usedBy",
+          "usedByCount"
+        ],
+        "type": "object"
+      },
+      "RouteList": {
+        "additionalProperties": false,
+        "properties": {
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/RouteDetail"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "routes"
+        ],
+        "type": "object"
+      },
       "SecretKeys": {
         "additionalProperties": false,
         "properties": {
@@ -3741,7 +3882,8 @@
               "AgentEnvironment",
               "SecurityProfile",
               "ToolUniverse",
-              "AccessPolicy"
+              "AccessPolicy",
+              "AgentRoute"
             ],
             "type": "string"
           },
@@ -8443,6 +8585,639 @@
         "x-permission": "platform:policies.write"
       }
     },
+    "/v1/routes": {
+      "get": {
+        "description": "As `listModels`, except that no agent names a route: `usedBy` is empty. Each route carries the `Accepted` and `Programmed` conditions the operator wrote.",
+        "operationId": "listRoutes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "routes": [
+                    {
+                      "deleting": false,
+                      "managedBy": "dashboard",
+                      "name": "coder-public",
+                      "representation": {
+                        "form": {
+                          "agent": "coder",
+                          "hostnames": [
+                            "coder.agents.example.com"
+                          ],
+                          "name": "coder-public",
+                          "provider": "external",
+                          "public": false,
+                          "tlsSecret": "coder-tls"
+                        }
+                      },
+                      "status": {
+                        "conditions": [
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:00Z",
+                            "message": "the route passed every check",
+                            "reason": "Accepted",
+                            "status": "True",
+                            "type": "Accepted"
+                          },
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:01Z",
+                            "message": "the provider made the hostnames reach the agent",
+                            "reason": "Programmed",
+                            "status": "True",
+                            "type": "Programmed"
+                          }
+                        ],
+                        "observedGeneration": 1,
+                        "usedBy": []
+                      },
+                      "title": null,
+                      "usedBy": [],
+                      "usedByCount": 0
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteList"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "routes": [
+                    {
+                      "deleting": false,
+                      "managedBy": "dashboard",
+                      "name": "coder-public",
+                      "representation": {
+                        "form": {
+                          "agent": "coder",
+                          "hostnames": [
+                            "coder.agents.example.com"
+                          ],
+                          "name": "coder-public",
+                          "provider": "external",
+                          "public": false,
+                          "tlsSecret": "coder-tls"
+                        }
+                      },
+                      "status": {
+                        "conditions": [
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:00Z",
+                            "message": "the route passed every check",
+                            "reason": "Accepted",
+                            "status": "True",
+                            "type": "Accepted"
+                          },
+                          {
+                            "lastTransitionTime": "2026-11-14T10:00:01Z",
+                            "message": "the provider made the hostnames reach the agent",
+                            "reason": "Programmed",
+                            "status": "True",
+                            "type": "Programmed"
+                          }
+                        ],
+                        "observedGeneration": 1,
+                        "usedBy": []
+                      },
+                      "title": null,
+                      "usedBy": [],
+                      "usedByCount": 0
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteList"
+                }
+              }
+            },
+            "description": "The routes."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The routes",
+        "tags": [
+          "routes"
+        ],
+        "x-permission": "platform:agents.read"
+      }
+    },
+    "/v1/routes/{name}": {
+      "delete": {
+        "description": "As `deleteModel`: `If-Match` is required. No agent names a route, so a delete is never `referenced`. The provider's objects go with the route.",
+        "operationId": "deleteRoute",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchRequired"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Gone."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a route",
+        "tags": [
+          "routes"
+        ],
+        "x-permission": "platform:routes.write"
+      },
+      "get": {
+        "description": "As `getModel`, with the same `status`: `Accepted`, then `Programmed`.",
+        "operationId": "getRoute",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-public",
+                  "representation": {
+                    "form": {
+                      "agent": "coder",
+                      "hostnames": [
+                        "coder.agents.example.com"
+                      ],
+                      "name": "coder-public",
+                      "provider": "external",
+                      "public": false,
+                      "tlsSecret": "coder-tls"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the route passed every check",
+                        "reason": "Accepted",
+                        "status": "True",
+                        "type": "Accepted"
+                      },
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:01Z",
+                        "message": "the provider made the hostnames reach the agent",
+                        "reason": "Programmed",
+                        "status": "True",
+                        "type": "Programmed"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": []
+                  },
+                  "title": null,
+                  "usedBy": [],
+                  "usedByCount": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-public",
+                  "representation": {
+                    "form": {
+                      "agent": "coder",
+                      "hostnames": [
+                        "coder.agents.example.com"
+                      ],
+                      "name": "coder-public",
+                      "provider": "external",
+                      "public": false,
+                      "tlsSecret": "coder-tls"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the route passed every check",
+                        "reason": "Accepted",
+                        "status": "True",
+                        "type": "Accepted"
+                      },
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:01Z",
+                        "message": "the provider made the hostnames reach the agent",
+                        "reason": "Programmed",
+                        "status": "True",
+                        "type": "Programmed"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": []
+                  },
+                  "title": null,
+                  "usedBy": [],
+                  "usedByCount": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDetail"
+                }
+              }
+            },
+            "description": "The route.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One route",
+        "tags": [
+          "routes"
+        ],
+        "x-permission": "platform:agents.read"
+      },
+      "put": {
+        "description": "As `putModel`. A route puts an agent on a hostname, so the write needs `platform:routes.write` **and** `platform:agents.read`, and no composite role holds the first. The form holds no secret. The API does not check that the agent exists, the provider is known, the hostname is free or a public route is allowed: the operator does, and says so in the `Accepted` condition.",
+        "operationId": "putRoute",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/IfNoneMatch"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/cbor": {
+              "example": {
+                "agent": "coder",
+                "hostnames": [
+                  "coder.agents.example.com"
+                ],
+                "name": "coder-public",
+                "provider": "external",
+                "public": false,
+                "tlsSecret": "coder-tls"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/AgentRouteForm"
+              }
+            },
+            "application/json": {
+              "example": {
+                "agent": "coder",
+                "hostnames": [
+                  "coder.agents.example.com"
+                ],
+                "name": "coder-public",
+                "provider": "external",
+                "public": false,
+                "tlsSecret": "coder-tls"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/AgentRouteForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-public",
+                  "representation": {
+                    "form": {
+                      "agent": "coder",
+                      "hostnames": [
+                        "coder.agents.example.com"
+                      ],
+                      "name": "coder-public",
+                      "provider": "external",
+                      "public": false,
+                      "tlsSecret": "coder-tls"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the route passed every check",
+                        "reason": "Accepted",
+                        "status": "True",
+                        "type": "Accepted"
+                      },
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:01Z",
+                        "message": "the provider made the hostnames reach the agent",
+                        "reason": "Programmed",
+                        "status": "True",
+                        "type": "Programmed"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": []
+                  },
+                  "title": null,
+                  "usedBy": [],
+                  "usedByCount": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-public",
+                  "representation": {
+                    "form": {
+                      "agent": "coder",
+                      "hostnames": [
+                        "coder.agents.example.com"
+                      ],
+                      "name": "coder-public",
+                      "provider": "external",
+                      "public": false,
+                      "tlsSecret": "coder-tls"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the route passed every check",
+                        "reason": "Accepted",
+                        "status": "True",
+                        "type": "Accepted"
+                      },
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:01Z",
+                        "message": "the provider made the hostnames reach the agent",
+                        "reason": "Programmed",
+                        "status": "True",
+                        "type": "Programmed"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": []
+                  },
+                  "title": null,
+                  "usedBy": [],
+                  "usedByCount": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDetail"
+                }
+              }
+            },
+            "description": "Replaced.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-public",
+                  "representation": {
+                    "form": {
+                      "agent": "coder",
+                      "hostnames": [
+                        "coder.agents.example.com"
+                      ],
+                      "name": "coder-public",
+                      "provider": "external",
+                      "public": false,
+                      "tlsSecret": "coder-tls"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the route passed every check",
+                        "reason": "Accepted",
+                        "status": "True",
+                        "type": "Accepted"
+                      },
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:01Z",
+                        "message": "the provider made the hostnames reach the agent",
+                        "reason": "Programmed",
+                        "status": "True",
+                        "type": "Programmed"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": []
+                  },
+                  "title": null,
+                  "usedBy": [],
+                  "usedByCount": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "deleting": false,
+                  "managedBy": "dashboard",
+                  "name": "coder-public",
+                  "representation": {
+                    "form": {
+                      "agent": "coder",
+                      "hostnames": [
+                        "coder.agents.example.com"
+                      ],
+                      "name": "coder-public",
+                      "provider": "external",
+                      "public": false,
+                      "tlsSecret": "coder-tls"
+                    }
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:00Z",
+                        "message": "the route passed every check",
+                        "reason": "Accepted",
+                        "status": "True",
+                        "type": "Accepted"
+                      },
+                      {
+                        "lastTransitionTime": "2026-11-14T10:00:01Z",
+                        "message": "the provider made the hostnames reach the agent",
+                        "reason": "Programmed",
+                        "status": "True",
+                        "type": "Programmed"
+                      }
+                    ],
+                    "observedGeneration": 1,
+                    "usedBy": []
+                  },
+                  "title": null,
+                  "usedBy": [],
+                  "usedByCount": 0
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RouteDetail"
+                }
+              }
+            },
+            "description": "Created.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Problem409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Problem415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Problem422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Problem428"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create or replace a route",
+        "tags": [
+          "routes"
+        ],
+        "x-permission": "platform:routes.write"
+      }
+    },
     "/v1/secret-keys": {
       "get": {
         "description": "The keys of the ExternalSecrets that carry the offer label. **Never a value**: no Secret is read.",
@@ -10506,6 +11281,10 @@
     {
       "description": "Shared access policies (an audience) that agent services name.",
       "name": "policies"
+    },
+    {
+      "description": "The hostnames of one agent. A route names the agent; no agent names a route.",
+      "name": "routes"
     },
     {
       "description": "The caller, the capabilities, the secret keys a form may name, and this document.",

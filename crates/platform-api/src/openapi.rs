@@ -281,7 +281,7 @@ fn schemas() -> Value {
             "message": { "type": "string" },
         }), &[]),
         "Unrepresentable": object(json!({
-            "object": { "type": "string", "enum": ["AgentService", "AgentConfig", "ModelEndpoint", "ToolProvider", "AgentEnvironment", "SecurityProfile", "ToolUniverse", "AccessPolicy"] },
+            "object": { "type": "string", "enum": ["AgentService", "AgentConfig", "ModelEndpoint", "ToolProvider", "AgentEnvironment", "SecurityProfile", "ToolUniverse", "AccessPolicy", "AgentRoute"] },
             "path": { "type": "string" },
             "reason": { "type": "string" },
         }), &[]),
@@ -631,6 +631,15 @@ fn schemas() -> Value {
             "audience": { "type": "array", "maxItems": 32, "items": { "type": "string", "pattern": "^[!-~]{1,64}$" },
                           "description": "As an agent's `audience`: `[\"*\"]` is only allowed alone. It grants nothing by itself; the roles are Keycloak's." },
         }), &["audience"]),
+        "AgentRouteForm": object(json!({
+            "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "Fixed after the create." },
+            "agent": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "The agent the route exposes (`spec.agentRef.name`): an `AgentService` of the namespace. A `PUT` also needs `platform:agents.read`." },
+            "hostnames": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "maxLength": 253 },
+                           "description": "Lowercase DNS names of two or more labels, no wildcard, each once. A hostname names one route of a namespace: another route that holds it is `Accepted=False` (`HostnameClaimed`)." },
+            "provider": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "A key of `routes.providers` in the operator's file (`spec.providerRef.name`). It is not an object: an unknown name is `Accepted=False` (`UnknownProvider`)." },
+            "public": { "type": "boolean", "description": "Reachable beyond the cluster's own network. Refused (`PublicNotAllowed`) unless the provider allows public routes. Absent: false." },
+            "tlsSecret": { "type": ["string", "null"], "maxLength": 253, "description": "The name of a TLS Secret of the namespace. Never a value." },
+        }), &["public", "tlsSecret", "hostnames"]),
         "SharedStatus": {
             "description": "What the operator observed of a model or a tool server (§60a, K2). Never a secret, a header value or a URL's credentials.",
             "type": "object",
@@ -666,6 +675,8 @@ fn schemas() -> Value {
         "SecurityProfileList": object(json!({ "securityProfiles": array_of(schema("SecurityProfileDetail")) }), &[]),
         "ToolUniverseList": object(json!({ "toolUniverses": array_of(schema("ToolUniverseDetail")) }), &[]),
         "PolicyList": object(json!({ "policies": array_of(schema("PolicyDetail")) }), &[]),
+        "RouteDetail": shared_detail("AgentRouteForm"),
+        "RouteList": object(json!({ "routes": array_of(schema("RouteDetail")) }), &[]),
         "OpenApiDocument": {
             "description": "This document.",
             "type": "object",
@@ -933,6 +944,29 @@ fn tool_universe_form() -> Value {
 
 fn policy_form() -> Value {
     json!({ "name": "engineering-agents", "title": "Engineering agents", "audience": ["agent.use:coder", "agent.use:reviewer"] })
+}
+
+fn route_form() -> Value {
+    json!({
+        "name": "coder-public",
+        "agent": "coder",
+        "hostnames": ["coder.agents.example.com"],
+        "provider": "external",
+        "public": false,
+        "tlsSecret": "coder-tls",
+    })
+}
+
+/// A route has no title, and no agent names it: `Accepted` and `Programmed` are what the operator observed.
+fn example_route_detail() -> Value {
+    json!({
+        "name": "coder-public", "title": null, "managedBy": "dashboard", "deleting": false,
+        "usedBy": [], "usedByCount": 0,
+        "status": { "observedGeneration": 1, "usedBy": [], "conditions": [
+            { "type": "Accepted", "status": "True", "reason": "Accepted", "message": "the route passed every check", "lastTransitionTime": "2026-11-14T10:00:00Z" },
+            { "type": "Programmed", "status": "True", "reason": "Programmed", "message": "the provider made the hostnames reach the agent", "lastTransitionTime": "2026-11-14T10:00:01Z" } ] },
+        "representation": { "form": route_form() },
+    })
 }
 
 fn example_shared_detail(form: Value, name: &str, title: &str) -> Value {
@@ -1646,6 +1680,65 @@ fn describe(id: RouteId) -> Op {
             ],
             errors: WRITE,
         },
+        RouteId::ListRoutes => Op {
+            id: "listRoutes",
+            summary: "The routes",
+            description: "As `listModels`, except that no agent names a route: `usedBy` is empty. Each route carries the `Accepted` and `Programmed` conditions the operator wrote.",
+            name: false,
+            request: None,
+            ok: vec![ok(
+                200,
+                "The routes.",
+                Content::Json("RouteList", json!({ "routes": [example_route_detail()] })),
+                &[],
+            )],
+            errors: READ,
+        },
+        RouteId::GetRoute => Op {
+            id: "getRoute",
+            summary: "One route",
+            description: "As `getModel`, with the same `status`: `Accepted`, then `Programmed`.",
+            name: true,
+            request: None,
+            ok: vec![ok(
+                200,
+                "The route.",
+                Content::Json("RouteDetail", example_route_detail()),
+                &["ETag"],
+            )],
+            errors: READ_ONE,
+        },
+        RouteId::PutRoute => Op {
+            id: "putRoute",
+            summary: "Create or replace a route",
+            description: "As `putModel`. A route puts an agent on a hostname, so the write needs `platform:routes.write` **and** `platform:agents.read`, and no composite role holds the first. The form holds no secret. The API does not check that the agent exists, the provider is known, the hostname is free or a public route is allowed: the operator does, and says so in the `Accepted` condition.",
+            name: true,
+            request: Some(("AgentRouteForm", route_form())),
+            ok: vec![
+                ok(
+                    201,
+                    "Created.",
+                    Content::Json("RouteDetail", example_route_detail()),
+                    &["ETag", "Location"],
+                ),
+                ok(
+                    200,
+                    "Replaced.",
+                    Content::Json("RouteDetail", example_route_detail()),
+                    &["ETag"],
+                ),
+            ],
+            errors: WRITE,
+        },
+        RouteId::DeleteRoute => Op {
+            id: "deleteRoute",
+            summary: "Delete a route",
+            description: "As `deleteModel`: `If-Match` is required. No agent names a route, so a delete is never `referenced`. The provider's objects go with the route.",
+            name: true,
+            request: None,
+            ok: vec![ok(204, "Gone.", Content::Empty, &[])],
+            errors: REMOVE,
+        },
         RouteId::DeletePolicy => Op {
             id: "deletePolicy",
             summary: "Delete a access policy",
@@ -1675,6 +1768,7 @@ fn tag_of(path: &str) -> &'static str {
         "security-profiles" => "security-profiles",
         "tool-universes" => "tool-universes",
         "policies" => "policies",
+        "routes" => "routes",
         _ => "platform",
     }
 }
@@ -1841,6 +1935,7 @@ pub fn document() -> Value {
             { "name": "security-profiles", "description": "Shared security profiles that agent configs name." },
             { "name": "tool-universes", "description": "Shared, composable tool sets that agent configs name." },
             { "name": "policies", "description": "Shared access policies (an audience) that agent services name." },
+            { "name": "routes", "description": "The hostnames of one agent. A route names the agent; no agent names a route." },
             { "name": "platform", "description": "The caller, the capabilities, the secret keys a form may name, and this document." },
         ],
         "paths": paths,

@@ -89,8 +89,8 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use aap_api::{
-    AccessPolicy, AgentConfig, AgentEnvironment, AgentService, ModelEndpoint, SecurityProfile,
-    ToolProvider, ToolUniverse,
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentRoute, AgentService, ModelEndpoint,
+    SecurityProfile, ToolProvider, ToolUniverse,
 };
 use aap_ports::{
     Agent, AgentDraft, AgentEvent, AgentEvents, AgentObjects, ETag, FieldError, Kind,
@@ -476,6 +476,10 @@ impl KubernetesObjects {
         kind: SharedKind,
         name: &str,
     ) -> Result<Vec<String>, ObjectsError> {
+        // A route names an agent; no agent names it.
+        if !kind.agents_name_it() {
+            return Ok(Vec::new());
+        }
         let services = self.list(Kind::AgentService).await?;
         let configs = self.list(Kind::AgentConfig).await?;
         let mut by = BTreeSet::new();
@@ -654,8 +658,8 @@ fn resource(kind: Kind) -> ApiResource {
         Kind::SecurityProfile => ApiResource::erase::<SecurityProfile>(&()),
         Kind::ToolUniverse => ApiResource::erase::<ToolUniverse>(&()),
         Kind::AccessPolicy => ApiResource::erase::<AccessPolicy>(&()),
-        // The kinds the dashboard does not write: `served` refuses them.
-        Kind::AgentRoute => later(kind, "agentroutes"),
+        Kind::AgentRoute => ApiResource::erase::<AgentRoute>(&()),
+        // The kind the dashboard does not write: `served` refuses it.
         Kind::AgentRevision => later(kind, "agentrevisions"),
     }
 }
