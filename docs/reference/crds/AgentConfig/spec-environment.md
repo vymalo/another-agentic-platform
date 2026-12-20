@@ -1,4 +1,4 @@
-# AgentConfig: `spec.environment`
+# AgentConfig: `spec.environment`, `spec.environmentRef`
 
 Part of the schema of [AgentConfig](../AgentConfig.md).
 
@@ -31,3 +31,9 @@ Part of the schema of [AgentConfig](../AgentConfig.md).
 | <code>spec.environment.volumes[].source.persistent.perReplica</code> | boolean | no | <code>false</code> | — | One claim per replica (a StatefulSet's `volumeClaimTemplate`), or a single shared claim. |
 | <code>spec.environment.volumes[].source.persistent.size</code> | — | yes | — | — | Requested size, e.g. `20Gi`. |
 | <code>spec.environment.volumes[].source.persistent.storageClass</code> | string | no | — | — | Storage class. Unset: the cluster's default. |
+
+## `spec.environmentRef`
+
+| Field | Type | Required | Default | Bounds | Description |
+|---|---|---|---|---|---|
+| <code>spec.environmentRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the referenced object. |

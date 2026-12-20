@@ -50,6 +50,18 @@ pub enum Kind {
     ModelEndpoint,
     /// A shared tool server.
     ToolProvider,
+    /// A shared environment (image, resources, volumes). Not served yet.
+    AgentEnvironment,
+    /// A shared security profile. Not served yet.
+    SecurityProfile,
+    /// A shared, composable tool set. Not served yet.
+    ToolUniverse,
+    /// A shared audience, named by services. Not served yet.
+    AccessPolicy,
+    /// The hostnames of one agent. Not served yet.
+    AgentRoute,
+    /// An immutable snapshot of one revision of a service. Not served yet.
+    AgentRevision,
 }
 
 impl Kind {
@@ -60,6 +72,12 @@ impl Kind {
             Self::AgentConfig => "AgentConfig",
             Self::ModelEndpoint => "ModelEndpoint",
             Self::ToolProvider => "ToolProvider",
+            Self::AgentEnvironment => "AgentEnvironment",
+            Self::SecurityProfile => "SecurityProfile",
+            Self::ToolUniverse => "ToolUniverse",
+            Self::AccessPolicy => "AccessPolicy",
+            Self::AgentRoute => "AgentRoute",
+            Self::AgentRevision => "AgentRevision",
         }
     }
 }
@@ -70,13 +88,23 @@ impl fmt::Display for Kind {
     }
 }
 
-/// The two kinds of shared object, in the words of the routes: `/v1/models` and `/v1/tool-servers`.
+/// The kinds of shared object, in the words of the routes: `/v1/models` and `/v1/tool-servers`. The four that follow them are
+/// not served yet: a kind lands with its own pull request, and until then a store answers
+/// ([`ObjectsError::NotServed`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum SharedKind {
     /// A `ModelEndpoint`.
     Model,
     /// A `ToolProvider`.
     ToolServer,
+    /// An `AgentEnvironment`. Not served yet.
+    Environment,
+    /// A `SecurityProfile`. Not served yet.
+    SecurityProfile,
+    /// A `ToolUniverse`. Not served yet.
+    ToolUniverse,
+    /// An `AccessPolicy`. Not served yet.
+    Policy,
 }
 
 impl SharedKind {
@@ -85,6 +113,19 @@ impl SharedKind {
         match self {
             Self::Model => Kind::ModelEndpoint,
             Self::ToolServer => Kind::ToolProvider,
+            Self::Environment => Kind::AgentEnvironment,
+            Self::SecurityProfile => Kind::SecurityProfile,
+            Self::ToolUniverse => Kind::ToolUniverse,
+            Self::Policy => Kind::AccessPolicy,
+        }
+    }
+
+    /// Whether the kind has its CRD, operator and routes. The first two do; the rest arrive one by one, and a store
+    /// answers [`ObjectsError::NotServed`] for them.
+    pub const fn is_served(self) -> bool {
+        match self {
+            Self::Model | Self::ToolServer => true,
+            Self::Environment | Self::SecurityProfile | Self::ToolUniverse | Self::Policy => false,
         }
     }
 }
@@ -267,8 +308,15 @@ impl Stored {
     /// Any other kind's is its kind, name and version, as an agent's is ([`Agent::etag`]).
     pub fn etag(&self) -> ETag {
         match self.kind {
-            Kind::ModelEndpoint | Kind::ToolProvider => ETag::shared(self),
-            Kind::AgentService | Kind::AgentConfig => ETag::of(&[Some(self)]),
+            Kind::ModelEndpoint
+            | Kind::ToolProvider
+            | Kind::AgentEnvironment
+            | Kind::SecurityProfile
+            | Kind::ToolUniverse
+            | Kind::AccessPolicy => ETag::shared(self),
+            Kind::AgentService | Kind::AgentConfig | Kind::AgentRoute | Kind::AgentRevision => {
+                ETag::of(&[Some(self)])
+            }
         }
     }
 }
@@ -403,6 +451,12 @@ pub struct References {
     pub model_endpoint: Option<String>,
     /// The `ToolProvider`s the servers name, once each.
     pub tool_providers: BTreeSet<String>,
+    /// The `AgentEnvironment` `environmentRef` names.
+    pub environment: Option<String>,
+    /// The `SecurityProfile` `securityRef` names.
+    pub security: Option<String>,
+    /// The `ToolUniverse` `toolUniverseRef` names.
+    pub tool_universe: Option<String>,
 }
 
 impl References {
@@ -411,6 +465,11 @@ impl References {
         match kind {
             SharedKind::Model => self.model_endpoint.as_deref() == Some(name),
             SharedKind::ToolServer => self.tool_providers.contains(name),
+            SharedKind::Environment => self.environment.as_deref() == Some(name),
+            SharedKind::SecurityProfile => self.security.as_deref() == Some(name),
+            SharedKind::ToolUniverse => self.tool_universe.as_deref() == Some(name),
+            // A policy is named by a service, not by a config: a config's references cannot say it.
+            SharedKind::Policy => false,
         }
     }
 }
@@ -431,6 +490,9 @@ pub fn config_references(config: &Value) -> References {
             .flat_map(|servers| servers.values())
             .filter_map(|server| server.get("providerRef").and_then(name_of))
             .collect(),
+        environment: config.pointer("/environmentRef").and_then(name_of),
+        security: config.pointer("/securityRef").and_then(name_of),
+        tool_universe: config.pointer("/toolUniverseRef").and_then(name_of),
     }
 }
 
@@ -501,6 +563,10 @@ pub enum ObjectsError {
     /// The backend refused the body, field by field (a CEL rule of a CRD, an unreadable `spec`). `422`.
     #[error("the body is invalid: {}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
     Invalid(Vec<FieldError>),
+    /// The kind is in the closed list and its CRD, controller and routes are not built yet. `404`: nothing of that kind
+    /// can exist.
+    #[error("{0} is not served yet")]
+    NotServed(Kind),
     /// The backend cannot be reached (the API server). `503`.
     #[error("the object store is unavailable")]
     Unavailable(#[source] BoxError),
@@ -517,7 +583,7 @@ impl Classify for ObjectsError {
             | Self::NotOwned { .. }
             | Self::Referenced { .. }
             | Self::Invalid(_) => ErrorClass::Invalid,
-            Self::NotFound { .. } => ErrorClass::NotFound,
+            Self::NotFound { .. } | Self::NotServed(_) => ErrorClass::NotFound,
             // Lost a race, or the object is on its way out: read again, retry.
             Self::PreconditionFailed | Self::Conflict(_) | Self::Deleting { .. } => {
                 ErrorClass::Conflict

@@ -37,7 +37,9 @@ spec:
               secret is never a value here: a field that needs one names a Secret and a key.
             properties:
               environment:
-                description: The image, resources and volumes of the agent's pods.
+                default:
+                  volumes: []
+                description: 'The image, resources and volumes of the agent''s pods. Exclusive with `environmentRef`: with a reference, leave it empty.'
                 properties:
                   audienceTokens:
                     description: |-
@@ -201,6 +203,19 @@ spec:
                       - source
                       type: object
                     type: array
+                type: object
+              environmentRef:
+                description: |-
+                  A shared `AgentEnvironment` of the same namespace that stands for `environment`. Exclusive with `environment`. The
+                  kind is not served yet: a config that names one is `ConfigInvalid` until it is.
+                nullable: true
+                properties:
+                  name:
+                    description: Name of the referenced object.
+                    minLength: 1
+                    type: string
+                required:
+                - name
                 type: object
               extraEnv:
                 additionalProperties:
@@ -898,7 +913,7 @@ spec:
                 type: array
               security:
                 default: {}
-                description: The pod's security context. Everything else of it is fixed by the operator.
+                description: 'The pod''s security context. Everything else of it is fixed by the operator. Exclusive with `securityRef`: with a reference, leave it empty.'
                 properties:
                   fsGroup:
                     description: '`fsGroup`. Unset: 10001.'
@@ -926,11 +941,37 @@ spec:
                     nullable: true
                     type: integer
                 type: object
+              securityRef:
+                description: |-
+                  A shared `SecurityProfile` of the same namespace that stands for `security`. Exclusive with `security`. The kind is
+                  not served yet: a config that names one is `ConfigInvalid` until it is.
+                nullable: true
+                properties:
+                  name:
+                    description: Name of the referenced object.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              toolUniverseRef:
+                description: |-
+                  A shared `ToolUniverse` of the same namespace that stands for `tools` (AD-089). Exclusive with `tools`. The kind is
+                  not served yet: a config that names one is `ConfigInvalid` until it is.
+                nullable: true
+                properties:
+                  name:
+                    description: Name of the referenced object.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
               tools:
                 default:
                   allowInsecureHttp: false
                   mcpServers: {}
-                description: The tools the agent may use.
+                description: 'The tools the agent may use. Exclusive with `toolUniverseRef`: with a reference, leave it empty.'
                 properties:
                   allowInsecureHttp:
                     default: false
@@ -1062,12 +1103,17 @@ spec:
                     type: object
                 type: object
             required:
-            - environment
             - harness
             type: object
             x-kubernetes-validations:
             - message: harness.type adam-rs needs spec.model
               rule: self.harness.type != 'adam-rs' || has(self.model)
+            - message: environmentRef is exclusive with environment
+              rule: (!has(self.environmentRef) || !has(self.environment) || (!has(self.environment.image) && !has(self.environment.resources) && !has(self.environment.cache) && !has(self.environment.terminationGracePeriodSeconds) && (!has(self.environment.volumes) || self.environment.volumes.size() == 0) && (!has(self.environment.audienceTokens) || self.environment.audienceTokens.size() == 0)))
+            - message: securityRef is exclusive with security
+              rule: (!has(self.securityRef) || !has(self.security) || (!has(self.security.runAsUser) && !has(self.security.runAsGroup) && !has(self.security.fsGroup) && !has(self.security.fsGroupChangePolicy)))
+            - message: toolUniverseRef is exclusive with tools
+              rule: (!has(self.toolUniverseRef) || !has(self.tools) || (!has(self.tools.githubMcp) && (!has(self.tools.mcpServers) || self.tools.mcpServers.size() == 0) && (!has(self.tools.allowInsecureHttp) || !self.tools.allowInsecureHttp)))
           status:
             description: What the controller observed of an AgentConfig.
             nullable: true
@@ -1287,6 +1333,25 @@ spec:
                 nullable: true
                 pattern: ^[A-Za-z0-9._:/-]+$
                 type: string
+              authorization:
+                description: |-
+                  Who may use the agent, by a shared `AccessPolicy` of the same namespace (AD-091). Exclusive with
+                  `access.audience`. The kind is not served yet: a service that names a policy is `ConfigInvalid` until it is.
+                nullable: true
+                properties:
+                  policyRef:
+                    description: The `AccessPolicy`, in the same namespace, whose audience the agent has.
+                    properties:
+                      name:
+                        description: Name of the referenced object.
+                        minLength: 1
+                        type: string
+                    required:
+                    - name
+                    type: object
+                required:
+                - policyRef
+                type: object
               configRef:
                 description: The AgentConfig, in the same namespace, this service runs.
                 properties:
@@ -1845,6 +1910,9 @@ spec:
             - configRef
             - store
             type: object
+            x-kubernetes-validations:
+            - message: authorization.policyRef is exclusive with access.audience
+              rule: '!(has(self.authorization) && has(self.access) && has(self.access.audience))'
           status:
             description: What the controller observed of an AgentService.
             nullable: true
@@ -2415,6 +2483,14 @@ spec:
                       type: string
                     maxItems: 32
                     type: array
+                  transport:
+                    description: |-
+                      The transports a provider's MCP server is reached over. A closed enum: a stdio server is a
+                      process the agent starts, not a provider.
+                    enum:
+                    - streamable-http
+                    nullable: true
+                    type: string
                   url:
                     description: |-
                       Its `http` or `https` URL, 1 to 2048 characters. The operator checks it as an inline
@@ -2452,6 +2528,32 @@ spec:
                 maxLength: 128
                 minLength: 1
                 type: string
+              type:
+                description: |-
+                  The kinds of provider the platform serves. A closed enum: another kind is a schema error until
+                  the platform serves it.
+                enum:
+                - mcp
+                nullable: true
+                type: string
+              visibility:
+                description: |-
+                  Who may see the provider's tools. Absent means visible to the agent and not to an external
+                  MCP client. Kept for the day the MCP interface is served: it has no effect now.
+                nullable: true
+                properties:
+                  agent:
+                    default: true
+                    description: The agent that names the provider sees its tools. Default `true`.
+                    type: boolean
+                  externalMcp:
+                    default: false
+                    description: An external MCP client sees its tools. Only `false` is accepted now.
+                    type: boolean
+                type: object
+                x-kubernetes-validations:
+                - message: visibility.externalMcp is false while the MCP interface is refused (interfaces.mcp.enabled must be false)
+                  rule: '!has(self.externalMcp) || !self.externalMcp'
             required:
             - mcp
             - title

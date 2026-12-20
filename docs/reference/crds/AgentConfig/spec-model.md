@@ -1,4 +1,4 @@
-# AgentConfig: `spec.model`, `spec.secretEnv`, `spec.security`, `spec.tools`
+# AgentConfig: `spec.model`, `spec.secretEnv`, `spec.security`, `spec.securityRef`, `spec.toolUniverseRef`, `spec.tools`
 
 Part of the schema of [AgentConfig](../AgentConfig.md).
 
@@ -47,6 +47,18 @@ Part of the schema of [AgentConfig](../AgentConfig.md).
 | <code>spec.security.fsGroupChangePolicy</code> | string | no | — | one of <code>"OnRootMismatch"</code>, <code>"Always"</code> | `fsGroupChangePolicy` of a pod. |
 | <code>spec.security.runAsGroup</code> | integer | no | — | format <code>int64</code>; minimum <code>1</code> | `runAsGroup`. Unset: 10001. |
 | <code>spec.security.runAsUser</code> | integer | no | — | format <code>int64</code>; minimum <code>1</code> | `runAsUser`. Unset: 10001, the adam image's user. |
+
+## `spec.securityRef`
+
+| Field | Type | Required | Default | Bounds | Description |
+|---|---|---|---|---|---|
+| <code>spec.securityRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the referenced object. |
+
+## `spec.toolUniverseRef`
+
+| Field | Type | Required | Default | Bounds | Description |
+|---|---|---|---|---|---|
+| <code>spec.toolUniverseRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the referenced object. |
 
 ## `spec.tools`
 

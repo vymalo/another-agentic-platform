@@ -193,7 +193,7 @@ kubectl -n aap get agentservice coder \
 ```
 
 Expect the state `Blocked` and a condition `ConfigResolved` that is not `True`. The operator's code
-([`crates/domain/src/refs.rs`](../../crates/domain/src/refs.rs)) words a missing referent as
+([`crates/domain/src/refs/mod.rs`](../../crates/domain/src/refs/mod.rs)) words a missing referent as
 `ModelEndpoint "gateway" was not found in namespace "aap": create it, or ...`, ending in what to do instead. That text was read from the
 source, not seen on a run for this page.
 Nothing is made for the agent while it is `Blocked`: `kubectl -n aap get statefulset,service,pod` lists nothing of the coder.

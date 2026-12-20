@@ -819,6 +819,11 @@ fn outside_validate(file_name: &str) -> bool {
         // The tier is a closed enum: the types cannot read `root`.
         || file_name == "max-access-tier-unknown.yaml"
         || file_name == "mcp-servers-too-many.yaml"
+        // A provider's `type` and `transport` are closed enums (the types cannot read `openapi` or
+        // `stdio`); `visibility.externalMcp` is a CEL rule of the schema alone.
+        || file_name == "tool-provider-type-openapi.yaml"
+        || file_name == "tool-provider-transport-stdio.yaml"
+        || file_name == "tool-provider-external-mcp.yaml"
         || file_name.starts_with("scaling-")
         || [
             "endpoint-reasoning-efforts-too-many.yaml",
@@ -967,10 +972,13 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
             "scaling-wake-ahead-out-of-range.yaml",
             "scaling-wake-timeout-out-of-range.yaml",
             "scaling-wake-without-idle-timeout.yaml",
+            "tool-provider-external-mcp.yaml",
             "tool-provider-headers-too-many.yaml",
             "tool-provider-title-empty.yaml",
             "tool-provider-title-too-long.yaml",
             "tool-provider-tools-too-many.yaml",
+            "tool-provider-transport-stdio.yaml",
+            "tool-provider-type-openapi.yaml",
             "tool-provider-url-too-long.yaml",
         ],
         "an invalid example `validate` is not asked about must be named, with its reason"
