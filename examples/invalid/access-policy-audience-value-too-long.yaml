@@ -1,0 +1,10 @@
+# Refused: an AccessPolicy audience value has 65 characters; at most 64 (a bound of the schema, not a CEL rule).
+# expect: Too long: may not be more than 64 bytes
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: invalid-access-policy-audience-value-too-long
+  namespace: another-agentic-system
+spec:
+  title: Engineering agents
+  audience: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]

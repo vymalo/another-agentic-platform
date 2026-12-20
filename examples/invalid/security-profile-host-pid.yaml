@@ -1,0 +1,10 @@
+# Refused: a profile asks for the host process namespace; only false is accepted.
+# expect: SecurityProfile hostPID can only be false: an agent never shares the host process namespace
+apiVersion: agents.vymalo.com/v1alpha1
+kind: SecurityProfile
+metadata:
+  name: invalid-security-profile-host-pid
+  namespace: another-agentic-system
+spec:
+  title: Invalid
+  hostPID: true

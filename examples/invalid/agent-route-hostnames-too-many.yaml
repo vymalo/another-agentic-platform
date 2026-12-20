@@ -1,0 +1,22 @@
+# Refused: a route lists nine hostnames; at most 8 (a bound of the schema, not a CEL rule).
+# expect: Too many: 9: must have at most 8 items
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentRoute
+metadata:
+  name: invalid-agent-route-hostnames-too-many
+  namespace: another-agentic-system
+spec:
+  agentRef:
+    name: coder
+  providerRef:
+    name: external
+  hostnames:
+    - h1.agents.example.com
+    - h2.agents.example.com
+    - h3.agents.example.com
+    - h4.agents.example.com
+    - h5.agents.example.com
+    - h6.agents.example.com
+    - h7.agents.example.com
+    - h8.agents.example.com
+    - h9.agents.example.com

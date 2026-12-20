@@ -1,0 +1,10 @@
+# Refused: a profile asks for the host network; only false is accepted.
+# expect: SecurityProfile hostNetwork can only be false: an agent never shares the host network
+apiVersion: agents.vymalo.com/v1alpha1
+kind: SecurityProfile
+metadata:
+  name: invalid-security-profile-host-network
+  namespace: another-agentic-system
+spec:
+  title: Invalid
+  hostNetwork: true

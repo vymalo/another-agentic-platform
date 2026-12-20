@@ -1,0 +1,13 @@
+# Who may use an agent, set once and named by the agents that share it (AD-091). The values are the ones
+# `access.audience` takes. The policy grants nothing by itself: who holds an `agent.use:` role is Keycloak's to say.
+# An AgentService names it with `spec.authorization.policyRef` once that field lands; until then, set `access.audience`.
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: engineering-agents
+  namespace: another-agentic-system
+spec:
+  title: Engineering agents
+  audience:
+    - agent.use:coder
+    - agent.use:reviewer

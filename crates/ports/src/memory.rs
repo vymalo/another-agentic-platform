@@ -22,6 +22,7 @@ mod auth;
 mod leader;
 mod objects;
 mod revision_activity;
+mod route;
 
 pub use activator::{
     Forwarded, MemoryCards, MemoryReleases, MemoryUpstream, MemoryWaker, Scripted, Sequence, Step,
@@ -32,6 +33,7 @@ pub use auth::MemoryAuthenticator;
 pub use leader::{MemoryElection, MemoryTimings};
 pub use objects::MemoryObjects;
 pub use revision_activity::MemoryRevisionActivity;
+pub use route::MemoryRouteProvider;
 
 fn unix_now() -> i64 {
     std::time::SystemTime::now()

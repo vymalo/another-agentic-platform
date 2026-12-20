@@ -1,0 +1,13 @@
+# Refused: an MCP server of a universe has an include and no providerRef: there is no provider list to narrow.
+# expect: a universe's mcpServers entry: include needs a providerRef
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolUniverse
+metadata:
+  name: invalid-tool-universe-server-include-without-provider
+  namespace: another-agentic-system
+spec:
+  mcpServers:
+    search:
+      url: http://search.example.invalid/mcp
+      include:
+        - web_search
