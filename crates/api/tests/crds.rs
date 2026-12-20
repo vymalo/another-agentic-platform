@@ -375,23 +375,23 @@ const SPEC_RULES: &[(&str, &str)] = &[
     ),
     // AD-023, AD-029: an AgentEnvironment, whose lists are bounded (below) so these rules can be priced
     (
-        "self.volumes.all(v, self.volumes.filter(w, w.name == v.name).size() == 1)",
+        "!has(self.volumes) || self.volumes.all(v, self.volumes.filter(w, w.name == v.name).size() == 1)",
         "two volumes have the same name",
     ),
     (
-        "self.audienceTokens.all(t, self.audienceTokens.filter(u, u.name == t.name).size() == 1)",
+        "!has(self.audienceTokens) || self.audienceTokens.all(t, self.audienceTokens.filter(u, u.name == t.name).size() == 1)",
         "two audience tokens have the same name",
     ),
     (
-        "self.audienceTokens.all(t, !self.volumes.exists(v, v.name == t.name))",
+        "!has(self.audienceTokens) || !has(self.volumes) || self.audienceTokens.all(t, !self.volumes.exists(v, v.name == t.name))",
         "an audience token has the name of a volume",
     ),
     (
-        "self.volumes.all(v, v.mountPath.startsWith('/'))",
+        "!has(self.volumes) || self.volumes.all(v, v.mountPath.startsWith('/'))",
         "a volume's mountPath is an absolute path: it starts with `/`",
     ),
     (
-        "self.audienceTokens.all(t, t.mountPath.startsWith('/'))",
+        "!has(self.audienceTokens) || self.audienceTokens.all(t, t.mountPath.startsWith('/'))",
         "an audience token's mountPath is an absolute path: it starts with `/`",
     ),
 ];
