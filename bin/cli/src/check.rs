@@ -4,7 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use aap_api::{AccessTierCap, AgentConfig, AgentService, ModelEndpoint, ToolProvider};
+use aap_api::{
+    AccessPolicy, AccessTierCap, AgentConfig, AgentEnvironment, AgentService, ModelEndpoint,
+    SecurityProfile, ToolProvider, ToolUniverse,
+};
 use aap_domain::{ConfigIssue, Externals, ResolvedAgent, RunPodSettings};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -179,11 +182,28 @@ fn text_of(issue: &ConfigIssue) -> String {
     format!("{field}: {message}")
 }
 
-/// A referent that is not among the documents: the sentence of `aap-domain` for a model endpoint or a tool provider.
+/// A referent that is not among the documents: the sentence of `aap-domain` for a model endpoint, a tool provider or one of
+/// the reusable kinds.
 fn is_missing_referent(issue: &ConfigIssue) -> bool {
-    issue.message.contains("was not found in namespace")
-        && (issue.field.ends_with("spec.model.endpointRef")
-            || issue.field.ends_with("].providerRef"))
+    issue.message.contains("was not found")
+        && [
+            "spec.model.endpointRef",
+            "].providerRef",
+            "spec.environmentRef",
+            "spec.securityRef",
+            "spec.toolUniverseRef",
+            "spec.authorization.policyRef",
+        ]
+        .iter()
+        .any(|f| issue.field.ends_with(f))
+}
+
+/// A reusable object read for the agents that name it. Its own faults are said once, by `crate::reuse`, so a failure to read
+/// it is left out here.
+fn keep<T: DeserializeOwned + serde::Serialize>(object: &Object, into: &mut BTreeMap<Key, T>) {
+    if let Some(t) = typed(object, &mut Vec::new()) {
+        into.insert(key(object.namespace.as_ref(), &object.name), t);
+    }
 }
 
 /// Judge `objects`. `allow_missing` lets a referent that is not among them through, as a warning.
@@ -193,6 +213,10 @@ pub fn check(objects: &[Object], settings: &Settings, allow_missing: bool) -> Ou
     let mut configs: BTreeMap<Key, Entry<AgentConfig>> = BTreeMap::new();
     let mut endpoints: BTreeMap<Key, Entry<ModelEndpoint>> = BTreeMap::new();
     let mut providers: BTreeMap<Key, Entry<ToolProvider>> = BTreeMap::new();
+    let mut environments: BTreeMap<Key, AgentEnvironment> = BTreeMap::new();
+    let mut profiles: BTreeMap<Key, SecurityProfile> = BTreeMap::new();
+    let mut universes: BTreeMap<Key, ToolUniverse> = BTreeMap::new();
+    let mut policies: BTreeMap<Key, AccessPolicy> = BTreeMap::new();
     // Objects that cannot be read: a service that names one is not also told that it is missing.
     let mut unreadable: BTreeSet<(&'static str, Key)> = BTreeSet::new();
 
@@ -231,8 +255,12 @@ pub fn check(objects: &[Object], settings: &Settings, allow_missing: bool) -> Ou
                 }
             }
             // The reusable kinds and the route are judged on their own, after the agents (`crate::reuse`).
-            "AgentEnvironment" | "SecurityProfile" | "ToolUniverse" | "AccessPolicy"
-            | "AgentRoute" => {}
+            // Those a config or a service names are read for it, below, with their own problems left to that module.
+            "AgentEnvironment" => keep(object, &mut environments),
+            "SecurityProfile" => keep(object, &mut profiles),
+            "ToolUniverse" => keep(object, &mut universes),
+            "AccessPolicy" => keep(object, &mut policies),
+            "AgentRoute" => {}
             _ => {
                 if let Some(t) = typed(object, &mut out.issues) {
                     providers.insert(
@@ -293,6 +321,54 @@ pub fn check(objects: &[Object], settings: &Settings, allow_missing: bool) -> Ou
             externals = externals.with_activity(activity.clone());
         }
         let refs = aap_domain::references(&config.typed);
+        // The shared objects the config and the service name, from the documents given with them (the ones that cannot be
+        // read are `crate::reuse`'s to say). Whatever is missing is left out, and `aap-domain` says so.
+        if let Some(e) = refs
+            .environment
+            .as_ref()
+            .and_then(|n| environments.get(&key(namespace, n)))
+        {
+            externals = externals.with_environment(e.clone());
+        }
+        if let Some(p) = refs
+            .security_profile
+            .as_ref()
+            .and_then(|n| profiles.get(&key(namespace, n)))
+        {
+            externals = externals.with_security_profile(p.clone());
+        }
+        if let Some(a) = service
+            .typed
+            .spec
+            .authorization
+            .as_ref()
+            .and_then(|a| policies.get(&key(namespace, &a.policy_ref.name)))
+        {
+            externals = externals.with_access_policy(a.clone());
+        }
+        // The universe, every one it extends however far, and the providers their servers name.
+        let mut chain = BTreeSet::new();
+        let mut todo: Vec<String> = refs.tool_universe.iter().cloned().collect();
+        while let Some(name) = todo.pop() {
+            if !chain.insert(name.clone()) {
+                continue;
+            }
+            let Some(u) = universes.get(&key(namespace, &name)) else {
+                continue;
+            };
+            externals = externals.with_tool_universe(u.clone());
+            todo.extend(u.spec.extends.iter().map(|e| e.name.clone()));
+            for server in u.spec.mcp_servers.values() {
+                let Some(r) = &server.provider_ref else {
+                    continue;
+                };
+                let k = key(namespace, &r.name);
+                if let Some(p) = providers.get(&k) {
+                    externals = externals.with_tool_provider(p.typed.clone());
+                    used_providers.insert(k);
+                }
+            }
+        }
         for name in refs.model_endpoint.iter() {
             let k = key(namespace, name);
             if let Some(e) = endpoints.get(&k) {
