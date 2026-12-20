@@ -1,0 +1,108 @@
+# Refused: a universe lists 33 MCP servers; at most 32 (a bound of the schema, not a CEL rule).
+# expect: Too many: 33: must have at most 32 items
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolUniverse
+metadata:
+  name: invalid-tool-universe-servers-too-many
+  namespace: another-agentic-system
+spec:
+  mcpServers:
+    s01:
+      providerRef:
+        name: p01
+    s02:
+      providerRef:
+        name: p02
+    s03:
+      providerRef:
+        name: p03
+    s04:
+      providerRef:
+        name: p04
+    s05:
+      providerRef:
+        name: p05
+    s06:
+      providerRef:
+        name: p06
+    s07:
+      providerRef:
+        name: p07
+    s08:
+      providerRef:
+        name: p08
+    s09:
+      providerRef:
+        name: p09
+    s10:
+      providerRef:
+        name: p10
+    s11:
+      providerRef:
+        name: p11
+    s12:
+      providerRef:
+        name: p12
+    s13:
+      providerRef:
+        name: p13
+    s14:
+      providerRef:
+        name: p14
+    s15:
+      providerRef:
+        name: p15
+    s16:
+      providerRef:
+        name: p16
+    s17:
+      providerRef:
+        name: p17
+    s18:
+      providerRef:
+        name: p18
+    s19:
+      providerRef:
+        name: p19
+    s20:
+      providerRef:
+        name: p20
+    s21:
+      providerRef:
+        name: p21
+    s22:
+      providerRef:
+        name: p22
+    s23:
+      providerRef:
+        name: p23
+    s24:
+      providerRef:
+        name: p24
+    s25:
+      providerRef:
+        name: p25
+    s26:
+      providerRef:
+        name: p26
+    s27:
+      providerRef:
+        name: p27
+    s28:
+      providerRef:
+        name: p28
+    s29:
+      providerRef:
+        name: p29
+    s30:
+      providerRef:
+        name: p30
+    s31:
+      providerRef:
+        name: p31
+    s32:
+      providerRef:
+        name: p32
+    s33:
+      providerRef:
+        name: p33

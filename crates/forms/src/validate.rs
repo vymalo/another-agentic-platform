@@ -499,6 +499,13 @@ fn place_of_error(error: &FieldError) -> Place<'_> {
         Kind::AgentConfig => Place::Config(path),
         Kind::ModelEndpoint => Place::Model { name: "", path },
         Kind::ToolProvider => Place::Tool { name: "", path },
+        // The forms of these kinds arrive with the kinds.
+        Kind::AgentEnvironment
+        | Kind::SecurityProfile
+        | Kind::ToolUniverse
+        | Kind::AccessPolicy
+        | Kind::AgentRoute
+        | Kind::AgentRevision => Place::Other,
     }
 }
 
@@ -1270,6 +1277,9 @@ impl Defaults {
                 "store.secretRef.name has no {name} in it: every agent would share one ledger"
                     .to_owned(),
             );
+        }
+        if let StoreDefault::CnpgRef(r) = &self.store {
+            problems.extend(r.problems());
         }
         let sample = |agent: AgentKindForm| AgentForm {
             name: "sample".to_owned(),

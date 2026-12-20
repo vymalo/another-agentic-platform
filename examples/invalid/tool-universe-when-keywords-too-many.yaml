@@ -1,0 +1,31 @@
+# Refused: a universe's MCP server has 17 when.keywords; at most 16 (a bound of the schema, not a CEL rule).
+# expect: Too many: 17: must have at most 16 items
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolUniverse
+metadata:
+  name: invalid-tool-universe-when-keywords-too-many
+  namespace: another-agentic-system
+spec:
+  mcpServers:
+    search:
+      providerRef:
+        name: search
+      when:
+        keywords:
+          - word01
+          - word02
+          - word03
+          - word04
+          - word05
+          - word06
+          - word07
+          - word08
+          - word09
+          - word10
+          - word11
+          - word12
+          - word13
+          - word14
+          - word15
+          - word16
+          - word17

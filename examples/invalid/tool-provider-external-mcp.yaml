@@ -1,0 +1,13 @@
+# Refused: a ToolProvider asks to be visible to external MCP clients while the MCP interface is refused.
+# expect: visibility.externalMcp is false while the MCP interface is refused (interfaces.mcp.enabled must be false)
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolProvider
+metadata:
+  name: invalid-provider-external-mcp
+  namespace: another-agentic-system
+spec:
+  title: Web search
+  mcp:
+    url: https://search.example.invalid/mcp
+  visibility:
+    externalMcp: true

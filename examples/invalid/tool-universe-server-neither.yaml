@@ -1,0 +1,11 @@
+# Refused: an MCP server of a universe has neither a url nor a providerRef.
+# expect: a universe's mcpServers entry needs a url, or a providerRef
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolUniverse
+metadata:
+  name: invalid-tool-universe-server-neither
+  namespace: another-agentic-system
+spec:
+  mcpServers:
+    search:
+      optional: true

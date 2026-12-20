@@ -397,6 +397,12 @@ impl Problem {
                 "Not found",
                 format!("{kind} {} was not found", shown(name)),
             ),
+            ObjectsError::NotServed(kind) => Self::new(
+                StatusCode::NOT_FOUND,
+                "not-found",
+                "Not found",
+                format!("{kind} is not served yet by this platform"),
+            ),
             ObjectsError::PreconditionFailed => Self::stale(
                 "the object changed since you read it (somebody saved first, or the operator wrote its status): read it again",
             ),
@@ -601,7 +607,7 @@ mod tests {
             | ObjectsError::Referenced { .. }
             | ObjectsError::Conflict(_)
             | ObjectsError::Deleting { .. } => 409,
-            ObjectsError::NotFound { .. } => 404,
+            ObjectsError::NotFound { .. } | ObjectsError::NotServed(_) => 404,
             ObjectsError::PreconditionFailed => 412,
             ObjectsError::Invalid(_) => 422,
             ObjectsError::Unavailable(_) => 503,
@@ -622,6 +628,7 @@ mod tests {
                 kind: Kind::AgentService,
                 name: name(),
             },
+            ObjectsError::NotServed(Kind::AgentRoute),
             ObjectsError::PreconditionFailed,
             ObjectsError::NotOwned {
                 kind: Kind::ModelEndpoint,

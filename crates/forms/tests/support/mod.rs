@@ -952,6 +952,21 @@ fn arb_store() -> impl Strategy<Value = aap_api::Store> {
                 cnpg_ref: None,
             },
         }),
+        // `cnpgRef`: the operator makes the database, or a given one is named with the Secret key of its connection string.
+        (ident(), prop::option::of((ident(), ident(), "[a-z]{1,6}"))).prop_map(
+            |(cluster, given)| aap_api::Store {
+                postgres: aap_api::PostgresStore {
+                    secret_ref: None,
+                    cnpg: None,
+                    shared: None,
+                    cnpg_ref: Some(aap_api::CnpgRef {
+                        cluster,
+                        database: given.as_ref().map(|(d, _, _)| d.clone()),
+                        secret_ref: given.map(|(_, name, key)| SecretKeyRef { name, key }),
+                    }),
+                },
+            }
+        ),
         (1i32..4, arb_quantity(), prop::option::of("[a-z]{1,8}")).prop_map(
             |(instances, size, storage_class)| {
                 aap_api::Store {

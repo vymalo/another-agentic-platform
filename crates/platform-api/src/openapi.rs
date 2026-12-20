@@ -340,7 +340,7 @@ fn schemas() -> Value {
         "Defaults": object(json!({
             "namespace": { "type": "string" },
             "offerLabel": { "type": "string" },
-            "store": { "type": "object", "description": "Exactly one of `cnpg` (a CloudNativePG cluster per agent: instances, storage), `secretRef` (a Secret name pattern) and `sharedPostgres` (a database of its own on the operator's one shared cluster, `{}`); their members are the operator's CRD members, not repeated here." },
+            "store": { "type": "object", "description": "Exactly one of `cnpg` (a CloudNativePG cluster per agent: instances, storage), `secretRef` (a Secret name pattern), `sharedPostgres` (a database of its own on the operator's one shared cluster, `{}`) and `cnpgRef` (a database on a CloudNativePG Cluster someone else made: `cluster`, and `database` with `secretRef`, each with `{name}`); their members are the operator's CRD members, not repeated here." },
             "a2aBearer": object(json!({ "name": { "type": "string" }, "key": { "type": "string" } }), &[]),
             "allowFrom": { "type": "array", "items": { "type": "object" }, "description": "Kubernetes NetworkPolicy peers, as in the CRD." },
             "security": object(json!({ "runAsUser": { "type": ["integer", "null"] }, "runAsGroup": { "type": ["integer", "null"] }, "fsGroup": { "type": ["integer", "null"] } }), &["runAsUser", "runAsGroup", "fsGroup"]),

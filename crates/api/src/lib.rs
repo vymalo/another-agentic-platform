@@ -10,9 +10,11 @@ mod common;
 mod config;
 mod model_endpoint;
 pub mod permission;
+mod route;
 mod service;
 mod status;
 mod tool_provider;
+mod tool_universe;
 
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use kube::core::CustomResourceExt;
@@ -21,9 +23,11 @@ pub use access_policy::*;
 pub use common::{ConfigMapKeyRef, Empty, NameRef, SecretKeyRef};
 pub use config::*;
 pub use model_endpoint::*;
+pub use route::*;
 pub use service::*;
 pub use status::*;
 pub use tool_provider::*;
+pub use tool_universe::*;
 
 /// The API group of every kind.
 pub const GROUP: &str = "agents.vymalo.com";
@@ -32,13 +36,15 @@ pub const GROUP: &str = "agents.vymalo.com";
 pub const VERSION: &str = "v1alpha1";
 
 /// The CustomResourceDefinitions of every kind, in a fixed order: `AgentConfig`, `AgentService`,
-/// `ModelEndpoint`, `ToolProvider`, `AccessPolicy`.
+/// `ModelEndpoint`, `ToolProvider`, `AgentRoute`, `ToolUniverse`, `AccessPolicy`.
 pub fn crds() -> Vec<CustomResourceDefinition> {
     vec![
         AgentConfig::crd(),
         AgentService::crd(),
         ModelEndpoint::crd(),
         ToolProvider::crd(),
+        AgentRoute::crd(),
+        ToolUniverse::crd(),
         AccessPolicy::crd(),
     ]
 }
