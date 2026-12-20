@@ -11,7 +11,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider, crds};
+use aap_api::{AgentConfig, AgentRoute, AgentService, ModelEndpoint, ToolProvider, crds};
 use kube::core::cel::Validator;
 use serde::Deserialize;
 use serde_json::Value;
@@ -59,6 +59,10 @@ fn through_the_types(doc: &Value) -> Value {
         }
         Some("ToolProvider") => {
             let typed: ToolProvider = serde_json::from_value(doc.clone()).expect("a ToolProvider");
+            serde_json::to_value(&typed).expect("serialises")
+        }
+        Some("AgentRoute") => {
+            let typed: AgentRoute = serde_json::from_value(doc.clone()).expect("an AgentRoute");
             serde_json::to_value(&typed).expect("serialises")
         }
         other => panic!("unexpected kind {other:?}"),
@@ -670,6 +674,19 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "spec.models",
         "maxItems",
         "model-endpoint-models-too-many",
+    ),
+    // AgentRoute (AD-090)
+    (
+        "AgentRoute",
+        "spec.hostnames",
+        "maxItems",
+        "agent-route-hostnames-too-many",
+    ),
+    (
+        "AgentRoute",
+        "spec.hostnames[]",
+        "maxLength",
+        "agent-route-hostname-too-long",
     ),
     // ToolProvider
     (
