@@ -91,6 +91,9 @@ pub struct Observed {
     /// `status.channels` (R5b): channel name to revision name. Written with `revisions` by a pass whose release
     /// resolved, emptied when the service has no `spec.release`, and otherwise carried over.
     pub channels: std::collections::BTreeMap<String, String>,
+    /// `status.routes` (AD-090): the routes of the namespace that name the service, as the route cache has them. Empty
+    /// when the operator runs no route provider.
+    pub routes: Vec<String>,
 }
 
 /// The status of a pass. `previous` is the conditions the object had, so a condition whose status
@@ -128,6 +131,7 @@ pub fn derive(obs: &Observed, previous: &[Condition], now: &Time) -> AgentServic
         sleep: obs.sleep.clone(),
         revisions: obs.revisions.clone(),
         channels: obs.channels.clone(),
+        routes: obs.routes.clone(),
         conditions,
     }
 }

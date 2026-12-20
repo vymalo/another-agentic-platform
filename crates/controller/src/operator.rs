@@ -13,6 +13,9 @@
 //!   scope and name, so the controller never watches a workload itself;
 //! * a timer per pass ([`Resync`](crate::Resync)), because a signal is never the truth.
 //!
+//! A third kind of controller makes `AgentRoute`s real ([`crate::route`], AD-090): it runs **only** when the operator was given
+//! route providers ([`Operator::with_routes`]), so a deployment without them watches no route and holds no route cache.
+//!
 //! Two more controllers write the status of the shared kinds (K2, [`crate::shared`]): one for `ModelEndpoint`, one for
 //! `ToolProvider`. They share **one** reflector of `AgentConfig` and one of `AgentService` ([`reflected`], [`tee`]): the
 //! cache is written before a change is passed on, so the cache a pass reads is never behind the trigger that woke it. What
@@ -55,7 +58,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider, ToolUniverse};
+use aap_api::{AgentConfig, AgentRoute, AgentService, ModelEndpoint, ToolProvider, ToolUniverse};
 use aap_ports::{AlwaysLeader, LeaderElection, RuntimeId, RuntimeProvider, StoreProvisioner};
 use futures::stream::BoxStream;
 use futures::{FutureExt, Stream, StreamExt};
@@ -65,11 +68,15 @@ use kube::runtime::{Controller, WatchStreamExt, watcher};
 use kube::{Api, Client, Resource, ResourceExt};
 use tokio::sync::{mpsc, watch};
 
+use crate::RouteProviders;
 use crate::config::{config_error_policy, reconcile_config};
 use crate::context::{ConfigContext, Context, OwnerOf};
 use crate::directory::ReflectorDirectory;
 use crate::metrics::{Metrics, name};
 use crate::options::Options;
+use crate::route::{
+    RouteContext, reconcile_route, route_error_policy, routes_of_service, services_of_route,
+};
 use crate::service::{reconcile_service, service_error_policy};
 use crate::shared::{
     Shared, SharedContext, reconcile_shared, shared_error_policy, touched_by_config,
@@ -141,6 +148,8 @@ pub struct Operator<R, S> {
     meter_config: crate::MeterConfig,
     /// Where the meter keeps the facts of vanished pods (ANR-1198); none: in memory only.
     meter_tombstones: Option<crate::TombstonesFn>,
+    /// The route providers of the operator's file (AD-090); none: no route is watched.
+    routes: RouteProviders,
 }
 
 impl<R, S> Operator<R, S>
@@ -180,7 +189,16 @@ where
             meter: None,
             meter_config: crate::MeterConfig::default(),
             meter_tombstones: None,
+            routes: RouteProviders::new(),
         }
+    }
+
+    /// Make `AgentRoute`s real with `providers` (AD-090): a route controller runs in every namespace watched, and each
+    /// service lists the routes that name it in `status.routes`. **Off without it**: with no provider, no route is watched.
+    #[must_use]
+    pub fn with_routes(mut self, providers: RouteProviders) -> Self {
+        self.routes = providers;
+        self
     }
 
     /// Turn the pod-minute meter on (ANR-673, AD-069): while this replica leads, it sends one event per pod and
@@ -397,6 +415,18 @@ where
             if let Some(source) = &self.github_apps {
                 context = context.with_github_apps(source.clone());
             }
+            // The routes' cache and the changes that feed it, only when a provider is configured (AD-090). Their changes are the
+            // generation's: the route controller's own status write wakes nobody.
+            let routes = (!self.routes.is_empty()).then(|| {
+                let (store, events) = reflected_by_generation(api_in::<AgentRoute>(
+                    &self.client,
+                    shard.namespace.as_deref(),
+                ));
+                (store, Box::pin(events) as Trigger<AgentRoute>)
+            });
+            if let Some((store, _)) = &routes {
+                context = context.with_routes(store.clone());
+            }
             let ctx = Arc::new(context);
             let config_ctx = Arc::new(
                 ConfigContext::new(self.client.clone(), metrics.clone())
@@ -414,6 +444,11 @@ where
                 self.leader.clone(),
                 stopped.clone(),
                 cfg.clone(),
+                routes.map(|(store, events)| RouteWiring {
+                    store,
+                    events,
+                    providers: self.routes.clone(),
+                }),
             )));
         }
         // The provider's watch has no end of its own: it ends when the operator is told to stop, and its readers with
@@ -609,8 +644,15 @@ fn watched_namespaces(options: &Options) -> Vec<Option<String>> {
     }
 }
 
+/// What the route controller of one shard is given (AD-090): its cache, the changes that feed it, and the providers.
+struct RouteWiring {
+    store: Store<AgentRoute>,
+    events: Trigger<AgentRoute>,
+    providers: RouteProviders,
+}
+
 /// Everything one namespace runs: the services, the configs, the two status controllers of the shared kinds,
-/// and the feeds their caches are read from.
+/// the route controller when there are providers, and the feeds their caches are read from.
 #[allow(clippy::too_many_arguments)]
 async fn run_shard<R, S>(
     shard: Shard,
@@ -623,6 +665,7 @@ async fn run_shard<R, S>(
     leader: Arc<dyn LeaderElection>,
     stopped: watch::Receiver<bool>,
     cfg: ControllerConfig,
+    routes: Option<RouteWiring>,
 ) where
     R: RuntimeProvider + 'static,
     S: StoreProvisioner + 'static,
@@ -638,6 +681,19 @@ async fn run_shard<R, S>(
     // What the status controllers of the shared kinds need of the settings, taken before the services' controller
     // takes the context.
     let (pass_timeout, probe) = (ctx.options.pass_timeout, ctx.options.probe);
+
+    // The route controller (AD-090): the route cache's changes go to it and to the services (which list the routes that name them).
+    let (route_feed, route_events, route_run) = match routes {
+        Some(wiring) => {
+            let (feed, [for_services, for_routes]) = tee(wiring.events);
+            (
+                Some(feed),
+                Some(for_services),
+                Some((wiring.store, for_routes, wiring.providers)),
+            )
+        }
+        None => (None, None, None),
+    };
 
     // The services.
     let services = shard.services;
@@ -661,7 +717,16 @@ async fn run_shard<R, S>(
     let service_leader = leader.clone();
     let services = services
         .with_config(cfg.clone())
-        .graceful_shutdown_on(signal(stopped.clone()))
+        .graceful_shutdown_on(signal(stopped.clone()));
+    // A route that appears, changes or goes: the service it names and the ones that list it in `status.routes`.
+    let services = match route_events {
+        Some(events) => {
+            let readers = reader.clone();
+            services.watches_stream(events, move |route| services_of_route(&readers, &route))
+        }
+        None => services,
+    };
+    let services = services
         .watches(
             api_in::<AgentConfig>(&client, namespace.as_deref()),
             watcher::Config::default(),
@@ -788,7 +853,72 @@ async fn run_shard<R, S>(
     ];
     let feeds = deps.feeds();
 
-    futures::join!(services, configs, futures::future::join_all(kinds), feeds);
+    // The routes: the controller of AD-090, only when the operator was given providers.
+    let routes: Pin<Box<dyn Future<Output = ()> + Send>> = match route_run {
+        Some((route_store, route_events, route_providers)) => {
+            let ctx = Arc::new(
+                RouteContext::new(
+                    client.clone(),
+                    metrics.clone(),
+                    route_providers,
+                    reader.clone(),
+                )
+                .with_pass_timeout(pass_timeout)
+                .with_tracer(tracer.clone()),
+            );
+            let for_services = route_store.clone();
+            let route_leader = leader.clone();
+            let run = Controller::for_stream(route_events, route_store)
+                .with_config(cfg.clone())
+                .graceful_shutdown_on(signal(stopped.clone()))
+                // The agent a route names: its own changes (a generation) and its creation reach the route that names it.
+                .watches_stream(
+                    isolated(api_in::<AgentService>(&client, namespace.as_deref())),
+                    move |service| routes_of_service(&for_services, &service),
+                )
+                .run(
+                    move |route, ctx| {
+                        let leader = route_leader.clone();
+                        async move {
+                            if !leader.is_leader() {
+                                return Ok(Action::requeue(FOLLOWER_RECHECK));
+                            }
+                            reconcile_route(route, ctx).await
+                        }
+                    },
+                    route_error_policy,
+                    ctx,
+                )
+                .for_each(|result| async move { log_plumbing("agentroute", result) });
+            Box::pin(until_stopped(
+                "agentroute",
+                &scope,
+                GRACE,
+                run,
+                signal(stopped.clone()),
+            ))
+        }
+        None => Box::pin(futures::future::ready(())),
+    };
+    let route_feed: Pin<Box<dyn Future<Output = ()> + Send>> = match route_feed {
+        Some(feed) => Box::pin(until_stopped(
+            "the routes' watch",
+            &scope,
+            GRACE,
+            feed,
+            signal(stopped.clone()),
+        )),
+        None => Box::pin(futures::future::ready(())),
+    };
+
+    futures::join!(
+        services,
+        configs,
+        futures::future::join_all(kinds),
+        feeds,
+        routes,
+        route_feed
+    );
 }
 
 /// What every shared kind's controller needs of its shard: the API, the caches the passes read, and the feeds the caches'
@@ -968,6 +1098,29 @@ impl<K: Clone + Send + 'static> Fan<K> {
     }
 }
 
+/// The two ends of one stream of changes, for two controllers: what `events` yields goes to both, in order. `events`
+/// is a [`reflected`] stream, which writes its cache **before** it yields, so a pass that a copy wakes reads a cache that
+/// has the change. The returned future drives the stream and must be polled; it ends when the stream does.
+fn tee<K>(
+    events: impl Stream<Item = Result<K, watcher::Error>> + Send + 'static,
+) -> (impl Future<Output = ()>, [Trigger<K>; 2])
+where
+    K: Clone + Send + 'static,
+{
+    let ((first, a), (second, b)) = (mpsc::unbounded_channel(), mpsc::unbounded_channel());
+    let feed = async move {
+        let mut events = std::pin::pin!(events);
+        while let Some(item) = events.next().await {
+            if let Ok(object) = item {
+                // A controller that has stopped has dropped its end: nothing is lost by that.
+                let _ = first.send(object.clone());
+                let _ = second.send(object);
+            }
+        }
+    };
+    (feed, [receiving(a), receiving(b)])
+}
+
 /// One stream's items, to every one of `count` readers, in order: the runtime provider's signals, once per
 /// namespace (K6b). The returned future drives the stream and must be polled; it ends when the stream does.
 fn fan_out<T>(
@@ -1125,6 +1278,8 @@ where
 
 /// [`reflected`], with the changes that are only a status left out ([`generation_changes`]) after the cache has them: the
 /// cache is written before the filter, so a status-only change is in the cache and wakes nobody.
+/// [`reflected`], with the changes that are only a status left out of what is yielded ([`generation_changes`]). The cache
+/// still has every change: only the **triggers** skip the operator's own status write.
 fn reflected_by_generation<K>(
     api: Api<K>,
 ) -> (
