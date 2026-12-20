@@ -11,9 +11,12 @@
 
 use std::collections::BTreeSet;
 
-use aap_api::{AgentConfig, AgentService, MAX_A2A_ENV, ModelEndpoint, ToolProvider};
+use aap_api::{
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentService, MAX_A2A_ENV, ModelEndpoint,
+    SecurityProfile, ToolProvider, ToolUniverse,
+};
 use aap_domain::{ConfigIssue, Externals, RunPodSettings, name_issue};
-use aap_ports::{FieldError, Kind};
+use aap_ports::{FieldError, Kind, Stored};
 use url::Url;
 
 use crate::agent::{
@@ -24,6 +27,7 @@ use crate::error::{Errors, FormError};
 use crate::image::{ImagePolicy, is_host};
 use crate::referents::Referents;
 use crate::resources::{Resources, to_resources};
+use crate::reuse::{EnvironmentForm, PolicyForm, SecurityProfileForm, ToolUniverseForm};
 use crate::secret::{OfferedKeys, SecretPick, is_secret_key_name};
 use crate::shared::{BaseUrlForm, ModelEndpointForm, ToolServerForm};
 use crate::syntax::{
@@ -459,14 +463,30 @@ pub enum FormTarget<'a> {
     Model,
     /// A tool server form.
     ToolServer,
+    /// An environment form.
+    Environment,
+    /// A security profile form.
+    SecurityProfile,
+    /// A tool universe form.
+    ToolUniverse,
+    /// An access policy form.
+    Policy,
 }
 
 /// An error of the objects, parsed: whose, and where in it.
 enum Place<'a> {
     Service(&'a str),
     Config(&'a str),
-    Model { name: &'a str, path: &'a str },
-    Tool { name: &'a str, path: &'a str },
+    Model {
+        name: &'a str,
+        path: &'a str,
+    },
+    Tool {
+        name: &'a str,
+        path: &'a str,
+    },
+    /// An object of one of the four reusable kinds, by the path from it.
+    Reuse(&'a str),
     Other,
 }
 
@@ -486,6 +506,16 @@ fn place_of_issue(field: &str) -> Place<'_> {
     } else if let Some(rest) = field.strip_prefix("ToolProvider ") {
         let (name, path) = named(rest);
         Place::Tool { name, path }
+    } else if let Some(rest) = [
+        "AgentEnvironment ",
+        "SecurityProfile ",
+        "ToolUniverse ",
+        "AccessPolicy ",
+    ]
+    .iter()
+    .find_map(|k| field.strip_prefix(k))
+    {
+        Place::Reuse(named(rest).1)
     } else {
         Place::Other
     }
@@ -499,13 +529,12 @@ fn place_of_error(error: &FieldError) -> Place<'_> {
         Kind::AgentConfig => Place::Config(path),
         Kind::ModelEndpoint => Place::Model { name: "", path },
         Kind::ToolProvider => Place::Tool { name: "", path },
-        // The forms of these kinds arrive with the kinds.
         Kind::AgentEnvironment
         | Kind::SecurityProfile
         | Kind::ToolUniverse
-        | Kind::AccessPolicy
-        | Kind::AgentRoute
-        | Kind::AgentRevision => Place::Other,
+        | Kind::AccessPolicy => Place::Reuse(path),
+        // The forms of these kinds arrive with the kinds.
+        Kind::AgentRoute | Kind::AgentRevision => Place::Other,
     }
 }
 
@@ -558,7 +587,7 @@ fn agent_field(form: &AgentForm, issue: &Place<'_>, message: &str) -> (String, S
                 server_field(form, name)
             }
         }
-        Place::Other => String::new(),
+        Place::Reuse(_) | Place::Other => String::new(),
     };
     (field, message)
 }
@@ -827,6 +856,12 @@ fn tool_field(path: &str) -> String {
     String::new()
 }
 
+/// The field of a form of the four reusable kinds: the forms say the spec's fields by their names, so the path from the object
+/// without `spec.` is the field (`volumes[data].mountPath`, `capabilities.drop`).
+fn reuse_field(path: &str) -> String {
+    path.strip_prefix("spec.").unwrap_or_default().to_owned()
+}
+
 /// Name the form field an error of the objects is about. `object_field` is where it was, in the words of
 /// the objects, for the error that has no form field to go to.
 fn name_error(
@@ -847,6 +882,13 @@ fn name_error(
             Place::Config(p) if p.starts_with("spec.tools.mcpServers (header Secret key") => {
                 ("headers".to_owned(), message.to_owned())
             }
+            _ => (String::new(), message.to_owned()),
+        },
+        FormTarget::Environment
+        | FormTarget::SecurityProfile
+        | FormTarget::ToolUniverse
+        | FormTarget::Policy => match origin {
+            Place::Reuse(path) => (reuse_field(path), message.to_owned()),
             _ => (String::new(), message.to_owned()),
         },
     };
@@ -1408,4 +1450,235 @@ impl Defaults {
         }
         problems
     }
+}
+
+// ------------------------------------------------- the four reusable kinds
+
+fn check_name(e: &mut Errors, name: &str) {
+    if !is_model_name(name) {
+        e.add(
+            "name",
+            "is 1 to 63 characters: a lower-case letter, then lower-case letters, digits and `-`",
+        );
+    }
+}
+
+fn check_title(e: &mut Errors, title: &str) {
+    if !has_text(title) || chars(title) > 128 {
+        e.add("title", "is 1 to 128 characters");
+    }
+}
+
+fn finish<T>(e: Errors, object: T) -> Result<T, Vec<FormError>> {
+    if e.0.is_empty() { Ok(object) } else { Err(e.0) }
+}
+
+/// Validate an environment form, and give the object to write. The rules are those of an inline `environment`
+/// (`aap-domain`), which the operator holds the object to.
+///
+/// # Errors
+///
+/// Every error found, a field once.
+pub fn validate_environment(
+    form: &EnvironmentForm,
+    namespace: &str,
+) -> Result<AgentEnvironment, Vec<FormError>> {
+    let mut e = Errors::default();
+    check_name(&mut e, &form.name);
+    if form.volumes.len() > aap_api::MAX_ENVIRONMENT_VOLUMES {
+        e.add("volumes", "at most 16 volumes");
+    }
+    if form.audience_tokens.len() > aap_api::MAX_ENVIRONMENT_TOKENS {
+        e.add("audienceTokens", "at most 8 audience tokens");
+    }
+    if form.termination_grace_period_seconds.is_some_and(|s| s < 0) {
+        e.add("terminationGracePeriodSeconds", "is not negative");
+    }
+    let object = form.to_resource(namespace);
+    let issues = aap_domain::validate_environment(&object)
+        .err()
+        .unwrap_or_default();
+    let errors = merge(e, from_issues(FormTarget::Environment, &issues));
+    if errors.is_empty() {
+        Ok(object)
+    } else {
+        Err(errors)
+    }
+}
+
+/// Validate a security profile form, and give the object to write. A field of the operator's fixed hardening is refused at
+/// any value but the safe one, as the CRD refuses it.
+///
+/// # Errors
+///
+/// Every error found, a field once.
+pub fn validate_security_profile(
+    form: &SecurityProfileForm,
+    namespace: &str,
+) -> Result<SecurityProfile, Vec<FormError>> {
+    let mut e = Errors::default();
+    check_name(&mut e, &form.name);
+    check_title(&mut e, &form.title);
+    for (field, value) in [
+        ("runAsUser", form.run_as_user),
+        ("runAsGroup", form.run_as_group),
+        ("fsGroup", form.fs_group),
+    ] {
+        if value.is_some_and(|n| n < 1) {
+            e.add(field, "is 1 or more: the agent never runs as root");
+        }
+    }
+    if let Some(caps) = &form.capabilities {
+        if caps.drop.len() > 1 {
+            e.add("capabilities.drop", "at most one value, `ALL`");
+        }
+        if caps.add.len() > 8 {
+            e.add("capabilities.add", "at most 8 values");
+        }
+    }
+    let object = form.to_resource(namespace);
+    if let Err(aap_domain::SecurityIssue::Loosened { field, .. }) =
+        aap_domain::resolve_security(None, Some(&form.name), Some(&object))
+    {
+        e.add(
+            field,
+            "is a value the operator never allows: leave it out, or set the safe one",
+        );
+    }
+    finish(e, object)
+}
+
+/// Validate a tool universe form, and give the object to write. `others` are the universes of the namespace: the chain it
+/// builds on must exist, must not loop and must stay within the depth and size limits, and so must every universe that builds
+/// on this one after the change.
+///
+/// # Errors
+///
+/// Every error found, a field once.
+pub fn validate_tool_universe(
+    form: &ToolUniverseForm,
+    namespace: &str,
+    others: &[Stored],
+) -> Result<ToolUniverse, Vec<FormError>> {
+    use std::collections::BTreeMap;
+    let mut e = Errors::default();
+    check_name(&mut e, &form.name);
+    if form.extends.len() > aap_api::MAX_EXTENDS {
+        e.add("extends", "at most 8 universes");
+    }
+    let mut seen = BTreeSet::new();
+    for (i, parent) in form.extends.iter().enumerate() {
+        if !seen.insert(parent.as_str()) {
+            e.add(format!("extends[{i}]"), "is in the list twice");
+        }
+    }
+    if form.mcp_servers.len() > aap_api::MAX_UNIVERSE_SERVERS {
+        e.add("mcpServers", "at most 32 servers");
+    }
+    for (name, server) in &form.mcp_servers {
+        let at = format!("mcpServers[{name}]");
+        if !is_tool_server_name(name) {
+            e.add(
+                &at,
+                "the name is 1 to 31 characters: a lower-case letter, then lower-case letters, digits and `-`; it prefixes the tools",
+            );
+        }
+        match (&server.provider, &server.url) {
+            (Some(p), None) if !is_model_name(p) => {
+                e.add(format!("{at}.provider"), "is the name of a tool server")
+            }
+            (Some(_), None) => {}
+            (None, Some(url)) => check_url(&mut e, &format!("{at}.url"), url),
+            _ => e.add(&at, "has exactly one of provider and url"),
+        }
+        if !server.include.is_empty() && server.provider.is_none() {
+            e.add(format!("{at}.include"), "needs a provider");
+        }
+        if server.include.len() > aap_api::MAX_UNIVERSE_SERVERS {
+            e.add(format!("{at}.include"), "at most 32 tools");
+        }
+        for (i, tool) in server.include.iter().enumerate() {
+            if !has_text(tool) || chars(tool) > 64 {
+                e.add(format!("{at}.include[{i}]"), "is 1 to 64 characters");
+            }
+        }
+        if let Some(when) = &server.when
+            && (when.keywords.is_empty()
+                || when.keywords.len() > 16
+                || when.keywords.iter().any(|k| !has_text(k) || chars(k) > 64))
+        {
+            e.add(
+                format!("{at}.when.keywords"),
+                "1 to 16 words, each 1 to 64 characters",
+            );
+        }
+    }
+
+    let object = form.to_resource(namespace);
+    // The universes of the namespace that can be read, the one being written in place of any of its name.
+    let read = |stored: &Stored| -> Option<ToolUniverse> {
+        let spec = serde_json::from_value(stored.spec.clone()).ok()?;
+        Some(ToolUniverse::new(&stored.name, spec))
+    };
+    let before: BTreeMap<String, ToolUniverse> = others
+        .iter()
+        .filter_map(|s| read(s).map(|u| (s.name.clone(), u)))
+        .collect();
+    let mut after = before.clone();
+    after.insert(form.name.clone(), object.clone());
+    if !e.has("extends") && is_model_name(&form.name) {
+        if let Err(issue) = aap_domain::flatten(&form.name, &after) {
+            let at = match &issue {
+                aap_domain::UniverseIssue::NotFound {
+                    name,
+                    named_by: Some(_),
+                } => form
+                    .extends
+                    .iter()
+                    .position(|p| p == name)
+                    .map_or_else(|| "extends".to_owned(), |i| format!("extends[{i}]")),
+                _ => "extends".to_owned(),
+            };
+            e.add(at, issue.to_string());
+        } else {
+            // The universes that build on this one: each must still flatten if it did before.
+            for other in before.keys().filter(|n| **n != form.name) {
+                if aap_domain::flatten(other, &before).is_ok()
+                    && let Err(issue) = aap_domain::flatten(other, &after)
+                {
+                    e.add(
+                        "",
+                        format!("the universe {other} would be refused after this change: {issue}"),
+                    );
+                }
+            }
+        }
+    }
+    finish(e, object)
+}
+
+/// Validate an access policy form, and give the object to write: the grammar and the bounds of an agent's `audience`.
+///
+/// # Errors
+///
+/// Every error found, a field once.
+pub fn validate_policy(form: &PolicyForm, namespace: &str) -> Result<AccessPolicy, Vec<FormError>> {
+    let mut e = Errors::default();
+    check_name(&mut e, &form.name);
+    check_title(&mut e, &form.title);
+    if form.audience.len() > 32 {
+        e.add("audience", "at most 32 values");
+    }
+    for (i, value) in form.audience.iter().enumerate() {
+        if chars(value) > 64 || !is_visible_ascii(value) {
+            e.add(
+                format!("audience[{i}]"),
+                "is 1 to 64 visible ASCII characters, with no space or control character",
+            );
+        }
+    }
+    if form.audience.iter().any(|a| a == "*") && form.audience.len() > 1 {
+        e.add("audience", "the value `*` is only allowed alone");
+    }
+    finish(e, form.to_resource(namespace))
 }
