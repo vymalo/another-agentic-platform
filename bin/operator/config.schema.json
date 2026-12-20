@@ -990,7 +990,7 @@
       "type": "object",
       "properties": {
         "providers": {
-          "description": "The providers, by name: a DNS label, at most 16. None: no route is watched, and a route is left as it was made.",
+          "description": "The providers, at most 16, each under a name that is a DNS label. None: no route is watched, and a route is left as it was made.",
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/RouteProviderSection"

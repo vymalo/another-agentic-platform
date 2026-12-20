@@ -370,7 +370,7 @@ pub struct DrainSection {
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RoutesSection {
-    /// The providers, by name: a DNS label, at most 16. None: no route is watched, and a route is left as it was made.
+    /// The providers, at most 16, each under a name that is a DNS label. None: no route is watched, and a route is left as it was made.
     #[serde(default)]
     pub providers: std::collections::BTreeMap<String, RouteProviderSection>,
 }
