@@ -7,9 +7,10 @@
 
 use k8s_openapi::api::core::v1::ResourceRequirements;
 use kube::{CustomResource, KubeSchema};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::config::{AudienceToken, Cache, Environment, Image, Volume};
+use crate::config::{AudienceToken, Cache, Environment, Image, Volume, VolumeScope, VolumeSource};
 use crate::status::SharedStatus;
 
 /// The most volumes of an environment. The CEL rules below iterate the list, so it is bounded.
@@ -61,7 +62,7 @@ pub struct AgentEnvironmentSpec {
     /// Volumes, at most 16. None: the operator renders a Deployment.
     #[serde(default)]
     #[schemars(length(max = 16))]
-    pub volumes: Vec<Volume>,
+    pub volumes: Vec<EnvironmentVolume>,
 
     /// The pod's `terminationGracePeriodSeconds`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -72,7 +73,98 @@ pub struct AgentEnvironmentSpec {
     /// uses this environment, which you create.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(length(max = 8))]
-    pub audience_tokens: Vec<AudienceToken>,
+    pub audience_tokens: Vec<EnvironmentAudienceToken>,
+}
+
+/// A volume of the environment: the wire shape of an inline [`Volume`], with its `name` bounded at 63 characters, the
+/// length of a DNS label, which the domain rules and a pod's volume name already require. The bound lets the API server
+/// estimate the cost of the rules that compare names.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentVolume {
+    /// The volume's name; the claim template of a StatefulSet is named after it.
+    #[schemars(length(min = 1, max = 63))]
+    pub name: String,
+
+    /// Who shares the volume. v0 uses `agent`; the reconciler refuses the others.
+    pub scope: VolumeScope,
+
+    /// Where it is mounted.
+    #[schemars(length(min = 1))]
+    pub mount_path: String,
+
+    /// What backs it.
+    pub source: VolumeSource,
+}
+
+impl From<EnvironmentVolume> for Volume {
+    fn from(v: EnvironmentVolume) -> Self {
+        Self {
+            name: v.name,
+            scope: v.scope,
+            mount_path: v.mount_path,
+            source: v.source,
+        }
+    }
+}
+
+impl From<Volume> for EnvironmentVolume {
+    fn from(v: Volume) -> Self {
+        Self {
+            name: v.name,
+            scope: v.scope,
+            mount_path: v.mount_path,
+            source: v.source,
+        }
+    }
+}
+
+/// A projected service-account token of the environment: the wire shape of an inline [`AudienceToken`], with its `name`
+/// bounded at 63 characters, the length of a DNS label, as for a volume.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentAudienceToken {
+    /// The volume's name: a DNS label, unique among the volumes and tokens of the environment.
+    #[schemars(length(min = 1, max = 63))]
+    pub name: String,
+
+    /// The audience the token is projected for: the issuer's, never the API server's. At most 256 bytes, with no white space
+    /// at either end.
+    #[schemars(
+        length(min = 1, max = 256),
+        regex(pattern = r"^[^ \t\n\x0b\f\r]([\s\S]*[^ \t\n\x0b\f\r])?$")
+    )]
+    pub audience: String,
+
+    /// Its lifetime in seconds, 600 to 86400. The kubelet renews it while the pod runs.
+    #[schemars(range(min = 600, max = 86_400))]
+    pub expiration_seconds: u32,
+
+    /// The directory the token's file `token` is mounted in. An absolute path.
+    #[schemars(length(min = 1))]
+    pub mount_path: String,
+}
+
+impl From<EnvironmentAudienceToken> for AudienceToken {
+    fn from(t: EnvironmentAudienceToken) -> Self {
+        Self {
+            name: t.name,
+            audience: t.audience,
+            expiration_seconds: t.expiration_seconds,
+            mount_path: t.mount_path,
+        }
+    }
+}
+
+impl From<AudienceToken> for EnvironmentAudienceToken {
+    fn from(t: AudienceToken) -> Self {
+        Self {
+            name: t.name,
+            audience: t.audience,
+            expiration_seconds: t.expiration_seconds,
+            mount_path: t.mount_path,
+        }
+    }
 }
 
 impl AgentEnvironmentSpec {
@@ -84,9 +176,14 @@ impl AgentEnvironmentSpec {
             image: self.image.clone(),
             resources: self.resources.clone(),
             cache: self.cache.clone(),
-            volumes: self.volumes.clone(),
+            volumes: self.volumes.iter().cloned().map(Volume::from).collect(),
             termination_grace_period_seconds: self.termination_grace_period_seconds,
-            audience_tokens: self.audience_tokens.clone(),
+            audience_tokens: self
+                .audience_tokens
+                .iter()
+                .cloned()
+                .map(AudienceToken::from)
+                .collect(),
         }
     }
 }
@@ -97,9 +194,19 @@ impl From<&Environment> for AgentEnvironmentSpec {
             image: e.image.clone(),
             resources: e.resources.clone(),
             cache: e.cache.clone(),
-            volumes: e.volumes.clone(),
+            volumes: e
+                .volumes
+                .iter()
+                .cloned()
+                .map(EnvironmentVolume::from)
+                .collect(),
             termination_grace_period_seconds: e.termination_grace_period_seconds,
-            audience_tokens: e.audience_tokens.clone(),
+            audience_tokens: e
+                .audience_tokens
+                .iter()
+                .cloned()
+                .map(EnvironmentAudienceToken::from)
+                .collect(),
         }
     }
 }

@@ -2586,7 +2586,9 @@ spec:
                   Projected service-account tokens, at most 8 (AD-063). The pod runs as a ServiceAccount named like the AgentConfig that
                   uses this environment, which you create.
                 items:
-                  description: 'A projected service-account token (§8): the credential of the agent''s own account, for one audience that is not the API server''s.'
+                  description: |-
+                    A projected service-account token of the environment: the wire shape of an inline [`AudienceToken`], with its `name`
+                    bounded at 63 characters, the length of a DNS label, as for a volume.
                   properties:
                     audience:
                       description: |-
@@ -2607,7 +2609,8 @@ spec:
                       minLength: 1
                       type: string
                     name:
-                      description: 'The volume''s name: a DNS label, unique among the volumes and tokens of the config.'
+                      description: 'The volume''s name: a DNS label, unique among the volumes and tokens of the environment.'
+                      maxLength: 63
                       minLength: 1
                       type: string
                   required:
@@ -2690,7 +2693,10 @@ spec:
                 default: []
                 description: 'Volumes, at most 16. None: the operator renders a Deployment.'
                 items:
-                  description: A volume of the agent's pods (§8).
+                  description: |-
+                    A volume of the environment: the wire shape of an inline [`Volume`], with its `name` bounded at 63 characters, the
+                    length of a DNS label, which the domain rules and a pod's volume name already require. The bound lets the API server
+                    estimate the cost of the rules that compare names.
                   properties:
                     mountPath:
                       description: Where it is mounted.
@@ -2698,10 +2704,11 @@ spec:
                       type: string
                     name:
                       description: The volume's name; the claim template of a StatefulSet is named after it.
+                      maxLength: 63
                       minLength: 1
                       type: string
                     scope:
-                      description: Who shares the volume (§28). v0 uses `agent`; the reconciler refuses the others.
+                      description: Who shares the volume. v0 uses `agent`; the reconciler refuses the others.
                       enum:
                       - run
                       - agent

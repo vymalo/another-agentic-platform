@@ -505,6 +505,18 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "maxLength",
         "environment-token-audience-too-long",
     ),
+    (
+        "AgentEnvironment",
+        "spec.audienceTokens[].name",
+        "maxLength",
+        "environment-token-name-too-long",
+    ),
+    (
+        "AgentEnvironment",
+        "spec.volumes[].name",
+        "maxLength",
+        "environment-volume-name-too-long",
+    ),
     // access.audience (AD-028)
     (
         "AgentService",

@@ -16,7 +16,7 @@ The object is `agents.vymalo.com/v1alpha1`, namespaced, kind `AgentEnvironment`,
 | <code>spec.audienceTokens[].audience</code> | string | yes | — | minLength <code>1</code>; maxLength <code>256</code>; matches <code>^[^ \\t\\n\\x0b\\f\\r]([\\s\\S]*[^ \\t\\n\\x0b\\f\\r])?$</code> | The audience the token is projected for: the issuer's, never the API server's. At most 256 bytes, with no white space at either end. |
 | <code>spec.audienceTokens[].expirationSeconds</code> | integer | yes | — | format <code>uint32</code>; minimum <code>600</code>; maximum <code>86400</code> | Its lifetime in seconds, 600 to 86400. The kubelet renews it while the pod runs. |
 | <code>spec.audienceTokens[].mountPath</code> | string | yes | — | minLength <code>1</code> | The directory the token's file `token` is mounted in. An absolute path. |
-| <code>spec.audienceTokens[].name</code> | string | yes | — | minLength <code>1</code> | The volume's name: a DNS label, unique among the volumes and tokens of the config. |
+| <code>spec.audienceTokens[].name</code> | string | yes | — | minLength <code>1</code>; maxLength <code>63</code> | The volume's name: a DNS label, unique among the volumes and tokens of the environment. |
 | <code>spec.cache</code> | object | no | — | — | The shared package cache: a claim you manage, mounted at `/cache`. |
 | <code>spec.cache.existingClaim</code> | string | yes | — | minLength <code>1</code> | The name of a PersistentVolumeClaim in the service's namespace, `ReadWriteMany`, that you manage and whose root is writable by uid and gid 10001. The operator creates and deletes nothing; a missing claim keeps the pod `Pending`. |
 | <code>spec.image</code> | object | no | — | — | The image. Absent: the operator's default agent image, as for an inline environment. |
@@ -30,8 +30,8 @@ The object is `agents.vymalo.com/v1alpha1`, namespaced, kind `AgentEnvironment`,
 | <code>spec.terminationGracePeriodSeconds</code> | integer | no | — | format <code>int64</code>; minimum <code>0</code> | The pod's `terminationGracePeriodSeconds`. |
 | <code>spec.volumes</code> | array of object | no | <code>[]</code> | maxItems <code>16</code> | Volumes, at most 16. None: the operator renders a Deployment. |
 | <code>spec.volumes[].mountPath</code> | string | yes | — | minLength <code>1</code> | Where it is mounted. |
-| <code>spec.volumes[].name</code> | string | yes | — | minLength <code>1</code> | The volume's name; the claim template of a StatefulSet is named after it. |
-| <code>spec.volumes[].scope</code> | string | yes | — | one of <code>"run"</code>, <code>"agent"</code>, <code>"project"</code> | Who shares the volume (§28). v0 uses `agent`; the reconciler refuses the others. |
+| <code>spec.volumes[].name</code> | string | yes | — | minLength <code>1</code>; maxLength <code>63</code> | The volume's name; the claim template of a StatefulSet is named after it. |
+| <code>spec.volumes[].scope</code> | string | yes | — | one of <code>"run"</code>, <code>"agent"</code>, <code>"project"</code> | Who shares the volume. v0 uses `agent`; the reconciler refuses the others. |
 | <code>spec.volumes[].source</code> | object | yes | — | — | What backs it. |
 | <code>spec.volumes[].source.persistent</code> | object | yes | — | — | A persistent volume claim. |
 | <code>spec.volumes[].source.persistent.perReplica</code> | boolean | no | <code>false</code> | — | One claim per replica (a StatefulSet's `volumeClaimTemplate`), or a single shared claim. |
