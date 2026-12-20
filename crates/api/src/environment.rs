@@ -41,11 +41,11 @@ pub const MAX_ENVIRONMENT_TOKENS: usize = 8;
     )
 )]
 #[serde(rename_all = "camelCase")]
-#[x_kube(validation = Rule::new("self.volumes.all(v, self.volumes.filter(w, w.name == v.name).size() == 1)").message("two volumes have the same name"))]
-#[x_kube(validation = Rule::new("self.audienceTokens.all(t, self.audienceTokens.filter(u, u.name == t.name).size() == 1)").message("two audience tokens have the same name"))]
-#[x_kube(validation = Rule::new("self.audienceTokens.all(t, !self.volumes.exists(v, v.name == t.name))").message("an audience token has the name of a volume"))]
-#[x_kube(validation = Rule::new("self.volumes.all(v, v.mountPath.startsWith('/'))").message("a volume's mountPath is an absolute path: it starts with `/`"))]
-#[x_kube(validation = Rule::new("self.audienceTokens.all(t, t.mountPath.startsWith('/'))").message("an audience token's mountPath is an absolute path: it starts with `/`"))]
+#[x_kube(validation = Rule::new("!has(self.volumes) || self.volumes.all(v, self.volumes.filter(w, w.name == v.name).size() == 1)").message("two volumes have the same name"))]
+#[x_kube(validation = Rule::new("!has(self.audienceTokens) || self.audienceTokens.all(t, self.audienceTokens.filter(u, u.name == t.name).size() == 1)").message("two audience tokens have the same name"))]
+#[x_kube(validation = Rule::new("!has(self.audienceTokens) || !has(self.volumes) || self.audienceTokens.all(t, !self.volumes.exists(v, v.name == t.name))").message("an audience token has the name of a volume"))]
+#[x_kube(validation = Rule::new("!has(self.volumes) || self.volumes.all(v, v.mountPath.startsWith('/'))").message("a volume's mountPath is an absolute path: it starts with `/`"))]
+#[x_kube(validation = Rule::new("!has(self.audienceTokens) || self.audienceTokens.all(t, t.mountPath.startsWith('/'))").message("an audience token's mountPath is an absolute path: it starts with `/`"))]
 pub struct AgentEnvironmentSpec {
     /// The image. Absent: the operator's default agent image, as for an inline environment.
     #[serde(default, skip_serializing_if = "Option::is_none")]

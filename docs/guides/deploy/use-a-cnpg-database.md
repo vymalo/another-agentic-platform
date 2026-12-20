@@ -20,6 +20,8 @@ For an agent named `orders` the operator makes:
 
 The pod reads `DATABASE_URL` from the Secret `orders-db`, key `uri`. The deletion policy decides what a delete does to the data: `Delete` drops the database, the role and the Secret. `Retain` keeps them for the retention period.
 
+**How kept data is taken over or removed.** The policy the agent has when it is deleted goes to the store. Data is dropped only if that policy and the one the store remembers both say `Delete`. Kept data is marked, and a delete never drops marked data. A later agent of the same name takes it over. Until then only `purge`, after the retention period, removes it.
+
 Turn it on with `storeCnpgDatabases: true` in the chart. That adds `create`, `patch`, `list` and `delete` on `databases`, and `create` and `delete` on Secrets. The operator still cannot read a Secret.
 
 ## Use a `Database` someone else made

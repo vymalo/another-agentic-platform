@@ -123,6 +123,7 @@ pub(crate) async fn retire_drained<R: RuntimeProvider, S>(
     ns: &str,
     plan: &ReleasePlan,
     revisions: &mut [RevisionStatus],
+    present: aap_ports::DeletionPolicy,
 ) -> Result<(), Error> {
     for revision in revisions.iter_mut() {
         if revision.phase != RevisionPhase::Draining
@@ -133,7 +134,12 @@ pub(crate) async fn retire_drained<R: RuntimeProvider, S>(
         let id = RuntimeId::new(ns, &revision.name);
         match ctx.revision_activity.drain_of(&id).await {
             Ok(drain) if drain.is_drained() => {
-                step(Step::RuntimeDelete, ctx.runtime.delete(&id), class_of).await?;
+                step(
+                    Step::RuntimeDelete,
+                    ctx.runtime.delete(&id, present),
+                    class_of,
+                )
+                .await?;
                 revision.phase = RevisionPhase::Retired;
                 tracing::info!(revision = %revision.name, "revision drained: workload deleted, retired");
             }
