@@ -29,7 +29,7 @@ cargo run -q -p aap-cli -- render -f examples/ --default-agent-image ghcr.io/exa
 | `aapctl version`, `aapctl --help` | |
 
 The documents are `AgentService`, `AgentConfig`, `ModelEndpoint`, `ToolProvider`, `AgentEnvironment`, `SecurityProfile`, `ToolUniverse`, `AccessPolicy` and `AgentRoute` of `agents.vymalo.com/v1alpha1`. The call is `aap_domain::resolve`, which runs `validate`, as the operator's controller does. It judges each service with the config its `configRef` names and the shared objects that config names, **in the same namespace**, among the documents given. A config, a model endpoint or a tool provider that no service reaches is judged on its own
-(`validate_config`, `validate_endpoint`, `validate_provider`). An environment, a security profile, a tool universe, an access policy and a route are always judged on their own. The CLI does not look for a route's agent. The CLI does not read a schema or run CEL, so `src/reuse.rs` says their bounds again in Rust. A config that names one by `environmentRef`, `securityRef` or `toolUniverseRef`, and a service that names a policy, are not resolved yet.
+(`validate_config`, `validate_endpoint`, `validate_provider`). An environment, a security profile, a tool universe, an access policy and a route are always judged on their own. The CLI does not look for a route's agent. The CLI does not read a schema or run CEL, so `src/reuse.rs` says their bounds again in Rust. A config that names one by `environmentRef`, `securityRef` or `toolUniverseRef`, and a service that names a policy, are resolved with the ones among the documents, and the universes they extend.
 
 ## What is read
 
