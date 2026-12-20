@@ -6,7 +6,8 @@
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
-const { turn, probe, marker, markers, server } = require('./run-pods-model.js');
+const http = require('node:http');
+const { turn, probe, burn, marker, markers, server, holdStream } = require('./run-pods-model.js');
 
 const ask = (text, ...toolResults) => ({
   model: 'coding-model',
@@ -148,5 +149,58 @@ test('over HTTP: JSON, server-sent events, the journal, and the rest', async () 
     assert.equal((await fetch(`${base}/v1/chat/completions`, { method: 'POST', body: '{not json' })).status, 400);
   } finally {
     server.close();
+  }
+});
+
+test('a stalled run: burners and no probe in turn 2, a held answer in turn 3 (the CPU guard canary)', () => {
+  const text = '[run:burn] [burn:4] [stall:300] Wait.';
+  assert.deepEqual(turn(ask(text)).reply.call, { name: 'start_scratch', args: { name: 'iso-burn' } });
+  const two = turn(ask(text, 'ready'));
+  assert.equal(two.step, 2);
+  const command = two.reply.call.args.command;
+  assert.equal((command.match(/while :; do :; done/g) || []).length, 4, 'four busy loops');
+  assert.match(command, /<\/dev\/null >\/dev\/null 2>&1 & \)/, 'each is detached and has no output the tool could wait for');
+  assert.match(command, /echo "burners=4"$/);
+  assert.doesNotMatch(command, /until|probe/, 'the command returns at once and leaves no probe');
+  const three = turn(ask(text, 'ready', 'burners=4'));
+  assert.equal(three.step, 3);
+  assert.equal(three.reply.stall, 300);
+  assert.equal(three.reply.text, 'RUNPODS-STALL burn\nburners=4');
+  assert.doesNotMatch(burn(0), /while/, 'a calm run starts no loop');
+  assert.equal(burn(0), 'echo "burners=0"');
+  assert.equal(turn(ask('[run:calm] [stall:300] Wait.', 'ready')).reply.call.args.command, 'echo "burners=0"');
+});
+
+test('the burn command is valid shell, and leaves its loops running when it returns', () => {
+  for (const n of [0, 4]) {
+    const r = spawnSync('sh', ['-n', '-c', burn(n)]);
+    assert.equal(r.status, 0, String(r.stderr));
+  }
+  // For real, with one loop and a stand-in that ends by itself: the command returns at once with its output closed.
+  const started = Date.now();
+  const r = spawnSync('sh', ['-c', burn(1).replace('while :; do :; done', 'sleep 2')], { encoding: 'utf8', timeout: 1500 });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, 'burners=1\n');
+  assert.ok(Date.now() - started < 1500, 'it did not wait for the loop');
+});
+
+test('a held answer sends comment lines, never a silent gap, and then the answer', async () => {
+  const entry = {};
+  const reply = { text: 'RUNPODS-STALL x\nok', stall: 1 };
+  const held = http.createServer((req, res) => holdStream(res, 'coding-model', reply, entry, 700, 100));
+  await new Promise((resolve) => held.listen(0, '127.0.0.1', resolve));
+  try {
+    const res = await fetch(`http://127.0.0.1:${held.address().port}/`);
+    assert.match(res.headers.get('content-type'), /^text\/event-stream/);
+    const body = await res.text();
+    const comments = body.split('\n\n').filter((f) => f.startsWith(': keepalive'));
+    assert.ok(comments.length >= 4, `comments: ${comments.length}`);
+    assert.ok(body.indexOf('data: ') > body.lastIndexOf(': keepalive'), 'the comments come before the answer');
+    assert.ok(body.endsWith('data: [DONE]\n\n'));
+    assert.equal(entry.stall.requestedSecs, 1);
+    assert.equal(entry.stall.keepalives, comments.length);
+    assert.ok(entry.stall.heldSecs <= 1 && entry.stall.maxGapSecs <= 1, JSON.stringify(entry));
+  } finally {
+    held.close();
   }
 });
