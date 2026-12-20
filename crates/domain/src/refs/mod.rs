@@ -37,6 +37,8 @@ pub(crate) struct Origins {
     /// field of the folded tools names the universe that wrote it, which may be one the config's own extends.
     pub tool_servers: BTreeMap<String, String>,
     pub tool_github: Option<String>,
+    /// What the `SecurityProfile` `spec.security` was read from gave: its name, and whether it asks for a digest.
+    pub security: Option<crate::security_profile::ResolvedSecurity>,
     /// The `ToolProvider` each server of `tools.mcpServers` was read from, by server name.
     pub servers: BTreeMap<String, ProviderOrigin>,
 }
@@ -224,9 +226,10 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
         }
     }
 
-    // The shared kinds that are not served yet: a reference to one is an issue, and the inline field is what the config has.
+    // The kinds not served yet: a reference to one is an issue, and the inline field is what the config has.
     environment::read(config, &mut issues);
-    security::read(config, &mut issues);
+    // The shared security profile: read into `spec.security`, or an issue that names it.
+    security::read(config, externals, &mut out, &mut origins, &mut issues);
 
     // The GitHub identity (ADR 0131, decision 8): the App the operator found for the service's person, read as if the config
     // had named it. The marker stays when none was found, and the issue says so.

@@ -83,7 +83,7 @@ fn redact(message: &str) -> String {
 /// The object as its type reads it, or the issues that it cannot be read. A field the type does not have (the CRDs' types accept
 /// one silently, as an API server that prunes does) is an issue too: the object is written back through its type, and what the
 /// author wrote and the type did not keep is unknown, under `metadata` and `spec` and at the top of the document.
-fn typed<T: DeserializeOwned + serde::Serialize>(
+pub(crate) fn typed<T: DeserializeOwned + serde::Serialize>(
     object: &Object,
     issues: &mut Vec<Line>,
 ) -> Option<T> {
@@ -230,6 +230,8 @@ pub fn check(objects: &[Object], settings: &Settings, allow_missing: bool) -> Ou
                     );
                 }
             }
+            // The four reusable kinds are judged on their own, after the agents (`crate::reuse`).
+            "AgentEnvironment" | "SecurityProfile" | "ToolUniverse" | "AccessPolicy" => {}
             _ => {
                 if let Some(t) = typed(object, &mut out.issues) {
                     providers.insert(
@@ -382,6 +384,7 @@ pub fn check(objects: &[Object], settings: &Settings, allow_missing: bool) -> Ou
             }));
         }
     }
+    crate::reuse::check(objects, allow_missing, &mut out);
     out
 }
 

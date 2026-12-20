@@ -58,7 +58,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use aap_api::{AgentConfig, AgentRoute, AgentService, ModelEndpoint, ToolProvider, ToolUniverse};
+use aap_api::{
+    AgentConfig, AgentRoute, AgentService, ModelEndpoint, SecurityProfile, ToolProvider,
+    ToolUniverse,
+};
 use aap_ports::{AlwaysLeader, LeaderElection, RuntimeId, RuntimeProvider, StoreProvisioner};
 use futures::stream::BoxStream;
 use futures::{FutureExt, Stream, StreamExt};
@@ -83,9 +86,9 @@ use crate::shared::{
     touched_by_service,
 };
 use crate::watches::{
-    endpoint_of_config, providers_of_config_through_universes, services_of_endpoint,
-    services_of_provider, services_of_provider_through_universes, services_of_tool_universe,
-    tool_universes_of_config,
+    endpoint_of_config, providers_of_config_through_universes, security_profile_of_config,
+    services_of_endpoint, services_of_provider, services_of_provider_through_universes,
+    services_of_security_profile, services_of_tool_universe, tool_universes_of_config,
 };
 
 /// A handle that says whether the controllers have listed the cluster. `/readyz` reads it.
@@ -714,6 +717,7 @@ async fn run_shard<R, S>(
     let (universe_services, universe_configs, universe_cache) =
         (reader.clone(), config_reader.clone(), universes.clone());
     let provider_universes = universes.clone();
+    let (profile_services, profile_configs) = (reader.clone(), config_reader.clone());
     let service_leader = leader.clone();
     let services = services
         .with_config(cfg.clone())
@@ -760,6 +764,12 @@ async fn run_shard<R, S>(
                 &universe,
             )
         })
+        .watches_stream(
+            isolated(api_in::<SecurityProfile>(&client, namespace.as_deref())),
+            move |profile| {
+                services_of_security_profile(&profile_services, &profile_configs, &profile)
+            },
+        )
         .reconcile_on(signals)
         .run(
             move |svc, ctx| {
@@ -844,6 +854,11 @@ async fn run_shard<R, S>(
             &mut deps,
             tool_universes_of_config(universes.clone()),
             "tooluniverse",
+        )),
+        Box::pin(shared_controller(
+            &mut deps,
+            security_profile_of_config,
+            "securityprofile",
         )),
         Box::pin(shared_controller(
             &mut deps,

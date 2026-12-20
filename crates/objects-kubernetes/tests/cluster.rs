@@ -662,12 +662,16 @@ async fn the_identity_of_the_crate_has_the_role_and_no_right_on_secrets() {
     if identities().await.is_none() {
         return;
     }
-    // The four kinds: what the crate does, and nothing more.
+    // The eight kinds: what the crate does, and nothing more.
     for resource in [
         "agentservices",
         "agentconfigs",
         "modelendpoints",
         "toolproviders",
+        "agentenvironments",
+        "securityprofiles",
+        "tooluniverses",
+        "accesspolicies",
     ] {
         for (verb, allowed) in [
             ("get", true),

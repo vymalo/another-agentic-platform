@@ -88,22 +88,21 @@ impl fmt::Display for Kind {
     }
 }
 
-/// The kinds of shared object, in the words of the routes: `/v1/models` and `/v1/tool-servers`. The four that follow them are
-/// not served yet: a kind lands with its own pull request, and until then a store answers
-/// ([`ObjectsError::NotServed`]).
+/// The kinds of shared object, in the words of the routes: `/v1/models`, `/v1/tool-servers`, `/v1/environments`,
+/// `/v1/security-profiles`, `/v1/tool-universes` and `/v1/policies`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum SharedKind {
     /// A `ModelEndpoint`.
     Model,
     /// A `ToolProvider`.
     ToolServer,
-    /// An `AgentEnvironment`. Not served yet.
+    /// An `AgentEnvironment`.
     Environment,
-    /// A `SecurityProfile`. Not served yet.
+    /// A `SecurityProfile`.
     SecurityProfile,
-    /// A `ToolUniverse`. Not served yet.
+    /// A `ToolUniverse`.
     ToolUniverse,
-    /// An `AccessPolicy`. Not served yet.
+    /// An `AccessPolicy`.
     Policy,
 }
 
@@ -120,12 +119,26 @@ impl SharedKind {
         }
     }
 
-    /// Whether the kind has its CRD, operator and routes. The first two do; the rest arrive one by one, and a store
-    /// answers [`ObjectsError::NotServed`] for them.
+    /// Every shared kind, in the order of the routes.
+    pub const ALL: [Self; 6] = [
+        Self::Model,
+        Self::ToolServer,
+        Self::Environment,
+        Self::SecurityProfile,
+        Self::ToolUniverse,
+        Self::Policy,
+    ];
+
+    /// Whether the kind has its CRD, operator and routes. Every shared kind does; a store answers
+    /// [`ObjectsError::NotServed`] for a kind that does not.
     pub const fn is_served(self) -> bool {
         match self {
-            Self::Model | Self::ToolServer => true,
-            Self::Environment | Self::SecurityProfile | Self::ToolUniverse | Self::Policy => false,
+            Self::Model
+            | Self::ToolServer
+            | Self::Environment
+            | Self::SecurityProfile
+            | Self::ToolUniverse
+            | Self::Policy => true,
         }
     }
 }
@@ -354,6 +367,18 @@ impl Agent {
         self.service.deleting || self.config.as_ref().is_some_and(|c| c.deleting)
     }
 
+    /// Whether the agent names the shared object `name` of `kind`: its config does, or, for an `AccessPolicy`, its
+    /// service (`authorization.policyRef`).
+    pub fn names(&self, kind: SharedKind, name: &str) -> bool {
+        match kind {
+            SharedKind::Policy => policy_name(&self.service.spec) == Some(name),
+            _ => self
+                .config
+                .as_ref()
+                .is_some_and(|c| config_references(&c.spec).names(kind, name)),
+        }
+    }
+
     /// The token of the two objects: stale when either changed, and the token of no other agent.
     pub fn etag(&self) -> ETag {
         ETag::of(&[Some(&self.service), self.config.as_ref()])
@@ -468,7 +493,7 @@ impl References {
             SharedKind::Environment => self.environment.as_deref() == Some(name),
             SharedKind::SecurityProfile => self.security.as_deref() == Some(name),
             SharedKind::ToolUniverse => self.tool_universe.as_deref() == Some(name),
-            // A policy is named by a service, not by a config: a config's references cannot say it.
+            // A policy is named by a service, not by a config: see `Agent::names`.
             SharedKind::Policy => false,
         }
     }
@@ -494,6 +519,24 @@ pub fn config_references(config: &Value) -> References {
         security: config.pointer("/securityRef").and_then(name_of),
         tool_universe: config.pointer("/toolUniverseRef").and_then(name_of),
     }
+}
+
+/// The `AccessPolicy` an `AgentService` spec names: `authorization.policyRef.name`.
+pub fn policy_name(service: &Value) -> Option<&str> {
+    service
+        .pointer("/authorization/policyRef/name")
+        .and_then(Value::as_str)
+}
+
+/// Whether a `ToolUniverse` spec lists `name` in `extends`.
+pub fn universe_extends(spec: &Value, name: &str) -> bool {
+    spec.get("extends")
+        .and_then(Value::as_array)
+        .is_some_and(|parents| {
+            parents
+                .iter()
+                .any(|p| p.get("name").and_then(Value::as_str) == Some(name))
+        })
 }
 
 /// The `AgentConfig` an `AgentService` spec names: `configRef.name`.

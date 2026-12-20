@@ -10,7 +10,10 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use aap_forms::{AgentView, Defaults, ModelEndpointForm, ToolServerForm};
+use aap_forms::{
+    AgentView, Defaults, EnvironmentForm, ModelEndpointForm, PolicyForm, SecurityProfileForm,
+    ToolServerForm, ToolUniverseForm,
+};
 use aap_platform_client::{
     Client, ClientError, Collection, Condition, Options, Reply, Token, clean, clean_multiline,
     json_for_terminal, normalize_server, terminal_hazard_kind,
@@ -77,6 +80,18 @@ pub enum Noun {
     /// Tool servers.
     #[value(name = "tool-servers", aliases = ["tool-server", "tools", "tool"])]
     ToolServer,
+    /// Shared environments.
+    #[value(name = "environments", aliases = ["environment", "env", "envs"])]
+    Environment,
+    /// Shared security profiles.
+    #[value(name = "security-profiles", aliases = ["security-profile"])]
+    SecurityProfile,
+    /// Shared tool universes.
+    #[value(name = "tool-universes", aliases = ["tool-universe", "universe", "universes"])]
+    ToolUniverse,
+    /// Shared access policies.
+    #[value(name = "policies", aliases = ["policy"])]
+    Policy,
 }
 
 impl Noun {
@@ -85,6 +100,10 @@ impl Noun {
             Self::Agent => Resource::Agent,
             Self::Model => Resource::Model,
             Self::ToolServer => Resource::ToolServer,
+            Self::Environment => Resource::Environment,
+            Self::SecurityProfile => Resource::SecurityProfile,
+            Self::ToolUniverse => Resource::ToolUniverse,
+            Self::Policy => Resource::Policy,
         }
     }
 }
@@ -630,7 +649,12 @@ fn row_of(resource: Resource, v: &Value) -> Vec<String> {
             text_of(v, "suspend"),
             text_of(v, "title"),
         ],
-        Resource::Model | Resource::ToolServer => vec![
+        Resource::Model
+        | Resource::ToolServer
+        | Resource::Environment
+        | Resource::SecurityProfile
+        | Resource::ToolUniverse
+        | Resource::Policy => vec![
             text_of(v, "name"),
             text_of(v, "title"),
             text_of(v, "managedBy"),
@@ -642,7 +666,12 @@ fn row_of(resource: Resource, v: &Value) -> Vec<String> {
 fn header_of(resource: Resource) -> &'static [&'static str] {
     match resource {
         Resource::Agent => &["NAME", "KIND", "STATE", "MANAGED-BY", "SUSPENDED", "TITLE"],
-        Resource::Model | Resource::ToolServer => &["NAME", "TITLE", "MANAGED-BY", "USED-BY"],
+        Resource::Model
+        | Resource::ToolServer
+        | Resource::Environment
+        | Resource::SecurityProfile
+        | Resource::ToolUniverse
+        | Resource::Policy => &["NAME", "TITLE", "MANAGED-BY", "USED-BY"],
     }
 }
 
@@ -651,6 +680,10 @@ fn members_of(resource: Resource) -> &'static str {
         Resource::Agent => "agents",
         Resource::Model => "models",
         Resource::ToolServer => "toolServers",
+        Resource::Environment => "environments",
+        Resource::SecurityProfile => "securityProfiles",
+        Resource::ToolUniverse => "toolUniverses",
+        Resource::Policy => "policies",
     }
 }
 
@@ -1395,6 +1428,12 @@ fn current_of(resource: Resource, body: &Value) -> Current {
         Resource::Agent => first_difference::<AgentView>(f, "representation.form"),
         Resource::Model => first_difference::<ModelEndpointForm>(f, "representation.form"),
         Resource::ToolServer => first_difference::<ToolServerForm>(f, "representation.form"),
+        Resource::Environment => first_difference::<EnvironmentForm>(f, "representation.form"),
+        Resource::SecurityProfile => {
+            first_difference::<SecurityProfileForm>(f, "representation.form")
+        }
+        Resource::ToolUniverse => first_difference::<ToolUniverseForm>(f, "representation.form"),
+        Resource::Policy => first_difference::<PolicyForm>(f, "representation.form"),
     });
     // What the server holds, as this binary writes it (a form that reads whole): what the file's form is compared with.
     let (form, deployment) = match (skew.is_none(), resource, form_part) {
@@ -1408,6 +1447,16 @@ fn current_of(resource: Resource, body: &Value) -> Current {
         (true, Resource::ToolServer, Some(f)) => {
             (written_back::<ToolServerForm>(f).or(form), deployment)
         }
+        (true, Resource::Environment, Some(f)) => {
+            (written_back::<EnvironmentForm>(f).or(form), deployment)
+        }
+        (true, Resource::SecurityProfile, Some(f)) => {
+            (written_back::<SecurityProfileForm>(f).or(form), deployment)
+        }
+        (true, Resource::ToolUniverse, Some(f)) => {
+            (written_back::<ToolUniverseForm>(f).or(form), deployment)
+        }
+        (true, Resource::Policy, Some(f)) => (written_back::<PolicyForm>(f).or(form), deployment),
         _ => (form, deployment),
     };
     let yaml_only = representation

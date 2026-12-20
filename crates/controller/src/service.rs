@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use aap_api::{
     AgentConfig, AgentService, AgentServiceStatus, ConfigStatus, Endpoints, ModelEndpoint,
-    RevisionPhase, ServiceState, ToolProvider, ToolUniverse,
+    RevisionPhase, SecurityProfile, ServiceState, ToolProvider, ToolUniverse,
 };
 use aap_domain::{Externals, ResolvedAgent, name_issue, references, resolve};
 use aap_ports::{
@@ -242,6 +242,20 @@ pub(crate) async fn read_referents<R, S>(
                 externals
                     .kinds_not_installed
                     .insert(ModelEndpoint::kind(&()).into_owned());
+            }
+        }
+    }
+    if let Some(name) = &wanted.security_profile {
+        let api: Api<SecurityProfile> = Api::namespaced(ctx.client.clone(), ns);
+        match read_referent(&api, name).await? {
+            Referent::Found(found) => {
+                externals.security_profiles.insert(name.clone(), found);
+            }
+            Referent::Absent => {}
+            Referent::KindNotInstalled => {
+                externals
+                    .kinds_not_installed
+                    .insert(SecurityProfile::kind(&()).into_owned());
             }
         }
     }

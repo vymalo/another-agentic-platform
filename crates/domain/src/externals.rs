@@ -7,7 +7,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use aap_api::{AccessTierCap, AgentConfig, GithubApp, ModelEndpoint, ToolProvider, ToolUniverse};
+use aap_api::{
+    AccessTierCap, AgentConfig, GithubApp, ModelEndpoint, SecurityProfile, ToolProvider,
+    ToolUniverse,
+};
 
 use crate::run_pods::RunPodSettings;
 use crate::syntax::is_dns_subdomain;
@@ -23,6 +26,8 @@ pub struct Externals {
     pub tool_providers: BTreeMap<String, ToolProvider>,
     /// The `ToolUniverse`s of the config's namespace, by name: the one a config names and every one it extends.
     pub tool_universes: BTreeMap<String, ToolUniverse>,
+    /// The `SecurityProfile`s of the config's namespace, by name.
+    pub security_profiles: BTreeMap<String, SecurityProfile>,
     /// The operator's default agent image (the file's `defaults.agentImage`), used by a config that names none.
     /// `None` (or only white space): the operator has no default, and such a config is invalid.
     pub default_image: Option<String>,
@@ -238,6 +243,10 @@ impl Externals {
                 .as_ref()
                 .is_some_and(|n| self.lacks_universe(n))
             || wanted
+                .security_profile
+                .as_ref()
+                .is_some_and(|n| !self.security_profiles.contains_key(n))
+            || wanted
                 .tool_providers
                 .iter()
                 .any(|n| !self.tool_providers.contains_key(n))
@@ -278,6 +287,14 @@ impl Externals {
         self
     }
 
+    /// A `SecurityProfile`, kept under its name.
+    #[must_use]
+    pub fn with_security_profile(mut self, profile: SecurityProfile) -> Self {
+        let name = profile.metadata.name.clone().unwrap_or_default();
+        self.security_profiles.insert(name, profile);
+        self
+    }
+
     /// A `ToolProvider`, kept under its name.
     #[must_use]
     pub fn with_tool_provider(mut self, provider: ToolProvider) -> Self {
@@ -294,6 +311,8 @@ pub struct References {
     pub model_endpoint: Option<String>,
     /// `spec.toolUniverseRef.name`: the universe the config names. The ones it extends are read from it.
     pub tool_universe: Option<String>,
+    /// `spec.securityRef.name`.
+    pub security_profile: Option<String>,
     /// Every `spec.tools.mcpServers.<n>.providerRef.name`, once each, in name order.
     pub tool_providers: BTreeSet<String>,
 }
@@ -303,6 +322,7 @@ impl References {
     pub fn is_empty(&self) -> bool {
         self.model_endpoint.is_none()
             && self.tool_universe.is_none()
+            && self.security_profile.is_none()
             && self.tool_providers.is_empty()
     }
 }
@@ -322,6 +342,11 @@ pub fn references(config: &AgentConfig) -> References {
             .filter(|n| is_dns_subdomain(n)),
         tool_universe: spec
             .tool_universe_ref
+            .as_ref()
+            .map(|r| r.name.clone())
+            .filter(|n| is_dns_subdomain(n)),
+        security_profile: spec
+            .security_ref
             .as_ref()
             .map(|r| r.name.clone())
             .filter(|n| is_dns_subdomain(n)),
