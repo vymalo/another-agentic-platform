@@ -382,6 +382,10 @@ impl<I: StoreProvisioner, A: Admin, S: Secrets> StoreProvisioner for SharedPostg
             _ => Ok(outcome),
         }
     }
+
+    async fn clean_up(&self, scope: &str, now: i64) -> Result<Vec<String>, StoreError> {
+        self.inner.clean_up(scope, now).await
+    }
 }
 
 impl<A: Admin, S: Secrets> Shared<A, S> {

@@ -38,6 +38,8 @@ struct State {
     calls: Vec<Call>,
     fail_with: Option<u16>,
     next_version: u64,
+    /// Merge patches that name a `resourceVersion` still to refuse: another writer got there first.
+    conflicts: u32,
 }
 
 impl Default for State {
@@ -49,6 +51,7 @@ impl Default for State {
             calls: Vec::new(),
             fail_with: None,
             next_version: 0,
+            conflicts: 0,
         }
     }
 }
@@ -199,6 +202,12 @@ impl Fake {
         self.state.with(|s| s.fail_with = code);
     }
 
+    /// The next `n` merge patches that carry a `resourceVersion` find the object changed by another writer: the fake bumps its
+    /// version and answers `409`. A patch on the version it read after that is accepted, as on a real API server.
+    pub fn conflict_next_patches(&self, n: u32) {
+        self.state.with(|s| s.conflicts = n);
+    }
+
     pub fn calls(&self) -> Vec<Call> {
         self.state.with(|s| s.calls.clone())
     }
@@ -316,6 +325,18 @@ impl Fake {
                     let Some(mut old) = existing else {
                         return status(404, "not found", "NotFound");
                     };
+                    // A merge patch that names a `resourceVersion` is refused when the object has moved on.
+                    if let Some(want) = patch["metadata"]["resourceVersion"].as_str() {
+                        if s.conflicts > 0 {
+                            s.conflicts -= 1;
+                            old["metadata"]["resourceVersion"] = json!(version);
+                            s.objects.insert(call.path.clone(), old);
+                            return status(409, "the object has been modified", "Conflict");
+                        }
+                        if old["metadata"]["resourceVersion"].as_str() != Some(want) {
+                            return status(409, "the object has been modified", "Conflict");
+                        }
+                    }
                     merge(&mut old, &patch);
                     old
                 };

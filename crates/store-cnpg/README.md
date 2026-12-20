@@ -22,6 +22,7 @@ CloudNativePG release. **It never reads a Secret** (the operator has no right on
 | `ensure(id, spec)` with `StoreKind::Cnpg(c)` | asks the API server for `postgresql.cnpg.io/v1`, reads `Cluster <service>-db`, and server-side applies it; reports `ClusterReady` or `ClusterNotReady` from the Cluster's status, and `connection` = `<service>-db-app` key `uri` |
 | `ensure(id, spec)` with `StoreKind::CnpgRef(r)` and a `database` (proposed, AD-024) | reads the Cluster and that `Database` (`get` only); ready from the Cluster's phase and the Database's `status.applied`. A missing object or a Database of another cluster is `InvalidSpec` naming it. Writes nothing |
 | `ensure(id, spec)` with `StoreKind::CnpgRef(r)` and no `database` (proposed, AD-024) | makes the Secret `<service>-db` (created, never read), the role entry in the Cluster's `spec.managed.roles` and the `Database` `<service>-db`; see [`managed`](src/managed.rs). Refuses a foreign role, Database or reserved name before writing. `release` follows the deletion policy; `purge` drops a retained one |
+| `clean_up(scope, now)` (proposed, AD-024) | lists the Clusters of the scope and removes, from `spec.managed.roles`, each `ensure: absent` entry this operator made once CloudNativePG reports the role dropped (`status.managedRolesStatus`: `reconciled`, not `pending-reconciliation`, not in `cannotReconcile`) and 10 minutes have passed since the entry was made absent. Only entries with this operator's mark, for the Cluster's namespace. A merge patch on the version read; a conflict is read again, three tries |
 | `ensure(id, spec)` with `StoreKind::Secret(r)` | the reference, as [`aap-store-secret`](../store-secret/README.md) does it (this crate holds a `SecretStore` for it): a provisioner passes the whole suite of `aap-ports`, so the composition root names one store type |
 | `ensure` of a spec that fails `StoreSpec::check` | `StoreError::InvalidSpec` |
 | `ensure` with no CloudNativePG API in the cluster | `StoreError::NotInstalled`: the controller's `StoreReady: False`, reason `CNPGNotInstalled` |
@@ -152,7 +153,7 @@ For the chart of S8, in the namespaces watched:
 
 | Resources | Verbs |
 |---|---|
-| `clusters` (`postgresql.cnpg.io`) | `get patch create delete` |
+| `clusters` (`postgresql.cnpg.io`) | `get list patch create delete` |
 | the API group's discovery (`/apis/postgresql.cnpg.io/v1`) | `get`, which every authenticated user has |
 
 **No right on Secrets**, none on `databases` or `poolers`, and none on `clusters/status`.
