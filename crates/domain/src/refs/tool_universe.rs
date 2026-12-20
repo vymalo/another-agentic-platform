@@ -7,7 +7,7 @@ use aap_api::AgentConfig;
 use super::{Origins, exclusive, find};
 use crate::externals::Externals;
 use crate::tool_universe::flatten;
-use crate::validate::ConfigIssue;
+use crate::validate::{ConfigIssue, name_issue};
 
 /// Fold the universe the config names into `out.spec.tools`, and give back the `include` of each server whose entry has one:
 /// only the step that reads the providers knows the provider's own list, so it narrows (`narrow`). Every universe of the
@@ -27,6 +27,11 @@ pub(super) fn read(
     let field = "spec.toolUniverseRef";
     if !config.spec.tools.is_default() {
         issues.push(exclusive(field, "spec.tools"));
+        return none;
+    }
+    // A name that is not an object's name is never looked for (it goes into a request's path): say so, as the model's read does.
+    if let Some(issue) = name_issue(format!("AgentConfig {field}.name"), &r.name) {
+        issues.push(issue);
         return none;
     }
     let namespace = config.metadata.namespace.as_deref();

@@ -167,6 +167,13 @@ fn the_digest_follows_the_content_of_a_universe_and_any_it_extends() {
 #[test]
 fn a_missing_universe_a_missing_parent_a_loop_another_namespace_both_forms_and_a_missing_kind_are_issues()
  {
+    let issues = issues_with("coder", &operator(), by_ref("Not A Name"));
+    assert_issue(
+        &issues,
+        "spec.toolUniverseRef.name",
+        "is not the name of an object",
+    );
+
     let issues = issues_with("coder", &operator(), by_ref("absent"));
     assert_issue(
         &issues,
