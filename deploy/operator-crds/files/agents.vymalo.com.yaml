@@ -2058,6 +2058,15 @@ spec:
                   - phase
                   type: object
                 type: array
+              routes:
+                description: |-
+                  The `AgentRoute`s of the namespace that name this agent (AD-090), sorted. The route names the agent and
+                  `AgentService` has no `routes` field, so this only reports. At most 64: the operator's
+                  bound, and the schema's. Absent: no route names the agent, or the operator runs no route provider.
+                items:
+                  type: string
+                maxItems: 64
+                type: array
               runtime:
                 description: The runtime, as the provider reports it.
                 nullable: true
