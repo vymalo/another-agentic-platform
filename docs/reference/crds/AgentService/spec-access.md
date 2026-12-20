@@ -1,4 +1,4 @@
-# AgentService: `spec.access`, `spec.authorization`, `spec.configRef`, `spec.interfaces`, `spec.registry`, `spec.release`, `spec.scaling`
+# AgentService: `spec.access`, `spec.authorization`, `spec.configRef`, `spec.interfaces`, `spec.registry`, `spec.release`
 
 Part of the schema of [AgentService](../AgentService.md).
 
@@ -74,28 +74,9 @@ Part of the schema of [AgentService](../AgentService.md).
 | Field | Type | Required | Default | Bounds | Description |
 |---|---|---|---|---|---|
 | <code>spec.release.channels</code> | map of object | yes | — | maxProperties <code>8</code> | Channel name to what it points at: at most 8 channels. |
-| <code>spec.release.channels{}</code> | object | no | — | — | What a channel points at: the `AgentConfig` whose revision serves it. The same shape as `configRef`, so a channel's image, model and tools are what that config says. |
-| <code>spec.release.channels{}.configRef</code> | object | yes | — | — | The `AgentConfig`, in the service's namespace, the channel points at. |
+| <code>spec.release.channels{}</code> | object | no | — | rule: a channel names exactly one of configRef and revisionRef | What a channel points at: an `AgentConfig`, or a snapshot of a revision made earlier (AD-088). Exactly one of the two. `configRef` serves what that config says now. `revisionRef` serves the revision an `AgentRevision` recorded, rebuilt from the snapshot alone… |
+| <code>spec.release.channels{}.configRef</code> | object | no | — | — | The `AgentConfig`, in the service's namespace, the channel points at. |
 | <code>spec.release.channels{}.configRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the referenced object. |
+| <code>spec.release.channels{}.revisionRef</code> | object | no | — | — | The `AgentRevision` of this service, in its namespace, the channel points at. Named `<service>-r<n>`. |
+| <code>spec.release.channels{}.revisionRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the referenced object. |
 | <code>spec.release.defaultChannel</code> | string | yes | — | minLength <code>1</code>; maxLength <code>32</code> | The channel a request that names none gets. One of `channels`. |
-
-## `spec.scaling`
-
-| Field | Type | Required | Default | Bounds | Description |
-|---|---|---|---|---|---|
-| <code>spec.scaling.activityProbe</code> | object | no | — | — | How the operator asks the agent whether it holds work (AD-075, the contract `activity/v1`), for an agent whose probe is not derived: an adam-rs agent's probe is the activity listener the operator renders. Off unless set, and it changes nothing without `idleTi… |
-| <code>spec.scaling.activityProbe.httpGet</code> | object | yes | — | — | Where the agent serves the contract: its port and path. |
-| <code>spec.scaling.activityProbe.httpGet.path</code> | string | yes | — | rule: scaling.activityProbe.httpGet.path is an absolute path: it starts with `/` | The path: absolute, it starts with `/`. |
-| <code>spec.scaling.activityProbe.httpGet.port</code> | integer | yes | — | format <code>int32</code>; minimum <code>1</code>; maximum <code>65535</code> | The port the agent serves the contract on: 1 to 65535. |
-| <code>spec.scaling.activityProbe.periodSeconds</code> | integer | no | <code>30</code> | format <code>int32</code>; minimum <code>1</code>; maximum <code>3600</code> | How often the agent is asked, in seconds: 1 to 3600. Default 30. |
-| <code>spec.scaling.activityProbe.timeoutSeconds</code> | integer | no | <code>2</code> | format <code>int32</code>; minimum <code>1</code>; maximum <code>60</code> | How long one question may take, in seconds: 1 to 60. Default 2. |
-| <code>spec.scaling.activityProbe.tokenSecretRef</code> | object | no | — | — | The Secret and key the **agent's pod** reads its copy of the bearer from, by reference only. The operator sends the bearer it holds in its own configuration and never reads this Secret (AD-024). |
-| <code>spec.scaling.activityProbe.tokenSecretRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the Secret. |
-| <code>spec.scaling.activityProbe.tokenSecretRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the Secret. |
-| <code>spec.scaling.front</code> | object | no | — | — | The front of a `split` topology. |
-| <code>spec.scaling.front.replicas</code> | integer | no | <code>1</code> | format <code>int32</code>; minimum <code>1</code> | Replicas of `<name>-front`. A PodDisruptionBudget is made when there is more than one. |
-| <code>spec.scaling.idleTimeout</code> | string | no | — | rule: scaling.idleTimeout is a duration from 1m to 24h, such as 15m | How long the agent must report no work before it sleeps (scaled to zero). A duration such as `15m`, from `1m` to `24h`. Absent: the agent never sleeps (AD-058). |
-| <code>spec.scaling.topology</code> | string | no | <code>"combined"</code> | one of <code>"combined"</code>, <code>"split"</code> | `combined`: one workload runs every role. `split`: a control plane (`<name>-front`) and workers. |
-| <code>spec.scaling.wakeAhead</code> | string | no | — | rule: scaling.wakeAhead is a duration from 10s to 1h, such as 2m | How long before a scheduled firing a sleeping agent is woken. A duration from `10s` to `1h`. Only with `idleTimeout`; absent: 2m. |
-| <code>spec.scaling.wakeTimeout</code> | string | no | — | rule: scaling.wakeTimeout is a duration from 5s to 5m, such as 60s | How long a request waits for a sleeping agent to wake before the caller is told to retry. A duration from `5s` to `5m`. Only with `idleTimeout`; absent: 60s. |
-| <code>spec.scaling.workers</code> | integer | no | <code>1</code> | format <code>int32</code>; minimum <code>1</code> | Replicas of the workload `<name>` (the adam workers as pods). |

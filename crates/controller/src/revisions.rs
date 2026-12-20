@@ -14,8 +14,8 @@
 use std::collections::BTreeMap;
 
 use aap_api::RevisionPhase;
-use aap_api::{AgentConfig, AgentService, RevisionStatus};
-use aap_domain::{ReleaseIssue, ReleasePlan, name_issue, references, resolve_release};
+use aap_api::{AgentConfig, AgentRevision, AgentRevisionSpec, AgentService, RevisionStatus};
+use aap_domain::{ReleaseIssue, ReleasePlan, name_issue, references, resolve_release_pinned};
 use aap_ports::{RuntimeId, RuntimeProvider, RuntimeSpec};
 use aap_trace::{Step, step};
 use kube::{Api, ResourceExt};
@@ -351,12 +351,19 @@ pub(crate) async fn read_release<R: RuntimeProvider, S>(
         .namespace()
         .ok_or(Error::Malformed("an AgentService has no namespace"))?;
     let api: Api<AgentConfig> = Api::namespaced(ctx.client.clone(), &ns);
+    let revision_api: Api<AgentRevision> = Api::namespaced(ctx.client.clone(), &ns);
     let mut configs: BTreeMap<String, AgentConfig> = BTreeMap::new();
+    let mut snapshots: BTreeMap<String, AgentRevisionSpec> = BTreeMap::new();
     let mut externals = base_externals(ctx);
     let mut missing: Vec<String> = Vec::new();
     for (channel, target) in &release.channels {
-        let wanted = &target.config_ref.name;
-        let field = format!("AgentService spec.release.channels[{channel}].configRef.name");
+        let (kind, wanted) = match (&target.config_ref, &target.revision_ref) {
+            (Some(c), None) => ("configRef", &c.name),
+            (None, Some(r)) => ("revisionRef", &r.name),
+            // The CRD refuses it; the plan reports it.
+            _ => continue,
+        };
+        let field = format!("AgentService spec.release.channels[{channel}].{kind}.name");
         // The name goes into the path of a request: one that is not an object's name is never sent.
         if wanted.trim().is_empty() {
             return Ok(Release::Blocked(ConfigOutcome::Invalid {
@@ -367,6 +374,24 @@ pub(crate) async fn read_release<R: RuntimeProvider, S>(
             return Ok(Release::Blocked(ConfigOutcome::Invalid {
                 message: issue.to_string(),
             }));
+        }
+        if target.revision_ref.is_some() {
+            if snapshots.contains_key(wanted) {
+                continue;
+            }
+            let Some(revision) = revision_api.get_opt(wanted).await? else {
+                missing.push(format!("{field}: no AgentRevision `{wanted}`"));
+                continue;
+            };
+            // The record carries its references; only the service's GitHub App is read, from the config it records.
+            if externals.github_app.is_none()
+                && let Ok(spec) = revision.spec.config_spec()
+            {
+                let config = AgentConfig::new(&revision.spec.source.config_ref.name, spec);
+                externals.github_app = crate::service::read_github_app(svc, &config, ctx).await?;
+            }
+            snapshots.insert(wanted.clone(), revision.spec);
+            continue;
         }
         if configs.contains_key(wanted) {
             continue;
@@ -399,7 +424,14 @@ pub(crate) async fn read_release<R: RuntimeProvider, S>(
         .unwrap_or_default();
     let mut held: Vec<String> = Vec::new();
     for _ in 0..=MAX_ROUNDS {
-        let plan = match resolve_release(svc, &configs, &externals, &(ctx.owner)(svc), &previous) {
+        let plan = match resolve_release_pinned(
+            svc,
+            &configs,
+            &snapshots,
+            &externals,
+            &(ctx.owner)(svc),
+            &previous,
+        ) {
             Ok(Some(plan)) => plan,
             Ok(None) => return Ok(Release::None),
             Err(issues) => {
@@ -469,7 +501,8 @@ fn blocked(
         ReleaseIssue::Unresolvable { channel, .. } => release
             .channels
             .get(channel)
-            .and_then(|t| configs.get(&t.config_ref.name))
+            .and_then(|t| t.config_ref.as_ref())
+            .and_then(|r| configs.get(&r.name))
             .is_some_and(|c| {
                 let wanted = references(c);
                 wanted
@@ -494,7 +527,7 @@ fn blocked(
 mod tests {
     use super::*;
     use aap_api::{Epochs, RevisionPhase};
-    use aap_domain::Externals;
+    use aap_domain::{Externals, resolve_release};
     use aap_ports::OwnerHandle;
 
     /// The plan of `examples/release.yaml`.

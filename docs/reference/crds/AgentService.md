@@ -34,8 +34,8 @@ The fields of `spec`; the rows under a field are on the page linked after the ta
 - [`spec.interfaces`](AgentService/spec-access.md#specinterfaces)
 - [`spec.registry`](AgentService/spec-access.md#specregistry)
 - [`spec.release`](AgentService/spec-access.md#specrelease)
-- [`spec.scaling`](AgentService/spec-access.md#specscaling)
-- [`spec.store`](AgentService/spec-store.md#specstore)
+- [`spec.scaling`](AgentService/spec-scaling.md#specscaling)
+- [`spec.store`](AgentService/spec-scaling.md#specstore)
 - [`status`](AgentService/status.md), which the operator writes
 
 The CRD itself, with every description whole, is [`deploy/crds/agents.vymalo.com.yaml`](https://github.com/vymalo/another-agentic-platform/blob/main/deploy/crds/agents.vymalo.com.yaml).

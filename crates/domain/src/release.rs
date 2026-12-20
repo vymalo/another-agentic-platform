@@ -1,7 +1,8 @@
 //! `resolve_release`: the release channels of a service (AD-059, §10a, slice R2) into the revisions they
 //! name.
 //!
-//! A channel points at an `AgentConfig`. This module resolves each pointer with the same [`resolve`] a service
+//! A channel points at an `AgentConfig`, or at an `AgentRevision` snapshot (AD-088), which is rebuilt from its record with no
+//! config. This module resolves each pointer with the same [`resolve`] a service
 //! without channels goes through, takes the digest of what comes out, and gives each distinct digest the
 //! name `<service>-r<n>`. Two channels that resolve to one digest are one revision. A digest the service has
 //! run before keeps its number, and a new digest takes the number after the highest the service has used, so a
@@ -15,11 +16,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use aap_api::{AgentConfig, AgentService, NameRef, RevisionStatus};
+use aap_api::{AgentConfig, AgentRevisionSpec, AgentService, NameRef, RevisionStatus};
 use aap_ports::OwnerHandle;
 
 use crate::resolve::{resolve, resolve_as};
-use crate::snapshot::{Cut, snapshot_of};
+use crate::snapshot::{Cut, resolve_revision_as, snapshot_of};
 use crate::validate::{ConfigIssue, MAX_RELEASE_NAME, release_name_message};
 use crate::{Externals, ResolvedAgent};
 
@@ -86,6 +87,25 @@ pub enum ReleaseIssue {
         /// The `AgentConfig` it names.
         config: String,
     },
+    /// A channel names no config and no revision, or both. The CRD refuses it too; this is the second line.
+    TargetNotOne {
+        /// The channel.
+        channel: String,
+    },
+    /// A channel pins an `AgentRevision` the caller did not hand in.
+    RevisionMissing {
+        /// The channel.
+        channel: String,
+        /// The `AgentRevision` it names.
+        revision: String,
+    },
+    /// A channel pins an `AgentRevision` that is not a snapshot of this service.
+    RevisionOfAnother {
+        /// The channel.
+        channel: String,
+        /// The `AgentRevision` it names.
+        revision: String,
+    },
     /// A channel's config does not resolve. The issues are those of `resolve`.
     Unresolvable {
         /// The channel.
@@ -119,6 +139,18 @@ impl fmt::Display for ReleaseIssue {
             Self::ConfigMissing { channel, config } => write!(
                 f,
                 "AgentService spec.release.channels[{channel}].configRef.name: no AgentConfig `{config}`"
+            ),
+            Self::TargetNotOne { channel } => write!(
+                f,
+                "AgentService spec.release.channels[{channel}]: name exactly one of configRef and revisionRef"
+            ),
+            Self::RevisionMissing { channel, revision } => write!(
+                f,
+                "AgentService spec.release.channels[{channel}].revisionRef.name: no AgentRevision `{revision}`"
+            ),
+            Self::RevisionOfAnother { channel, revision } => write!(
+                f,
+                "AgentService spec.release.channels[{channel}].revisionRef.name: `{revision}` is not a revision of this service"
             ),
             Self::Unresolvable { channel, issues } => {
                 write!(f, "release channel `{channel}`: ")?;
@@ -173,6 +205,32 @@ pub fn resolve_release(
     owner: &OwnerHandle,
     previous: &[RevisionStatus],
 ) -> Result<Option<ReleasePlan>, Vec<ReleaseIssue>> {
+    resolve_release_pinned(
+        service,
+        configs,
+        &BTreeMap::new(),
+        externals,
+        owner,
+        previous,
+    )
+}
+
+/// [`resolve_release`] for a release whose channels may pin a revision (`revisionRef`).
+///
+/// `snapshots` holds the `spec` of the `AgentRevision`s the channels name, by object name. A pinned revision is resolved from
+/// its record with [`resolve_revision_as`], so no `AgentConfig` is needed and the config it came from may be gone or changed.
+///
+/// # Errors
+///
+/// As [`resolve_release`], and a channel that names no revision object, or one of another service.
+pub fn resolve_release_pinned(
+    service: &AgentService,
+    configs: &BTreeMap<String, AgentConfig>,
+    snapshots: &BTreeMap<String, AgentRevisionSpec>,
+    externals: &Externals,
+    owner: &OwnerHandle,
+    previous: &[RevisionStatus],
+) -> Result<Option<ReleasePlan>, Vec<ReleaseIssue>> {
     let Some(release) = &service.spec.release else {
         return Ok(None);
     };
@@ -204,28 +262,71 @@ pub fn resolve_release(
         }
     }
 
-    // Each channel, resolved as a service of its own config.
-    let mut resolved: Vec<(&str, &str, &AgentConfig, ResolvedAgent)> = Vec::new();
+    // Each channel, resolved as a service of its own config, or of the snapshot it pins.
+    let mut resolved: Vec<(&str, Source<'_>, ResolvedAgent)> = Vec::new();
     for (channel, target) in &release.channels {
-        let Some(config) = configs.get(&target.config_ref.name) else {
-            issues.push(ReleaseIssue::ConfigMissing {
-                channel: channel.clone(),
-                config: target.config_ref.name.clone(),
-            });
-            continue;
+        let source = match (&target.config_ref, &target.revision_ref) {
+            (Some(config_ref), None) => match configs.get(&config_ref.name) {
+                Some(config) => Source::Config(config),
+                None => {
+                    issues.push(ReleaseIssue::ConfigMissing {
+                        channel: channel.clone(),
+                        config: config_ref.name.clone(),
+                    });
+                    continue;
+                }
+            },
+            (None, Some(revision_ref)) => {
+                let name = revision_ref.name.as_str();
+                if !aap_ports::is_revision_of(&service_name, name) {
+                    issues.push(ReleaseIssue::RevisionOfAnother {
+                        channel: channel.clone(),
+                        revision: name.to_owned(),
+                    });
+                    continue;
+                }
+                match snapshots.get(name) {
+                    Some(spec) if spec.service_ref.name == service_name => {
+                        Source::Snapshot { spec }
+                    }
+                    Some(_) => {
+                        issues.push(ReleaseIssue::RevisionOfAnother {
+                            channel: channel.clone(),
+                            revision: name.to_owned(),
+                        });
+                        continue;
+                    }
+                    None => {
+                        issues.push(ReleaseIssue::RevisionMissing {
+                            channel: channel.clone(),
+                            revision: name.to_owned(),
+                        });
+                        continue;
+                    }
+                }
+            }
+            _ => {
+                issues.push(ReleaseIssue::TargetNotOne {
+                    channel: channel.clone(),
+                });
+                continue;
+            }
         };
-        let mut as_service = service.clone();
-        as_service.spec.config_ref = NameRef {
-            name: target.config_ref.name.clone(),
+        let found = match source {
+            Source::Config(config) => {
+                let mut as_service = service.clone();
+                as_service.spec.config_ref = NameRef {
+                    name: config.metadata.name.clone().unwrap_or_default(),
+                };
+                as_service.spec.release = None;
+                resolve(&as_service, config, externals, owner.clone())
+            }
+            Source::Snapshot { spec, .. } => {
+                resolve_revision_as(service, spec, externals, owner, &service_name)
+            }
         };
-        as_service.spec.release = None;
-        match resolve(&as_service, config, externals, owner.clone()) {
-            Ok(agent) => resolved.push((
-                channel.as_str(),
-                target.config_ref.name.as_str(),
-                config,
-                agent,
-            )),
+        match found {
+            Ok(agent) => resolved.push((channel.as_str(), source, agent)),
             Err(found) => issues.push(ReleaseIssue::Unresolvable {
                 channel: channel.clone(),
                 issues: found,
@@ -240,13 +341,12 @@ pub fn resolve_release(
     // name (channels come in name order), so the same input always gives the same numbers and they follow the
     // channel names, not the digests.
     let mut by_digest: BTreeMap<String, Group<'_>> = BTreeMap::new();
-    for (channel, config_name, config, agent) in resolved {
+    for (channel, source, agent) in resolved {
         by_digest
             .entry(agent.digest.clone())
             .or_insert_with(|| Group {
                 channels: Vec::new(),
-                config_name,
-                config,
+                source,
                 agent,
             })
             .channels
@@ -280,9 +380,17 @@ pub fn resolve_release(
 /// The channels that resolved to one digest, the config of the first, and what `resolve` made of it.
 struct Group<'a> {
     channels: Vec<String>,
-    config_name: &'a str,
-    config: &'a AgentConfig,
+    source: Source<'a>,
     agent: ResolvedAgent,
+}
+
+/// What a channel's revision is made from.
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    /// An `AgentConfig`, read with its references.
+    Config(&'a AgentConfig),
+    /// The record of an `AgentRevision`.
+    Snapshot { spec: &'a AgentRevisionSpec },
 }
 
 /// One revision: the number and the workload resolved under its name.
@@ -299,33 +407,50 @@ fn revision(
     let mut as_revision = service.clone();
     as_revision.metadata.name = Some(name.clone());
     as_revision.spec.release = None;
-    as_revision.spec.config_ref = NameRef {
-        name: group.config_name.to_owned(),
-    };
-    let workload = resolve_as(
-        &as_revision,
-        group.config,
-        externals,
-        owner.clone(),
-        &service_name,
-    )
+    let workload = match group.source {
+        Source::Config(config) => {
+            as_revision.spec.config_ref = NameRef {
+                name: config.metadata.name.clone().unwrap_or_default(),
+            };
+            resolve_as(
+                &as_revision,
+                config,
+                externals,
+                owner.clone(),
+                &service_name,
+            )
+        }
+        Source::Snapshot { spec, .. } => {
+            resolve_revision_as(&as_revision, spec, externals, owner, &service_name)
+        }
+    }
     .map_err(|issues| {
         vec![ReleaseIssue::Unresolvable {
             channel: group.channels.first().cloned().unwrap_or_default(),
             issues,
         }]
     })?;
-    let snapshot = snapshot_of(
-        &Cut {
-            service: &service_name,
-            number,
-            digest: &digest,
-        },
-        group.config,
-        externals,
-    )
-    .ok()
-    .map(Box::new);
+    let snapshot = match group.source {
+        Source::Config(config) => snapshot_of(
+            &Cut {
+                service: &service_name,
+                number,
+                digest: &digest,
+            },
+            config,
+            externals,
+        )
+        .ok()
+        .map(Box::new),
+        // The record is the snapshot already. It is copied under this revision's number and digest only when the service
+        // numbers it again (the digest moved), so the writer finds an object to make for the number it got.
+        Source::Snapshot { spec, .. } => {
+            let mut spec = spec.clone();
+            spec.number = number;
+            spec.resolved.digest.clone_from(&digest);
+            Some(Box::new(spec))
+        }
+    };
     Ok(LiveRevision {
         name,
         number,

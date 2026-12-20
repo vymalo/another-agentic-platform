@@ -3354,6 +3354,64 @@ async fn an_object_that_is_there_is_left_as_it_is_and_a_digest_that_differs_is_s
 }
 
 #[tokio::test]
+async fn a_channel_pinned_to_a_revision_runs_it_from_the_record_with_its_config_gone() {
+    let w = release_world();
+    w.settle().await;
+    let before = w.runtime.spec(&revision_id(1)).unwrap();
+
+    // The config `production` came from is deleted, and the channel is pinned to the revision that config made. The service's
+    // own `configRef` still has to name a config, so it moves to the one that exists.
+    w.fake.delete(CONFIGS, NS, "chat-r47");
+    w.edit_service(|s| {
+        s["spec"]["configRef"]["name"] = json!("chat-r51");
+        s["spec"]["release"]["channels"]["production"] =
+            json!({ "revisionRef": { "name": "chat-r1" } });
+    });
+    w.pass().await.unwrap();
+    w.pass().await.unwrap();
+
+    let status = w.status();
+    assert_eq!(status["state"], "Ready", "{status}");
+    assert_eq!(status["channels"]["production"], "chat-r1");
+    assert_eq!(
+        w.runtime.spec(&revision_id(1)).unwrap(),
+        before,
+        "the same revision, the same pods"
+    );
+    assert_eq!(phase_of(&w, "chat-r1"), "Current");
+    assert!(
+        snapshot_of(&w, "chat-r1").is_some(),
+        "the record the channel pins is kept"
+    );
+}
+
+#[tokio::test]
+async fn a_channel_pinned_to_a_revision_that_does_not_exist_blocks_the_service_and_says_which() {
+    let w = release_world();
+    w.settle().await;
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["production"] =
+            json!({ "revisionRef": { "name": "chat-r9" } });
+    });
+    w.pass().await.unwrap();
+    let status = w.status();
+    is(&status, "ConfigResolved", "False", "ConfigReferentMissing");
+    let message = status["conditions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["type"] == "ConfigResolved")
+        .unwrap()["message"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        message.contains("channels[production].revisionRef.name") && message.contains("chat-r9"),
+        "{message}"
+    );
+}
+
+#[tokio::test]
 async fn a_record_that_does_not_resolve_is_not_reproducible_and_does_not_stop_the_service() {
     let w = release_world();
     w.settle().await;

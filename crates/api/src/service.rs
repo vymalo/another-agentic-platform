@@ -121,13 +121,21 @@ pub struct Release {
     pub channels: std::collections::BTreeMap<String, ChannelTarget>,
 }
 
-/// What a channel points at: the `AgentConfig` whose revision serves it. The same shape as `configRef`, so a
-/// channel's image, model and tools are what that config says.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// What a channel points at: an `AgentConfig`, or a snapshot of a revision made earlier (AD-088). Exactly one of the two.
+///
+/// `configRef` serves what that config says now. `revisionRef` serves the revision an `AgentRevision` recorded, rebuilt from
+/// the snapshot alone, so moving a channel to an older revision is a rollback that needs no config.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
 #[serde(rename_all = "camelCase")]
+#[x_kube(validation = Rule::new("has(self.configRef) != has(self.revisionRef)").message("a channel names exactly one of configRef and revisionRef"))]
 pub struct ChannelTarget {
     /// The `AgentConfig`, in the service's namespace, the channel points at.
-    pub config_ref: NameRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_ref: Option<NameRef>,
+
+    /// The `AgentRevision` of this service, in its namespace, the channel points at. Named `<service>-r<n>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision_ref: Option<NameRef>,
 }
 
 /// An agent's owner (`AgentService.spec.owner`): 1 to 63 characters of lower-case letters, digits, `-` and `_`, starting

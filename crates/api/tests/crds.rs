@@ -266,6 +266,11 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "self.defaultChannel in self.channels",
         "release.defaultChannel names one of release.channels",
     ),
+    // AD-088: a channel names a config or a revision, never both and never neither
+    (
+        "has(self.configRef) != has(self.revisionRef)",
+        "a channel names exactly one of configRef and revisionRef",
+    ),
     // AD-088 to AD-091: a shared kind is named by a `*Ref` or written inline, never both
     (
         "(!has(self.environmentRef) || !has(self.environment) || (!has(self.environment.image) && !has(self.environment.resources) && !has(self.environment.cache) && !has(self.environment.terminationGracePeriodSeconds) && (!has(self.environment.volumes) || self.environment.volumes.size() == 0) && (!has(self.environment.audienceTokens) || self.environment.audienceTokens.size() == 0)))",
