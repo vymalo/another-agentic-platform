@@ -3,8 +3,8 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
 
 use aap_api::{
-    AgentConfig, AgentRoute, AgentService, GROUP, ModelEndpoint, ToolProvider, ToolUniverse,
-    VERSION, crds,
+    AccessPolicy, AgentConfig, AgentRoute, AgentService, GROUP, ModelEndpoint, ToolProvider,
+    ToolUniverse, VERSION, crds,
 };
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use kube::core::CustomResourceExt;
@@ -61,7 +61,8 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
             "modelendpoints.agents.vymalo.com",
             "toolproviders.agents.vymalo.com",
             "agentroutes.agents.vymalo.com",
-            "tooluniverses.agents.vymalo.com"
+            "tooluniverses.agents.vymalo.com",
+            "accesspolicies.agents.vymalo.com"
         ]
     );
     for crd in &all {
@@ -84,6 +85,7 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
     assert_eq!(ToolProvider::crd().spec.names.plural, "toolproviders");
     assert_eq!(AgentRoute::crd().spec.names.plural, "agentroutes");
     assert_eq!(ToolUniverse::crd().spec.names.plural, "tooluniverses");
+    assert_eq!(AccessPolicy::crd().spec.names.plural, "accesspolicies");
 }
 
 /// The rules §59a, "Validation", lists for the CRD. `(rule, message)`.
@@ -260,6 +262,15 @@ const SPEC_RULES: &[(&str, &str)] = &[
     (
         "self.all(a, a.matches('^[!-~]+$'))",
         "access.audience: a value is visible ASCII characters, with no space or control character",
+    ),
+    // AD-091: the audience of an AccessPolicy, the grammar of access.audience, whose bounds are in the schema (below)
+    (
+        "!self.exists(a, a == '*') || self.size() == 1",
+        "AccessPolicy audience: the value * is only allowed alone",
+    ),
+    (
+        "self.all(a, a.matches('^[!-~]+$'))",
+        "AccessPolicy audience: a value is visible ASCII characters, with no space or control character",
     ),
     // AD-059, §10a: the release channels (R1), whose count and length are bounds of the schema (below)
     (

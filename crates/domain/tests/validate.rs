@@ -860,6 +860,10 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
         let doc = documents(&path).remove(0);
         let file_name = path.file_name().unwrap().to_string_lossy().into_owned();
         let kind = doc["kind"].as_str().unwrap();
+        // An `AccessPolicy` (AD-091) is the registry's, not a part of an agent: nothing here resolves it.
+        if kind == "AccessPolicy" {
+            continue;
+        }
         if outside_validate(&file_name) {
             skipped.push(file_name);
             continue;

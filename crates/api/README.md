@@ -16,7 +16,7 @@ No client, no controller, no I/O: the crate derives the types with `kube` (`Cust
 `KubeSchema`), `schemars` and `serde`, and returns the definitions.
 
 ```rust
-let crds: Vec<CustomResourceDefinition> = aap_api::crds(); // AgentConfig, AgentService, ModelEndpoint, ToolProvider, AgentRoute, ToolUniverse
+let crds: Vec<CustomResourceDefinition> = aap_api::crds(); // AgentConfig, AgentService, ModelEndpoint, ToolProvider, AgentRoute, ToolUniverse, AccessPolicy
 ```
 
 `operator crdgen` ([`bin/operator`](../../bin/operator/README.md)) prints them as YAML into
@@ -32,12 +32,13 @@ let crds: Vec<CustomResourceDefinition> = aap_api::crds(); // AgentConfig, Agent
 | `ToolProvider`, `ToolProviderSpec`, `ProviderMcp` | One remote MCP server set once (`title`, `type`, `visibility`, `mcp: { url, transport, headers, tools, optional, when, files }`; closed enums `ProviderType`, `ProviderTransport`, `ProviderVisibility`: `mcp`, `streamable-http` and `externalMcp: false` only), named by `AgentConfig.spec.tools.mcpServers.<n>.providerRef`. Its status is a `SharedStatus` (K2) |
 | `AgentRoute`, `AgentRouteSpec` | AD-090: hostnames for one agent (`agentRef`, `providerRef`, `visibility.public`). Status: `Accepted`, `Programmed` |
 | `ToolUniverse`, `ToolUniverseSpec`, `UniverseMcpServer` | AD-089: a named tool set with `extends` and a per-server `include`. No `AgentConfig` field names it yet |
+| `AccessPolicy`, `AccessPolicySpec` | An audience set once (AD-091): `title` and `audience`, with the bounds of `access.audience`. It grants nothing. [`examples/access-policy.yaml`](../../examples/access-policy.yaml) |
 | `SharedStatus`, `MAX_USED_BY` | K2: the status of the shared kinds, written by the operator and never by a person: `observedGeneration`; `usedBy` (the namespace's `AgentService`s that run a config naming the object, sorted, **at most `MAX_USED_BY` = 64**, an operator bound, not the schema's; it counts a service being deleted and not one whose config is missing, so it may differ for a moment from the Platform API's own `usedBy`); `usedByMore` (how many are not listed; absent at zero); and the conditions `Accepted` (`Valid` / `Invalid`), `InUse` (`Referenced` / `Unreferenced`) and `AgentsReady` (`AllReady` / `SomeNotReady` / `NoAgents`, status `Unknown`). **It never holds a secret, a header value, a URL's credentials or a token** (§60a). **K3b:** a probed `ToolProvider` also has `probe` (the tool names listed, sorted, each once, at most `MAX_PROBED_TOOLS` = 64, `probe.toolsMore` for the rest, `probe.incomplete` when the server still named a cursor after five pages) and the `Reachable` condition (`Probed`, `NeedsHeader`, `Invalid`, `Unreachable`, `NotMcp` or `Timeout`; `Unknown` when the server names a header, `False` when it does not answer or is not MCP). Both are absent when probing is off, and hold no tool description, schema or URL |
 | `McpWhen { keywords }` | `when` of an `mcpServers` entry or a provider's `mcp` (adam-rs ADR 0066): its tools load on demand, offered to a run whose task holds a keyword (1 to 16, each 1 to 64 characters). With a `providerRef` the agent's own `when` wins. `files: true` on either shares the files its tools return. The group-name rule of the server's name and the keywords' characters are `aap-domain`'s |
 | `ReferencesFile { configMapKeyRef, secretKeyRef }`, `ConfigMapKeyRef` | `coder.references` (#76): the key of a ConfigMap or a Secret that holds the repositories the coder reads and never writes (`ADAM_REFERENCES_FILE` of adam-rs). Exactly one of the two (CEL). The operator mounts the key read-only at `/etc/adam/references/<key>` in worker pods and reads neither object, so editing it is a restart, not a rollout. `aap-domain` holds the key to a file name |
 | `SecretKeyRef { name, key }` | **A secret is never a value (AD-024)**: a field that needs one names a Secret and a key. A test fails if a string field is named like a secret |
 | `condition_type`, `reason` | The condition types and reasons of §59a, "Status" (and K2's, §60a), as constants, so the controller and its tests do not spell them twice |
-| `crds()` | The six `CustomResourceDefinition`s, in a fixed order: `AgentConfig`, `AgentService`, `ModelEndpoint`, `ToolProvider`, `AgentRoute`, `ToolUniverse` |
+| `crds()` | The seven `CustomResourceDefinition`s, in a fixed order: `AgentConfig`, `AgentService`, `ModelEndpoint`, `ToolProvider`, `AgentRoute`, `ToolUniverse`, `AccessPolicy` |
 | `GROUP`, `VERSION` | `agents.vymalo.com`, `v1alpha1` |
 | `permission::{AGENTS_READ, AGENTS_WRITE, MODELS_WRITE, TOOLPROVIDERS_WRITE, SECRETS_PICK, ALL, PREFIX}` | The permissions of the Platform API as compile-time constants (slice D4, AD-032): what a route asks of the roles claim of a token. See *Permissions* below |
 
