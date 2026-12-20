@@ -146,6 +146,7 @@ fn kind_of(plural: &str) -> &'static str {
         "agentservices" => "AgentService",
         "modelendpoints" => "ModelEndpoint",
         "toolproviders" => "ToolProvider",
+        "tooluniverses" => "ToolUniverse",
         "securityprofiles" => "SecurityProfile",
         "agentroutes" => "AgentRoute",
         _ => "AgentConfig",

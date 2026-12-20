@@ -28,6 +28,35 @@ pub fn validate_config(config: &AgentConfig) -> Result<(), Vec<ConfigIssue>> {
     if v.0.is_empty() { Ok(()) } else { Err(v.0) }
 }
 
+/// Judge a `ToolUniverse` on its own, by the rules the inline `tools` of an `AgentConfig` meet: the servers' names, URLs and
+/// headers, the GitHub MCP server, and the header variables. The universes it extends are not read here, so a chain's
+/// own faults (a loop, a missing parent) are a config's to report. The controller writes the result as `Accepted`.
+///
+/// # Errors
+///
+/// Every issue found, each naming its field (`ToolUniverse shared spec.mcpServers[search].url`).
+pub fn validate_tool_universe(universe: &aap_api::ToolUniverse) -> Result<(), Vec<ConfigIssue>> {
+    let name = universe.metadata.name.as_deref().unwrap_or("(unnamed)");
+    let spec = &universe.spec;
+    let tools = aap_api::Tools {
+        github_mcp: spec.github_mcp.clone(),
+        mcp_servers: spec
+            .mcp_servers
+            .iter()
+            .map(|(id, server)| (id.clone(), server.to_server()))
+            .collect(),
+        allow_insecure_http: spec.allow_insecure_http,
+    };
+    let mut v = Issues(Vec::new());
+    super::tools::check_tools_at(
+        &mut v,
+        &format!("ToolUniverse {name} spec"),
+        &tools,
+        &Origins::default(),
+    );
+    if v.0.is_empty() { Ok(()) } else { Err(v.0) }
+}
+
 /// Judge a `SecurityProfile` on its own: the invariants of the operator's fixed hardening at their safe value, as
 /// [`crate::resolve_security`] reads them. The controller writes the result as the `Accepted` condition.
 ///

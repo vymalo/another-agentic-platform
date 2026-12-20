@@ -22,7 +22,7 @@ The fields of `spec`; the rows under a field are on the page linked after the ta
 | <code>spec.secretEnv</code> | array of object | no | — | — | Environment variables whose value is a key of a Secret of the same namespace, copied into the pod spec as a `secretKeyRef` (AD-024): the value is never in the resource. The same names `extraEnv` may not take are refused, and a name may not also be in `extraEn… |
 | <code>spec.security</code> | object | no | <code>{}</code> | — | The pod's security context. Everything else of it is fixed by the operator. Exclusive with `securityRef`: with a reference, leave it empty. |
 | <code>spec.securityRef</code> | object | no | — | — | A shared `SecurityProfile` of the same namespace that stands for `security`. Exclusive with `security`. A missing profile is `ConfigInvalid`, naming it. |
-| <code>spec.toolUniverseRef</code> | object | no | — | — | A shared `ToolUniverse` of the same namespace that stands for `tools` (AD-089). Exclusive with `tools`. The kind is not served yet: a config that names one is `ConfigInvalid` until it is. |
+| <code>spec.toolUniverseRef</code> | object | no | — | — | A shared `ToolUniverse` of the same namespace that stands for `tools` (AD-089). Exclusive with `tools`. A missing universe, or one it extends, is `ConfigInvalid`, naming it. |
 | <code>spec.tools</code> | object | no | <code>{"allowInsecureHttp":false,"mcpServers":{}}</code> | — | The tools the agent may use. Exclusive with `toolUniverseRef`: with a reference, leave it empty. |
 
 - [`spec.environment`](AgentConfig/spec-environment.md#specenvironment)
