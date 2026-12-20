@@ -138,6 +138,7 @@ The election, what a follower does, and how long a failover takes are on [Run tw
 | `operator-e2e` | [`operator.yml`](../../../.github/workflows/operator.yml) | The operator binary against a kind cluster (configured for Kubernetes v1.37.0, unverified until CI has run it): its cluster tests, and the leader election's own cases against a real API server |
 | `operator-coder-e2e` | [`operator-image.yml`](../../../.github/workflows/operator-image.yml) | Installs both charts in kind and runs the real coder image. `push` needs it |
 | `namespaces-e2e` | `operator-image.yml` | Two watched namespaces: one `Role` and `RoleBinding` in each and no `ClusterRole`, an agent `Ready` in each, a service id shared by two namespaces listed for neither. `push` needs it |
+| `shared-kinds-e2e` | `operator-image.yml` | The shared kinds and their references: an agent that names an environment, a security profile, a tool universe and an access policy runs what they say; a deleted profile blocks the service and leaves its pod; a route makes an `Ingress`. It does not gate the push |
 | `leader-e2e` | `operator-image.yml` | Two replicas and one `Lease`: a killed holder is replaced only after the lease, a stopped one releases it at once, and the survivor serves the registry throughout. `push` needs it |
 | `store-cnpg` | `operator.yml` | The CloudNativePG store against a kind cluster with CloudNativePG 1.31.0-rc2 installed (a preview release, until a GA 1.31 replaces it) |
 
