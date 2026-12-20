@@ -5,9 +5,10 @@
 //! * [`Operator`] wires the two controllers to their triggers and runs them.
 //! * [`Operator::with_leader`] gates every pass on a [`LeaderElection`](aap_ports::LeaderElection) (K7a): a
 //!   replica that does not hold the election writes nothing, and looks again in [`FOLLOWER_RECHECK`].
-//! * [`services_of_endpoint`], [`services_of_provider`], [`services_of_tool_universe`], [`services_of_security_profile`] and
-//!   [`services_of_access_policy`] say which services a changed `ModelEndpoint`, `ToolProvider`, `ToolUniverse`,
-//!   `SecurityProfile` or `AccessPolicy` concerns, for the watches the operator runs.
+//! * [`services_of_endpoint`], [`services_of_provider`], [`services_of_tool_universe`], [`services_of_security_profile`],
+//!   [`services_of_access_policy`] and [`services_of_environment`] say which services a changed `ModelEndpoint`,
+//!   `ToolProvider`, `ToolUniverse`, `SecurityProfile`, `AccessPolicy` or `AgentEnvironment` concerns, for the watches the
+//!   operator runs.
 //! * [`reconcile_endpoint`] and [`reconcile_provider`] write the status of the shared kinds (K2): who uses them, whether they
 //!   are valid, whether their agents are `Ready`.
 //! * [`reconcile_service`] and [`reconcile_config`] are one pass each, public so that a test can drive
@@ -81,6 +82,6 @@ pub use sleeper::{
     step as sleep_step,
 };
 pub use watches::{
-    services_of_access_policy, services_of_endpoint, services_of_provider,
+    services_of_access_policy, services_of_endpoint, services_of_environment, services_of_provider,
     services_of_security_profile, services_of_tool_universe,
 };

@@ -31,6 +31,8 @@ use crate::validate::ConfigIssue;
 pub(crate) struct Origins {
     /// The `ModelEndpoint` `model.baseUrl` and `model.apiKeySecretRef` were read from.
     pub endpoint: Option<String>,
+    /// The `AgentEnvironment` `spec.environment` was read from.
+    pub environment: Option<String>,
     /// The `ToolUniverse` `spec.tools` was read from (the one the config names; its parents are folded into it).
     pub tool_universe: Option<String>,
     /// The universe whose entry won, by server name (`tools.mcpServers`), and the one that gave `githubMcp`: an issue about a
@@ -97,17 +99,6 @@ pub(crate) fn find<'a, T>(
             "{kind} {name:?} is in namespace {there:?} and the config in {here:?}: a reference is to the same namespace"
         )),
         _ => Ok(found),
-    }
-}
-
-/// The issue of a reference to a kind this operator does not serve yet. The shared kinds arrive one by one: each one's pull
-/// request replaces the body of its own file under `refs/` and this issue goes with it.
-fn not_served(field: &str, kind: &str, name: &str, inline: &str) -> ConfigIssue {
-    ConfigIssue {
-        field: format!("AgentConfig {field}"),
-        message: format!(
-            "{kind} {name:?} cannot be read: this operator does not serve the kind {kind} yet. Set spec.{inline} inline instead"
-        ),
     }
 }
 
@@ -229,8 +220,8 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
         }
     }
 
-    // The kinds not served yet: a reference to one is an issue, and the inline field is what the config has.
-    environment::read(config, &mut issues);
+    // The shared environment: read into `spec.environment`, or an issue that names it.
+    environment::read(config, externals, &mut out, &mut origins, &mut issues);
     // The shared security profile: read into `spec.security`, or an issue that names it.
     security::read(config, externals, &mut out, &mut origins, &mut issues);
 
@@ -268,9 +259,10 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
 
     // The image: the config's own, else the operator's default, else nothing to start. An A2A image
     // names its own in the harness and never takes the operator's (AD-054).
+    // A reference that could not be read is still there, and its issue is the one to fix: no second one about the image.
     if crate::plan::a2a(config).is_none()
-        && config.spec.environment.image.is_none()
-        && config.spec.environment_ref.is_none()
+        && out.spec.environment.image.is_none()
+        && out.spec.environment_ref.is_none()
     {
         let default = externals
             .default_image

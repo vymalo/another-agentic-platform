@@ -110,6 +110,7 @@ pub(crate) fn check_all(
     check_security_images(&mut v, &read.config, &read.origins, externals);
     check_deployment_limits(&mut v, service, &read.config, externals);
     name_tool_universe(&mut v, &read.origins);
+    name_shared_origins(&mut v, &read.origins);
     if v.0.is_empty() { Ok(()) } else { Err(v.0) }
 }
 
@@ -135,6 +136,18 @@ fn name_tool_universe(v: &mut Issues, origins: &Origins) {
         }
         .unwrap_or(root);
         issue.field = format!("ToolUniverse {owner} spec{rest}");
+    }
+}
+
+/// An issue about a field the config took from a shared object names that object and the field in it, as
+/// the check of the object on its own does (`AgentEnvironment shared spec.image.ref`), and not the config.
+fn name_shared_origins(v: &mut Issues, origins: &Origins) {
+    if let Some(name) = &origins.environment {
+        for issue in &mut v.0 {
+            if let Some(rest) = issue.field.strip_prefix("AgentConfig spec.environment") {
+                issue.field = format!("AgentEnvironment {name} spec{rest}");
+            }
+        }
     }
 }
 
