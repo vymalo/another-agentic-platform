@@ -809,6 +809,8 @@ fn outside_validate(file_name: &str) -> bool {
     file_name.starts_with("audience-")
         // AD-090: a route is checked by the schema, and by the route controller when it lands; `validate` reads no route.
         || file_name.starts_with("agent-route-")
+        // AD-089: a tool universe is checked by the schema, and read by `flatten` when `toolUniverseRef` lands; `validate` reads no universe.
+        || (file_name.starts_with("tool-universe-") && file_name != "tool-universe-ref-and-inline.yaml")
         // ANR-1100's bound (`spec.account` is at most 128 bytes): a schema bound, like the audience's.
         || file_name == "account-too-long.yaml"
         || file_name.starts_with("release-")
@@ -980,6 +982,17 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
             "tool-provider-transport-stdio.yaml",
             "tool-provider-type-openapi.yaml",
             "tool-provider-url-too-long.yaml",
+            "tool-universe-extends-name-too-long.yaml",
+            "tool-universe-extends-too-many.yaml",
+            "tool-universe-extends-twice.yaml",
+            "tool-universe-include-name-too-long.yaml",
+            "tool-universe-include-too-many.yaml",
+            "tool-universe-server-include-without-provider.yaml",
+            "tool-universe-server-neither.yaml",
+            "tool-universe-server-provider-ref-and-url.yaml",
+            "tool-universe-servers-too-many.yaml",
+            "tool-universe-when-keyword-too-long.yaml",
+            "tool-universe-when-keywords-too-many.yaml",
         ],
         "an invalid example `validate` is not asked about must be named, with its reason"
     );

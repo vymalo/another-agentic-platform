@@ -1,0 +1,10 @@
+# Refused: an extends entry names a universe of 254 characters; at most 253 (a bound of the schema, not a CEL rule).
+# expect: Too long: may not be more than 253 bytes
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolUniverse
+metadata:
+  name: invalid-tool-universe-extends-name-too-long
+  namespace: another-agentic-system
+spec:
+  extends:
+    - name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

@@ -11,7 +11,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use aap_api::{AgentConfig, AgentRoute, AgentService, ModelEndpoint, ToolProvider, crds};
+use aap_api::{
+    AgentConfig, AgentRoute, AgentService, ModelEndpoint, ToolProvider, ToolUniverse, crds,
+};
 use kube::core::cel::Validator;
 use serde::Deserialize;
 use serde_json::Value;
@@ -63,6 +65,10 @@ fn through_the_types(doc: &Value) -> Value {
         }
         Some("AgentRoute") => {
             let typed: AgentRoute = serde_json::from_value(doc.clone()).expect("an AgentRoute");
+            serde_json::to_value(&typed).expect("serialises")
+        }
+        Some("ToolUniverse") => {
+            let typed: ToolUniverse = serde_json::from_value(doc.clone()).expect("a ToolUniverse");
             serde_json::to_value(&typed).expect("serialises")
         }
         other => panic!("unexpected kind {other:?}"),
@@ -687,6 +693,49 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "spec.hostnames[]",
         "maxLength",
         "agent-route-hostname-too-long",
+    ),
+    // ToolUniverse (AD-089)
+    (
+        "ToolUniverse",
+        "spec.extends",
+        "maxItems",
+        "tool-universe-extends-too-many",
+    ),
+    (
+        "ToolUniverse",
+        "spec.extends[].name",
+        "maxLength",
+        "tool-universe-extends-name-too-long",
+    ),
+    (
+        "ToolUniverse",
+        "spec.mcpServers",
+        "maxProperties",
+        "tool-universe-servers-too-many",
+    ),
+    (
+        "ToolUniverse",
+        "spec.mcpServers{}.include",
+        "maxItems",
+        "tool-universe-include-too-many",
+    ),
+    (
+        "ToolUniverse",
+        "spec.mcpServers{}.include[]",
+        "maxLength",
+        "tool-universe-include-name-too-long",
+    ),
+    (
+        "ToolUniverse",
+        "spec.mcpServers{}.when.keywords",
+        "maxItems",
+        "tool-universe-when-keywords-too-many",
+    ),
+    (
+        "ToolUniverse",
+        "spec.mcpServers{}.when.keywords[]",
+        "maxLength",
+        "tool-universe-when-keyword-too-long",
     ),
     // ToolProvider
     (
