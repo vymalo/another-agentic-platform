@@ -1,4 +1,4 @@
-# Refused: an update changes the spec. The object it replaces is old/revision-spec-changed.yaml.
+# Refused: an update changes the resolved digests or image (`config` is the one part of the spec a rule does not hold). The object it replaces is old/revision-spec-changed.yaml.
 # old: ../old/revision-spec-changed.yaml
 # expect: an AgentRevision is immutable: its spec cannot change
 apiVersion: agents.vymalo.com/v1alpha1
@@ -19,7 +19,7 @@ spec:
     harness:
       type: adam-rs
       binary: adam-agent
-    image: registry.example/agent:1
+    image: registry.example/agent:2
     environmentDigest: sha256:7171717171717171717171717171717171717171717171717171717171717171
     toolsDigest: sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9
     securityDigest: sha256:4444444444444444444444444444444444444444444444444444444444444444
@@ -59,7 +59,7 @@ spec:
         name: chat-secrets
       baseUrl:
         value: https://gateway.example.invalid/v1
-      model: another-model
+      model: chat-model
     security: {}
     tools:
       allowInsecureHttp: true

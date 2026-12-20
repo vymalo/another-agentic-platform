@@ -2665,14 +2665,25 @@ spec:
       openAPIV3Schema:
         description: An immutable snapshot of one revision of a released service, written by the operator when the revision is made. Named <service>-r<n>.
         properties:
+          metadata:
+            properties:
+              name:
+                maxLength: 253
+                type: string
+            type: object
           spec:
-            description: 'What the operator recorded of one revision. The whole `spec` is immutable: an update that changes it is refused.'
+            description: |-
+              What the operator recorded of one revision. Its identity and its digests are immutable: an update that changes `serviceRef`,
+              `number`, `source` or `resolved` is refused. `config` is free-form, so its size cannot be bounded and no rule can
+              compare it; the operator never patches the spec of a snapshot, and `resolved.digest` (immutable) is what the
+              `Reproducible` condition checks, so a `config` that was changed shows as `Reproducible=False`.
             properties:
               config:
                 description: |-
                   The `AgentConfig` spec the revision ran, with every reference read: the model endpoint, the tool providers and the
                   default image are in it as values. The operator checks it by reading it as an `AgentConfig` spec; the schema does not
-                  repeat that one, so this CRD does not copy its rules.
+                  repeat that one, so this CRD does not copy its rules. It is not covered by the immutability rules, which an API
+                  server only accepts on a bounded value.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
               number:
@@ -2680,14 +2691,21 @@ spec:
                 format: uint32
                 minimum: 1.0
                 type: integer
+                x-kubernetes-validations:
+                - message: 'an AgentRevision is immutable: its spec cannot change'
+                  rule: self == oldSelf
               resolved:
                 description: What the revision resolved to when it was made.
                 properties:
                   digest:
                     description: '`sha256:<hex>` of the resolved runtime: the `digest` of this revision in `AgentService.status.revisions`.'
+                    maxLength: 71
+                    minLength: 71
                     type: string
                   environmentDigest:
                     description: '`sha256:<hex>` of the canonical JSON of the config''s environment, after its reference was read.'
+                    maxLength: 71
+                    minLength: 71
                     type: string
                   harness:
                     description: The harness type of the config.
@@ -2712,29 +2730,38 @@ spec:
                     type: object
                   image:
                     description: The agent image the revision ran. Absent for none (an image the harness names itself is here too).
+                    maxLength: 512
                     nullable: true
                     type: string
                   modelProfiles:
                     description: |-
                       The text of the model's profile file (JSON), when the `ModelEndpoint` the model was read from gave the model a reasoning
                       wire. Like the allow-lists, it is read from an object the config no longer names, so it is kept beside the config.
+                    maxLength: 65536
                     nullable: true
                     type: string
                   providerTools:
                     additionalProperties:
                       items:
+                        maxLength: 64
                         type: string
+                      maxItems: 32
                       type: array
                     description: |-
                       The tools each MCP server of the config may offer, by server name, as the `ToolProvider` it was read from allowed them
                       (`mcp.tools`). A provider's allow-list has no field in an inline server, so it is kept beside the config. A server
                       with no entry offers every tool.
+                    maxProperties: 32
                     type: object
                   securityDigest:
                     description: The same, for the security block.
+                    maxLength: 71
+                    minLength: 71
                     type: string
                   toolsDigest:
                     description: The same, for the tools.
+                    maxLength: 71
+                    minLength: 71
                     type: string
                 required:
                 - digest
@@ -2743,16 +2770,22 @@ spec:
                 - securityDigest
                 - toolsDigest
                 type: object
+                x-kubernetes-validations:
+                - message: 'an AgentRevision is immutable: its spec cannot change'
+                  rule: self == oldSelf
               serviceRef:
                 description: The service this is a revision of.
                 properties:
                   name:
-                    description: Name of the referenced object.
+                    maxLength: 63
                     minLength: 1
                     type: string
                 required:
                 - name
                 type: object
+                x-kubernetes-validations:
+                - message: 'an AgentRevision is immutable: its spec cannot change'
+                  rule: self == oldSelf
               source:
                 description: Where the revision came from.
                 properties:
@@ -2760,7 +2793,7 @@ spec:
                     description: The `AgentConfig` a release channel named when the revision was made. It may have changed or gone since.
                     properties:
                       name:
-                        description: Name of the referenced object.
+                        maxLength: 253
                         minLength: 1
                         type: string
                     required:
@@ -2774,6 +2807,9 @@ spec:
                 required:
                 - configRef
                 type: object
+                x-kubernetes-validations:
+                - message: 'an AgentRevision is immutable: its spec cannot change'
+                  rule: self == oldSelf
             required:
             - config
             - number
@@ -2781,9 +2817,6 @@ spec:
             - serviceRef
             - source
             type: object
-            x-kubernetes-validations:
-            - message: 'an AgentRevision is immutable: its spec cannot change'
-              rule: self == oldSelf
           status:
             description: What the operator observed of an `AgentRevision`.
             nullable: true
@@ -2831,7 +2864,7 @@ spec:
         type: object
         x-kubernetes-validations:
         - message: an AgentRevision is named <serviceRef.name>-r<number>
-          rule: self.metadata.name == self.spec.serviceRef.name + '-r' + string(self.spec.number)
+          rule: self.metadata.name.startsWith(self.spec.serviceRef.name + '-r') && self.metadata.name.substring(self.spec.serviceRef.name.size() + 2) == string(self.spec.number)
     served: true
     storage: true
     subresources:

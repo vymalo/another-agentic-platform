@@ -780,6 +780,79 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "minLength",
         "tool-provider-when-keyword-empty",
     ),
+    // the snapshot of a revision (AD-088): every string, list and map the immutability rules read is bounded
+    (
+        "AgentRevision",
+        "spec.serviceRef.name",
+        "maxLength",
+        "revision-service-name-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.source.configRef.name",
+        "maxLength",
+        "revision-config-name-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.digest",
+        "maxLength",
+        "revision-digest-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.environmentDigest",
+        "maxLength",
+        "revision-environment-digest-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.toolsDigest",
+        "maxLength",
+        "revision-tools-digest-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.securityDigest",
+        "maxLength",
+        "revision-security-digest-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.image",
+        "maxLength",
+        "revision-image-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.providerTools",
+        "maxProperties",
+        "revision-provider-tools-too-many",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.providerTools{}",
+        "maxItems",
+        "revision-provider-tools-tools-too-many",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.providerTools{}[]",
+        "maxLength",
+        "revision-provider-tool-name-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.modelProfiles",
+        "maxLength",
+        "revision-model-profiles-too-long",
+    ),
+    (
+        "AgentRevision",
+        "metadata.name",
+        "maxLength",
+        "revision-name-too-long",
+    ),
 ];
 
 const BOUND_KEYWORDS: [&str; 4] = ["minLength", "maxLength", "maxItems", "maxProperties"];
@@ -822,11 +895,17 @@ fn pointer_of(path: &str) -> String {
     for segment in path.split('.') {
         let name = segment.trim_end_matches(['[', ']', '{', '}']);
         pointer.push_str(&format!("/properties/{name}"));
-        match &segment[name.len()..] {
-            "" => {}
-            "[]" => pointer.push_str("/items"),
-            "{}" => pointer.push_str("/additionalProperties"),
-            other => panic!("{segment}: unexpected {other:?}"),
+        let mut rest = &segment[name.len()..];
+        while !rest.is_empty() {
+            if let Some(more) = rest.strip_prefix("[]") {
+                pointer.push_str("/items");
+                rest = more;
+            } else if let Some(more) = rest.strip_prefix("{}") {
+                pointer.push_str("/additionalProperties");
+                rest = more;
+            } else {
+                panic!("{segment}: unexpected {rest:?}");
+            }
         }
     }
     pointer
@@ -866,7 +945,11 @@ fn every_bound_of_the_fields_d1_added_has_an_invalid_example_that_exercises_it()
             found.contains(site),
             "{site:?} is not a bound of the schema any more: a stale row of BOUND_EXAMPLES"
         );
-        let path = examples_dir().join("invalid").join(format!("{file}.yaml"));
+        let path = invalid_dirs()
+            .iter()
+            .map(|d| d.join(format!("{file}.yaml")))
+            .find(|p| p.exists())
+            .unwrap_or_else(|| panic!("no example {file}.yaml in an invalid directory"));
         let doc = documents(&path).remove(0);
         assert_eq!(doc["kind"], site.0.as_str(), "{}", path.display());
         let expected = expectation(&path);
