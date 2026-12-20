@@ -17,7 +17,7 @@ Two permissions are in no default composite role: `platform:securityprofiles.wri
 
 ## Used by
 
-Every answer lists the agents that name the object, in `usedBy`. A config names an environment, a profile or a universe. A service names a policy. A `DELETE` of an object that is named is a `409`.
+Every answer lists the agents that name the object, in `usedBy`. A config names an environment, a profile or a universe. A service names a policy. A `DELETE` of an object that is named is a `409`. A universe that another universe extends counts as named, and the answer lists the extending universes.
 
 ## With `aapctl`
 

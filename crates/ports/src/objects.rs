@@ -528,6 +528,17 @@ pub fn policy_name(service: &Value) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
+/// Whether a `ToolUniverse` spec lists `name` in `extends`.
+pub fn universe_extends(spec: &Value, name: &str) -> bool {
+    spec.get("extends")
+        .and_then(Value::as_array)
+        .is_some_and(|parents| {
+            parents
+                .iter()
+                .any(|p| p.get("name").and_then(Value::as_str) == Some(name))
+        })
+}
+
 /// The `AgentConfig` an `AgentService` spec names: `configRef.name`.
 pub fn config_name(service: &Value) -> Option<&str> {
     service.pointer("/configRef/name").and_then(Value::as_str)

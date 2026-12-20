@@ -95,7 +95,7 @@ use aap_api::{
 use aap_ports::{
     Agent, AgentDraft, AgentEvent, AgentEvents, AgentObjects, ETag, FieldError, Kind,
     MANAGED_BY_DASHBOARD, MANAGED_BY_LABEL, OFFER_LABEL, ObjectsError, OfferedSecret, Precondition,
-    SharedDraft, SharedKind, Stored, config_name, config_references, policy_name,
+    SharedDraft, SharedKind, Stored, config_name, config_references, policy_name, universe_extends,
 };
 pub use external::EXTERNAL_SECRET_API_VERSION;
 use failure::{Failure, classify};
@@ -479,6 +479,14 @@ impl KubernetesObjects {
         let services = self.list(Kind::AgentService).await?;
         let configs = self.list(Kind::AgentConfig).await?;
         let mut by = BTreeSet::new();
+        // A universe another universe extends is named by it.
+        if kind == SharedKind::ToolUniverse {
+            for other in self.list(Kind::ToolUniverse).await? {
+                if other.stored.name != name && universe_extends(&other.stored.spec, name) {
+                    by.insert(other.stored.name.clone());
+                }
+            }
+        }
         for service in &services {
             let named = config_name(&service.stored.spec)
                 .and_then(|n| configs.iter().find(|c| c.stored.name == n));

@@ -320,3 +320,49 @@ async fn a_universe_that_would_loop_or_leave_a_child_invalid_is_refused() {
     assert_eq!(r.code(), 422);
     assert_eq!(r.json()["errors"][0]["field"], "mcpServers[a].include");
 }
+
+#[tokio::test]
+async fn a_universe_another_one_extends_is_not_deleted_until_the_child_is() {
+    let api = Api::new();
+    let writer = api.token("w", &[TOOLUNIVERSES_WRITE, AGENTS_READ]);
+    let mut child = tool_universe_body("child");
+    child["extends"] = json!(["parent"]);
+    let parent = api
+        .put("/v1/tool-universes/parent")
+        .token(&writer)
+        .create()
+        .json(&tool_universe_body("parent"))
+        .send()
+        .await;
+    assert_eq!(parent.code(), 201, "{}", parent.text());
+    let child = api
+        .put("/v1/tool-universes/child")
+        .token(&writer)
+        .create()
+        .json(&child)
+        .send()
+        .await;
+    assert_eq!(child.code(), 201, "{}", child.text());
+    let refused = api
+        .delete("/v1/tool-universes/parent")
+        .token(&writer)
+        .replace(&parent.etag())
+        .send()
+        .await;
+    assert_eq!(refused.code(), 409, "{}", refused.text());
+    assert_eq!(refused.json()["agents"], json!(["child"]));
+    let gone = api
+        .delete("/v1/tool-universes/child")
+        .token(&writer)
+        .replace(&child.etag())
+        .send()
+        .await;
+    assert_eq!(gone.code(), 204);
+    let gone = api
+        .delete("/v1/tool-universes/parent")
+        .token(&writer)
+        .replace(&parent.etag())
+        .send()
+        .await;
+    assert_eq!(gone.code(), 204, "{}", gone.text());
+}
