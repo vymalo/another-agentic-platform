@@ -118,10 +118,13 @@ pub fn edit(kind: SharedKind, spec: &mut Value, text: &str) {
         SharedKind::Environment => {
             spec["terminationGracePeriodSeconds"] = json!(30 + text.len());
         }
+        // A universe has no `title`: a real API server refuses an undeclared field, so the edit is the keywords of its server.
+        SharedKind::ToolUniverse => {
+            spec["mcpServers"]["search"]["when"] = json!({ "keywords": [text] });
+        }
         SharedKind::Model
         | SharedKind::ToolServer
         | SharedKind::SecurityProfile
-        | SharedKind::ToolUniverse
         | SharedKind::Policy => spec["title"] = json!(text),
     }
 }
