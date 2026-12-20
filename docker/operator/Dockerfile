@@ -68,7 +68,7 @@ RUN set -eu; \
     clean="env -i PATH=$PATH"; \
     $clean "$bin" --help > /dev/null; \
     $clean "$bin" crdgen > /tmp/crds.yaml; \
-    test "$(grep -c '^kind: CustomResourceDefinition$' /tmp/crds.yaml)" = 7
+    test "$(grep -c '^kind: CustomResourceDefinition$' /tmp/crds.yaml)" = 8
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 ARG TARGET

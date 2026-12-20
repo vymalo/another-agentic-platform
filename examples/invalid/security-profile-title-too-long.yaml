@@ -1,0 +1,9 @@
+# Refused: a SecurityProfile title is 129 characters; at most 128 (a bound of the schema, not a CEL rule).
+# expect: Too long: may not be more than 128 bytes
+apiVersion: agents.vymalo.com/v1alpha1
+kind: SecurityProfile
+metadata:
+  name: invalid-security-profile-title-too-long
+  namespace: another-agentic-system
+spec:
+  title: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"

@@ -1,0 +1,10 @@
+# Refused: a profile lets the pod run as root; only true is accepted.
+# expect: SecurityProfile runAsNonRoot can only be true: the operator always runs agents as a non-root user
+apiVersion: agents.vymalo.com/v1alpha1
+kind: SecurityProfile
+metadata:
+  name: invalid-security-profile-run-as-non-root-false
+  namespace: another-agentic-system
+spec:
+  title: Invalid
+  runAsNonRoot: false

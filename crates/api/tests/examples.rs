@@ -12,8 +12,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use aap_api::{
-    AccessPolicy, AgentConfig, AgentRoute, AgentService, ModelEndpoint, ToolProvider, ToolUniverse,
-    crds,
+    AccessPolicy, AgentConfig, AgentRoute, AgentService, ModelEndpoint, SecurityProfile,
+    ToolProvider, ToolUniverse, crds,
 };
 use kube::core::cel::Validator;
 use serde::Deserialize;
@@ -74,6 +74,11 @@ fn through_the_types(doc: &Value) -> Value {
         }
         Some("ToolUniverse") => {
             let typed: ToolUniverse = serde_json::from_value(doc.clone()).expect("a ToolUniverse");
+            serde_json::to_value(&typed).expect("serialises")
+        }
+        Some("SecurityProfile") => {
+            let typed: SecurityProfile =
+                serde_json::from_value(doc.clone()).expect("a SecurityProfile");
             serde_json::to_value(&typed).expect("serialises")
         }
         other => panic!("unexpected kind {other:?}"),
@@ -143,8 +148,10 @@ fn bounds(schema: &Value, value: &Value, path: &str, out: &mut Vec<String>) {
                 .as_u64()
                 .filter(|m| items.len() as u64 > *m)
             {
+                // The API server writes "item" for a bound of 1 (seen on Kubernetes 1.37, 2026-12-20).
+                let noun = if max == 1 { "item" } else { "items" };
                 out.push(format!(
-                    "Too many: {}: must have at most {max} items",
+                    "Too many: {}: must have at most {max} {noun}",
                     items.len()
                 ));
             }
@@ -186,8 +193,10 @@ fn bounds(schema: &Value, value: &Value, path: &str, out: &mut Vec<String>) {
                 .as_u64()
                 .filter(|m| map.len() as u64 > *m)
             {
+                // The API server writes "item" for a bound of 1 (seen on Kubernetes 1.37, 2026-12-20).
+                let noun = if max == 1 { "item" } else { "items" };
                 out.push(format!(
-                    "Too many: {}: must have at most {max} items",
+                    "Too many: {}: must have at most {max} {noun}",
                     map.len()
                 ));
             }
@@ -773,6 +782,31 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "maxLength",
         "tool-universe-when-keyword-too-long",
     ),
+    // SecurityProfile (AD-089)
+    (
+        "SecurityProfile",
+        "spec.title",
+        "minLength",
+        "security-profile-title-empty",
+    ),
+    (
+        "SecurityProfile",
+        "spec.title",
+        "maxLength",
+        "security-profile-title-too-long",
+    ),
+    (
+        "SecurityProfile",
+        "spec.capabilities.drop",
+        "maxItems",
+        "security-profile-capabilities-drop-too-many",
+    ),
+    (
+        "SecurityProfile",
+        "spec.capabilities.add",
+        "maxItems",
+        "security-profile-capabilities-add-too-many",
+    ),
     // ToolProvider
     (
         "ToolProvider",
@@ -902,7 +936,13 @@ fn pointer_of(path: &str) -> String {
 fn needs_an_example(site: &Site) -> bool {
     !site.1.starts_with("status.")
         && (site.2 != "minLength"
-            || ["ModelEndpoint", "ToolProvider", "AccessPolicy"].contains(&site.0.as_str()))
+            || [
+                "ModelEndpoint",
+                "ToolProvider",
+                "SecurityProfile",
+                "AccessPolicy",
+            ]
+            .contains(&site.0.as_str()))
 }
 
 #[test]

@@ -3007,10 +3007,10 @@ crds_equal() {
 check "the CRDs chart renders exactly deploy/crds/agents.vymalo.com.yaml" crds_equal
 crds_kinds() {
   helm template aap-operator-crds "$crds_chart" --namespace "$ns" > "$err" || return 1
-  [ "$(grep -c '^kind: CustomResourceDefinition$' "$err")" -eq 7 ] && [ "$(grep -c '^  name: .*\.agents\.vymalo\.com$' "$err")" -eq 7 ] \
+  [ "$(grep -c '^kind: CustomResourceDefinition$' "$err")" -eq 8 ] && [ "$(grep -c '^  name: .*\.agents\.vymalo\.com$' "$err")" -eq 8 ] \
     && ! grep -Eq '^kind: (Deployment|Role|Secret)$' "$err"
 }
-check "it holds the seven CRDs and nothing else" crds_kinds
+check "it holds the eight CRDs and nothing else" crds_kinds
 
 no_usage_ingest_files() { ! grep -q '^usageIngest:' "$here/../values.yaml" && [ ! -e "$here/../templates/usage-ingest.yaml" ] && [ ! -e "$here/../templates/_usage-ingest.tpl" ]; }
 

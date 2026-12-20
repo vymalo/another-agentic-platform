@@ -3,8 +3,8 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
 
 use aap_api::{
-    AccessPolicy, AgentConfig, AgentRoute, AgentService, GROUP, ModelEndpoint, ToolProvider,
-    ToolUniverse, VERSION, crds,
+    AccessPolicy, AgentConfig, AgentRoute, AgentService, GROUP, ModelEndpoint, SecurityProfile,
+    ToolProvider, ToolUniverse, VERSION, crds,
 };
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use kube::core::CustomResourceExt;
@@ -62,7 +62,8 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
             "toolproviders.agents.vymalo.com",
             "agentroutes.agents.vymalo.com",
             "tooluniverses.agents.vymalo.com",
-            "accesspolicies.agents.vymalo.com"
+            "accesspolicies.agents.vymalo.com",
+            "securityprofiles.agents.vymalo.com"
         ]
     );
     for crd in &all {
@@ -86,6 +87,7 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
     assert_eq!(AgentRoute::crd().spec.names.plural, "agentroutes");
     assert_eq!(ToolUniverse::crd().spec.names.plural, "tooluniverses");
     assert_eq!(AccessPolicy::crd().spec.names.plural, "accesspolicies");
+    assert_eq!(SecurityProfile::crd().spec.names.plural, "securityprofiles");
 }
 
 /// The rules §59a, "Validation", lists for the CRD. `(rule, message)`.
@@ -271,6 +273,39 @@ const SPEC_RULES: &[(&str, &str)] = &[
     (
         "self.all(a, a.matches('^[!-~]+$'))",
         "AccessPolicy audience: a value is visible ASCII characters, with no space or control character",
+    ),
+    // AD-089: a SecurityProfile restates the operator's fixed hardening at its safe value only; its bounds are in the schema (below)
+    (
+        "self == true",
+        "SecurityProfile runAsNonRoot can only be true: the operator always runs agents as a non-root user",
+    ),
+    (
+        "self == false",
+        "SecurityProfile privileged can only be false: an agent never runs privileged",
+    ),
+    (
+        "self == false",
+        "SecurityProfile hostNetwork can only be false: an agent never shares the host network",
+    ),
+    (
+        "self == false",
+        "SecurityProfile hostPID can only be false: an agent never shares the host process namespace",
+    ),
+    (
+        "self.all(c, c == 'ALL')",
+        "SecurityProfile capabilities.drop can only be [ALL]",
+    ),
+    (
+        "self.size() == 0",
+        "SecurityProfile capabilities.add must be empty: an agent never gains a capability",
+    ),
+    (
+        "self == false",
+        "SecurityProfile filesystem.allowHostPath can only be false: an agent never mounts the node's files",
+    ),
+    (
+        "self == 'allow'",
+        "SecurityProfile networking.defaultEgress deny is refused: egress allow-lists are not built yet",
     ),
     // AD-059, §10a: the release channels (R1), whose count and length are bounds of the schema (below)
     (

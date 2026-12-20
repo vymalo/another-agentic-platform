@@ -1,0 +1,11 @@
+# Refused: a profile allows a hostPath volume; only false is accepted.
+# expect: SecurityProfile filesystem.allowHostPath can only be false: an agent never mounts the node's files
+apiVersion: agents.vymalo.com/v1alpha1
+kind: SecurityProfile
+metadata:
+  name: invalid-security-profile-allow-host-path
+  namespace: another-agentic-system
+spec:
+  title: Invalid
+  filesystem:
+    allowHostPath: true

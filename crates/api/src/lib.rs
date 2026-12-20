@@ -11,6 +11,7 @@ mod config;
 mod model_endpoint;
 pub mod permission;
 mod route;
+mod security_profile;
 mod service;
 mod status;
 mod tool_provider;
@@ -24,6 +25,7 @@ pub use common::{ConfigMapKeyRef, Empty, NameRef, SecretKeyRef};
 pub use config::*;
 pub use model_endpoint::*;
 pub use route::*;
+pub use security_profile::*;
 pub use service::*;
 pub use status::*;
 pub use tool_provider::*;
@@ -36,7 +38,7 @@ pub const GROUP: &str = "agents.vymalo.com";
 pub const VERSION: &str = "v1alpha1";
 
 /// The CustomResourceDefinitions of every kind, in a fixed order: `AgentConfig`, `AgentService`,
-/// `ModelEndpoint`, `ToolProvider`, `AgentRoute`, `ToolUniverse`, `AccessPolicy`.
+/// `ModelEndpoint`, `ToolProvider`, `AgentRoute`, `ToolUniverse`, `AccessPolicy`, `SecurityProfile`.
 pub fn crds() -> Vec<CustomResourceDefinition> {
     vec![
         AgentConfig::crd(),
@@ -46,5 +48,6 @@ pub fn crds() -> Vec<CustomResourceDefinition> {
         AgentRoute::crd(),
         ToolUniverse::crd(),
         AccessPolicy::crd(),
+        SecurityProfile::crd(),
     ]
 }
