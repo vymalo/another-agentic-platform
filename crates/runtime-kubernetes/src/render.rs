@@ -1385,7 +1385,7 @@ fn file_mode(mode: u32) -> Result<i32, Error> {
     int32("file mode", mode)
 }
 
-const fn policy_name(policy: DeletionPolicy) -> &'static str {
+pub(crate) const fn policy_name(policy: DeletionPolicy) -> &'static str {
     match policy {
         DeletionPolicy::Retain => "Retain",
         DeletionPolicy::Delete => "Delete",
