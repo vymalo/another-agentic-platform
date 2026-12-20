@@ -28,6 +28,7 @@ const SERVICES: &str = "agentservices";
 const CONFIGS: &str = "agentconfigs";
 const ENDPOINTS: &str = "modelendpoints";
 const PROVIDERS: &str = "toolproviders";
+const POLICIES: &str = "accesspolicies";
 
 const DEFAULT_IMAGE: &str = "ghcr.io/vymalo/another-adam-rs/coder:sha-9a1fd4e@sha256:c3c178b7d73599f40d53f798616e510346abd3300a622b09b2bc233109f12b44";
 
@@ -117,7 +118,11 @@ async fn start_on(fake: Fake, namespaces: &[&str], shared: bool) -> Running {
                 .iter()
                 .all(|ns| fake.watchers_in(SERVICES, ns) >= 1 && fake.watchers_in(CONFIGS, ns) >= 2)
         };
-        kinds && (!shared || (fake.watchers(ENDPOINTS) >= 1 && fake.watchers(PROVIDERS) >= 1))
+        kinds
+            && (!shared
+                || (fake.watchers(ENDPOINTS) >= 1
+                    && fake.watchers(PROVIDERS) >= 1
+                    && fake.watchers(POLICIES) >= 1))
     })
     .await
 }
@@ -976,6 +981,81 @@ async fn a_shared_object_gets_its_status_and_follows_the_agents_that_use_it() {
         status(PROVIDERS, "websearch")["usedBy"] == json!([])
     })
     .await;
+    r.stop().await;
+}
+
+fn access_policy(ns: &str, audience: &[&str]) -> Value {
+    json!({
+        "apiVersion": "agents.vymalo.com/v1alpha1", "kind": "AccessPolicy",
+        "metadata": {"name": "staff", "namespace": ns},
+        "spec": {"title": "Staff", "audience": audience},
+    })
+}
+
+/// Wait until the directory lists the audience `expected` for `team/chat`.
+async fn audience_becomes(r: &Running, expected: &[&str]) {
+    let expected: Vec<String> = expected.iter().map(|a| (*a).to_owned()).collect();
+    for _ in 0..1000 {
+        let got = r
+            .directory
+            .get("team", "chat")
+            .await
+            .unwrap()
+            .map(|e| e.audience);
+        if got.as_ref() == Some(&expected) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("timed out waiting for the audience {expected:?}");
+}
+
+/// A service that names an `AccessPolicy` publishes its audience, follows an edit of it, fails closed when it is deleted
+/// (an empty audience, the service `Blocked`), and the policy says who uses it.
+#[tokio::test]
+async fn a_shared_access_policy_gives_the_audience_and_is_given_a_status() {
+    let r = start(&[]).await;
+    let (mut service, config) = example("chat", "team");
+    service["spec"]["authorization"] = json!({"policyRef": {"name": "staff"}});
+    if let Some(access) = service["spec"]
+        .get_mut("access")
+        .and_then(Value::as_object_mut)
+    {
+        access.remove("audience");
+    }
+    r.fake
+        .put(POLICIES, access_policy("team", &["agent.use:chat"]));
+    r.fake.put(CONFIGS, config);
+    r.fake.put(SERVICES, service);
+    eventually("Ready", || {
+        r.state("team", "chat").as_deref() == Some("Ready")
+    })
+    .await;
+    audience_becomes(&r, &["agent.use:chat"]).await;
+    eventually("the policy to list its user, Accepted", || {
+        let s = r.fake.get(POLICIES, "team", "staff").unwrap()["status"].clone();
+        s["usedBy"] == json!(["chat"])
+            && s["conditions"].as_array().is_some_and(|c| {
+                c.iter()
+                    .any(|c| c["type"] == "Accepted" && c["status"] == "True")
+            })
+    })
+    .await;
+
+    r.fake.put(
+        POLICIES,
+        access_policy("team", &["agent.use:chat", "agent.use:ops"]),
+    );
+    audience_becomes(&r, &["agent.use:chat", "agent.use:ops"]).await;
+
+    r.fake.delete(POLICIES, "team", "staff");
+    eventually("Blocked by the deletion", || {
+        r.state("team", "chat").as_deref() == Some("Blocked")
+    })
+    .await;
+    let message = r.message("team", "chat");
+    assert!(message.contains("AccessPolicy \"staff\""), "{message}");
+    audience_becomes(&r, &[]).await;
     r.stop().await;
 }
 

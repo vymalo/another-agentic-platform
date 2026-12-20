@@ -24,7 +24,7 @@ use crate::context::Context;
 use crate::derive::ConfigOutcome;
 use crate::error::Error;
 use crate::pass::class_of;
-use crate::service::{base_externals, read_referents};
+use crate::service::{base_externals, read_policy, read_referents};
 
 /// What reading the channels of a service found.
 pub(crate) enum Release {
@@ -380,6 +380,7 @@ pub(crate) async fn read_release<R: RuntimeProvider, S>(
         }
         configs.insert(wanted.clone(), config);
     }
+    read_policy(svc, &ns, ctx, &mut externals).await?;
     if !missing.is_empty() {
         // An object a person or a tool applies in its own request: look again soon.
         return Ok(Release::Blocked(ConfigOutcome::ReferentMissing {
@@ -402,7 +403,7 @@ pub(crate) async fn read_release<R: RuntimeProvider, S>(
             Ok(None) => return Ok(Release::None),
             Err(issues) => {
                 return Ok(Release::Blocked(blocked(
-                    release, &configs, &externals, &issues,
+                    svc, release, &configs, &externals, &issues,
                 )));
             }
         };
@@ -449,6 +450,7 @@ const MAX_ROUNDS: usize = 16;
 
 /// A release that does not resolve, as a blocked config.
 fn blocked(
+    svc: &AgentService,
     release: &aap_api::Release,
     configs: &BTreeMap<String, AgentConfig>,
     externals: &aap_domain::Externals,
@@ -464,7 +466,7 @@ fn blocked(
             .channels
             .get(channel)
             .and_then(|t| configs.get(&t.config_ref.name))
-            .is_some_and(|c| externals.lacks(&references(c))),
+            .is_some_and(|c| externals.lacks(&references(c)) || externals.lacks_policy(svc)),
         _ => false,
     });
     if referent_missing {

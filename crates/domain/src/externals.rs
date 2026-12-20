@@ -7,7 +7,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use aap_api::{AccessTierCap, AgentConfig, GithubApp, ModelEndpoint, ToolProvider};
+use aap_api::{
+    AccessPolicy, AccessTierCap, AgentConfig, AgentService, GithubApp, ModelEndpoint, ToolProvider,
+};
 
 use crate::run_pods::RunPodSettings;
 use crate::syntax::is_dns_subdomain;
@@ -21,6 +23,8 @@ pub struct Externals {
     pub model_endpoints: BTreeMap<String, ModelEndpoint>,
     /// The `ToolProvider`s of the config's namespace, by name.
     pub tool_providers: BTreeMap<String, ToolProvider>,
+    /// The `AccessPolicy`s of the service's namespace, by name: the one `authorization.policyRef` names.
+    pub access_policies: BTreeMap<String, AccessPolicy>,
     /// The operator's default agent image (the file's `defaults.agentImage`), used by a config that names none.
     /// `None` (or only white space): the operator has no default, and such a config is invalid.
     pub default_image: Option<String>,
@@ -235,6 +239,24 @@ impl Externals {
                 .tool_providers
                 .iter()
                 .any(|n| !self.tool_providers.contains_key(n))
+    }
+
+    /// Whether `service` names an `AccessPolicy` that this does not hold (it is missing, or the kind is not served).
+    #[must_use]
+    pub fn lacks_policy(&self, service: &AgentService) -> bool {
+        service
+            .spec
+            .authorization
+            .as_ref()
+            .is_some_and(|a| !self.access_policies.contains_key(&a.policy_ref.name))
+    }
+
+    /// An `AccessPolicy`, kept under its name.
+    #[must_use]
+    pub fn with_access_policy(mut self, policy: AccessPolicy) -> Self {
+        let name = policy.metadata.name.clone().unwrap_or_default();
+        self.access_policies.insert(name, policy);
+        self
     }
 
     /// A `ToolProvider`, kept under its name.

@@ -40,6 +40,6 @@ pub use security_profile::{ResolvedSecurity, SecurityIssue, check_images, resolv
 pub use syntax::is_dns_subdomain;
 pub use tool_universe::{Flattened, Narrowed, UniverseIssue, flatten, narrow};
 pub use validate::{
-    ConfigIssue, name_issue, validate, validate_config, validate_endpoint, validate_environment,
-    validate_provider,
+    ConfigIssue, name_issue, validate, validate_access_policy, validate_config, validate_endpoint,
+    validate_environment, validate_provider,
 };

@@ -55,7 +55,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider};
+use aap_api::{AccessPolicy, AgentConfig, AgentService, ModelEndpoint, ToolProvider};
 use aap_ports::{AlwaysLeader, LeaderElection, RuntimeId, RuntimeProvider, StoreProvisioner};
 use futures::stream::BoxStream;
 use futures::{FutureExt, Stream, StreamExt};
@@ -76,7 +76,8 @@ use crate::shared::{
     touched_by_service,
 };
 use crate::watches::{
-    endpoint_of_config, providers_of_config, services_of_endpoint, services_of_provider,
+    endpoint_of_config, no_policy_of_config, providers_of_config, services_of_access_policy,
+    services_of_endpoint, services_of_provider,
 };
 
 /// A handle that says whether the controllers have listed the cluster. `/readyz` reads it.
@@ -102,6 +103,10 @@ struct Shard {
     /// `None`: every namespace (one `Api::all`, for an administrator).
     namespace: Option<String>,
     services: Controller<AgentService>,
+    /// The cache of the `AccessPolicy`s the directory reads the audience of a service from (AD-091), and the writer that
+    /// fills it, taken by [`run_shard`](run_shard).
+    policies: Store<AccessPolicy>,
+    policy_writer: reflector::store::Writer<AccessPolicy>,
 }
 
 impl Shard {
@@ -151,12 +156,17 @@ where
     pub fn new(client: Client, runtime: R, store: S, owner: OwnerOf, options: Options) -> Self {
         let shards = watched_namespaces(&options)
             .into_iter()
-            .map(|namespace| Shard {
-                services: Controller::new(
-                    api_in::<AgentService>(&client, namespace.as_deref()),
-                    watcher::Config::default(),
-                ),
-                namespace,
+            .map(|namespace| {
+                let (policies, policy_writer) = reflector::store();
+                Shard {
+                    services: Controller::new(
+                        api_in::<AgentService>(&client, namespace.as_deref()),
+                        watcher::Config::default(),
+                    ),
+                    namespace,
+                    policies,
+                    policy_writer,
+                }
             })
             .collect();
         Self {
@@ -321,6 +331,7 @@ where
     /// the directory is their union.
     pub fn directory(&self) -> ReflectorDirectory {
         ReflectorDirectory::from_stores(self.shards.iter().map(|s| s.services.store()).collect())
+            .with_policies(self.shards.iter().map(|s| s.policies.clone()).collect())
     }
 
     /// Run every shard's controllers until `shutdown` resolves, then let the passes in flight finish.
@@ -649,6 +660,16 @@ async fn run_shard<R, S>(
     let mapper_reader = reader.clone();
     let (endpoint_services, endpoint_configs) = (reader.clone(), config_reader.clone());
     let (provider_services, provider_configs) = (reader.clone(), config_reader.clone());
+    // The policies' cache is the directory's: the services' watch of them feeds it, and a change reconciles the services that
+    // name the policy.
+    let policy_services = reader.clone();
+    let policy_events = quiet(generation_changes(reflector::reflector(
+        shard.policy_writer,
+        watcher(
+            api_in::<AccessPolicy>(&client, namespace.as_deref()),
+            watcher::Config::default(),
+        ),
+    )));
     let service_leader = leader.clone();
     let services = services
         .with_config(cfg.clone())
@@ -666,6 +687,9 @@ async fn run_shard<R, S>(
             isolated(api_in::<ToolProvider>(&client, namespace.as_deref())),
             move |provider| services_of_provider(&provider_services, &provider_configs, &provider),
         )
+        .watches_stream(policy_events, move |policy| {
+            services_of_access_policy(&policy_services, &policy)
+        })
         .reconcile_on(signals)
         .run(
             move |svc, ctx| {
@@ -744,6 +768,11 @@ async fn run_shard<R, S>(
             &mut deps,
             endpoint_of_config,
             "modelendpoint",
+        )),
+        Box::pin(shared_controller(
+            &mut deps,
+            no_policy_of_config,
+            "accesspolicy",
         )),
         Box::pin(shared_controller(
             &mut deps,

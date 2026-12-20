@@ -3,7 +3,9 @@
 use aap_api::{AgentConfig, AgentService, Topology};
 
 use super::adam::check_a2a_server;
-use super::{Issues, MAX_NAME, MAX_RELEASE_NAME, secret_ref};
+use super::{Issues, MAX_NAME, MAX_RELEASE_NAME, name_issue, secret_ref};
+use crate::externals::Externals;
+use crate::refs::find;
 use crate::syntax::{is_dns_label, is_size, parse_http_url, shown_url};
 use crate::{convert, plan};
 
@@ -16,7 +18,12 @@ pub(crate) fn release_name_message(name: &str) -> String {
     )
 }
 
-pub(super) fn check_service(v: &mut Issues, svc: &AgentService, cfg: &AgentConfig) {
+pub(super) fn check_service(
+    v: &mut Issues,
+    svc: &AgentService,
+    cfg: &AgentConfig,
+    externals: &Externals,
+) {
     let me = "AgentService";
     let name = svc.metadata.name.as_deref().unwrap_or_default();
     if !is_dns_label(name) || name.len() > MAX_NAME {
@@ -37,19 +44,28 @@ pub(super) fn check_service(v: &mut Issues, svc: &AgentService, cfg: &AgentConfi
         );
     }
     if let Some(authorization) = &svc.spec.authorization {
+        let at = format!("{me} spec.authorization.policyRef");
+        let policy = &authorization.policy_ref.name;
         if svc.spec.access.audience.is_some() {
             v.add(
-                format!("{me} spec.authorization.policyRef"),
+                &at,
                 "authorization.policyRef is exclusive with access.audience",
             );
+        } else if policy.trim().is_empty() {
+            v.add(format!("{at}.name"), "the name is empty");
+        } else if let Some(issue) = name_issue(format!("{at}.name"), policy) {
+            v.0.push(issue);
+        } else if let Err(message) = find(
+            &externals.access_policies,
+            "AccessPolicy",
+            &externals.kinds_not_installed,
+            policy,
+            svc.metadata.namespace.as_deref(),
+            |p| &p.metadata,
+            "set spec.access.audience inline",
+        ) {
+            v.add(&at, message);
         }
-        v.add(
-            format!("{me} spec.authorization.policyRef"),
-            format!(
-                "AccessPolicy {:?} cannot be read: this operator does not serve the kind AccessPolicy yet. Set spec.access.audience inline instead",
-                authorization.policy_ref.name
-            ),
-        );
     }
     let ns = svc.metadata.namespace.as_deref().unwrap_or_default();
     if ns.is_empty() {

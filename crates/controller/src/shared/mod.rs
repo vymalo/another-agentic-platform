@@ -22,6 +22,7 @@
 //! config, updates the endpoint it left; and a timer ([`RESYNC`]), because a signal is never the truth (a user beyond the
 //! 64 listed is found by the timer when it leaves).
 
+mod access_policy;
 mod endpoint;
 mod provider;
 
@@ -136,6 +137,11 @@ pub(crate) trait Shared:
     fn judge(&self) -> Result<(), Vec<ConfigIssue>>;
     fn users(&self, ctx: &SharedContext) -> Vec<Arc<AgentService>>;
     fn current(&self) -> Option<&SharedStatus>;
+    /// The objects of this kind a `service` names itself, and not through its config. Most kinds are named through the
+    /// config only, and take the default: none.
+    fn named_by_service(_service: &AgentService) -> Vec<ObjectRef<Self>> {
+        Vec::new()
+    }
     /// Probe the object's MCP server, if it has one and the deployment probes (K3b, AD-053). `accepted` is the verdict of
     /// [`judge`](Self::judge): an invalid object is not probed.
     fn probe(
@@ -512,6 +518,7 @@ pub(crate) fn touched_by_service<K: Shared>(
         })
         .map(|c| named(&c))
         .unwrap_or_default();
+    out.extend(K::named_by_service(service));
     out.extend(listing(shared, ns.as_deref(), &[service.name_any()]));
     dedup(out)
 }
