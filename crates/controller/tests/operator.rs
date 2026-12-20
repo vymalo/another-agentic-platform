@@ -1028,6 +1028,10 @@ async fn a_shared_tool_universe_is_read_through_its_chain_followed_and_given_a_s
         })
     })
     .await;
+    eventually("the provider a parent names to list the user", || {
+        r.fake.get(PROVIDERS, "team", "websearch").unwrap()["status"]["usedBy"] == json!(["chat"])
+    })
+    .await;
     let running = r.digest("team", "chat");
 
     // Only the parent changes: the service and its config and the universe it names do not.

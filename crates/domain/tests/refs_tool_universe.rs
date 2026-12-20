@@ -249,3 +249,27 @@ fn an_issue_about_a_server_of_the_universe_names_the_universe() {
         "{issues:?}"
     );
 }
+
+#[test]
+fn an_issue_about_a_server_a_parent_wrote_names_the_parent() {
+    let externals = operator()
+        .with_tool_universe(universe(
+            "b",
+            NS,
+            &json!({"mcpServers": {"Bad Name": {"url": "https://x.example.invalid/mcp"}}}),
+        ))
+        .with_tool_universe(universe("a", NS, &json!({"extends": [{"name": "b"}]})));
+    let issues = issues_with("coder", &externals, by_ref("a"));
+    assert!(
+        issues.iter().any(|i| i
+            .field
+            .starts_with("ToolUniverse b spec.mcpServers[Bad Name]")),
+        "{issues:?}"
+    );
+    assert!(
+        issues
+            .iter()
+            .all(|i| !i.field.starts_with("ToolUniverse a spec.mcpServers")),
+        "{issues:?}"
+    );
+}

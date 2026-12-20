@@ -76,8 +76,9 @@ use crate::shared::{
     touched_by_service,
 };
 use crate::watches::{
-    endpoint_of_config, providers_of_config, services_of_endpoint, services_of_provider,
-    services_of_provider_through_universes, services_of_tool_universe, tool_universes_of_config,
+    endpoint_of_config, providers_of_config_through_universes, services_of_endpoint,
+    services_of_provider, services_of_provider_through_universes, services_of_tool_universe,
+    tool_universes_of_config,
 };
 
 /// A handle that says whether the controllers have listed the cluster. `/readyz` reads it.
@@ -776,12 +777,12 @@ async fn run_shard<R, S>(
         )),
         Box::pin(shared_controller(
             &mut deps,
-            tool_universes_of_config(universes),
+            tool_universes_of_config(universes.clone()),
             "tooluniverse",
         )),
         Box::pin(shared_controller(
             &mut deps,
-            providers_of_config,
+            providers_of_config_through_universes(universes.clone()),
             "toolprovider",
         )),
     ];

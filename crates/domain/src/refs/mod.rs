@@ -33,6 +33,10 @@ pub(crate) struct Origins {
     pub endpoint: Option<String>,
     /// The `ToolUniverse` `spec.tools` was read from (the one the config names; its parents are folded into it).
     pub tool_universe: Option<String>,
+    /// The universe whose entry won, by server name (`tools.mcpServers`), and the one that gave `githubMcp`: an issue about a
+    /// field of the folded tools names the universe that wrote it, which may be one the config's own extends.
+    pub tool_servers: BTreeMap<String, String>,
+    pub tool_github: Option<String>,
     /// The `ToolProvider` each server of `tools.mcpServers` was read from, by server name.
     pub servers: BTreeMap<String, ProviderOrigin>,
 }

@@ -113,12 +113,25 @@ pub(crate) fn check_all(
 /// An issue about a field the config took from a tool universe names that universe and the field in it, as its own
 /// check does (`ToolUniverse shared spec.mcpServers[search].url`), and not the config.
 fn name_tool_universe(v: &mut Issues, origins: &Origins) {
-    if let Some(name) = &origins.tool_universe {
-        for issue in &mut v.0 {
-            if let Some(rest) = issue.field.strip_prefix("AgentConfig spec.tools") {
-                issue.field = format!("ToolUniverse {name} spec{rest}");
-            }
+    let Some(root) = &origins.tool_universe else {
+        return;
+    };
+    for issue in &mut v.0 {
+        let Some(rest) = issue.field.strip_prefix("AgentConfig spec.tools") else {
+            continue;
+        };
+        // The universe that wrote the server (or `githubMcp`) the field is about; any other field is the named universe's.
+        let owner = if let Some(after) = rest.strip_prefix(".mcpServers[") {
+            after
+                .split_once(']')
+                .and_then(|(id, _)| origins.tool_servers.get(id))
+        } else if rest.starts_with(".githubMcp") {
+            origins.tool_github.as_ref()
+        } else {
+            None
         }
+        .unwrap_or(root);
+        issue.field = format!("ToolUniverse {owner} spec{rest}");
     }
 }
 

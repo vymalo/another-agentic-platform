@@ -238,6 +238,33 @@ pub(crate) fn users_of_provider_through_universes(
     })
 }
 
+/// The tool providers of a namespace that `config` names: its own, and those the servers of its universes name. A closure over
+/// the cache of the universes, because the chain is read from it.
+pub(crate) fn providers_of_config_through_universes(
+    universes: Store<ToolUniverse>,
+) -> impl Fn(&AgentConfig) -> Vec<ObjectRef<ToolProvider>> + Clone + Send + Sync + 'static {
+    move |config| {
+        let mut out = providers_of_config(config);
+        if let (Some(ns), Some(root)) = (config.namespace(), references(config).tool_universe) {
+            for name in universes_below(&universes, &ns, &root) {
+                let Some(universe) =
+                    universes.get(&ObjectRef::<ToolUniverse>::new(&name).within(&ns))
+                else {
+                    continue;
+                };
+                for server in universe.spec.mcp_servers.values() {
+                    if let Some(r) = &server.provider_ref {
+                        out.push(ObjectRef::new(&r.name).within(&ns));
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        out.dedup();
+        out
+    }
+}
+
 /// The universes of a namespace that `config` names: the one it names and every one that one extends. What a changed or
 /// deleted config or service triggers. A closure over the cache of the universes, because the chain is read from it.
 pub(crate) fn tool_universes_of_config(

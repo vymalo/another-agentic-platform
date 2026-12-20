@@ -78,5 +78,34 @@ pub(super) fn read(
     out.spec.tools = flat.tools;
     out.spec.tool_universe_ref = None;
     origins.tool_universe = Some(r.name.clone());
+    let mut owners = Owners::default();
+    owners.fold(&r.name, &externals.tool_universes);
+    origins.tool_servers = owners.servers;
+    origins.tool_github = owners.github;
     flat.includes
+}
+
+/// Which universe of a chain wrote each server and `githubMcp`, by the rule `flatten` folds with: parents first, in order, then the
+/// universe itself, and a later entry replaces an earlier one. `flatten` has already refused a loop, so this ends.
+#[derive(Default)]
+struct Owners {
+    servers: BTreeMap<String, String>,
+    github: Option<String>,
+}
+
+impl Owners {
+    fn fold(&mut self, name: &str, universes: &BTreeMap<String, aap_api::ToolUniverse>) {
+        let Some(universe) = universes.get(name) else {
+            return;
+        };
+        for parent in &universe.spec.extends {
+            self.fold(&parent.name, universes);
+        }
+        if universe.spec.github_mcp.is_some() {
+            self.github = Some(name.to_owned());
+        }
+        for server in universe.spec.mcp_servers.keys() {
+            self.servers.insert(server.clone(), name.to_owned());
+        }
+    }
 }
