@@ -184,6 +184,136 @@ fn get_lists_and_reads() {
     );
 }
 
+/// The revisions the operator wrote (AD-088) are read, newest first, and a person can write none: there is nothing to delete, and
+/// the second name is for revisions only.
+#[test]
+fn get_revisions_reads_what_the_operator_wrote_and_no_command_writes_one() {
+    let api = Api::start("get-revisions");
+    seed_gateway_and_chat(&api, "Chat");
+    for n in [1, 2, 10] {
+        api.objects.seed_foreign(
+            Kind::AgentRevision,
+            &format!("chat-r{n}"),
+            aap_ports::testkit::sample_revision("chat", n),
+            Foreign::Unlabelled,
+        );
+    }
+    api.objects.set_status(
+        Kind::AgentRevision,
+        "chat-r2",
+        json!({ "conditions": [{
+            "type": "Reproducible", "status": "False", "reason": "DigestDiffers",
+            "message": "m", "lastTransitionTime": "2026-12-20T10:00:00Z",
+        }] }),
+    );
+
+    let out = api.ctl(&["get", "revisions", "chat"], Some(TOKEN));
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let header: Vec<&str> = out
+        .stdout
+        .lines()
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .collect();
+    assert_eq!(
+        header,
+        [
+            "NAME",
+            "NUMBER",
+            "CONFIG",
+            "DIGEST",
+            "REPRODUCIBLE",
+            "IMAGE"
+        ]
+    );
+    let names: Vec<&str> = out
+        .stdout
+        .lines()
+        .skip(1)
+        .map(|l| l.split_whitespace().next().unwrap())
+        .collect();
+    assert_eq!(names, ["chat-r10", "chat-r2", "chat-r1"], "newest first");
+    let table = rows(&out.stdout);
+    assert_eq!(
+        table["chat-r2"],
+        [
+            "chat-r2",
+            "2",
+            "chat",
+            "sha256:aaaaaaaaaaaa",
+            "no",
+            "registry.example/agent:1"
+        ]
+    );
+    assert_eq!(table["chat-r1"][4], "-", "not judged yet");
+
+    // The singular noun is an alias; one revision is a header and a row; `-o json` is the API's own body.
+    let one = api.ctl(&["get", "revision", "chat", "chat-r2"], Some(TOKEN));
+    assert_eq!(one.code, 0, "{}", one.stderr);
+    assert_eq!(one.stdout.lines().count(), 2, "{}", one.stdout);
+    for (args, revision) in [
+        (vec!["get", "revisions", "chat", "-o", "json"], None),
+        (
+            vec!["get", "revisions", "chat", "chat-r2", "-o", "json"],
+            Some("chat-r2"),
+        ),
+    ] {
+        let out = api.ctl(&args, Some(TOKEN));
+        assert_eq!(out.code, 0, "{args:?}: {}", out.stderr);
+        let c = client(&api);
+        let reply = match revision {
+            Some(r) => api.block(c.agent_revision("chat", r)),
+            None => api.block(c.agent_revisions("chat")),
+        };
+        assert_eq!(
+            serde_json::from_str::<Value>(&out.stdout).unwrap(),
+            reply.unwrap().json().unwrap(),
+            "{args:?}"
+        );
+    }
+    let yaml = api.ctl(
+        &["get", "revisions", "chat", "chat-r1", "-o", "yaml"],
+        Some(TOKEN),
+    );
+    let from_yaml: Value = serde_yaml::from_str(&yaml.stdout).unwrap();
+    assert_eq!(
+        from_yaml["config"],
+        json!({ "harness": { "type": "adam-rs" } })
+    );
+
+    // An agent that is not there, and a revision that is another agent's or not there, are not found (exit 1).
+    for args in [
+        vec!["get", "revisions", "nope"],
+        vec!["get", "revisions", "chat", "chat-r9"],
+        vec!["get", "revisions", "nope", "chat-r1"],
+    ] {
+        let out = api.ctl(&args, Some(TOKEN));
+        assert_eq!(out.code, 1, "{args:?}: {}", out.stderr);
+        assert!(
+            out.stderr.contains("404 not-found"),
+            "{args:?}: {}",
+            out.stderr
+        );
+    }
+    // Usage: the agent is required, a revision has no tag, and only revisions take a second name.
+    for args in [
+        vec!["get", "revisions"],
+        vec!["get", "revisions", "chat", "-o", "etag"],
+        vec!["get", "agents", "chat", "chat-r1"],
+        vec!["delete", "revisions", "chat-r1"],
+        vec!["delete", "revision", "chat-r1"],
+    ] {
+        let out = api.ctl(&args, Some(TOKEN));
+        assert_eq!(out.code, 2, "{args:?}: {}", out.stderr);
+    }
+    assert_eq!(
+        api.block(api.objects.list_revisions("chat")).unwrap().len(),
+        3,
+        "nothing was deleted"
+    );
+}
+
 // ------------------------------------------------------------------------------------------ apply
 
 #[test]

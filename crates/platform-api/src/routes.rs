@@ -28,6 +28,10 @@ pub enum RouteId {
     AgentYaml,
     /// `GET /v1/agents/{name}/events`.
     AgentEvents,
+    /// `GET /v1/agents/{name}/revisions`.
+    ListAgentRevisions,
+    /// `GET /v1/agents/{name}/revisions/{revision}`.
+    GetAgentRevision,
     /// `GET /v1/owners/{owner}/agents`.
     ListOwnerAgents,
     /// `GET /v1/owners/{owner}/agents/{name}`.
@@ -172,7 +176,7 @@ const fn route(
 }
 
 /// Every route, in the order of §60a's table.
-pub const ROUTES: [Route; 42] = [
+pub const ROUTES: [Route; 44] = [
     route(RouteId::Me, Verb::Get, "/v1/me", Needs::Token, false),
     route(
         RouteId::Info,
@@ -220,6 +224,20 @@ pub const ROUTES: [Route; 42] = [
         RouteId::AgentEvents,
         Verb::Get,
         "/v1/agents/{name}/events",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::ListAgentRevisions,
+        Verb::Get,
+        "/v1/agents/{name}/revisions",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::GetAgentRevision,
+        Verb::Get,
+        "/v1/agents/{name}/revisions/{revision}",
         Needs::Permission(permission::AGENTS_READ),
         false,
     ),

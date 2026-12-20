@@ -11,6 +11,11 @@ rules:
   - apiGroups: [agents.vymalo.com]
     resources: [agentservices, agentconfigs, modelendpoints, toolproviders, agentenvironments, securityprofiles, tooluniverses, accesspolicies, agentroutes]
     verbs: [create, delete, get, list, patch]
+  # AD-088: `GET /v1/agents/{name}/revisions` reads the snapshots the operator writes. `get` and `list`, and nothing else: a person
+  # never writes a revision.
+  - apiGroups: [agents.vymalo.com]
+    resources: [agentrevisions]
+    verbs: [get, list]
   - apiGroups: [external-secrets.io]
     resources: [externalsecrets]
     verbs: [list]

@@ -691,6 +691,23 @@ async fn the_identity_of_the_crate_has_the_role_and_no_right_on_secrets() {
             );
         }
     }
+    // The revisions (AD-088): the operator writes them, and the crate reads them and nothing else.
+    for (verb, allowed) in [
+        ("get", true),
+        ("list", true),
+        ("create", false),
+        ("patch", false),
+        ("update", false),
+        ("delete", false),
+        ("watch", false),
+        ("deletecollection", false),
+    ] {
+        assert_eq!(
+            can(&dashboard, verb, "agents.vymalo.com", "agentrevisions").await,
+            allowed,
+            "{verb} agentrevisions"
+        );
+    }
     // The ExternalSecrets: a list, for the offer.
     for (verb, allowed) in [
         ("list", true),

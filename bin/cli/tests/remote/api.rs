@@ -179,6 +179,16 @@ impl AgentObjects for Moving {
     async fn agent_events(&self, name: &str) -> Result<AgentEvents, ObjectsError> {
         self.inner.agent_events(name).await
     }
+    async fn list_revisions(&self, service: &str) -> Result<Vec<Stored>, ObjectsError> {
+        self.inner.list_revisions(service).await
+    }
+    async fn get_revision(
+        &self,
+        service: &str,
+        revision: &str,
+    ) -> Result<Option<Stored>, ObjectsError> {
+        self.inner.get_revision(service, revision).await
+    }
 }
 
 // ----------------------------------------------------------------------- the harness

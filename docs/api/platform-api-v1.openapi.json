@@ -66,6 +66,16 @@
           "pattern": "^[a-z0-9][a-z0-9_-]*$",
           "type": "string"
         }
+      },
+      "revision": {
+        "description": "The revision's name, `<agent>-r<n>`. A name that is no revision of this agent, another agent's revision included, is a 404 `not-found`.",
+        "in": "path",
+        "name": "revision",
+        "required": true,
+        "schema": {
+          "minLength": 1,
+          "type": "string"
+        }
       }
     },
     "responses": {
@@ -3050,6 +3060,303 @@
         ],
         "type": "object"
       },
+      "RevisionDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "conditions": {
+            "description": "The conditions the operator wrote: `Reproducible`, whether resolving the recorded config now gives the recorded digest. `False` is a fact, not an error. Empty until the operator has judged the revision.",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": "array"
+          },
+          "config": {
+            "description": "The AgentConfig spec the revision ran, with every reference read (the model endpoint, the tool providers and the default image are in it as values), as the operator recorded it. Free-form here: the operator reads it as an AgentConfig spec. It holds no Secret value, only the names of Secret keys. Untrusted text: render it as text.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "configRef": {
+            "description": "The AgentConfig the revision was cut from. It may have changed or gone since.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "digest": {
+            "description": "The digest of what the revision resolved to: the `digest` of the revision in the service's `status.revisions`.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "harness": {
+            "enum": [
+              "adam-rs",
+              "a2a",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "`<service>-r<n>`.",
+            "type": "string"
+          },
+          "number": {
+            "description": "`n` of the name: the service's own count, never given twice.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "resolved": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RevisionResolved"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "service": {
+            "description": "The agent this is a revision of.",
+            "type": "string"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RevisionSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "description": "`AgentRevision.status`, whole; null before the operator wrote one.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RevisionStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "conditions",
+          "config",
+          "configRef",
+          "digest",
+          "harness",
+          "image",
+          "name",
+          "number",
+          "resolved",
+          "service",
+          "source",
+          "status"
+        ],
+        "type": "object"
+      },
+      "RevisionList": {
+        "additionalProperties": false,
+        "properties": {
+          "revisions": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "revisions"
+        ],
+        "type": "object"
+      },
+      "RevisionResolved": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "environmentDigest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "harness": {
+            "additionalProperties": false,
+            "properties": {
+              "binary": {
+                "description": "The adam binary, for `adam-rs`.",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "adam-rs",
+                  "a2a"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          "image": {
+            "description": "The agent image the revision ran. Absent for none.",
+            "type": "string"
+          },
+          "modelProfiles": {
+            "description": "The text of the model's profile file (JSON), when the ModelEndpoint gave the model a reasoning wire.",
+            "type": "string"
+          },
+          "providerTools": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "The tools each MCP server of the config may offer, by server name, as the ToolProvider it was read from allowed them. A server with no entry offers every tool.",
+            "type": "object"
+          },
+          "securityDigest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "toolsDigest": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest",
+          "environmentDigest",
+          "harness",
+          "securityDigest",
+          "toolsDigest"
+        ],
+        "type": "object"
+      },
+      "RevisionSource": {
+        "additionalProperties": false,
+        "properties": {
+          "configRef": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "generation": {
+            "description": "That config's `metadata.generation` when the revision was made, when the operator knew it.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "configRef"
+        ],
+        "type": "object"
+      },
+      "RevisionStatus": {
+        "description": "`AgentRevision.status` as the operator wrote it, passed through. Open on purpose: it is the custom resource's own status.",
+        "properties": {
+          "conditions": {
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "RevisionSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "conditions": {
+            "description": "The conditions the operator wrote: `Reproducible`, whether resolving the recorded config now gives the recorded digest. `False` is a fact, not an error. Empty until the operator has judged the revision.",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": "array"
+          },
+          "configRef": {
+            "description": "The AgentConfig the revision was cut from. It may have changed or gone since.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "digest": {
+            "description": "The digest of what the revision resolved to: the `digest` of the revision in the service's `status.revisions`.",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "harness": {
+            "enum": [
+              "adam-rs",
+              "a2a",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "`<service>-r<n>`.",
+            "type": "string"
+          },
+          "number": {
+            "description": "`n` of the name: the service's own count, never given twice.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "service": {
+            "description": "The agent this is a revision of.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "conditions",
+          "configRef",
+          "digest",
+          "harness",
+          "image",
+          "name",
+          "number",
+          "service"
+        ],
+        "type": "object"
+      },
       "RouteDetail": {
         "additionalProperties": false,
         "properties": {
@@ -5237,6 +5544,293 @@
           }
         ],
         "summary": "The Events of an agent's objects",
+        "tags": [
+          "agents"
+        ],
+        "x-permission": "platform:agents.read"
+      }
+    },
+    "/v1/agents/{name}/revisions": {
+      "get": {
+        "description": "The snapshots the operator wrote of an agent that has release channels (`spec.release`), **newest first** (by number, not by text: `r10` is before `r9`), each with the `Reproducible` condition. **Read only**: the operator writes a revision, once, and its identity and digests cannot change; a person never writes one, so there is no `PUT` and no `DELETE`. The phase of a revision (`Current`, `Draining`, `Retired`) is the agent's, in `status.revisions` of `GET /v1/agents/{name}`, and is not repeated here. An agent with no release channels, or whose snapshots were all pruned (the operator keeps the newest 20, and every one a channel names or that is draining), has none: an empty list. A 404 `not-found` (the same body as `GET /v1/agents/{name}`) for an agent that is not there. **Not paginated**: at most the operator's `revisions.keep` and the revisions it protects.",
+        "operationId": "listAgentRevisions",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "revisions": [
+                    {
+                      "conditions": [
+                        {
+                          "lastTransitionTime": "2026-12-20T10:00:00Z",
+                          "message": "resolving the recorded config gives the recorded digest",
+                          "reason": "Reproduced",
+                          "status": "True",
+                          "type": "Reproducible"
+                        }
+                      ],
+                      "configRef": "chat",
+                      "digest": "sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9",
+                      "harness": "adam-rs",
+                      "image": "registry.example/agent:1",
+                      "name": "chat-r2",
+                      "number": 2,
+                      "service": "chat"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionList"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "revisions": [
+                    {
+                      "conditions": [
+                        {
+                          "lastTransitionTime": "2026-12-20T10:00:00Z",
+                          "message": "resolving the recorded config gives the recorded digest",
+                          "reason": "Reproduced",
+                          "status": "True",
+                          "type": "Reproducible"
+                        }
+                      ],
+                      "configRef": "chat",
+                      "digest": "sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9",
+                      "harness": "adam-rs",
+                      "image": "registry.example/agent:1",
+                      "name": "chat-r2",
+                      "number": 2,
+                      "service": "chat"
+                    }
+                  ]
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionList"
+                }
+              }
+            },
+            "description": "The revisions, possibly none."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The revisions of an agent",
+        "tags": [
+          "agents"
+        ],
+        "x-permission": "platform:agents.read"
+      }
+    },
+    "/v1/agents/{name}/revisions/{revision}": {
+      "get": {
+        "description": "The row of `listAgentRevisions`, and the spec the operator recorded: where the revision came from (`source`), what it resolved to (`resolved`: the digests, the image, the tools each provider allowed) and the `config` it ran, with its references read, and the status. A 404 `not-found` for a name that is no revision of this agent: a revision of another agent is answered the same. `config` is free-form and holds no Secret value, only the names of Secret keys.",
+        "operationId": "getAgentRevision",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/name"
+          },
+          {
+            "$ref": "#/components/parameters/revision"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/cbor": {
+                "example": {
+                  "conditions": [
+                    {
+                      "lastTransitionTime": "2026-12-20T10:00:00Z",
+                      "message": "resolving the recorded config gives the recorded digest",
+                      "reason": "Reproduced",
+                      "status": "True",
+                      "type": "Reproducible"
+                    }
+                  ],
+                  "config": {
+                    "harness": {
+                      "adam": {
+                        "binary": "adam-agent"
+                      },
+                      "type": "adam-rs"
+                    },
+                    "model": {
+                      "apiKeySecretRef": {
+                        "key": "MODEL_API_KEY",
+                        "name": "chat-secrets"
+                      },
+                      "baseUrl": {
+                        "value": "https://gateway.example.invalid/v1"
+                      },
+                      "model": "chat-model"
+                    }
+                  },
+                  "configRef": "chat",
+                  "digest": "sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9",
+                  "harness": "adam-rs",
+                  "image": "registry.example/agent:1",
+                  "name": "chat-r2",
+                  "number": 2,
+                  "resolved": {
+                    "digest": "sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9",
+                    "environmentDigest": "sha256:7171717171717171717171717171717171717171717171717171717171717171",
+                    "harness": {
+                      "binary": "adam-agent",
+                      "type": "adam-rs"
+                    },
+                    "image": "registry.example/agent:1",
+                    "securityDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+                    "toolsDigest": "sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9"
+                  },
+                  "service": "chat",
+                  "source": {
+                    "configRef": {
+                      "name": "chat"
+                    },
+                    "generation": 18
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-12-20T10:00:00Z",
+                        "message": "resolving the recorded config gives the recorded digest",
+                        "reason": "Reproduced",
+                        "status": "True",
+                        "type": "Reproducible"
+                      }
+                    ]
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionDetail"
+                }
+              },
+              "application/json": {
+                "example": {
+                  "conditions": [
+                    {
+                      "lastTransitionTime": "2026-12-20T10:00:00Z",
+                      "message": "resolving the recorded config gives the recorded digest",
+                      "reason": "Reproduced",
+                      "status": "True",
+                      "type": "Reproducible"
+                    }
+                  ],
+                  "config": {
+                    "harness": {
+                      "adam": {
+                        "binary": "adam-agent"
+                      },
+                      "type": "adam-rs"
+                    },
+                    "model": {
+                      "apiKeySecretRef": {
+                        "key": "MODEL_API_KEY",
+                        "name": "chat-secrets"
+                      },
+                      "baseUrl": {
+                        "value": "https://gateway.example.invalid/v1"
+                      },
+                      "model": "chat-model"
+                    }
+                  },
+                  "configRef": "chat",
+                  "digest": "sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9",
+                  "harness": "adam-rs",
+                  "image": "registry.example/agent:1",
+                  "name": "chat-r2",
+                  "number": 2,
+                  "resolved": {
+                    "digest": "sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9",
+                    "environmentDigest": "sha256:7171717171717171717171717171717171717171717171717171717171717171",
+                    "harness": {
+                      "binary": "adam-agent",
+                      "type": "adam-rs"
+                    },
+                    "image": "registry.example/agent:1",
+                    "securityDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+                    "toolsDigest": "sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9"
+                  },
+                  "service": "chat",
+                  "source": {
+                    "configRef": {
+                      "name": "chat"
+                    },
+                    "generation": 18
+                  },
+                  "status": {
+                    "conditions": [
+                      {
+                        "lastTransitionTime": "2026-12-20T10:00:00Z",
+                        "message": "resolving the recorded config gives the recorded digest",
+                        "reason": "Reproduced",
+                        "status": "True",
+                        "type": "Reproducible"
+                      }
+                    ]
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionDetail"
+                }
+              }
+            },
+            "description": "The revision."
+          },
+          "400": {
+            "$ref": "#/components/responses/Problem400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Problem401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Problem403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Problem404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Problem500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Problem503"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One revision of an agent",
         "tags": [
           "agents"
         ],

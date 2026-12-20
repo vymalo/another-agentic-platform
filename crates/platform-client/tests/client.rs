@@ -264,6 +264,95 @@ async fn a_name_that_is_not_a_segment_is_refused_before_anything_is_sent() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_revision_call_names_the_agent_and_the_revision_and_either_is_checked() {
+    let c = client("http://127.0.0.1:1");
+    for (agent, revision) in [
+        ("chat", ".."),
+        ("chat", "a/b"),
+        ("", "chat-r1"),
+        ("a b", "x"),
+    ] {
+        let error = c.agent_revision(agent, revision).await.unwrap_err();
+        assert!(
+            matches!(error, ClientError::Config(_)),
+            "{agent:?} {revision:?}: {error}"
+        );
+    }
+    // The count of names is the path's: one for the list, two for one revision, and none is a call that cannot be made.
+    for (op, names) in [
+        (aap_platform_client::Op::AgentRevision, vec!["chat"]),
+        (
+            aap_platform_client::Op::AgentRevisions,
+            vec!["chat", "chat-r1"],
+        ),
+        (aap_platform_client::Op::AgentRevisions, vec![]),
+    ] {
+        let error = c.call_named(op, &names, None, None).await.unwrap_err();
+        assert!(matches!(error, ClientError::Config(_)), "{op:?}: {error}");
+    }
+    assert!(c.take_trace().is_empty(), "something was sent");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_revisions_of_an_agent_are_read_through_the_client_and_the_path_is_the_documented_one()
+{
+    let objects = MemoryObjects::in_namespace(NS);
+    let auth = MemoryAuthenticator::new();
+    auth.grant(SECRET, "tester", [aap_api::permission::AGENTS_READ]);
+    let state = ApiState::new(objects.clone(), auth, defaults()).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        axum::serve(listener, router(state)).await.unwrap();
+    });
+    objects.seed_foreign(
+        aap_ports::Kind::AgentService,
+        "chat",
+        json!({ "configRef": { "name": "chat" } }),
+        aap_ports::testkit::Foreign::Unlabelled,
+    );
+    for n in [1, 2] {
+        objects.seed_foreign(
+            aap_ports::Kind::AgentRevision,
+            &format!("chat-r{n}"),
+            aap_ports::testkit::sample_revision("chat", n),
+            aap_ports::testkit::Foreign::Unlabelled,
+        );
+    }
+    let c = client(&url);
+    let list = c.agent_revisions("chat").await.unwrap().json().unwrap();
+    let names: Vec<&str> = list["revisions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["chat-r2", "chat-r1"]);
+    let one = c
+        .agent_revision("chat", "chat-r1")
+        .await
+        .unwrap()
+        .json()
+        .unwrap();
+    assert_eq!(one["number"], 1);
+    let trace = c.take_trace();
+    assert_eq!(
+        trace,
+        [
+            "> GET /v1/agents/chat/revisions",
+            "< 200",
+            "> GET /v1/agents/chat/revisions/chat-r1",
+            "< 200"
+        ]
+    );
+    let error = c.agent_revision("chat", "chat-r9").await.unwrap_err();
+    assert!(
+        matches!(&error, ClientError::Problem(p) if p.status == 404),
+        "{error}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_redirect_is_not_followed() {
     let app = axum::Router::new().route(
         "/v1/me",

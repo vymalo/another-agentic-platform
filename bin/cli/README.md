@@ -20,6 +20,7 @@ cargo run -q -p aap-cli -- render -f examples/ --default-agent-image ghcr.io/exa
 | `aapctl validate -f <file\|dir\|->...` | Judge the documents as the operator does. One line per issue on stderr. Nothing on stdout |
 | `aapctl render -f <file\|dir\|->...` | Print the objects the operator would apply for each `AgentService`, as a YAML stream on stdout. Each service starts with a comment line that holds its digest. Prints nothing when anything is invalid |
 | `aapctl get agents\|models\|tool-servers\|environments\|security-profiles\|tool-universes\|policies\|routes [name]` | List, or read one: a table, or `-o json` (the API's body), `-o yaml`, `-o etag` (the tag of one object) |
+| `aapctl get revisions <agent> [revision]` | The revisions the operator wrote for an agent, newest first, with `Reproducible`; or one. Read only: `delete revisions` is refused (exit 2) |
 | `aapctl apply -f <file\|dir\|->...` | Create or replace through the API: the shared objects, then agents, then routes. See *Phase 2* |
 | `aapctl delete agent\|model\|tool-server\|environment\|security-profile\|tool-universe\|policy\|route <name>` | `If-Match` the tag just read. `--wait` polls until an agent is gone (`--timeout`, default 120 s) |
 | `aapctl export agent <name>` | What `GET /v1/agents/{name}/yaml` serves, unchanged: `apply` reads it back as `unchanged` |

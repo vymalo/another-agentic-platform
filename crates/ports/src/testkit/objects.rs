@@ -15,6 +15,26 @@ use crate::{
 /// A value no read of the port may carry: the cases plant it as the content of Secrets.
 pub const SECRET_VALUE: &str = "aap-secret-value-never-read-2d7e90";
 
+/// The spec of the snapshot the operator makes of revision `number` of `service` (AD-088): valid for the CRD, so that a real API
+/// server takes it. Its `config` is free-form there and a stand-in here.
+pub fn sample_revision(service: &str, number: u32) -> Value {
+    let digest = |c: char| format!("sha256:{}", c.to_string().repeat(64));
+    json!({
+        "serviceRef": { "name": service },
+        "number": number,
+        "source": { "configRef": { "name": service }, "generation": 1 },
+        "resolved": {
+            "digest": digest('a'),
+            "harness": { "type": "adam-rs", "binary": "adam-agent" },
+            "image": "registry.example/agent:1",
+            "environmentDigest": digest('b'),
+            "toolsDigest": digest('c'),
+            "securityDigest": digest('d'),
+        },
+        "config": { "harness": { "type": "adam-rs" } },
+    })
+}
+
 /// The name of a Secret in the samples, with the sentinel in it.
 fn secret(what: &str) -> String {
     format!("{SENTINEL}-{what}")
@@ -2116,6 +2136,116 @@ pub mod cases {
         );
     }
 
+    pub async fn the_revisions_of_a_service_are_its_own_and_newest_first<O: ObjectsUnderTest>(
+        p: O,
+    ) {
+        let (chat, other, bare) = (unique("rv"), unique("rw"), unique("rb"));
+        for name in [&chat, &other, &bare] {
+            p.put_agent(&sample_agent(name), &Precondition::DoesNotExist)
+                .await
+                .unwrap();
+        }
+        // The operator makes them, once each, and a person never does: they are not the dashboard's.
+        for (service, number) in [(&chat, 2), (&chat, 10), (&chat, 1), (&other, 1)] {
+            p.seed_foreign(
+                Kind::AgentRevision,
+                &format!("{service}-r{number}"),
+                sample_revision(service, number),
+                Foreign::Unlabelled,
+            )
+            .await;
+        }
+        let names =
+            |list: Vec<Stored>| -> Vec<String> { list.into_iter().map(|o| o.name).collect() };
+        let listed = p.list_revisions(&chat).await.unwrap();
+        assert!(listed.iter().all(|o| o.kind == Kind::AgentRevision));
+        assert_eq!(
+            names(listed),
+            [
+                format!("{chat}-r10"),
+                format!("{chat}-r2"),
+                format!("{chat}-r1")
+            ],
+            "newest first, by number and not by text, and none of another service's"
+        );
+        assert_eq!(
+            names(p.list_revisions(&other).await.unwrap()),
+            [format!("{other}-r1")]
+        );
+        assert!(
+            p.list_revisions(&bare).await.unwrap().is_empty(),
+            "a service with no revision has none"
+        );
+    }
+
+    pub async fn a_revision_is_read_by_name_through_its_own_service_only<O: ObjectsUnderTest>(
+        p: O,
+    ) {
+        let (chat, other) = (unique("rv"), unique("rw"));
+        for name in [&chat, &other] {
+            p.put_agent(&sample_agent(name), &Precondition::DoesNotExist)
+                .await
+                .unwrap();
+        }
+        let revision = format!("{chat}-r1");
+        p.seed_foreign(
+            Kind::AgentRevision,
+            &revision,
+            sample_revision(&chat, 1),
+            Foreign::Unlabelled,
+        )
+        .await;
+        let condition = json!({
+            "type": "Reproducible", "status": "True", "reason": "Reproduced",
+            "message": "a rebuild gives the same pods", "lastTransitionTime": "2026-12-20T10:00:00Z",
+        });
+        p.set_status(
+            Kind::AgentRevision,
+            &revision,
+            json!({ "conditions": [condition] }),
+        )
+        .await;
+
+        let read = p.get_revision(&chat, &revision).await.unwrap().unwrap();
+        assert_eq!(read.kind, Kind::AgentRevision);
+        assert_eq!(read.name, revision);
+        assert_eq!(read.spec, sample_revision(&chat, 1));
+        assert_eq!(
+            read.status
+                .as_ref()
+                .and_then(|s| s.pointer("/conditions/0/type")),
+            Some(&json!("Reproducible")),
+            "the status the operator wrote is read back"
+        );
+        assert_eq!(
+            p.get_revision(&chat, &revision)
+                .await
+                .unwrap()
+                .unwrap()
+                .etag(),
+            read.etag()
+        );
+        for (service, name) in [
+            (&other, revision.as_str()),
+            (&chat, "no-such-revision"),
+            (&chat, &format!("{chat}-r9")),
+        ] {
+            assert!(
+                p.get_revision(service, name).await.unwrap().is_none(),
+                "{service} {name}: a revision that is not there, or is another service's, is none"
+            );
+        }
+        let missing = unique("no-such-agent");
+        let error = refused(
+            "the revisions of a service that is not there",
+            p.list_revisions(&missing).await,
+        );
+        assert!(
+            matches!(&error, ObjectsError::NotFound { kind: Kind::AgentService, name: n } if *n == missing),
+            "{error:?}"
+        );
+    }
+
     pub async fn an_unreachable_store_is_unavailable<O: ObjectsUnderTest>(p: O) {
         let Some(off) = p.unreachable().await else {
             skipped("this object store cannot be made unreachable");
@@ -2160,6 +2290,14 @@ pub mod cases {
         ));
         assert!(is_unavailable(&off.offered_secrets().await.unwrap_err()));
         assert!(is_unavailable(&off.agent_events(&name).await.unwrap_err()));
+        assert!(is_unavailable(
+            &off.list_revisions(&name).await.unwrap_err()
+        ));
+        assert!(is_unavailable(
+            &off.get_revision(&name, &format!("{name}-r1"))
+                .await
+                .unwrap_err()
+        ));
     }
 }
 
@@ -2210,6 +2348,8 @@ macro_rules! agent_objects_cases {
             an_event_of_an_object_made_again_is_not_the_agents,
             an_event_message_is_cleaned_and_cut,
             an_agent_without_events_has_none_and_one_that_is_not_there_is_not_found,
+            the_revisions_of_a_service_are_its_own_and_newest_first,
+            a_revision_is_read_by_name_through_its_own_service_only,
             an_unreachable_store_is_unavailable,
         );
     };

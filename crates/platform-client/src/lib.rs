@@ -304,14 +304,28 @@ impl Client {
         condition: Option<&Condition>,
         body: Option<&Value>,
     ) -> Result<Reply, ClientError> {
-        if op.names_an_object() != name.is_some() {
+        let names: Vec<&str> = name.into_iter().collect();
+        self.call_named(op, &names, condition, body).await
+    }
+
+    /// One call, with the names its path holds: none, the object's, or an agent's and a revision's ([`Op::names`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`call`](Self::call).
+    pub async fn call_named(
+        &self,
+        op: Op,
+        names: &[&str],
+        condition: Option<&Condition>,
+        body: Option<&Value>,
+    ) -> Result<Reply, ClientError> {
+        if op.names() != names.len() {
             return Err(ClientError::Config(
-                "a call needs the name of an object exactly when its path has one".to_owned(),
+                "a call needs the names of its objects exactly when its path has them".to_owned(),
             ));
         }
-        if let Some(n) = name
-            && !valid_name(n)
-        {
+        if let Some(n) = names.iter().find(|n| !valid_name(n)) {
             return Err(ClientError::Config(format!(
                 "{:?} is not the name of an object: letters, digits, '-', '_' and '.' only",
                 clean(n)
@@ -323,7 +337,7 @@ impl Client {
                 ClientError::Config("the server address cannot have a path".to_owned())
             })?;
             segments.pop_if_empty();
-            segments.extend(op.segments(name));
+            segments.extend(op.segments(names));
         }
         let method = reqwest::Method::from_bytes(op.method().as_bytes())
             .map_err(|_| ClientError::Config("not a method".to_owned()))?;
@@ -333,7 +347,7 @@ impl Client {
             .map_err(|_| ClientError::Config("the token cannot be sent as a header".to_owned()))?;
         auth.set_sensitive(true);
         request = request.header(AUTHORIZATION, auth);
-        let mut line = format!("> {} /{}", op.method(), op.segments(name).join("/"));
+        let mut line = format!("> {} /{}", op.method(), op.segments(names).join("/"));
         match condition {
             Some(Condition::Create) => {
                 request = request.header("if-none-match", "*");
@@ -495,6 +509,25 @@ impl Client {
     /// As [`call`](Self::call).
     pub async fn agent_yaml(&self, name: &str) -> Result<Reply, ClientError> {
         self.call(Op::AgentYaml, Some(name), None, None).await
+    }
+
+    /// `GET /v1/agents/{name}/revisions`: the revisions of one agent, newest first. Read only.
+    ///
+    /// # Errors
+    ///
+    /// As [`call`](Self::call); an agent that is not there is a [`Problem`] of status 404.
+    pub async fn agent_revisions(&self, name: &str) -> Result<Reply, ClientError> {
+        self.call(Op::AgentRevisions, Some(name), None, None).await
+    }
+
+    /// `GET /v1/agents/{name}/revisions/{revision}`: one revision of an agent. Read only.
+    ///
+    /// # Errors
+    ///
+    /// As [`call`](Self::call); a revision that is not this agent's is a [`Problem`] of status 404.
+    pub async fn agent_revision(&self, name: &str, revision: &str) -> Result<Reply, ClientError> {
+        self.call_named(Op::AgentRevision, &[name, revision], None, None)
+            .await
     }
 }
 

@@ -793,6 +793,16 @@ enum Fault {
     EventsOfNobody,
     /// An event of an object made again under the name is the agent's.
     EventsIgnoreUid,
+    /// The revisions of a service are those of every service.
+    RevisionsOfEveryService,
+    /// The revisions are the oldest first.
+    RevisionsOldestFirst,
+    /// The revisions are in the order of their names (text), not of their numbers.
+    RevisionsByName,
+    /// A revision is found through another service.
+    RevisionOfAnotherServiceIsFound,
+    /// The revisions of a service that is not there are an empty list.
+    RevisionsOfNobody,
 }
 
 struct Faulty {
@@ -1194,6 +1204,51 @@ impl AgentObjects for Faulty {
             _ => self.inner.agent_events(name).await,
         }
     }
+
+    async fn list_revisions(&self, service: &str) -> Result<Vec<Stored>, ObjectsError> {
+        match self.fault {
+            Fault::RevisionsOfEveryService => {
+                self.inner.list_revisions(service).await?;
+                let mut all = Vec::new();
+                for agent in self.inner.list_agents().await? {
+                    all.extend(self.inner.list_revisions(agent.name()).await?);
+                }
+                Ok(all)
+            }
+            Fault::RevisionsOldestFirst => {
+                let mut got = self.inner.list_revisions(service).await?;
+                got.reverse();
+                Ok(got)
+            }
+            Fault::RevisionsByName => {
+                let mut got = self.inner.list_revisions(service).await?;
+                got.sort_by(|a, b| b.name.cmp(&a.name));
+                Ok(got)
+            }
+            Fault::RevisionsOfNobody => {
+                Ok(self.inner.list_revisions(service).await.unwrap_or_default())
+            }
+            _ => self.inner.list_revisions(service).await,
+        }
+    }
+
+    async fn get_revision(
+        &self,
+        service: &str,
+        revision: &str,
+    ) -> Result<Option<Stored>, ObjectsError> {
+        match self.fault {
+            Fault::RevisionOfAnotherServiceIsFound => {
+                for agent in self.inner.list_agents().await? {
+                    if let Some(found) = self.inner.get_revision(agent.name(), revision).await? {
+                        return Ok(Some(found));
+                    }
+                }
+                Ok(None)
+            }
+            _ => self.inner.get_revision(service, revision).await,
+        }
+    }
 }
 
 impl ObjectsUnderTest for Faulty {
@@ -1421,6 +1476,21 @@ the_suite_fails! {
     the_suite_fails_a_store_that_has_events_for_an_agent_that_is_not_there:
         Fault::EventsOfNobody => an_agent_without_events_has_none_and_one_that_is_not_there_is_not_found,
         "the events of an agent that is not there: was accepted";
+    the_suite_fails_a_store_whose_revisions_are_every_services:
+        Fault::RevisionsOfEveryService => the_revisions_of_a_service_are_its_own_and_newest_first,
+        "newest first, by number and not by text, and none of another service's";
+    the_suite_fails_a_store_whose_revisions_are_the_oldest_first:
+        Fault::RevisionsOldestFirst => the_revisions_of_a_service_are_its_own_and_newest_first,
+        "newest first, by number and not by text, and none of another service's";
+    the_suite_fails_a_store_whose_revisions_are_in_the_order_of_their_names:
+        Fault::RevisionsByName => the_revisions_of_a_service_are_its_own_and_newest_first,
+        "newest first, by number and not by text, and none of another service's";
+    the_suite_fails_a_store_that_finds_a_revision_through_another_service:
+        Fault::RevisionOfAnotherServiceIsFound => a_revision_is_read_by_name_through_its_own_service_only,
+        "is another service's, is none";
+    the_suite_fails_a_store_that_has_revisions_for_a_service_that_is_not_there:
+        Fault::RevisionsOfNobody => a_revision_is_read_by_name_through_its_own_service_only,
+        "the revisions of a service that is not there: was accepted";
     the_suite_fails_a_store_that_does_not_label_what_it_writes:
         Fault::ForgetsTheLabel => an_agent_is_created_and_read_back,
         "carries the label of the dashboard";

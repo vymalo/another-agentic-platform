@@ -60,7 +60,7 @@ pub enum Kind {
     AccessPolicy,
     /// The hostnames of one agent.
     AgentRoute,
-    /// An immutable snapshot of one revision of a service. Not served yet.
+    /// An immutable snapshot of one revision of a service. The operator writes it; the dashboard only reads it.
     AgentRevision,
 }
 
@@ -865,4 +865,58 @@ pub trait AgentObjects: Send + Sync {
         &self,
         name: &str,
     ) -> impl Future<Output = Result<crate::AgentEvents, ObjectsError>> + Send;
+
+    /// The revisions of one released service, **newest first** (`spec.number` descending): the `AgentRevision` snapshots the
+    /// operator wrote for it (AD-088), as [`revisions_of`] selects and orders them. Empty for a service that has no
+    /// `spec.release`, or whose snapshots were all pruned. **Read only**: the dashboard never writes a revision, and a person
+    /// never does either.
+    ///
+    /// # Errors
+    ///
+    /// [`ObjectsError::NotFound`] for a service that has no `AgentService`; [`ObjectsError::Unavailable`].
+    fn list_revisions(
+        &self,
+        service: &str,
+    ) -> impl Future<Output = Result<Vec<Stored>, ObjectsError>> + Send;
+
+    /// One revision of a service (`revision` is `<service>-r<n>`), or `None` when there is no such object **or it is a
+    /// revision of another service**: the answer is the same for both.
+    ///
+    /// # Errors
+    ///
+    /// [`ObjectsError::Unavailable`].
+    fn get_revision(
+        &self,
+        service: &str,
+        revision: &str,
+    ) -> impl Future<Output = Result<Option<Stored>, ObjectsError>> + Send;
+}
+
+/// Whether `object` is a revision of `service`: an `AgentRevision` named `<service>-r<n>` (see [`is_revision_of`]) whose
+/// `spec.serviceRef.name` is `service`. The operator selects its own snapshots the same way. A snapshot that fails either test
+/// is not a revision of the service, whatever else it says.
+#[must_use]
+pub fn is_revision_object(service: &str, object: &Stored) -> bool {
+    object.kind == Kind::AgentRevision
+        && crate::is_revision_of(service, &object.name)
+        && object
+            .spec
+            .pointer("/serviceRef/name")
+            .and_then(Value::as_str)
+            == Some(service)
+}
+
+/// The revisions of `service` among `objects`, **newest first**: `spec.number` descending, then the name. The one place that
+/// selects and orders them, so that every implementation of [`AgentObjects::list_revisions`] agrees.
+#[must_use]
+pub fn revisions_of(service: &str, objects: impl IntoIterator<Item = Stored>) -> Vec<Stored> {
+    let mut found: Vec<Stored> = objects
+        .into_iter()
+        .filter(|o| is_revision_object(service, o))
+        .collect();
+    found.sort_by(|a, b| {
+        let number = |o: &Stored| o.spec.pointer("/number").and_then(Value::as_u64);
+        number(b).cmp(&number(a)).then_with(|| a.name.cmp(&b.name))
+    });
+    found
 }

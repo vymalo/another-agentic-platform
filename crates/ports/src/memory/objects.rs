@@ -676,6 +676,38 @@ impl AgentObjects for MemoryObjects {
             })
         })
     }
+
+    async fn list_revisions(&self, service: &str) -> Result<Vec<Stored>, ObjectsError> {
+        self.state.with(|s| {
+            s.up()?;
+            if s.get(Kind::AgentService, service).is_none() {
+                return Err(ObjectsError::NotFound {
+                    kind: Kind::AgentService,
+                    name: service.to_owned(),
+                });
+            }
+            Ok(crate::revisions_of(
+                service,
+                s.objects
+                    .iter()
+                    .filter(|((kind, _), _)| *kind == Kind::AgentRevision)
+                    .map(|(_, o)| o.clone()),
+            ))
+        })
+    }
+
+    async fn get_revision(
+        &self,
+        service: &str,
+        revision: &str,
+    ) -> Result<Option<Stored>, ObjectsError> {
+        self.state.with(|s| {
+            s.up()?;
+            Ok(s.get(Kind::AgentRevision, revision)
+                .filter(|o| crate::is_revision_object(service, o))
+                .cloned())
+        })
+    }
 }
 
 /// A delete of a name whose service is absent: the orphan config of that name, or nothing.

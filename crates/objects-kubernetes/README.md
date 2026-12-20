@@ -118,8 +118,11 @@ this table, row by row):
 | API group | Resources | Verbs |
 |---|---|---|
 | `agents.vymalo.com` | `agentservices`, `agentconfigs`, `modelendpoints`, `toolproviders`, `agentenvironments`, `securityprofiles`, `tooluniverses`, `accesspolicies`, `agentroutes` | `create`, `delete`, `get`, `list`, `patch` |
+| `agents.vymalo.com` | `agentrevisions` | `get`, `list` |
 | `external-secrets.io` | `externalsecrets` | `list` |
 | (core) | `events` | `list` |
+
+`list_revisions` and `get_revision` read the snapshots the operator writes (AD-088), and nothing in this crate writes one. A cluster whose CRDs chart has no `agentrevisions` has none: they answer an empty list and `None`, not `503`.
 
 **No right on Secrets**, not even `get`: `list` on Secrets would return their values (*verified 2026-10-05*,
 <https://kubernetes.io/docs/concepts/security/rbac-good-practices/>, "Listing secrets"). Against §60a's RBAC paragraph this is **fewer**:

@@ -5,7 +5,7 @@
 | Permission | Routes |
 |---|---|
 | none beyond a valid token | `GET /v1/me` |
-| `platform:agents.read` | every `GET` of `/v1/info`, `/v1/agents`, `/v1/models`, `/v1/tool-servers`, `/v1/environments`, `/v1/security-profiles`, `/v1/tool-universes`, `/v1/policies` and `/v1/routes`, `GET /v1/agents/{name}/yaml`, `GET /v1/agents/{name}/events` and `GET /v1/openapi.json` (K8) |
+| `platform:agents.read` | every `GET` of `/v1/info`, `/v1/agents`, `/v1/models`, `/v1/tool-servers`, `/v1/environments`, `/v1/security-profiles`, `/v1/tool-universes`, `/v1/policies` and `/v1/routes`, `GET /v1/agents/{name}/yaml`, `GET /v1/agents/{name}/events`, `GET /v1/agents/{name}/revisions` and its `/{revision}` (read only: the operator writes a revision) and `GET /v1/openapi.json` (K8) |
 | `platform:agents.write` | `PUT` and `DELETE` of `/v1/agents/{name}`, which includes `spec.suspend` and `spec.access.audience` |
 | `platform:agents.own` | **ANR-661.** `PUT` and `DELETE` under `/v1/owners/{owner}/agents/{name}`: create, replace (suspend and resume included) and delete the agents whose `spec.owner` is the owner in the path. It is **scoped by data**, not by route, so it is the orchestrator's and never a person's role **Only this permission may name or change an agent's `spec.account`** (ANR-1100, [AD-073](09-architecture-decisions.md)): any other caller's save carries the stored account over (a save that changes `owner` clears it), and a different one is `403` |
 | `platform:agents.read.owner` | **AD-072.** The two `GET`s under `/v1/owners/{owner}/agents`: read, and nothing else. It is the staff service's; the orchestrator holds it beside `platform:agents.own`, because the two reads moved to it, and a person's role holds neither |
