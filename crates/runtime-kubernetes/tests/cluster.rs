@@ -216,6 +216,30 @@ impl RuntimeProvider for Harness {
         self.runtime.delete(id, present).await
     }
 
+    // Each question that the port answers by itself is passed on: a wrapper that forgets one hears "none" instead of what the cluster holds.
+    async fn retained_volumes(
+        &self,
+        scope: &str,
+    ) -> Result<Vec<aap_ports::RetainedVolumes>, RuntimeError> {
+        self.runtime.retained_volumes(scope).await
+    }
+
+    async fn purge_volumes(&self, id: &RuntimeId) -> Result<DeleteOutcome, RuntimeError> {
+        self.runtime.purge_volumes(id).await
+    }
+
+    async fn revision_ids(
+        &self,
+        scope: &str,
+        service: &str,
+    ) -> Result<Vec<RuntimeId>, RuntimeError> {
+        self.runtime.revision_ids(scope, service).await
+    }
+
+    async fn applied_digest(&self, id: &RuntimeId) -> Result<Option<String>, RuntimeError> {
+        self.runtime.applied_digest(id).await
+    }
+
     async fn status(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
         self.runtime.status(id).await
     }
