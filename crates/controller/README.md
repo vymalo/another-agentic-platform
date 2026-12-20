@@ -97,6 +97,10 @@ and deletes what is older than `Options::retention` (default 90 days; the file's
 given time: `retained_store_is_purged_only_after_the_period` and `running_agent_store_is_never_purged` drive it with `MemoryStore::set_now`.
 The four new port methods have defaults (nothing retained), so no implementer breaks. Counter: `aap_retention_purged_total`.
 
+The same loop then calls `StoreProvisioner::clean_up(scope, now)`, also when the retention is off (`0`): it deletes no data. For a `cnpgRef`
+agent it removes the `ensure: absent` role entry the operator left in the Cluster once CloudNativePG has dropped the role
+([09a](../../docs/architecture/09a-cnpg-ref.md)). The default does nothing, so no implementer breaks. A failure is logged and tried again at the next sweep.
+
 ## The pod-minute meter
 
 It moved to [`aap-meter`](../meter/README.md). `Operator::with_meter` and `with_meter_tombstones` wire it, `Metrics`

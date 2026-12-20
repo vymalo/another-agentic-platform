@@ -42,4 +42,4 @@ The operator only reads the `Database`. CloudNativePG makes no Secret for its ow
 | The cluster is not healthy, or the `Database` is not applied | `StoreReady: False`, reason `ClusterNotReady` |
 | CloudNativePG is not installed | `StoreReady: False`, reason `CNPGNotInstalled` |
 
-A deleted agent leaves its role entry in the Cluster as `ensure: absent`. The service names `postgres`, `app` and `pg-*` are refused.
+A deleted agent leaves its role entry in the Cluster as `ensure: absent`, so CloudNativePG drops the role. The retention sweep removes the entry once the role is gone and 10 minutes have passed. It touches only entries with the operator's mark. The service names `postgres`, `app` and `pg-*` are refused.
