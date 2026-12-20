@@ -2675,10 +2675,13 @@ check "a none provider alone: the file names it and the Role has no right on Ing
 routes_no_secret() { render -f "$here/routes.values.yaml" || return 1; dlacks Role aap-operator 'secrets' '\*'; }
 check "routes on: still no right on Secrets and no wildcard" routes_no_secret
 check_config "tests/routes.values.yaml" -f "$here/routes.values.yaml"
+# shellcheck disable=SC2016 # the backticks are the message's own text, not a command
 check "routes must be a map with a providers map" refused 'routes must be a map with a `providers` map' --set routes=null
 check "routes: a key that is not a setting is refused" refused 'routes.gateway is not a setting' --set routes.gateway=1
+# shellcheck disable=SC2016 # the backticks are the message's own text, not a command
 check "a provider of another kind is refused: Gateway API is not built" refused 'must be `ingress` or `none` (Gateway API is not built)' --set routes.providers.x.kind=gateway
 check "a provider with no kind is refused" refused 'routes.providers.x.kind must be' --set routes.providers.x.ingressClassName=nginx
+# shellcheck disable=SC2016 # the backticks are the message's own text, not a command
 check "a none provider takes no other setting" refused 'a `none` provider exposes nothing and takes no other setting' --set routes.providers.x.kind=none --set routes.providers.x.allowPublic=true
 check "a provider name is a DNS label" refused 'the name is a DNS label' --set routes.providers.Bad_Name.kind=none
 check "a provider name that YAML turned into a boolean is refused" refused 'YAML reads an unquoted on, off, yes or no as a boolean' --set-json 'routes.providers={"false":{"kind":"none"}}'
