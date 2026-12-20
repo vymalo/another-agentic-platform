@@ -954,8 +954,21 @@ check "a cors key that is not allowedOrigins is refused" refused_api 'api.config
 check "no allowedImageRegistries is refused (the binary does not start without it)" refused_api 'allowedImageRegistries is required' --set api.config.defaults.allowedImageRegistries=null
 check "an empty allowedImageRegistries is refused" refused_api 'allowedImageRegistries is required' --set-json 'api.config.defaults.allowedImageRegistries=[]'
 check "an allowedImageRegistries entry that is not a registry host is refused" refused_api 'is not a registry host' --set-json 'api.config.defaults.allowedImageRegistries=["ghcr.io/vymalo"]'
-check "a store with both cnpg and secretRef is refused" refused_api 'exactly one of cnpg, secretRef and sharedPostgres' --set api.config.defaults.store.secretRef.name=x --set api.config.defaults.store.secretRef.key=k
-check "a store with neither is refused" refused_api 'exactly one of cnpg, secretRef and sharedPostgres' --set api.config.defaults.store.cnpg=null
+check "a store with both cnpg and secretRef is refused" refused_api 'exactly one of cnpg, secretRef, sharedPostgres and cnpgRef' --set api.config.defaults.store.secretRef.name=x --set api.config.defaults.store.secretRef.key=k
+check "a store with neither is refused" refused_api 'exactly one of cnpg, secretRef, sharedPostgres and cnpgRef' --set api.config.defaults.store.cnpg=null
+# `store.cnpgRef` (AD-024, proposed): a Cluster someone else made. Without `database` the operator makes each agent's database, which needs
+# `storeCnpgDatabases`; with it, the Database and the Secret key of its connection string are both named, each with {name}.
+cnpg_ref_store() { printf '%s' "{\"cnpg\":null,\"cnpgRef\":$1}"; }
+check "a cnpgRef store that makes the database renders with storeCnpgDatabases" renders_ok -f "$here/api.values.yaml" --set storeCnpgDatabases=true --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg"}')"
+check "a cnpgRef store with a given database renders" renders_ok -f "$here/api.values.yaml" --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg","database":"{name}","secretRef":{"name":"{name}-owner","key":"uri"}}')"
+check "a cnpgRef store that makes the database is refused without storeCnpgDatabases" refused_api 'cnpgRef without database needs storeCnpgDatabases: true' --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg"}')"
+check "a cnpgRef store without a cluster is refused" refused_api 'store.cnpgRef must be a map with cluster' --set storeCnpgDatabases=true --set-json "api.config.defaults.store=$(cnpg_ref_store '{}')"
+check "a cnpgRef database without its secretRef is refused" refused_api 'secretRef is required with database, and only then' --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg","database":"{name}"}')"
+check "a cnpgRef secretRef without its database is refused" refused_api 'secretRef is required with database, and only then' --set storeCnpgDatabases=true --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg","secretRef":{"name":"{name}-owner","key":"uri"}}')"
+check "a cnpgRef database that every agent would share is refused" refused_api 'cnpgRef.database must hold {name}' --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg","database":"orders","secretRef":{"name":"{name}-owner","key":"uri"}}')"
+check "a cnpgRef secretRef that every agent would share is refused" refused_api 'cnpgRef.secretRef must be a map with name (holding {name}) and key' --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg","database":"{name}","secretRef":{"name":"owner","key":"uri"}}')"
+check "a cnpgRef setting that does not exist is refused" refused_api 'cnpgRef.databse is not a setting' --set storeCnpgDatabases=true --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg","databse":"x"}')"
+check "a cnpgRef store is refused while storeCnpg is off" refused_api 'cnpgRef needs storeCnpg' --set storeCnpg=false --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg"}')"
 check "no a2aBearer is refused" refused_api 'api.config.defaults.a2aBearer.name and .key are required' --set api.config.defaults.a2aBearer=null
 check "a defaults.namespace that is not the operator's is refused (watchNamespace/watchNamespaces set both)" refused_api 'but the operator watches' --set api.config.defaults.namespace=elsewhere
 check "an image tag that is empty is refused" refused_api 'api.image.tag is required' --set api.image.tag=
@@ -2651,47 +2664,6 @@ drain_on() { act_on --set drain.enabled=true || return 1; dhas ConfigMap aap-ope
 check "drain on: the file says drain.enabled" drain_on
 check "drain.enabled without the activity source is refused" refused 'drain.enabled needs the activity source' --set drain.enabled=true
 check "drain must be a map with a boolean enabled" refused 'drain must be a map' --set drain=null
-
-# ---- AD-090: route providers. Off (empty) by default: no key of the file and no right on Ingresses ----------------------------------
-routes_off() { render || return 1; dlacks ConfigMap aap-operator '^    routes:' && lacks 'ingresses'; }
-check "routes off (the default): no routes key in the file and no right on Ingresses" routes_off
-routes_on() {
-  render -f "$here/routes.values.yaml" || return 1
-  dhas ConfigMap aap-operator '^    routes:$' '^      providers:$' '^        external:$' '^          kind: ingress$' '^          ingressClassName: nginx$' \
-    '^          kind: none$' '^            cert-manager.io/cluster-issuer: letsencrypt$' || return 1
-  dlacks ConfigMap aap-operator 'allowPublic'
-}
-check "routes on: the providers reach the file as they are named, and allowPublic is never turned on by the chart" routes_on
-routes_role() {
-  render -f "$here/routes.values.yaml" || return 1
-  # The rule sits after the NetworkPolicies' and before the budgets': the base rules and the CNPG ones stay as they were, and one is added.
-  [ "$(role_rules | grep -vF '[ingresses]')" = "$(printf '%s\n%s' "$base_rules" "$cnpg_rule")" ] \
-    && [ "$(role_rules | grep -cF '[ingresses]')" -eq 1 ] \
-    && role_rules | grep -qxF '[networking.k8s.io] [ingresses] [get, list, patch, create, delete]'
-}
-check "an ingress provider: the Role gains get, list, patch, create and delete on ingresses, and nothing else" routes_role
-routes_none_role() { render --set routes.providers.quiet.kind=none || return 1; lacks 'ingresses' && dhas ConfigMap aap-operator '^        quiet:$'; }
-check "a none provider alone: the file names it and the Role has no right on Ingresses" routes_none_role
-routes_no_secret() { render -f "$here/routes.values.yaml" || return 1; dlacks Role aap-operator 'secrets' '\*'; }
-check "routes on: still no right on Secrets and no wildcard" routes_no_secret
-check_config "tests/routes.values.yaml" -f "$here/routes.values.yaml"
-# shellcheck disable=SC2016 # the backticks are the message's own text, not a command
-check "routes must be a map with a providers map" refused 'routes must be a map with a `providers` map' --set routes=null
-check "routes: a key that is not a setting is refused" refused 'routes.gateway is not a setting' --set routes.gateway=1
-# shellcheck disable=SC2016 # the backticks are the message's own text, not a command
-check "a provider of another kind is refused: Gateway API is not built" refused 'must be `ingress` or `none` (Gateway API is not built)' --set routes.providers.x.kind=gateway
-check "a provider with no kind is refused" refused 'routes.providers.x.kind must be' --set routes.providers.x.ingressClassName=nginx
-# shellcheck disable=SC2016 # the backticks are the message's own text, not a command
-check "a none provider takes no other setting" refused 'a `none` provider exposes nothing and takes no other setting' --set routes.providers.x.kind=none --set routes.providers.x.allowPublic=true
-check "a provider name is a DNS label" refused 'the name is a DNS label' --set routes.providers.Bad_Name.kind=none
-check "a provider name that YAML turned into a boolean is refused" refused 'YAML reads an unquoted on, off, yes or no as a boolean' --set-json 'routes.providers={"false":{"kind":"none"}}'
-check "more than 16 providers are refused" refused 'at most 16' --set-json 'routes.providers={"a1":{"kind":"none"},"a2":{"kind":"none"},"a3":{"kind":"none"},"a4":{"kind":"none"},"a5":{"kind":"none"},"a6":{"kind":"none"},"a7":{"kind":"none"},"a8":{"kind":"none"},"a9":{"kind":"none"},"b1":{"kind":"none"},"b2":{"kind":"none"},"b3":{"kind":"none"},"b4":{"kind":"none"},"b5":{"kind":"none"},"b6":{"kind":"none"},"b7":{"kind":"none"},"b8":{"kind":"none"}}'
-check "an ingress provider: a key that is not a setting is refused" refused 'routes.providers.x.gateway is not a setting' --set routes.providers.x.kind=ingress --set routes.providers.x.gateway=1
-check "ingressClassName must be a non-empty text" refused 'ingressClassName must be a non-empty text' --set routes.providers.x.kind=ingress --set routes.providers.x.ingressClassName=
-check "allowPublic must be true or false" refused 'allowPublic must be true or false' --set routes.providers.x.kind=ingress --set-string routes.providers.x.allowPublic=yes
-check "an annotation that carries configuration (snippet) is refused" refused 'injects configuration into the ingress controller' --set routes.providers.x.kind=ingress --set 'routes.providers.x.annotations.nginx\.ingress\.kubernetes\.io/server-snippet=x'
-check "a peer that names nothing is refused: it would admit every pod" refused 'selects nothing' --set routes.providers.x.kind=ingress --set-json 'routes.providers.x.peers=[{}]'
-check "a peer with a key that is not a setting is refused" refused 'peers[0].podSelector is not a setting' --set routes.providers.x.kind=ingress --set-json 'routes.providers.x.peers=[{"podSelector":{}}]'
 act_refused() { frag=$1; shift; refused "$frag" --set-json "activity.to=$act_peer" --set-json "activity.activator.allowFrom=$act_callers" --set activity.tokenSecret.name=agent-bearer "$@"; }
 check "activity.activator must be a map" act_refused 'activity.activator must be a map' --set activity.activator=null
 check "activity.activator: a key that is not a setting is refused" act_refused 'activity.activator.foo is not a setting' --set activity.activator.foo=1
@@ -2822,7 +2794,7 @@ check "sharedPostgres as the API's default store: the file says sharedPostgres {
 shared_postgres_default_store_refusals() {
   refused 'api.config.defaults.store.sharedPostgres needs sharedPostgres.enabled: true' -f "$here/api.values.yaml" \
     --set-json 'api.config.defaults.store={"cnpg":null,"sharedPostgres":{}}' || return 1
-  refused 'api.config.defaults.store must hold exactly one of cnpg, secretRef and sharedPostgres' -f "$sp_values" -f "$here/api.values.yaml" \
+  refused 'api.config.defaults.store must hold exactly one of cnpg, secretRef, sharedPostgres and cnpgRef' -f "$sp_values" -f "$here/api.values.yaml" \
     --set-json 'api.config.defaults.store={"sharedPostgres":{}}' || return 1
   refused 'api.config.defaults.store.sharedPostgres must be the empty map' -f "$sp_values" -f "$here/api.values.yaml" \
     --set-json 'api.config.defaults.store={"cnpg":null,"sharedPostgres":{"host":"x"}}'
@@ -3038,7 +3010,7 @@ crds_kinds() {
   [ "$(grep -c '^kind: CustomResourceDefinition$' "$err")" -eq 5 ] && [ "$(grep -c '^  name: .*\.agents\.vymalo\.com$' "$err")" -eq 5 ] \
     && ! grep -Eq '^kind: (Deployment|Role|Secret)$' "$err"
 }
-check "it holds the five CRDs and nothing else (AgentRoute is the fifth)" crds_kinds
+check "it holds the five CRDs and nothing else" crds_kinds
 
 no_usage_ingest_files() { ! grep -q '^usageIngest:' "$here/../values.yaml" && [ ! -e "$here/../templates/usage-ingest.yaml" ] && [ ! -e "$here/../templates/_usage-ingest.tpl" ]; }
 

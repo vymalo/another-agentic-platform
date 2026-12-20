@@ -1278,6 +1278,9 @@ impl Defaults {
                     .to_owned(),
             );
         }
+        if let StoreDefault::CnpgRef(r) = &self.store {
+            problems.extend(r.problems());
+        }
         let sample = |agent: AgentKindForm| AgentForm {
             name: "sample".to_owned(),
             title: "Sample".to_owned(),

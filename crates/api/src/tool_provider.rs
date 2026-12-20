@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use kube::{CustomResource, KubeSchema};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{McpHeader, McpWhen};
@@ -38,8 +39,54 @@ pub struct ToolProviderSpec {
     #[schemars(length(min = 1, max = 128))]
     pub title: String,
 
+    /// What kind of provider this is. Absent means `mcp`, the only kind served today: a provider of
+    /// another kind is refused, not ignored.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub provider_type: Option<ProviderType>,
+
     /// The remote MCP server. The only kind of provider in v0 (§32 lists more).
     pub mcp: ProviderMcp,
+
+    /// Who may see the provider's tools. Absent means visible to the agent and not to an external
+    /// MCP client. Kept for the day the MCP interface is served: it has no effect now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<ProviderVisibility>,
+}
+
+/// The kinds of provider the platform serves. A closed enum: another kind is a schema error until
+/// the platform serves it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum ProviderType {
+    /// One remote MCP server.
+    #[serde(rename = "mcp")]
+    Mcp,
+}
+
+/// The transports a provider's MCP server is reached over. A closed enum: a stdio server is a
+/// process the agent starts, not a provider.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum ProviderTransport {
+    /// Streamable HTTP, over the `url`.
+    #[serde(rename = "streamable-http")]
+    StreamableHttp,
+}
+
+/// Who may see a provider's tools.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
+#[serde(rename_all = "camelCase")]
+#[x_kube(validation = Rule::new("!has(self.externalMcp) || !self.externalMcp").message("visibility.externalMcp is false while the MCP interface is refused (interfaces.mcp.enabled must be false)"))]
+pub struct ProviderVisibility {
+    /// The agent that names the provider sees its tools. Default `true`.
+    #[serde(default = "yes")]
+    pub agent: bool,
+
+    /// An external MCP client sees its tools. Only `false` is accepted now.
+    #[serde(default)]
+    pub external_mcp: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// One remote MCP server, in the shape of an inline `AgentConfig` `mcpServers` entry, plus the
@@ -51,6 +98,10 @@ pub struct ProviderMcp {
     /// server's: no user name, password or `${…}` in it, which would put a secret in a log.
     #[schemars(length(min = 1, max = 2048))]
     pub url: String,
+
+    /// How the server is reached. Absent means `streamable-http`, the only transport served.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transport: Option<ProviderTransport>,
 
     /// Request headers, by header name, at most 32. Each value is a Secret key.
     #[serde(default)]
