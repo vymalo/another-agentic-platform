@@ -22,12 +22,14 @@ pub enum Collection {
     ToolUniverses,
     /// `/v1/policies`: `AccessPolicy`s.
     Policies,
+    /// `/v1/routes`: `AgentRoute`s.
+    Routes,
 }
 
 impl Collection {
     /// Every collection. A collection added to the enum does not compile until [`Collection::index`] has a line for it, and a test
     /// holds that this list has one of each index.
-    pub const fn all() -> [Self; 7] {
+    pub const fn all() -> [Self; 8] {
         [
             Self::Agents,
             Self::Models,
@@ -36,6 +38,7 @@ impl Collection {
             Self::SecurityProfiles,
             Self::ToolUniverses,
             Self::Policies,
+            Self::Routes,
         ]
     }
 
@@ -50,6 +53,7 @@ impl Collection {
             Self::SecurityProfiles => 4,
             Self::ToolUniverses => 5,
             Self::Policies => 6,
+            Self::Routes => 7,
         }
     }
 
@@ -63,6 +67,7 @@ impl Collection {
             Self::SecurityProfiles => "security-profiles",
             Self::ToolUniverses => "tool-universes",
             Self::Policies => "policies",
+            Self::Routes => "routes",
         }
     }
 }

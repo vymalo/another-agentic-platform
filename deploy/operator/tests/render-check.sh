@@ -589,8 +589,8 @@ the_api_role_is_the_crates_role() {
   [ "$(printf '%s\n' "$from_file" | grep -c .)" -eq 3 ] && [ "$(api_role_rules)" = "$from_file" ]
 }
 check "api: the Role's rules are exactly those of crates/objects-kubernetes/tests/rbac.yaml (three rules, read from that file)" the_api_role_is_the_crates_role
-check "api: ... the eight kinds with create delete get list patch, list on externalsecrets (§60a, D5) and list on the core events (K8)" \
-  api_rules_are '[agents.vymalo.com] [agentservices, agentconfigs, modelendpoints, toolproviders, agentenvironments, securityprofiles, tooluniverses, accesspolicies] [create, delete, get, list, patch]
+check "api: ... the nine kinds with create delete get list patch, list on externalsecrets (§60a, D5) and list on the core events (K8)" \
+  api_rules_are '[agents.vymalo.com] [agentservices, agentconfigs, modelendpoints, toolproviders, agentenvironments, securityprofiles, tooluniverses, accesspolicies, agentroutes] [create, delete, get, list, patch]
 [external-secrets.io] [externalsecrets] [list]
 [""] [events] [list]'
 check "api: no right on Secrets, none on a wildcard, none on watch, none on a workload, a pod, a ConfigMap or a CRD" \

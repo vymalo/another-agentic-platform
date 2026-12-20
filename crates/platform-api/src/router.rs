@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use aap_forms::{
-    EnvironmentForm, ModelEndpointForm, PolicyForm, SecurityProfileForm, ToolServerForm,
-    ToolUniverseForm,
+    AgentRouteForm, EnvironmentForm, ModelEndpointForm, PolicyForm, SecurityProfileForm,
+    ToolServerForm, ToolUniverseForm,
 };
 use aap_ports::{AgentObjects, Authenticator, ClientAuthenticator};
 use axum::Router;
@@ -69,6 +69,10 @@ where
         RouteId::GetPolicy => mr.on(filter, shared::get::<PolicyForm, O, A>),
         RouteId::PutPolicy => mr.on(filter, shared::put::<PolicyForm, O, A>),
         RouteId::DeletePolicy => mr.on(filter, shared::delete::<PolicyForm, O, A>),
+        RouteId::ListRoutes => mr.on(filter, shared::list::<AgentRouteForm, O, A>),
+        RouteId::GetRoute => mr.on(filter, shared::get::<AgentRouteForm, O, A>),
+        RouteId::PutRoute => mr.on(filter, shared::put::<AgentRouteForm, O, A>),
+        RouteId::DeleteRoute => mr.on(filter, shared::delete::<AgentRouteForm, O, A>),
     }
 }
 

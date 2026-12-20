@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aap_api::{
-    AccessPolicy, AgentConfig, AgentEnvironment, AgentService, ModelEndpoint, SecurityProfile,
-    ToolProvider, ToolUniverse,
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentRoute, AgentService, ModelEndpoint,
+    SecurityProfile, ToolProvider, ToolUniverse,
 };
 use aap_objects_kubernetes::{FIELD_MANAGER, KubernetesObjects};
 use aap_ports::testkit::{EventSeed, Foreign, ObjectsUnderTest, sample_agent};
@@ -52,7 +52,8 @@ pub fn resource(kind: Kind) -> ApiResource {
         Kind::SecurityProfile => ApiResource::erase::<SecurityProfile>(&()),
         Kind::ToolUniverse => ApiResource::erase::<ToolUniverse>(&()),
         Kind::AccessPolicy => ApiResource::erase::<AccessPolicy>(&()),
-        Kind::AgentRoute | Kind::AgentRevision => {
+        Kind::AgentRoute => ApiResource::erase::<AgentRoute>(&()),
+        Kind::AgentRevision => {
             unreachable!("the harness runs the served kinds")
         }
     }

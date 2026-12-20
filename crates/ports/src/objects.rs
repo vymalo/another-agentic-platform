@@ -58,7 +58,7 @@ pub enum Kind {
     ToolUniverse,
     /// A shared audience, named by services. Not served yet.
     AccessPolicy,
-    /// The hostnames of one agent. Not served yet.
+    /// The hostnames of one agent.
     AgentRoute,
     /// An immutable snapshot of one revision of a service. Not served yet.
     AgentRevision,
@@ -89,7 +89,8 @@ impl fmt::Display for Kind {
 }
 
 /// The kinds of shared object, in the words of the routes: `/v1/models`, `/v1/tool-servers`, `/v1/environments`,
-/// `/v1/security-profiles`, `/v1/tool-universes` and `/v1/policies`.
+/// `/v1/security-profiles`, `/v1/tool-universes`, `/v1/policies` and `/v1/routes`. A route is written like the others, but no
+/// agent names it: it names the agent ([`SharedKind::agents_name_it`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum SharedKind {
     /// A `ModelEndpoint`.
@@ -104,6 +105,8 @@ pub enum SharedKind {
     ToolUniverse,
     /// An `AccessPolicy`.
     Policy,
+    /// An `AgentRoute`: it names one agent, and no agent names it.
+    Route,
 }
 
 impl SharedKind {
@@ -116,17 +119,25 @@ impl SharedKind {
             Self::SecurityProfile => Kind::SecurityProfile,
             Self::ToolUniverse => Kind::ToolUniverse,
             Self::Policy => Kind::AccessPolicy,
+            Self::Route => Kind::AgentRoute,
         }
     }
 
+    /// Whether an agent can name an object of the kind. False for a route: it names the agent, so deleting it breaks no agent
+    /// and the agents have no "used by" list for it.
+    pub const fn agents_name_it(self) -> bool {
+        !matches!(self, Self::Route)
+    }
+
     /// Every shared kind, in the order of the routes.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Model,
         Self::ToolServer,
         Self::Environment,
         Self::SecurityProfile,
         Self::ToolUniverse,
         Self::Policy,
+        Self::Route,
     ];
 
     /// Whether the kind has its CRD, operator and routes. Every shared kind does; a store answers
@@ -138,7 +149,8 @@ impl SharedKind {
             | Self::Environment
             | Self::SecurityProfile
             | Self::ToolUniverse
-            | Self::Policy => true,
+            | Self::Policy
+            | Self::Route => true,
         }
     }
 }
@@ -326,10 +338,9 @@ impl Stored {
             | Kind::AgentEnvironment
             | Kind::SecurityProfile
             | Kind::ToolUniverse
-            | Kind::AccessPolicy => ETag::shared(self),
-            Kind::AgentService | Kind::AgentConfig | Kind::AgentRoute | Kind::AgentRevision => {
-                ETag::of(&[Some(self)])
-            }
+            | Kind::AccessPolicy
+            | Kind::AgentRoute => ETag::shared(self),
+            Kind::AgentService | Kind::AgentConfig | Kind::AgentRevision => ETag::of(&[Some(self)]),
         }
     }
 }
@@ -494,7 +505,7 @@ impl References {
             SharedKind::SecurityProfile => self.security.as_deref() == Some(name),
             SharedKind::ToolUniverse => self.tool_universe.as_deref() == Some(name),
             // A policy is named by a service, not by a config: see `Agent::names`.
-            SharedKind::Policy => false,
+            SharedKind::Policy | SharedKind::Route => false,
         }
     }
 }
