@@ -80,6 +80,19 @@ where
     Ok(swept)
 }
 
+/// Remove what a released store left in an object of someone else, as of `now`, in `scope` (see [`StoreProvisioner::clean_up`]). It
+/// runs with the sweep, and also when the sweep is off: it deletes no data, only a leftover entry once the backend has finished with it.
+///
+/// # Errors
+///
+/// A failure of the provider (the next sweep tries again).
+pub async fn clean_up<S>(store: &S, scope: &str, now: i64) -> Result<Vec<String>, crate::Error>
+where
+    S: StoreProvisioner,
+{
+    Ok(store.clean_up(scope, now).await?)
+}
+
 fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -99,20 +112,28 @@ pub(crate) async fn run<R, S>(
     R: RuntimeProvider,
     S: StoreProvisioner,
 {
-    let Some(after) = retention.after_delete else {
-        return;
-    };
     loop {
         if leader.is_leader() {
             for scope in &scopes {
-                match sweep(&runtime, &store, scope, unix_now(), after).await {
+                // With the retention off (`after_delete` is `None`) nothing is purged, but the leftovers are still cleaned.
+                if let Some(after) = retention.after_delete {
+                    match sweep(&runtime, &store, scope, unix_now(), after).await {
+                        Ok(done) => {
+                            for what in done.databases.iter().chain(&done.volumes) {
+                                tracing::info!(retained = %what, "deleted retained data after the retention period");
+                                metrics.inc(name::RETENTION_PURGED, &[]);
+                            }
+                        }
+                        Err(e) => tracing::warn!("retention sweep of {scope:?} failed: {e}"),
+                    }
+                }
+                match clean_up(&store, scope, unix_now()).await {
                     Ok(done) => {
-                        for what in done.databases.iter().chain(&done.volumes) {
-                            tracing::info!(retained = %what, "deleted retained data after the retention period");
-                            metrics.inc(name::RETENTION_PURGED, &[]);
+                        for what in done {
+                            tracing::info!(removed = %what, "removed the role entry of a deleted agent, which CloudNativePG has dropped");
                         }
                     }
-                    Err(e) => tracing::warn!("retention sweep of {scope:?} failed: {e}"),
+                    Err(e) => tracing::warn!("clean-up of {scope:?} failed: {e}"),
                 }
             }
         }
@@ -203,6 +224,87 @@ mod tests {
             Swept::default()
         );
         assert!(store.spec(&id).is_some());
+    }
+
+    /// A store that records what `clean_up` was asked, and answers with one leftover.
+    struct Tidy(std::sync::Arc<tokio::sync::Mutex<Vec<(String, i64)>>>);
+
+    impl StoreProvisioner for Tidy {
+        fn capabilities(&self) -> aap_ports::StoreCapabilities {
+            aap_ports::StoreCapabilities {
+                cnpg: false,
+                shared_postgres: false,
+            }
+        }
+        async fn ensure(
+            &self,
+            _: &StoreId,
+            _: &StoreSpec,
+        ) -> Result<aap_ports::StoreStatus, aap_ports::StoreError> {
+            Err(aap_ports::StoreError::Unsupported("not in this test"))
+        }
+        async fn release(
+            &self,
+            _: &StoreId,
+        ) -> Result<aap_ports::ReleaseOutcome, aap_ports::StoreError> {
+            Ok(aap_ports::ReleaseOutcome::default())
+        }
+        async fn clean_up(
+            &self,
+            scope: &str,
+            now: i64,
+        ) -> Result<Vec<String>, aap_ports::StoreError> {
+            self.0.lock().await.push((scope.to_owned(), now));
+            Ok(vec![format!("{scope}/a")])
+        }
+    }
+
+    #[tokio::test]
+    async fn the_clean_up_is_asked_of_the_store_for_the_scope_and_the_time() {
+        let asked = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::new()));
+        let store = Tidy(asked.clone());
+        assert_eq!(clean_up(&store, "ns", 42).await.unwrap(), ["ns/a"]);
+        assert_eq!(*asked.lock().await, [("ns".to_owned(), 42)]);
+        // A provisioner that leaves nothing behind says so by the default.
+        assert!(
+            clean_up(&MemoryStore::new(), "ns", 42)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn the_loop_cleans_up_even_when_the_retention_is_off() {
+        let asked = std::sync::Arc::new(tokio::sync::Mutex::new(Vec::new()));
+        let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+        let task = tokio::spawn(run(
+            MemoryRuntime::new(),
+            Tidy(asked.clone()),
+            vec!["ns".to_owned()],
+            Retention {
+                after_delete: None,
+                interval: Duration::from_secs(3600),
+            },
+            Arc::new(aap_ports::AlwaysLeader::new(aap_ports::CandidateId::new(
+                "test",
+            ))),
+            Arc::new(Metrics::new()),
+            stop_rx,
+        ));
+        for _ in 0..200 {
+            if !asked.lock().await.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        stop_tx.send(true).unwrap();
+        task.await.unwrap();
+        assert_eq!(
+            asked.lock().await.len(),
+            1,
+            "once for the scope, at the start"
+        );
     }
 
     #[tokio::test]

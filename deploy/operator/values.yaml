@@ -65,7 +65,7 @@ serviceAccount:
   name: ""
   annotations: {}
 
-# Rights on CloudNativePG `Cluster`s in the watched namespace (get, patch, create, delete). The image is built with the
+# Rights on CloudNativePG `Cluster`s in the watched namespace (get, list, patch, create, delete). The image is built with the
 # `store-cnpg` feature, so a service with `store.postgres.cnpg` asks for one: off, such a service is refused by the API server,
 # and `false` is for a cluster that has no CloudNativePG at all.
 storeCnpg: true
