@@ -1,6 +1,6 @@
 # Give several agents the same audience
 
-An `AccessPolicy` is an audience list that several agents share. This page covers the object. The `authorization.policyRef` field that names it on an agent is not built yet.
+An `AccessPolicy` is an audience list that several agents share. An `AgentService` names one with `spec.authorization.policyRef`, in the same namespace, and leaves `access.audience` out.
 
 ## Write the policy
 
@@ -29,6 +29,6 @@ The policy grants nothing. Keycloak decides who holds an `agent.use:` role (AD-0
 
 ## It fails closed
 
-An agent that names a missing policy has an empty audience. An empty audience means administrators only. An agent cannot set both a policy and `access.audience`.
+An agent that names a missing policy has an empty audience, and the agent is `Blocked` with a message that names the policy. An empty audience means administrators only. An agent cannot set both a policy and `access.audience`. The status of the policy lists the agents that use it in `usedBy`.
 
 See [the `AccessPolicy` reference](../../reference/crds/AccessPolicy.md).

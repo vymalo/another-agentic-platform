@@ -69,7 +69,7 @@ pub(crate) struct Materialized {
 
 /// The object `name` of `map`, or the sentence that says why there is none. When the cluster does not
 /// serve the kind (`not_installed`) nobody can create the object: the sentence says what to install.
-fn find<'a, T>(
+pub(crate) fn find<'a, T>(
     map: &'a BTreeMap<String, T>,
     kind: &str,
     not_installed: &BTreeSet<String>,

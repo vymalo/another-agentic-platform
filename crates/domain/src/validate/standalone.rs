@@ -28,6 +28,43 @@ pub fn validate_config(config: &AgentConfig) -> Result<(), Vec<ConfigIssue>> {
     if v.0.is_empty() { Ok(()) } else { Err(v.0) }
 }
 
+/// Judge an `AccessPolicy` on its own, by the grammar of `access.audience`: at most 32 values, each 1 to 64 visible ASCII
+/// characters, and `*` only alone. The CRD says the same; an object that reached the cluster without it is told here. The
+/// controller writes the result as the `Accepted` condition.
+///
+/// # Errors
+///
+/// Every value that breaks the grammar, each naming its place (`AccessPolicy staff spec.audience[1]`).
+pub fn validate_access_policy(policy: &aap_api::AccessPolicy) -> Result<(), Vec<ConfigIssue>> {
+    let name = policy.metadata.name.as_deref().unwrap_or("(unnamed)");
+    let audience = &policy.spec.audience;
+    let mut v = Issues(Vec::new());
+    if audience.len() > 32 {
+        v.add(
+            format!("AccessPolicy {name} spec.audience"),
+            "at most 32 values",
+        );
+    }
+    if audience.len() > 1 && audience.iter().any(|a| a == "*") {
+        v.add(
+            format!("AccessPolicy {name} spec.audience"),
+            "the value * is only allowed alone",
+        );
+    }
+    for (i, value) in audience.iter().enumerate() {
+        if value.is_empty()
+            || value.len() > 64
+            || !value.bytes().all(|b| (b'!'..=b'~').contains(&b))
+        {
+            v.add(
+                format!("AccessPolicy {name} spec.audience[{i}]"),
+                "1 to 64 visible ASCII characters, with no space or control character",
+            );
+        }
+    }
+    if v.0.is_empty() { Ok(()) } else { Err(v.0) }
+}
+
 /// Judge a `ToolUniverse` on its own, by the rules the inline `tools` of an `AgentConfig` meet: the servers' names, URLs and
 /// headers, the GitHub MCP server, and the header variables. The universes it extends are not read here, so a chain's
 /// own faults (a loop, a missing parent) are a config's to report. The controller writes the result as `Accepted`.

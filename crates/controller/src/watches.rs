@@ -1,4 +1,4 @@
-//! Which services a changed `ModelEndpoint`, `ToolProvider`, `ToolUniverse` or `SecurityProfile` concerns (§60a, AD-029).
+//! Which services a changed `ModelEndpoint`, `ToolProvider`, `ToolUniverse`, `SecurityProfile` or `AccessPolicy` concerns (§60a, AD-029).
 //!
 //! A service names its config and a config names its referents, so the way from a referent to the
 //! services is two hops through the caches the controllers already keep: the configs of the
@@ -10,7 +10,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use aap_api::{
-    AgentConfig, AgentService, ModelEndpoint, SecurityProfile, ToolProvider, ToolUniverse,
+    AccessPolicy, AgentConfig, AgentService, ModelEndpoint, SecurityProfile, ToolProvider,
+    ToolUniverse,
 };
 use aap_domain::{References, references};
 use kube::ResourceExt;
@@ -358,4 +359,54 @@ pub(crate) fn providers_of_config(config: &AgentConfig) -> Vec<ObjectRef<ToolPro
         .iter()
         .map(|name| ObjectRef::new(name).within(&ns))
         .collect()
+}
+
+/// The services of the policy's namespace whose `authorization.policyRef` names it. One hop: a policy is named by the
+/// service itself, not through its config.
+fn named_by(policy: &AccessPolicy, service: &AgentService) -> bool {
+    service.namespace() == policy.namespace()
+        && service
+            .spec
+            .authorization
+            .as_ref()
+            .is_some_and(|a| a.policy_ref.name == policy.name_any())
+}
+
+/// The services to reconcile when `policy` changes or is deleted: those that name it.
+pub fn services_of_access_policy(
+    services: &Store<AgentService>,
+    policy: &AccessPolicy,
+) -> Vec<ObjectRef<AgentService>> {
+    services
+        .state()
+        .iter()
+        .filter(|s| named_by(policy, s))
+        .map(|s| ObjectRef::from_obj(&**s))
+        .collect()
+}
+
+/// The services that name `policy` (its users).
+pub(crate) fn users_of_access_policy(
+    services: &Store<AgentService>,
+    policy: &AccessPolicy,
+) -> Vec<Arc<AgentService>> {
+    services
+        .state()
+        .iter()
+        .filter(|s| named_by(policy, s))
+        .cloned()
+        .collect()
+}
+
+/// The policy `service` names, in its own namespace.
+pub(crate) fn policy_of_service(service: &AgentService) -> Vec<ObjectRef<AccessPolicy>> {
+    let (Some(ns), Some(authorization)) = (service.namespace(), &service.spec.authorization) else {
+        return Vec::new();
+    };
+    vec![ObjectRef::new(&authorization.policy_ref.name).within(&ns)]
+}
+
+/// No policy is named by a config.
+pub(crate) fn no_policy_of_config(_config: &AgentConfig) -> Vec<ObjectRef<AccessPolicy>> {
+    Vec::new()
 }

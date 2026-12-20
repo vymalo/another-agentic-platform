@@ -24,8 +24,8 @@ use crate::syntax::is_dns_subdomain;
 use self::deployment::{check_deployment_limits, check_run_pods_offered};
 use self::security::check_security_images;
 pub use self::standalone::{
-    validate_config, validate_endpoint, validate_environment, validate_provider,
-    validate_security_profile, validate_tool_universe,
+    validate_access_policy, validate_config, validate_endpoint, validate_environment,
+    validate_provider, validate_security_profile, validate_tool_universe,
 };
 use self::{config::check_config, model::check_reasoning, service::check_service};
 
@@ -100,7 +100,7 @@ pub(crate) fn check_all(
     externals: &Externals,
 ) -> Result<(), Vec<ConfigIssue>> {
     let mut v = Issues(Vec::new());
-    check_service(&mut v, service, &read.config);
+    check_service(&mut v, service, &read.config, externals);
     v.0.extend(read.issues.iter().cloned());
     let profiles_owned =
         crate::resolve::model_profiles(&read.config, &read.origins, externals).is_some();

@@ -15,8 +15,8 @@
 use std::sync::Arc;
 
 use aap_api::{
-    AgentConfig, AgentService, AgentServiceStatus, ConfigStatus, Endpoints, ModelEndpoint,
-    RevisionPhase, SecurityProfile, ServiceState, ToolProvider, ToolUniverse,
+    AccessPolicy, AgentConfig, AgentService, AgentServiceStatus, ConfigStatus, Endpoints,
+    ModelEndpoint, RevisionPhase, SecurityProfile, ServiceState, ToolProvider, ToolUniverse,
 };
 use aap_domain::{Externals, ResolvedAgent, name_issue, references, resolve};
 use aap_ports::{
@@ -321,10 +321,40 @@ pub(crate) async fn read_referents<R, S>(
     Ok(())
 }
 
+/// Read the `AccessPolicy` the service names (`authorization.policyRef`) into `externals`. A name that is not an object's
+/// name is not asked for: `validate` reports it.
+pub(crate) async fn read_policy<R, S>(
+    svc: &AgentService,
+    ns: &str,
+    ctx: &Context<R, S>,
+    externals: &mut Externals,
+) -> Result<(), Error> {
+    let Some(authorization) = &svc.spec.authorization else {
+        return Ok(());
+    };
+    let name = &authorization.policy_ref.name;
+    if !aap_domain::is_dns_subdomain(name) {
+        return Ok(());
+    }
+    let api: Api<AccessPolicy> = Api::namespaced(ctx.client.clone(), ns);
+    match read_referent(&api, name).await? {
+        Referent::Found(found) => {
+            externals.access_policies.insert(name.clone(), found);
+        }
+        Referent::Absent => {}
+        Referent::KindNotInstalled => {
+            externals
+                .kinds_not_installed
+                .insert(AccessPolicy::kind(&()).into_owned());
+        }
+    }
+    Ok(())
+}
+
 /// Whether `config` names an object that `externals` does not have: a referent that is missing, or
 /// whose whole kind is not served.
-fn is_missing_a_referent(config: &AgentConfig, externals: &Externals) -> bool {
-    externals.lacks(&references(config))
+fn is_missing_a_referent(svc: &AgentService, config: &AgentConfig, externals: &Externals) -> bool {
+    externals.lacks(&references(config)) || externals.lacks_policy(svc)
 }
 
 async fn fetch_and_resolve<R, S>(
@@ -356,6 +386,7 @@ async fn fetch_and_resolve<R, S>(
     };
     let mut externals = read_externals(&config, &ns, ctx).await?;
     externals.github_app = read_github_app(svc, &config, ctx).await?;
+    read_policy(svc, &ns, ctx, &mut externals).await?;
     match resolve(svc, &config, &externals, (ctx.owner)(svc)) {
         Err(issues) => {
             let message = issues
@@ -364,7 +395,7 @@ async fn fetch_and_resolve<R, S>(
                 .collect::<Vec<_>>()
                 .join("; ");
             Ok(Resolution::Blocked(
-                if is_missing_a_referent(&config, &externals) {
+                if is_missing_a_referent(svc, &config, &externals) {
                     ConfigOutcome::ReferentMissing { message }
                 } else {
                     ConfigOutcome::Invalid { message }
