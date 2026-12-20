@@ -1,5 +1,87 @@
 # Changelog
 
+## [0.18.0](https://github.com/vymalo/another-agentic-platform/compare/v0.17.2...v0.18.0) (2026-12-20)
+
+
+### Features
+
+* **api:** add the AgentEnvironment kind and a pure environmentRef resolution ([#385](https://github.com/vymalo/another-agentic-platform/issues/385)) ([f3768c1](https://github.com/vymalo/another-agentic-platform/commit/f3768c12d90a4edb520dc08e52cf3088b237beeb))
+* **api:** add the AgentRevision kind and the operator's snapshot writer ([#386](https://github.com/vymalo/another-agentic-platform/issues/386)) ([31742d2](https://github.com/vymalo/another-agentic-platform/commit/31742d2e2e920e1e0b2d95e4a291b5977a1d035a))
+* **api:** AgentRoute CRD and the RouteProvider port with a Memory and a none provider (AD-090) ([#380](https://github.com/vymalo/another-agentic-platform/issues/380)) ([9e16229](https://github.com/vymalo/another-agentic-platform/commit/9e16229c6528067352d587e6aa69558bb1ba6df8))
+* **api:** pin a release channel to an AgentRevision with revisionRef ([#388](https://github.com/vymalo/another-agentic-platform/issues/388)) ([595fb1d](https://github.com/vymalo/another-agentic-platform/commit/595fb1defd689583e57ceb524cf918e83977a425))
+* **api:** scaffold the shared kinds: ref fields, closed kinds, read rights ([#383](https://github.com/vymalo/another-agentic-platform/issues/383)) ([def181d](https://github.com/vymalo/another-agentic-platform/commit/def181d433e5e4841bc532210079a3f6f2c7d52f))
+* **api:** store.postgres.cnpgRef — the operator makes the CloudNativePG Database, role and Secret, or reads a given one (AD-024, proposed) ([#374](https://github.com/vymalo/another-agentic-platform/issues/374)) ([959c365](https://github.com/vymalo/another-agentic-platform/commit/959c365134a0d64d6c11907dc7488533eacd0037))
+* **api:** the AccessPolicy kind and the pure audience resolution (AD-091) ([#382](https://github.com/vymalo/another-agentic-platform/issues/382)) ([4569fb7](https://github.com/vymalo/another-agentic-platform/commit/4569fb74501d55081417f9ebd2cf8b6d594cfd18))
+* **api:** the orchestrator reads an App by its webhook hook on the workload listener ([#367](https://github.com/vymalo/another-agentic-platform/issues/367)) ([2d6fe01](https://github.com/vymalo/another-agentic-platform/commit/2d6fe0146c76c00390edefa0685f65dcaefbab5e))
+* **api:** the SecurityProfile kind and a pure reading of it (AD-089) ([#384](https://github.com/vymalo/another-agentic-platform/issues/384)) ([e7a7a53](https://github.com/vymalo/another-agentic-platform/commit/e7a7a5366c939ebcc83a486c14f664d767bbfd97))
+* **api:** ToolUniverse CRD, a pure flatten and an include narrowing (AD-089) ([#381](https://github.com/vymalo/another-agentic-platform/issues/381)) ([5030c92](https://github.com/vymalo/another-agentic-platform/commit/5030c9227ccb4212b27a17fee6e3bcfbc9db54b4))
+* **api:** type, transport and visibility on ToolProvider (AD-089) ([#379](https://github.com/vymalo/another-agentic-platform/issues/379)) ([e60e817](https://github.com/vymalo/another-agentic-platform/commit/e60e817d62726f30d3a50a7e05ed97d76779e985))
+* **domain:** read authorization.policyRef from an AccessPolicy (AD-091) ([#399](https://github.com/vymalo/another-agentic-platform/issues/399)) ([f656ed8](https://github.com/vymalo/another-agentic-platform/commit/f656ed841570c42370259523dbd63e6e373906f8))
+* **domain:** read environmentRef from an AgentEnvironment (AD-088) ([#394](https://github.com/vymalo/another-agentic-platform/issues/394)) ([8bbdfb1](https://github.com/vymalo/another-agentic-platform/commit/8bbdfb181a8ba6385ef9322bd7f97bb13f1c6888))
+* **domain:** read securityRef from a SecurityProfile and check image digests (AD-089) ([#396](https://github.com/vymalo/another-agentic-platform/issues/396)) ([cf6bb71](https://github.com/vymalo/another-agentic-platform/commit/cf6bb71af94b42600ad2cffdf238ab02d530b89d))
+* **domain:** read toolUniverseRef from a ToolUniverse chain (AD-089) ([#398](https://github.com/vymalo/another-agentic-platform/issues/398)) ([c363256](https://github.com/vymalo/another-agentic-platform/commit/c36325652b6c110f19f4b501cb4d1166c3f22b45))
+* **forms:** defaults.store.cnpgRef, a database on a Cluster someone else made (AD-024) ([#378](https://github.com/vymalo/another-agentic-platform/issues/378)) ([f5ce8c2](https://github.com/vymalo/another-agentic-platform/commit/f5ce8c242f213439231720d70ed80b853f6903d9))
+* **operator:** the Platform API's default store may be the shared PostgreSQL cluster ([#371](https://github.com/vymalo/another-agentic-platform/issues/371)) ([14d3c34](https://github.com/vymalo/another-agentic-platform/commit/14d3c34769386cf5469f7956819d750deb8d70ab))
+* **platform-api:** read the revisions of an agent (AD-088) ([#404](https://github.com/vymalo/another-agentic-platform/issues/404)) ([ad227dc](https://github.com/vymalo/another-agentic-platform/commit/ad227dc3caf4c5d8d03dabaf298b8b11f445575c))
+* **platform-api:** routes for AgentRoute (AD-090) ([#400](https://github.com/vymalo/another-agentic-platform/issues/400)) ([0d45818](https://github.com/vymalo/another-agentic-platform/commit/0d458185d4ac4286736c896022777156349670f5))
+* **platform-api:** routes for environments, security profiles, tool universes and policies (AD-088..AD-091) ([#395](https://github.com/vymalo/another-agentic-platform/issues/395)) ([2ca31af](https://github.com/vymalo/another-agentic-platform/commit/2ca31af07f516bb823b3813f48405032b2e733b4))
+* **route:** the ingress route provider, the route controller and the chart values (AD-090) ([#389](https://github.com/vymalo/another-agentic-platform/issues/389)) ([f3627b4](https://github.com/vymalo/another-agentic-platform/commit/f3627b4834f7d0425c3d66ba3dbad1702c537c88))
+* **store-cnpg:** remove the ensure-absent role entry once CloudNativePG dropped the role ([#377](https://github.com/vymalo/another-agentic-platform/issues/377)) ([bba93a5](https://github.com/vymalo/another-agentic-platform/commit/bba93a523813c84cbdcbc351b3ff0c55d497eeb4))
+
+
+### Bug Fixes
+
+* **api:** an AgentEnvironment with no volumes or audience tokens is admitted ([#397](https://github.com/vymalo/another-agentic-platform/issues/397)) ([6bd2767](https://github.com/vymalo/another-agentic-platform/commit/6bd2767fce50055737838586ec5c4fea2d907bca))
+* **controller:** the present Retain always wins, and kept data stays kept ([#392](https://github.com/vymalo/another-agentic-platform/issues/392)) ([e99c188](https://github.com/vymalo/another-agentic-platform/commit/e99c188af9559484db5cd8478fe7f495abf85918))
+* finish the CRD series (kind-neutral text, ToolUniverse wake, aapctl and Platform API reusable refs) ([#402](https://github.com/vymalo/another-agentic-platform/issues/402)) ([39490dd](https://github.com/vymalo/another-agentic-platform/commit/39490dda170463abf2ffdad1def33aebbd1fc9bb))
+* **github-app:** write the webhook secret and the private key at separate paths ([#369](https://github.com/vymalo/another-agentic-platform/issues/369)) ([3470e72](https://github.com/vymalo/another-agentic-platform/commit/3470e726327f367c53fbf0c991be758e186adab0))
+
+
+### Refactoring
+
+* **controller:** one helper makes the controller of a shared kind ([#393](https://github.com/vymalo/another-agentic-platform/issues/393)) ([39e5536](https://github.com/vymalo/another-agentic-platform/commit/39e5536f3f69f6b7aeed6641e1ecf23cf39c1e9e))
+
+
+### Documentation
+
+* **crds:** fit the github.identity description on its CRD page; sp_api_store takes no arguments ([#373](https://github.com/vymalo/another-agentic-platform/issues/373)) ([f42052c](https://github.com/vymalo/another-agentic-platform/commit/f42052cc49a1376f322f6f1cccca062cdf8240ff))
+* **domain:** move the release-channel section to its own page ([#387](https://github.com/vymalo/another-agentic-platform/issues/387)) ([4e8648c](https://github.com/vymalo/another-agentic-platform/commit/4e8648cb3ce24504f6d11f73437b0a267c54a4d9))
+* **roadmap:** correct the CPU guard and release channel rows ([#370](https://github.com/vymalo/another-agentic-platform/issues/370)) ([a9fa2e4](https://github.com/vymalo/another-agentic-platform/commit/a9fa2e49ee8c99b18104033a231424eff6f02a8a))
+* the webhooks ADR is 0136, not 0135 ([#366](https://github.com/vymalo/another-agentic-platform/issues/366)) ([bbea523](https://github.com/vymalo/another-agentic-platform/commit/bbea523db05d8ff84a64f695d7ee877c0ba5d90c))
+
+
+### Tests
+
+* **e2e:** the coder e2e expects list on CloudNativePG clusters ([#390](https://github.com/vymalo/another-agentic-platform/issues/390)) ([d6c8b20](https://github.com/vymalo/another-agentic-platform/commit/d6c8b20d49e7f1e2c62a60df72cc61b5011ed1a6))
+* **e2e:** the CPU guard in the adam parity test and a kind canary with metrics-server (Q179, S7) ([#358](https://github.com/vymalo/another-agentic-platform/issues/358)) ([a2be1d0](https://github.com/vymalo/another-agentic-platform/commit/a2be1d046a33e910c38837b5a4a3f5a4bc757087))
+* **e2e:** the real coder flags a run pod that burns CPU with no tool in use ([#376](https://github.com/vymalo/another-agentic-platform/issues/376)) ([373b4a1](https://github.com/vymalo/another-agentic-platform/commit/373b4a1d90f5796d04c0f145388acbbb1766468f))
+* **e2e:** the shared kinds, their refs and a route on a kind cluster ([#403](https://github.com/vymalo/another-agentic-platform/issues/403)) ([e377ae1](https://github.com/vymalo/another-agentic-platform/commit/e377ae1a2301575fa9c168ba4dc2e700b9dda6b3))
+* **operator:** sp_api_store takes no arguments ([#375](https://github.com/vymalo/another-agentic-platform/issues/375)) ([0a92dd3](https://github.com/vymalo/another-agentic-platform/commit/0a92dd3339f5b8af9bb95cbaaa211f9394e808c8))
+
+
+### Continuous Integration
+
+* **e2e:** pre-load the local-path helper image and give it more time in gvisor-k3d ([#401](https://github.com/vymalo/another-agentic-platform/issues/401)) ([c8d651f](https://github.com/vymalo/another-agentic-platform/commit/c8d651f8a30eea64da91d2174aaa66c0c1f29edb))
+* **operator:** the CPU guard end-to-end gates the image push (Q207) ([#372](https://github.com/vymalo/another-agentic-platform/issues/372)) ([52f27ee](https://github.com/vymalo/another-agentic-platform/commit/52f27ee2ccd67b428f2f43ac6a04ed076ed57b56))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-31742d2 ([d4273ed](https://github.com/vymalo/another-agentic-platform/commit/d4273ed6a2800b2635817522accd232944efaacc))
+* **deploy:** bump operator and api to sha-39490dd ([6da9b1c](https://github.com/vymalo/another-agentic-platform/commit/6da9b1c369cd501a69d8fe06b24e88301333acf9))
+* **deploy:** bump operator and api to sha-39e5536 ([c18b6da](https://github.com/vymalo/another-agentic-platform/commit/c18b6daf5fba5e0d2472d3f97cc95f00e4e07f1d))
+* **deploy:** bump operator and api to sha-4569fb7 ([447964b](https://github.com/vymalo/another-agentic-platform/commit/447964b8e74d6f044eb8f4723ac75390065da89b))
+* **deploy:** bump operator and api to sha-5030c92 ([c025561](https://github.com/vymalo/another-agentic-platform/commit/c025561b165a58d00c20bfeb01da6bc2b5052b38))
+* **deploy:** bump operator and api to sha-52f27ee ([c9e2352](https://github.com/vymalo/another-agentic-platform/commit/c9e2352ba94796ebeb1ec38e40e3dbdeb3ef0d9a))
+* **deploy:** bump operator and api to sha-8bbdfb1 ([dde18cd](https://github.com/vymalo/another-agentic-platform/commit/dde18cd81080ee0dd5e2b01655f261c726e7a04e))
+* **deploy:** bump operator and api to sha-9e16229 ([8fbc5f7](https://github.com/vymalo/another-agentic-platform/commit/8fbc5f79221897b5db71287eee52e2b05fcf6d9d))
+* **deploy:** bump operator and api to sha-a2be1d0 ([7e4c485](https://github.com/vymalo/another-agentic-platform/commit/7e4c485e6f863e6283e9268839dd2e958b412117))
+* **deploy:** bump operator and api to sha-c363256 ([3a5d319](https://github.com/vymalo/another-agentic-platform/commit/3a5d3192b6fef891a10f052ca2c75ed2ed1b885c))
+* **deploy:** bump operator and api to sha-e60e817 ([9370eca](https://github.com/vymalo/another-agentic-platform/commit/9370ecab5471feac6ec80e13248f3ebc49e5a537))
+* **deploy:** bump operator and api to sha-f3627b4 ([2073fa1](https://github.com/vymalo/another-agentic-platform/commit/2073fa1f1875ec39054e5f8032a40dac10a92205))
+* **deploy:** bump operator and api to sha-f3768c1 ([14a444a](https://github.com/vymalo/another-agentic-platform/commit/14a444a543b87ada5311c83ffcb895bacba7d494))
+* **deploy:** bump operator and api to sha-f656ed8 ([c1c85cc](https://github.com/vymalo/another-agentic-platform/commit/c1c85cc70be8269bd364a5fc13309698864929fe))
+
 ## [0.17.2](https://github.com/vymalo/another-agentic-platform/compare/v0.17.1...v0.17.2) (2026-12-18)
 
 
