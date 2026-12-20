@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use aap_api::AgentService;
+use aap_api::{AgentRoute, AgentService};
 use aap_ports::{
     Classify, ErrorClass, GithubAppSource, NoGithubAppSource, NoRevisionActivity, OwnerHandle,
     RevisionActivity,
@@ -14,6 +14,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use kube::Client;
 use kube::runtime::controller::Action;
 use kube::runtime::events::{Recorder, Reporter};
+use kube::runtime::reflector::Store;
 
 use crate::cell::Cell;
 use crate::metrics::Metrics;
@@ -105,6 +106,9 @@ pub struct Context<R, S> {
     pub(crate) github_apps: Arc<dyn GithubAppSource>,
     /// The drain is on: a source was set. A draining revision is then kept up, and looked at sooner.
     pub(crate) drain: bool,
+    /// The cache of the namespace's `AgentRoute`s, when the operator runs a route provider (AD-090): what
+    /// `status.routes` is read from. None: no route is listed.
+    pub(crate) routes: Option<Store<AgentRoute>>,
 }
 
 impl<R, S> Context<R, S> {
@@ -132,6 +136,7 @@ impl<R, S> Context<R, S> {
             revision_activity: Arc::new(NoRevisionActivity),
             github_apps: Arc::new(NoGithubAppSource),
             drain: false,
+            routes: None,
         }
     }
 
@@ -143,6 +148,22 @@ impl<R, S> Context<R, S> {
         self.revision_activity = source;
         self.drain = true;
         self
+    }
+
+    /// List in `status.routes` the routes `routes` holds that name the service (AD-090). Off by default: the status has no
+    /// `routes`.
+    #[must_use]
+    pub fn with_routes(mut self, routes: Store<AgentRoute>) -> Self {
+        self.routes = Some(routes);
+        self
+    }
+
+    /// The names of the routes of `namespace` that name the agent `agent`, sorted.
+    pub(crate) fn routes_naming(&self, namespace: &str, agent: &str) -> Vec<String> {
+        self.routes
+            .as_ref()
+            .map(|routes| crate::route::routes_naming(routes, namespace, agent))
+            .unwrap_or_default()
     }
 
     /// Find the App of an agent that asks for a GitHub identity (`github.identity`) in `source`.

@@ -58,6 +58,7 @@ const sidebar = [
           "build-a-tool-set.md",
           "require-image-digests.md",
           "share-an-environment.md",
+          "expose-an-agent-on-a-hostname.md",
         ]),
       },
       {

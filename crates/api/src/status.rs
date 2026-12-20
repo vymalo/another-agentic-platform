@@ -48,10 +48,20 @@ pub struct AgentServiceStatus {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub channels: std::collections::BTreeMap<String, String>,
 
+    /// The `AgentRoute`s of the namespace that name this agent (AD-090), sorted. The route names the agent and
+    /// `AgentService` has no `routes` field, so this only reports. At most 64: the operator's
+    /// bound, and the schema's. Absent: no route names the agent, or the operator runs no route provider.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = MAX_STATUS_ROUTES))]
+    pub routes: Vec<String>,
+
     /// `ConfigResolved`, `StoreReady`, `RuntimeReady`, `Listed` and `Ready`.
     #[serde(default)]
     pub conditions: Vec<Condition>,
 }
+
+/// The most route names `AgentService.status.routes` lists.
+pub const MAX_STATUS_ROUTES: usize = 64;
 
 /// One revision of a service (AD-059, §10a): what its pods run, which epochs they can replay, and what they still
 /// have open. A revision is immutable; only its replica count moves.

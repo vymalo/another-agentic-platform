@@ -378,6 +378,7 @@ where
         // AD-059, §10a: what they were, until a pass with a resolved release writes them (R4a).
         revisions: previous.revisions.clone(),
         channels: previous.channels.clone(),
+        routes: ctx.routes_naming(&ns, &svc.name_any()),
     };
 
     // 2. The config.

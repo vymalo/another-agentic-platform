@@ -53,6 +53,7 @@ fn observed() -> Observed {
         }),
         revisions: Vec::new(),
         channels: std::collections::BTreeMap::new(),
+        routes: Vec::new(),
     }
 }
 
