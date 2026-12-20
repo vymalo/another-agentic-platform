@@ -914,7 +914,8 @@
           "type": "integer",
           "format": "uint32",
           "default": 20,
-          "minimum": 0
+          "maximum": 500,
+          "minimum": 1
         }
       },
       "additionalProperties": false

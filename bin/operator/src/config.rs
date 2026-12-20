@@ -374,6 +374,7 @@ pub struct DrainSection {
 pub struct RevisionsSection {
     /// How many of the newest snapshots of one service to keep, 1 to 500.
     #[serde(default = "default_revisions_keep")]
+    #[schemars(range(min = 1, max = 500))]
     pub keep: u32,
 }
 
