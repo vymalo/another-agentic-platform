@@ -230,8 +230,9 @@ pub fn check(objects: &[Object], settings: &Settings, allow_missing: bool) -> Ou
                     );
                 }
             }
-            // The four reusable kinds are judged on their own, after the agents (`crate::reuse`).
-            "AgentEnvironment" | "SecurityProfile" | "ToolUniverse" | "AccessPolicy" => {}
+            // The reusable kinds and the route are judged on their own, after the agents (`crate::reuse`).
+            "AgentEnvironment" | "SecurityProfile" | "ToolUniverse" | "AccessPolicy"
+            | "AgentRoute" => {}
             _ => {
                 if let Some(t) = typed(object, &mut out.issues) {
                     providers.insert(

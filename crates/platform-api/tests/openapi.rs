@@ -60,7 +60,7 @@ fn openapi_lists_every_route() {
         documented, table,
         "the document and the table of routes list different operations"
     );
-    assert_eq!(ROUTES.len(), 38);
+    assert_eq!(ROUTES.len(), 42);
     // Each operation is documented once, with an id of its own.
     let ids: Vec<&str> = operations(&doc)
         .values()
@@ -477,6 +477,9 @@ fn the_examples_in_the_document_are_valid() {
                 "PolicyForm" => {
                     serde_json::from_value::<aap_forms::PolicyForm>(example.clone()).unwrap();
                 }
+                "AgentRouteForm" => {
+                    serde_json::from_value::<aap_forms::AgentRouteForm>(example.clone()).unwrap();
+                }
                 other => panic!("{label}: a request body of {other}"),
             }
             checked += 1;
@@ -562,6 +565,7 @@ fn form_for(template: &str, name: &str) -> Value {
         "/v1/security-profiles/{name}" => security_profile_body(name),
         "/v1/tool-universes/{name}" => tool_universe_body(name),
         "/v1/policies/{name}" => policy_body(name),
+        "/v1/routes/{name}" => route_body(name),
         other => panic!("{other}"),
     }
 }
@@ -681,6 +685,12 @@ async fn session() -> Vec<Seen> {
             "/v1/policies/{name}",
             policy_body("shared"),
         ),
+        (
+            "/v1/routes",
+            "/v1/routes/shared",
+            "/v1/routes/{name}",
+            route_body("shared"),
+        ),
     ] {
         let r = api.get(listing).token(&admin).send().await;
         rec.add("GET", template_static(listing), r);
@@ -740,6 +750,11 @@ async fn session() -> Vec<Seen> {
             "/v1/policies/{name}",
             "spare-policy",
             policy_body("spare-policy"),
+        ),
+        (
+            "/v1/routes/{name}",
+            "spare-route",
+            route_body("spare-route"),
         ),
     ] {
         let path = at(template, listing);
@@ -1029,7 +1044,8 @@ async fn session() -> Vec<Seen> {
             "/v1/environments/{name}"
             | "/v1/security-profiles/{name}"
             | "/v1/tool-universes/{name}"
-            | "/v1/policies/{name}" => "shared",
+            | "/v1/policies/{name}"
+            | "/v1/routes/{name}" => "shared",
             _ => "docs",
         };
         let path = at(route.path, name);
@@ -1089,6 +1105,8 @@ async fn session() -> Vec<Seen> {
                     invalid["terminationGracePeriodSeconds"] = json!(-1);
                 } else if route.path == "/v1/tool-universes/{name}" {
                     invalid["extends"] = json!(["no-such-universe"]);
+                } else if route.path == "/v1/routes/{name}" {
+                    invalid["hostnames"] = json!([]);
                 } else {
                     invalid["title"] = json!("");
                 }
@@ -1147,6 +1165,24 @@ async fn session() -> Vec<Seen> {
         .send()
         .await;
     rec.add("DELETE", "/v1/agents/{name}", r);
+
+    // 409: no agent names a route, so a delete is refused only for a route GitOps owns.
+    api.objects.seed_foreign(
+        Kind::AgentRoute,
+        "git-route",
+        json!({ "agentRef": { "name": "chat" }, "hostnames": ["git.agents.example.com"], "providerRef": { "name": "internal" } }),
+        Foreign::Unlabelled,
+    );
+    let r = api.get("/v1/routes/git-route").token(&admin).send().await;
+    let tag = r.etag();
+    rec.add("GET", "/v1/routes/{name}", r);
+    let r = api
+        .delete("/v1/routes/git-route")
+        .token(&admin)
+        .replace(&tag)
+        .send()
+        .await;
+    rec.add("DELETE", "/v1/routes/{name}", r);
 
     // ---- the cluster is out (503).
     api.objects.set_unavailable(true);
@@ -1469,6 +1505,10 @@ const MAY_BE_ABSENT: &[&str] = &[
     "SecurityProfileForm/runAsGroup",
     "SecurityProfileForm/runAsNonRoot",
     "SecurityProfileForm/runAsUser",
+    "RouteDetail/status",
+    "AgentRouteForm/hostnames",
+    "AgentRouteForm/public",
+    "AgentRouteForm/tlsSecret",
     "ToolUniverseDetail/status",
     "ToolUniverseForm/allowInsecureHttp",
     "ToolUniverseForm/extends",

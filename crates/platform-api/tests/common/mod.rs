@@ -340,6 +340,10 @@ pub fn policy_body(name: &str) -> Value {
     json!({ "name": name, "title": "Engineering agents", "audience": ["agent.use:chat"] })
 }
 
+pub fn route_body(name: &str) -> Value {
+    json!({ "name": name, "agent": "chat", "hostnames": [format!("{name}.agents.example.com")], "provider": "internal" })
+}
+
 pub fn folder_body(name: &str) -> Value {
     json!({
         "name": name,
@@ -427,6 +431,7 @@ impl Api {
             ),
             ("/v1/tool-universes/shared", tool_universe_body("shared")),
             ("/v1/policies/shared", policy_body("shared")),
+            ("/v1/routes/shared", route_body("shared")),
         ] {
             let r = api
                 .put(path)

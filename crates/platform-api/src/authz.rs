@@ -48,6 +48,15 @@ impl Caller {
         self.0.holds(permission::AGENTS_OWN)
     }
 
+    /// The `403` for a write that exposes an agent, when the person may not read agents: they must be able to see what they expose.
+    pub(crate) fn require_agents_read(&self) -> Result<(), Problem> {
+        if self.sees_agents() {
+            Ok(())
+        } else {
+            Err(Problem::forbidden(permission::AGENTS_READ))
+        }
+    }
+
     /// The `403` for a write that names a secret key, when the person may not pick one.
     pub(crate) fn require_secrets_pick(&self) -> Result<(), Problem> {
         if self.0.holds(permission::SECRETS_PICK) {

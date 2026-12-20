@@ -25,7 +25,7 @@ use crate::resources::json;
 use crate::shared::WhenForm;
 use aap_ports::{MANAGED_BY_DASHBOARD, MANAGED_BY_LABEL};
 
-fn meta(name: &str, namespace: &str) -> ObjectMeta {
+pub(crate) fn meta(name: &str, namespace: &str) -> ObjectMeta {
     ObjectMeta {
         name: Some(name.to_owned()),
         namespace: Some(namespace.to_owned()),
@@ -38,7 +38,7 @@ fn meta(name: &str, namespace: &str) -> ObjectMeta {
 }
 
 /// The spec in `object` as `S`, or the one reason a form cannot hold it.
-fn read<S: serde::de::DeserializeOwned>(
+pub(crate) fn read<S: serde::de::DeserializeOwned>(
     kind: Kind,
     object: &Stored,
 ) -> Result<S, Vec<Unrepresentable>> {
@@ -52,7 +52,7 @@ fn read<S: serde::de::DeserializeOwned>(
 }
 
 /// The answer of a `load`: a form when the spec says nothing the form cannot, else the reasons.
-fn loaded<S: Serialize, F>(
+pub(crate) fn loaded<S: Serialize, F>(
     kind: Kind,
     object: &Stored,
     spec: &S,

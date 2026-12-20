@@ -117,7 +117,7 @@ this table, row by row):
 
 | API group | Resources | Verbs |
 |---|---|---|
-| `agents.vymalo.com` | `agentservices`, `agentconfigs`, `modelendpoints`, `toolproviders`, `agentenvironments`, `securityprofiles`, `tooluniverses`, `accesspolicies` | `create`, `delete`, `get`, `list`, `patch` |
+| `agents.vymalo.com` | `agentservices`, `agentconfigs`, `modelendpoints`, `toolproviders`, `agentenvironments`, `securityprofiles`, `tooluniverses`, `accesspolicies`, `agentroutes` | `create`, `delete`, `get`, `list`, `patch` |
 | `external-secrets.io` | `externalsecrets` | `list` |
 | (core) | `events` | `list` |
 

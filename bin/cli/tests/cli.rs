@@ -350,10 +350,10 @@ fn validate_refuses_every_invalid_example() {
     let mut accepted = Vec::new();
     for file in files {
         let name = file.file_name().unwrap().to_str().unwrap().to_owned();
-        // `aapctl` does not read an `AgentRoute` (AD-090), and it does not resolve the four reference fields of a config or a service
-        // (`environmentRef`, `securityRef`, `toolUniverseRef`, `authorization.policyRef`): the ref wiring of `aap-domain` does, and
-        // these four examples are the CEL rule that a ref and its inline form are exclusive. The CRD's own tests hold them.
-        if name.starts_with("agent-route-") || NAMED_BY_A_REF_FIELD.contains(&name.as_str()) {
+        // `aapctl` does not resolve the four reference fields of a config or a service (`environmentRef`, `securityRef`,
+        // `toolUniverseRef`, `authorization.policyRef`): the ref wiring of `aap-domain` does, and these four examples are the CEL rule
+        // that a ref and its inline form are exclusive. The CRD's own tests hold them.
+        if NAMED_BY_A_REF_FIELD.contains(&name.as_str()) {
             continue;
         }
         let paired = invalid_with_partner(&file, &dir);
@@ -382,6 +382,7 @@ fn validate_refuses_every_invalid_example() {
                     "SecurityProfile/",
                     "ToolUniverse/",
                     "AccessPolicy/",
+                    "AgentRoute/",
                 ]
                 .iter()
                 .any(|k| rest.starts_with(k))

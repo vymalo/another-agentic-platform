@@ -80,24 +80,7 @@ fn the_use_permission_is_the_convention_of_ad_028() {
 }
 
 #[test]
-fn the_permissions_of_the_kinds_not_served_yet_follow_the_same_rules_and_are_not_in_the_table() {
-    for p in permission::later::ALL {
-        assert!(p.starts_with(permission::PREFIX), "{p}");
-        assert!(
-            p[permission::PREFIX.len()..]
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c == '.'),
-            "{p}: `<area>:<noun>.<verb>`, lower case"
-        );
-        assert!(
-            !permission::ALL.contains(&p),
-            "{p} is in both lists: a kind's pull request moves it, it does not copy it"
-        );
-    }
-}
-
-#[test]
-fn the_security_profile_and_policy_writes_are_in_no_default_composite_role() {
+fn the_security_profile_policy_and_route_writes_are_in_no_default_composite_role() {
     let file = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../docs/architecture/10-control-plane-and-crds.md");
     let text = std::fs::read_to_string(file).unwrap();
@@ -107,21 +90,23 @@ fn the_security_profile_and_policy_writes_are_in_no_default_composite_role() {
     for p in [
         permission::SECURITYPROFILES_WRITE,
         permission::POLICIES_WRITE,
+        permission::ROUTES_WRITE,
     ] {
         assert!(permission::ALL.contains(&p), "{p} is a permission");
         // Named only to say that no composite holds it.
         let held = roles.matches(&format!("`{p}`")).count();
         assert_eq!(
             held, 1,
-            "{p}: named once, as the one the admin composite leaves out"
-        );
-        assert!(
-            roles.contains(&format!(
-                "but `{}` and `{}`",
-                permission::SECURITYPROFILES_WRITE,
-                permission::POLICIES_WRITE
-            )),
-            "the admin composite leaves both out"
+            "{p}: named once, as one the admin composite leaves out"
         );
     }
+    assert!(
+        roles.contains(&format!(
+            "but `{}`, `{}` and `{}`",
+            permission::SECURITYPROFILES_WRITE,
+            permission::POLICIES_WRITE,
+            permission::ROUTES_WRITE
+        )),
+        "the admin composite leaves all three out"
+    );
 }

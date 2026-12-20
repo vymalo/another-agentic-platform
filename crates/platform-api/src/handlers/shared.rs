@@ -2,13 +2,14 @@
 //! how it differs.
 
 use aap_api::{
-    AccessPolicy, AgentEnvironment, ModelEndpoint, SecurityProfile, ToolProvider, ToolUniverse,
+    AccessPolicy, AgentEnvironment, AgentRoute, ModelEndpoint, SecurityProfile, ToolProvider,
+    ToolUniverse,
 };
 use aap_forms::{
-    EnvironmentForm, FormError, FormTarget, Loaded, ModelEndpointForm, OfferedKeys, PolicyForm,
-    Representation, SecurityProfileForm, SharedChange, ToolServerForm, ToolUniverseForm,
-    dependents_after, validate_environment, validate_model, validate_policy,
-    validate_security_profile, validate_tool_server, validate_tool_universe,
+    AgentRouteForm, EnvironmentForm, FormError, FormTarget, Loaded, ModelEndpointForm, OfferedKeys,
+    PolicyForm, Representation, SecurityProfileForm, SharedChange, ToolServerForm,
+    ToolUniverseForm, dependents_after, validate_environment, validate_model, validate_policy,
+    validate_route, validate_security_profile, validate_tool_server, validate_tool_universe,
 };
 use aap_ports::{AgentObjects, Authenticator, SharedDraft, SharedKind, Stored};
 use axum::Extension;
@@ -38,6 +39,9 @@ pub(crate) trait SharedForm: DeserializeOwned + Serialize + Send + Sync + 'stati
     const LIST: &'static str;
     /// The route's collection, for `Location`.
     const COLLECTION: &'static str;
+
+    /// Whether a write puts an agent where others can reach it, so the caller must also be able to read agents.
+    const EXPOSES_AN_AGENT: bool = false;
 
     fn name(&self) -> &str;
     fn names_a_secret(&self) -> bool;
@@ -270,6 +274,44 @@ impl SharedForm for PolicyForm {
     }
 }
 
+impl SharedForm for AgentRouteForm {
+    type Object = AgentRoute;
+    const KIND: SharedKind = SharedKind::Route;
+    const WHAT: &'static str = "route";
+    const LIST: &'static str = "routes";
+    const COLLECTION: &'static str = "/v1/routes";
+    /// A route exposes an agent: the caller must be able to read it (AD-090).
+    const EXPOSES_AN_AGENT: bool = true;
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+    /// No form of this kind holds a secret: `tlsSecret` is a name.
+    fn names_a_secret(&self) -> bool {
+        false
+    }
+    fn validate(
+        &self,
+        namespace: &str,
+        _offered: &OfferedKeys,
+        _universes: &[Stored],
+    ) -> Result<Self::Object, Vec<FormError>> {
+        validate_route(self, namespace)
+    }
+    fn draft(&self) -> SharedDraft {
+        AgentRouteForm::draft(self)
+    }
+    fn change(_object: &Self::Object) -> Option<SharedChange<'_>> {
+        None
+    }
+    fn load(stored: &Stored) -> Loaded<Self> {
+        AgentRouteForm::load(stored)
+    }
+    fn target() -> FormTarget<'static> {
+        FormTarget::Route
+    }
+}
+
 /// The answer for one object. A person who may not read agents is told how many use it and no name: not in `usedBy`,
 /// not in the operator's status, not in a condition's message (the same rule as the errors that name agents).
 fn detail<F: SharedForm>(
@@ -367,6 +409,11 @@ where
     let form: F = body::json(&headers, request_body, MAX_BODY_BYTES).await?;
     if form.names_a_secret() {
         caller.require_secrets_pick()?;
+    }
+    // Like a secret key, an agent named in a write is named by the body: a route puts it where others can reach it, so the caller
+    // must be able to read it. The table of routes holds the one permission the route needs; this is the second, as for a secret.
+    if F::EXPOSES_AN_AGENT {
+        caller.require_agents_read()?;
     }
     if form.name() != name {
         return Err(Problem::validation(&[FormError {

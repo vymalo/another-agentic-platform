@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 /// The kinds `aapctl` reads: the platform's CRDs the Platform API serves.
-pub const KINDS: [&str; 8] = [
+pub const KINDS: [&str; 9] = [
     "AgentService",
     "AgentConfig",
     "ModelEndpoint",
@@ -17,6 +17,7 @@ pub const KINDS: [&str; 8] = [
     "SecurityProfile",
     "ToolUniverse",
     "AccessPolicy",
+    "AgentRoute",
 ];
 
 const GROUP: &str = "agents.vymalo.com";
@@ -245,7 +246,7 @@ pub fn load(paths: &[String], stdin: &mut dyn Read) -> Result<Loaded, String> {
         }
     }
     if objects.is_empty() {
-        return Err("nothing to read: no document of AgentService, AgentConfig, ModelEndpoint, ToolProvider, AgentEnvironment, SecurityProfile, ToolUniverse or AccessPolicy was given".to_owned());
+        return Err("nothing to read: no document of AgentService, AgentConfig, ModelEndpoint, ToolProvider, AgentEnvironment, SecurityProfile, ToolUniverse, AccessPolicy or AgentRoute was given".to_owned());
     }
     let namespaces: BTreeSet<&str> = objects
         .iter()
