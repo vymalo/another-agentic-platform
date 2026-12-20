@@ -37,7 +37,9 @@ spec:
               secret is never a value here: a field that needs one names a Secret and a key.
             properties:
               environment:
-                description: The image, resources and volumes of the agent's pods.
+                default:
+                  volumes: []
+                description: 'The image, resources and volumes of the agent''s pods. Exclusive with `environmentRef`: with a reference, leave it empty.'
                 properties:
                   audienceTokens:
                     description: |-
@@ -201,6 +203,19 @@ spec:
                       - source
                       type: object
                     type: array
+                type: object
+              environmentRef:
+                description: |-
+                  A shared `AgentEnvironment` of the same namespace that stands for `environment`. Exclusive with `environment`. The
+                  kind is not served yet: a config that names one is `ConfigInvalid` until it is.
+                nullable: true
+                properties:
+                  name:
+                    description: Name of the referenced object.
+                    minLength: 1
+                    type: string
+                required:
+                - name
                 type: object
               extraEnv:
                 additionalProperties:
@@ -898,7 +913,7 @@ spec:
                 type: array
               security:
                 default: {}
-                description: The pod's security context. Everything else of it is fixed by the operator.
+                description: 'The pod''s security context. Everything else of it is fixed by the operator. Exclusive with `securityRef`: with a reference, leave it empty.'
                 properties:
                   fsGroup:
                     description: '`fsGroup`. Unset: 10001.'
@@ -926,11 +941,37 @@ spec:
                     nullable: true
                     type: integer
                 type: object
+              securityRef:
+                description: |-
+                  A shared `SecurityProfile` of the same namespace that stands for `security`. Exclusive with `security`. The kind is
+                  not served yet: a config that names one is `ConfigInvalid` until it is.
+                nullable: true
+                properties:
+                  name:
+                    description: Name of the referenced object.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              toolUniverseRef:
+                description: |-
+                  A shared `ToolUniverse` of the same namespace that stands for `tools` (AD-089). Exclusive with `tools`. The kind is
+                  not served yet: a config that names one is `ConfigInvalid` until it is.
+                nullable: true
+                properties:
+                  name:
+                    description: Name of the referenced object.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
               tools:
                 default:
                   allowInsecureHttp: false
                   mcpServers: {}
-                description: The tools the agent may use.
+                description: 'The tools the agent may use. Exclusive with `toolUniverseRef`: with a reference, leave it empty.'
                 properties:
                   allowInsecureHttp:
                     default: false
@@ -1062,12 +1103,17 @@ spec:
                     type: object
                 type: object
             required:
-            - environment
             - harness
             type: object
             x-kubernetes-validations:
             - message: harness.type adam-rs needs spec.model
               rule: self.harness.type != 'adam-rs' || has(self.model)
+            - message: environmentRef is exclusive with environment
+              rule: (!has(self.environmentRef) || !has(self.environment) || (!has(self.environment.image) && !has(self.environment.resources) && !has(self.environment.cache) && !has(self.environment.terminationGracePeriodSeconds) && (!has(self.environment.volumes) || self.environment.volumes.size() == 0) && (!has(self.environment.audienceTokens) || self.environment.audienceTokens.size() == 0)))
+            - message: securityRef is exclusive with security
+              rule: (!has(self.securityRef) || !has(self.security) || (!has(self.security.runAsUser) && !has(self.security.runAsGroup) && !has(self.security.fsGroup) && !has(self.security.fsGroupChangePolicy)))
+            - message: toolUniverseRef is exclusive with tools
+              rule: (!has(self.toolUniverseRef) || !has(self.tools) || (!has(self.tools.githubMcp) && (!has(self.tools.mcpServers) || self.tools.mcpServers.size() == 0) && (!has(self.tools.allowInsecureHttp) || !self.tools.allowInsecureHttp)))
           status:
             description: What the controller observed of an AgentConfig.
             nullable: true
@@ -1287,6 +1333,25 @@ spec:
                 nullable: true
                 pattern: ^[A-Za-z0-9._:/-]+$
                 type: string
+              authorization:
+                description: |-
+                  Who may use the agent, by a shared `AccessPolicy` of the same namespace (AD-091). Exclusive with
+                  `access.audience`. The kind is not served yet: a service that names a policy is `ConfigInvalid` until it is.
+                nullable: true
+                properties:
+                  policyRef:
+                    description: The `AccessPolicy`, in the same namespace, whose audience the agent has.
+                    properties:
+                      name:
+                        description: Name of the referenced object.
+                        minLength: 1
+                        type: string
+                    required:
+                    - name
+                    type: object
+                required:
+                - policyRef
+                type: object
               configRef:
                 description: The AgentConfig, in the same namespace, this service runs.
                 properties:
@@ -1845,6 +1910,9 @@ spec:
             - configRef
             - store
             type: object
+            x-kubernetes-validations:
+            - message: authorization.policyRef is exclusive with access.audience
+              rule: '!(has(self.authorization) && has(self.access) && has(self.access.audience))'
           status:
             description: What the controller observed of an AgentService.
             nullable: true
@@ -2415,6 +2483,14 @@ spec:
                       type: string
                     maxItems: 32
                     type: array
+                  transport:
+                    description: |-
+                      The transports a provider's MCP server is reached over. A closed enum: a stdio server is a
+                      process the agent starts, not a provider.
+                    enum:
+                    - streamable-http
+                    nullable: true
+                    type: string
                   url:
                     description: |-
                       Its `http` or `https` URL, 1 to 2048 characters. The operator checks it as an inline
@@ -2452,6 +2528,32 @@ spec:
                 maxLength: 128
                 minLength: 1
                 type: string
+              type:
+                description: |-
+                  The kinds of provider the platform serves. A closed enum: another kind is a schema error until
+                  the platform serves it.
+                enum:
+                - mcp
+                nullable: true
+                type: string
+              visibility:
+                description: |-
+                  Who may see the provider's tools. Absent means visible to the agent and not to an external
+                  MCP client. Kept for the day the MCP interface is served: it has no effect now.
+                nullable: true
+                properties:
+                  agent:
+                    default: true
+                    description: The agent that names the provider sees its tools. Default `true`.
+                    type: boolean
+                  externalMcp:
+                    default: false
+                    description: An external MCP client sees its tools. Only `false` is accepted now.
+                    type: boolean
+                type: object
+                x-kubernetes-validations:
+                - message: visibility.externalMcp is false while the MCP interface is refused (interfaces.mcp.enabled must be false)
+                  rule: '!has(self.externalMcp) || !self.externalMcp'
             required:
             - mcp
             - title
@@ -2544,6 +2646,591 @@ spec:
         required:
         - spec
         title: ToolProvider
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: agentroutes.agents.vymalo.com
+spec:
+  group: agents.vymalo.com
+  names:
+    categories: []
+    kind: AgentRoute
+    plural: agentroutes
+    shortNames: []
+    singular: agentroute
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.agentRef.name
+      name: Agent
+      type: string
+    - jsonPath: .spec.providerRef.name
+      name: Provider
+      type: string
+    - jsonPath: .spec.visibility.public
+      name: Public
+      type: boolean
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: Hostnames for one agent of the namespace, made real by a route provider of the operator's file. Public routes are refused unless the provider allows them.
+        properties:
+          spec:
+            description: |-
+              Hostnames for one agent. A `RouteProvider` of the operator's file (`routes.providers.<providerRef.name>`) makes them
+              reach the agent's Service. The agent keeps its own policy and digest: a route never rolls its pods.
+            properties:
+              agentRef:
+                description: The `AgentService` this route exposes, of the same namespace. The backend is its front Service.
+                properties:
+                  name:
+                    description: Name of the referenced object.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              hostnames:
+                description: |-
+                  The hostnames, 1 to 8: lowercase DNS names of two or more labels, no wildcard, each once. A hostname
+                  names one route of a namespace.
+                items:
+                  maxLength: 253
+                  type: string
+                maxItems: 8
+                minItems: 1
+                type: array
+                x-kubernetes-validations:
+                - message: 'hostnames: each is a lowercase DNS name of two or more labels, at most 253 characters'
+                  rule: self.all(h, size(h) <= 253 && h.matches('^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?[.])+[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$'))
+                - message: 'hostnames: a wildcard is not allowed'
+                  rule: self.all(h, !h.contains('*'))
+                - message: 'hostnames: each is listed once'
+                  rule: self.all(h, self.exists_one(x, x == h))
+              providerRef:
+                description: |-
+                  A provider of the operator's file, by its key under `routes.providers`. It is not an object: an unknown
+                  name makes the route `Accepted=False`.
+                properties:
+                  name:
+                    description: Name of the referenced object.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              tlsSecretRef:
+                description: A TLS Secret of the namespace, by name. Never a value (AD-024).
+                nullable: true
+                properties:
+                  name:
+                    description: Name of the referenced object.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              visibility:
+                default:
+                  public: false
+                description: 'Who may reach the hostnames. Absent: the cluster''s own network only.'
+                properties:
+                  public:
+                    default: false
+                    description: Reachable beyond the cluster's own network. Refused unless the provider allows public routes.
+                    type: boolean
+                type: object
+            required:
+            - agentRef
+            - hostnames
+            - providerRef
+            type: object
+          status:
+            description: What the operator observed of an `AgentRoute`.
+            nullable: true
+            properties:
+              conditions:
+                default: []
+                description: |-
+                  `Accepted` (the route passed every check) and `Programmed` (the provider made the hostnames reach the agent).
+                  The reasons are in [`route_reason`].
+                items:
+                  description: Condition contains details for one aspect of the current state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: lastTransitionTime is the last time the condition transitioned from one status to another. This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: message is a human readable message indicating details about the transition. This may be an empty string.
+                      type: string
+                    observedGeneration:
+                      description: observedGeneration represents the .metadata.generation that the condition was set based upon. For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date with respect to the current state of the instance.
+                      format: int64
+                      type: integer
+                    reason:
+                      description: reason contains a programmatic identifier indicating the reason for the condition's last transition. Producers of specific condition types may define expected values and meanings for this field, and whether the values are considered a guaranteed API. The value should be a CamelCase string. This field may not be empty.
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              observedGeneration:
+                description: The `metadata.generation` the controller last judged.
+                format: int64
+                nullable: true
+                type: integer
+            type: object
+        required:
+        - spec
+        title: AgentRoute
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: tooluniverses.agents.vymalo.com
+spec:
+  group: agents.vymalo.com
+  names:
+    categories: []
+    kind: ToolUniverse
+    plural: tooluniverses
+    shortNames: []
+    singular: tooluniverse
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: A named set of tools, set once and built from other sets by extends (AD-089). It has the shape of AgentConfig.spec.tools, plus extends and a per-server include.
+        properties:
+          spec:
+            description: |-
+              A reusable set of tools. An `AgentConfig` names it with `spec.toolUniverseRef`, instead of an inline `tools`
+              (a later slice adds that field). Parents come first, in the listed order; the later entry of a server wins
+              whole; `allowInsecureHttp` counts only on the universe the config names.
+            properties:
+              allowInsecureHttp:
+                default: false
+                description: |-
+                  Allow a plain `http://` MCP server on another machine. Read only from the universe a config names, never
+                  from a parent: a parent must not widen what the agents of its children may reach.
+                type: boolean
+              extends:
+                default: []
+                description: |-
+                  The universes this one builds on, at most 8, in order. A later one wins over an earlier one, and this
+                  universe's own entries win over all of them. The chain is at most 4 deep and 16 universes in all; a
+                  cycle makes the config that reaches it `ConfigInvalid`.
+                items:
+                  description: |-
+                    One entry of `extends`: the name of a `ToolUniverse` of the same namespace. It has the wire shape of a `NameRef`,
+                    `{name}`, but its name is bounded at 253 characters (the longest name Kubernetes allows), so the API server can
+                    estimate the cost of the rule that checks `extends` for duplicates.
+                  properties:
+                    name:
+                      description: Name of the universe.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  type: object
+                maxItems: 8
+                type: array
+              githubMcp:
+                description: The read-only GitHub MCP server, as a native sidecar. When set, it replaces the one a parent set.
+                nullable: true
+                properties:
+                  host:
+                    description: '`GITHUB_HOST` of the sidecar, for GitHub Enterprise. Empty or unset: github.com.'
+                    nullable: true
+                    type: string
+                  port:
+                    default: 8082
+                    description: Its loopback port. Checked again by the reconciler.
+                    format: int32
+                    maximum: 65535.0
+                    minimum: 1.0
+                    type: integer
+                  sidecar:
+                    default: true
+                    description: Run the sidecar.
+                    type: boolean
+                type: object
+              mcpServers:
+                additionalProperties:
+                  description: 'One MCP server of a universe: the shape of an inline `mcpServers` entry, plus `include`.'
+                  properties:
+                    files:
+                      default: false
+                      description: Share the files its tools return with the person, as an inline server's `files`.
+                      type: boolean
+                    headers:
+                      additionalProperties:
+                        description: A header whose value is a Secret key.
+                        properties:
+                          prefix:
+                            description: Plain text put in front of the secret, e.g. `Bearer `.
+                            nullable: true
+                            type: string
+                          secretRef:
+                            description: The Secret key that holds the value. It is named by the variable that carries it.
+                            properties:
+                              key:
+                                description: Key inside the Secret.
+                                minLength: 1
+                                type: string
+                              name:
+                                description: Name of the Secret.
+                                minLength: 1
+                                type: string
+                            required:
+                            - key
+                            - name
+                            type: object
+                        required:
+                        - secretRef
+                        type: object
+                      default: {}
+                      description: Request headers, by header name. Each value is a Secret key. Not with `providerRef`.
+                      type: object
+                    include:
+                      default: []
+                      description: |-
+                        The tools of the provider this universe offers, at most 32. The agent may call the provider's own tools
+                        that are also listed here; the provider's empty list means every tool, so then this list is the whole
+                        allow-list. A name the provider does not list is an issue of the universe, not a refusal: the provider
+                        may add it later. Only with `providerRef`. Empty: the provider's list as it is.
+                      items:
+                        maxLength: 64
+                        minLength: 1
+                        type: string
+                      maxItems: 32
+                      type: array
+                    optional:
+                      default: false
+                      description: The agent starts without it when it is unreachable.
+                      type: boolean
+                    providerRef:
+                      description: A `ToolProvider` of the same namespace. Exclusive with `url` and `headers`.
+                      nullable: true
+                      properties:
+                        name:
+                          description: Name of the referenced object.
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    url:
+                      description: Its `http` or `https` URL, as an inline server's. Required unless `providerRef` is set.
+                      nullable: true
+                      type: string
+                    when:
+                      description: Load the server on demand, as an inline server's `when`.
+                      nullable: true
+                      properties:
+                        keywords:
+                          description: |-
+                            The words, any one of which in the run's task (ignoring case) loads the server's tools: 1 to 16,
+                            each 1 to 64 characters with no control character (checked by the reconciler).
+                          items:
+                            maxLength: 64
+                            minLength: 1
+                            type: string
+                          maxItems: 16
+                          minItems: 1
+                          type: array
+                      required:
+                      - keywords
+                      type: object
+                  type: object
+                  x-kubernetes-validations:
+                  - message: 'a universe''s mcpServers entry: providerRef is exclusive with url and headers'
+                    rule: '!has(self.providerRef) || (!has(self.url) && (!has(self.headers) || self.headers.size() == 0))'
+                  - message: a universe's mcpServers entry needs a url, or a providerRef
+                    rule: has(self.providerRef) || has(self.url)
+                  - message: 'a universe''s mcpServers entry: include needs a providerRef'
+                    rule: '!has(self.include) || self.include.size() == 0 || has(self.providerRef)'
+                default: {}
+                description: MCP servers, by name, at most 32. An entry replaces a parent's entry of the same name as a whole.
+                maxProperties: 32
+                type: object
+            type: object
+            x-kubernetes-validations:
+            - message: 'extends: each universe is listed once'
+              rule: '!has(self.extends) || self.extends.all(e, self.extends.exists_one(x, x.name == e.name))'
+          status:
+            description: |-
+              What the controller observed of a `ModelEndpoint` or a `ToolProvider` (§60a, K2): who uses it, whether it is valid and
+              whether the agents that use it are `Ready`. **No secret is ever in it**: no header value, no URL with credentials, no
+              token; the names are those of `AgentService`s of the object's own namespace.
+            nullable: true
+            properties:
+              conditions:
+                default: []
+                description: '`Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).'
+                items:
+                  description: Condition contains details for one aspect of the current state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: lastTransitionTime is the last time the condition transitioned from one status to another. This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: message is a human readable message indicating details about the transition. This may be an empty string.
+                      type: string
+                    observedGeneration:
+                      description: observedGeneration represents the .metadata.generation that the condition was set based upon. For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date with respect to the current state of the instance.
+                      format: int64
+                      type: integer
+                    reason:
+                      description: reason contains a programmatic identifier indicating the reason for the condition's last transition. Producers of specific condition types may define expected values and meanings for this field, and whether the values are considered a guaranteed API. The value should be a CamelCase string. This field may not be empty.
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              observedGeneration:
+                description: The `metadata.generation` the controller last judged.
+                format: int64
+                nullable: true
+                type: integer
+              probe:
+                description: |-
+                  The MCP server's tools, on a `ToolProvider` the deployment probes (K3b, AD-053). Absent when probing is off, or
+                  when the object was not probed (invalid, a header is needed, or the server is unreachable). The reachability is the
+                  `Reachable` condition; **no tool description, schema or URL is here**.
+                nullable: true
+                properties:
+                  incomplete:
+                    description: |-
+                      The server still named a `nextCursor` after the operator read its five pages: there may be more tools than those
+                      listed, so the count is a lower bound (absent when false).
+                    type: boolean
+                  tools:
+                    default: []
+                    description: |-
+                      The tool names the server listed, sorted, each once, **at most 64** (the operator's bound: the schema has none,
+                      because only the operator writes it): the rest are counted in `toolsMore`.
+                    items:
+                      type: string
+                    type: array
+                  toolsMore:
+                    description: How many tool names are not in `tools` (absent when there are at most 64).
+                    format: int32
+                    type: integer
+                type: object
+              usedBy:
+                default: []
+                description: |-
+                  The `AgentService`s of the namespace that run a config naming this object, sorted, each once, **at most
+                  [`MAX_USED_BY`]** (the operator's bound: the schema has none, because only the operator writes it): the rest are counted
+                  in `usedByMore`.
+                items:
+                  type: string
+                type: array
+              usedByMore:
+                description: How many users are not in `usedBy` (absent when there are at most [`MAX_USED_BY`]).
+                format: int32
+                type: integer
+            type: object
+        required:
+        - spec
+        title: ToolUniverse
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: accesspolicies.agents.vymalo.com
+spec:
+  group: agents.vymalo.com
+  names:
+    categories: []
+    kind: AccessPolicy
+    plural: accesspolicies
+    shortNames: []
+    singular: accesspolicy
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.title
+      name: Title
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: 'Who may use an agent, set once and named by the AgentServices that share it. An audience list only: it grants nothing by itself.'
+        properties:
+          spec:
+            description: |-
+              Who may use the agents that name this policy: a list of audience values, the same as an
+              `AgentService`'s `spec.access.audience` and with the same bounds. The registry publishes the list as
+              the audience of each agent that names the policy; the policy grants nothing by itself (Keycloak
+              says who holds an `agent.use:` role, AD-032) and holds no rule, only values. A policy that is
+              missing or lists no value gives its agents an empty audience: administrators only (fail closed).
+            properties:
+              audience:
+                default: []
+                description: |-
+                  The audience: at most 32 values of 1 to 64 visible ASCII characters (no space, no control
+                  character), as `access.audience` of an `AgentService`. `*` admits everyone and is only
+                  allowed alone. Empty: administrators only. The CRD checks only the shape; what a value means
+                  is the consumer's rule (the orchestrator enforces it).
+                items:
+                  maxLength: 64
+                  minLength: 1
+                  type: string
+                maxItems: 32
+                type: array
+                x-kubernetes-validations:
+                - message: 'AccessPolicy audience: the value * is only allowed alone'
+                  rule: '!self.exists(a, a == ''*'') || self.size() == 1'
+                - message: 'AccessPolicy audience: a value is visible ASCII characters, with no space or control character'
+                  rule: self.all(a, a.matches('^[!-~]+$'))
+              title:
+                description: What the dashboard shows. 1 to 128 characters.
+                maxLength: 128
+                minLength: 1
+                type: string
+            required:
+            - title
+            type: object
+          status:
+            description: |-
+              What the controller observed of a `ModelEndpoint` or a `ToolProvider` (§60a, K2): who uses it, whether it is valid and
+              whether the agents that use it are `Ready`. **No secret is ever in it**: no header value, no URL with credentials, no
+              token; the names are those of `AgentService`s of the object's own namespace.
+            nullable: true
+            properties:
+              conditions:
+                default: []
+                description: '`Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).'
+                items:
+                  description: Condition contains details for one aspect of the current state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: lastTransitionTime is the last time the condition transitioned from one status to another. This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: message is a human readable message indicating details about the transition. This may be an empty string.
+                      type: string
+                    observedGeneration:
+                      description: observedGeneration represents the .metadata.generation that the condition was set based upon. For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date with respect to the current state of the instance.
+                      format: int64
+                      type: integer
+                    reason:
+                      description: reason contains a programmatic identifier indicating the reason for the condition's last transition. Producers of specific condition types may define expected values and meanings for this field, and whether the values are considered a guaranteed API. The value should be a CamelCase string. This field may not be empty.
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              observedGeneration:
+                description: The `metadata.generation` the controller last judged.
+                format: int64
+                nullable: true
+                type: integer
+              probe:
+                description: |-
+                  The MCP server's tools, on a `ToolProvider` the deployment probes (K3b, AD-053). Absent when probing is off, or
+                  when the object was not probed (invalid, a header is needed, or the server is unreachable). The reachability is the
+                  `Reachable` condition; **no tool description, schema or URL is here**.
+                nullable: true
+                properties:
+                  incomplete:
+                    description: |-
+                      The server still named a `nextCursor` after the operator read its five pages: there may be more tools than those
+                      listed, so the count is a lower bound (absent when false).
+                    type: boolean
+                  tools:
+                    default: []
+                    description: |-
+                      The tool names the server listed, sorted, each once, **at most 64** (the operator's bound: the schema has none,
+                      because only the operator writes it): the rest are counted in `toolsMore`.
+                    items:
+                      type: string
+                    type: array
+                  toolsMore:
+                    description: How many tool names are not in `tools` (absent when there are at most 64).
+                    format: int32
+                    type: integer
+                type: object
+              usedBy:
+                default: []
+                description: |-
+                  The `AgentService`s of the namespace that run a config naming this object, sorted, each once, **at most
+                  [`MAX_USED_BY`]** (the operator's bound: the schema has none, because only the operator writes it): the rest are counted
+                  in `usedByMore`.
+                items:
+                  type: string
+                type: array
+              usedByMore:
+                description: How many users are not in `usedBy` (absent when there are at most [`MAX_USED_BY`]).
+                format: int32
+                type: integer
+            type: object
+        required:
+        - spec
+        title: AccessPolicy
         type: object
     served: true
     storage: true

@@ -283,7 +283,7 @@ fn validate_accepts_every_example() {
 /// rules when a config uses it (the operator judges every endpoint; the CLI judges only the endpoints no config reaches).
 /// The CLI does not read a schema and does not evaluate CEL, so it cannot refuse them: it accepts them, and says so in its
 /// README.
-const REFUSED_BY_THE_API_SERVER_ONLY: [&str; 36] = [
+const REFUSED_BY_THE_API_SERVER_ONLY: [&str; 37] = [
     // ANR-1100's bound (`spec.account` is at most 128 bytes): a schema bound, like the audience's.
     "account-too-long.yaml",
     "audience-star-with-others.yaml",
@@ -318,6 +318,7 @@ const REFUSED_BY_THE_API_SERVER_ONLY: [&str; 36] = [
     "scaling-wake-ahead-out-of-range.yaml",
     "scaling-wake-timeout-out-of-range.yaml",
     "scaling-wake-without-idle-timeout.yaml",
+    "tool-provider-external-mcp.yaml",
     "tool-provider-headers-too-many.yaml",
     "tool-provider-title-empty.yaml",
     "tool-provider-title-too-long.yaml",
@@ -337,8 +338,12 @@ fn validate_refuses_every_invalid_example() {
     let mut accepted = Vec::new();
     for file in files {
         let name = file.file_name().unwrap().to_str().unwrap().to_owned();
-        // `aapctl` does not read a `SecurityProfile` yet (AD-089): the CRD's own tests hold these.
-        if name.starts_with("security-profile-") {
+        // `aapctl` does not read an `AgentRoute`, a `ToolUniverse`, an `AccessPolicy` or a `SecurityProfile` yet (AD-089 to AD-091): the CRD's own tests hold these.
+        if name.starts_with("agent-route-")
+            || name.starts_with("tool-universe-")
+            || name.starts_with("access-policy-")
+            || name.starts_with("security-profile-")
+        {
             continue;
         }
         let paired = invalid_with_partner(&file, &dir);

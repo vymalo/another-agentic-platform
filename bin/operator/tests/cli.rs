@@ -119,14 +119,17 @@ fn crdgen_prints_one_document_per_kind() {
     let text = String::from_utf8(out.stdout).expect("utf-8");
     assert_eq!(
         text.matches("\n---\n").count(),
-        5,
-        "one `---` before each of the five CRDs"
+        8,
+        "one `---` before each of the eight CRDs"
     );
     for name in [
         "agentconfigs",
         "agentservices",
         "modelendpoints",
         "toolproviders",
+        "agentroutes",
+        "tooluniverses",
+        "accesspolicies",
         "securityprofiles",
     ] {
         assert!(text.contains(&format!("name: {name}.agents.vymalo.com")));

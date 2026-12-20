@@ -1,0 +1,11 @@
+# Refused: a universe is listed twice in extends.
+# expect: extends: each universe is listed once
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolUniverse
+metadata:
+  name: invalid-tool-universe-extends-twice
+  namespace: another-agentic-system
+spec:
+  extends:
+    - name: base
+    - name: base

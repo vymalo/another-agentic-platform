@@ -30,6 +30,10 @@ The retention sweep removes the entry later. Each sweep lists the Clusters and r
 
 The change is the same merge patch of the whole list, guarded by `resourceVersion`. On a conflict the Cluster is read again, three times at most. An entry without the mark is never changed. The sweep runs this also when the retention period is off, because it deletes no data. It needs `list` on `clusters`, which the retained-Cluster sweep needs too.
 
+### Amended 2026-12-19: the Platform API's default store (owner decision Q219)
+
+`defaults.store` of the Platform API takes a fourth member, `cnpgRef`, with the CRD's rules: `cluster`, and `database` with `secretRef` or neither. A new agent gets the member with `{name}` replaced by its name. A `database` or `secretRef` name without `{name}` is refused, because every agent would share one database. The chart refuses `cnpgRef` without `storeCnpg`, and without `database` also without `storeCnpgDatabases`, because every agent made would have no store. An agent that exists keeps its store: a save never moves it.
+
 ### Amended 2026-12-19: rights on Secrets and on databases
 
 AD-024 gave the operator no right on Secrets, and its shared-Postgres amendment added `create` and `delete`. This one reuses that, behind the chart value `storeCnpgDatabases`. When it is on, the Role gains `create` and `delete` on Secrets. It also gains `list`, `create`, `patch` and `delete` on `databases` of `postgresql.cnpg.io`. It is off by default. The operator still has no `get`, `list` or `watch` on Secrets. A cluster-wide guard is the labels: it changes only objects that carry its mark.

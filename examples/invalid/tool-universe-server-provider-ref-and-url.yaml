@@ -1,0 +1,13 @@
+# Refused: an MCP server of a universe names a providerRef and a url.
+# expect: a universe's mcpServers entry: providerRef is exclusive with url and headers
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolUniverse
+metadata:
+  name: invalid-tool-universe-server-provider-ref-and-url
+  namespace: another-agentic-system
+spec:
+  mcpServers:
+    search:
+      providerRef:
+        name: search
+      url: http://search.example.invalid/mcp

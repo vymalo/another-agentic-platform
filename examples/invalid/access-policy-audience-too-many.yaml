@@ -1,0 +1,43 @@
+# Refused: an AccessPolicy audience has 33 values; at most 32 (a bound of the schema, not a CEL rule).
+# expect: Too many: 33: must have at most 32 items
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AccessPolicy
+metadata:
+  name: invalid-access-policy-audience-too-many
+  namespace: another-agentic-system
+spec:
+  title: Engineering agents
+  audience:
+    - "agent.use:000"
+    - "agent.use:001"
+    - "agent.use:002"
+    - "agent.use:003"
+    - "agent.use:004"
+    - "agent.use:005"
+    - "agent.use:006"
+    - "agent.use:007"
+    - "agent.use:008"
+    - "agent.use:009"
+    - "agent.use:010"
+    - "agent.use:011"
+    - "agent.use:012"
+    - "agent.use:013"
+    - "agent.use:014"
+    - "agent.use:015"
+    - "agent.use:016"
+    - "agent.use:017"
+    - "agent.use:018"
+    - "agent.use:019"
+    - "agent.use:020"
+    - "agent.use:021"
+    - "agent.use:022"
+    - "agent.use:023"
+    - "agent.use:024"
+    - "agent.use:025"
+    - "agent.use:026"
+    - "agent.use:027"
+    - "agent.use:028"
+    - "agent.use:029"
+    - "agent.use:030"
+    - "agent.use:031"
+    - "agent.use:032"

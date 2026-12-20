@@ -22,6 +22,7 @@ mod ids;
 mod leader;
 mod objects;
 mod revision_activity;
+mod route;
 mod runtime;
 mod spec;
 mod store;
@@ -62,6 +63,10 @@ pub use objects::{
     config_references,
 };
 pub use revision_activity::{Drain, NoRevisionActivity, RevisionActivity, RevisionActivityError};
+pub use route::{
+    MAX_HOSTNAME_CHARS, MAX_HOSTNAMES, NoRouteProvider, RouteError, RouteId, RouteProvider,
+    RouteRefusal, RouteSpec, RouteState,
+};
 pub use runtime::{
     Capabilities, DeleteOutcome, Endpoint, Issue, IssueReason, Phase, RetainedVolumes,
     RuntimeProvider, RuntimeStatus, Surface, is_revision_of,
