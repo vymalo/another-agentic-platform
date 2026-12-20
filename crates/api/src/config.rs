@@ -79,8 +79,8 @@ pub struct AgentConfigSpec {
     #[serde(default)]
     pub security: Security,
 
-    /// A shared `SecurityProfile` of the same namespace that stands for `security`. Exclusive with `security`. The kind is
-    /// not served yet: a config that names one is `ConfigInvalid` until it is.
+    /// A shared `SecurityProfile` of the same namespace that stands for `security`. Exclusive with `security`. A missing
+    /// profile is `ConfigInvalid`, naming it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub security_ref: Option<NameRef>,
 

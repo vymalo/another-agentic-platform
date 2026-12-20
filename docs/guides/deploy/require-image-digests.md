@@ -1,6 +1,6 @@
 # Require image digests
 
-A `SecurityProfile` sets the pod's security context once for several agents. This page covers the object. The `securityRef` field that names it on an `AgentConfig` is not built yet.
+A `SecurityProfile` sets the pod's security context once for several agents. An `AgentConfig` names it with `securityRef`, in the same namespace, and leaves `security` empty. The operator reads the four numbers as if the config had written them: the same pods and the same digest.
 
 ## Write the profile
 
@@ -24,6 +24,8 @@ The operator already runs every agent as a non-root user, with no capability, no
 
 ## Require digests
 
-With `images.requireDigest: true`, an agent whose image has no `@sha256:` digest is `ConfigInvalid`. The message names the profile and the image. This covers the agent image and the sidecars the operator renders from the config.
+With `images.requireDigest: true`, an agent whose image has no `@sha256:` digest is `ConfigInvalid`. The message names the profile and the image. This covers the agent image and the run pods' workspace image. It also covers the sidecars the operator renders from the agent image: the git sandbox and the GitHub MCP server.
+
+A missing profile blocks the agent, and the message names it. A profile that restates an invariant at an unsafe value is never read. An edit of the profile rolls every agent that uses it, and its status lists them in `usedBy`.
 
 See [the `SecurityProfile` reference](../../reference/crds/SecurityProfile.md).
