@@ -337,6 +337,10 @@ fn validate_refuses_every_invalid_example() {
     let mut accepted = Vec::new();
     for file in files {
         let name = file.file_name().unwrap().to_str().unwrap().to_owned();
+        // `aapctl` does not read an `AgentRoute` yet (AD-090): the CRD's own tests hold these.
+        if name.starts_with("agent-route-") {
+            continue;
+        }
         let paired = invalid_with_partner(&file, &dir);
         let out = aapctl(&["validate", "-f", s(&paired)], None);
         if REFUSED_BY_THE_API_SERVER_ONLY.contains(&name.as_str()) {
