@@ -197,6 +197,8 @@ check_config "tests/metrics.values.yaml" -f "$here/metrics.values.yaml"
 check_config "tests/metering.values.yaml" -f "$here/metering.values.yaml"
 check_config "tests/shared-postgres.values.yaml" -f "$here/shared-postgres.values.yaml"
 check_config "tests/e2e/run-pods.values.yaml" -f "$here/e2e/run-pods.values.yaml"
+# Q213: the CPU guard canary with the real coder installs the chart with these two files and the idle sweep off.
+check_config "tests/e2e/run-pods.values.yaml and cpuguard.values.yaml (cpuguard-coder-e2e.sh)" -f "$here/e2e/run-pods.values.yaml" -f "$here/e2e/cpuguard.values.yaml" --set runPods.idleSecs=0
 # ANR-763 P4a: the sleep/wake end-to-end, with the activity source on. The chart's render of the operator's file is what `operator run`
 # reads at start; `operator run --check` says whether the configuration is one the binary accepts.
 check_config "tests/e2e/sleep.values.yaml" -f "$here/e2e/sleep.values.yaml"
@@ -299,7 +301,7 @@ base_rules='[agents.vymalo.com] [agentservices, agentconfigs] [get, list, watch,
 [networking.k8s.io] [networkpolicies] [get, list, patch, create, delete]
 [policy] [poddisruptionbudgets] [get, list, patch, create, delete]
 [""] [pods] [list, watch]'
-cnpg_rule='[postgresql.cnpg.io] [clusters] [get, patch, create, delete]
+cnpg_rule='[postgresql.cnpg.io] [clusters] [get, list, patch, create, delete]
 [postgresql.cnpg.io] [databases] [get]'
 check "the Role has exactly the rules of the controller's, the runtime's and the store's READMEs (storeCnpg on by default)" \
   rules_are "$base_rules
@@ -1374,6 +1376,26 @@ cpuguard_pins_metrics_server() {
     && grep -q 'image: \$ms_image@\$ms_digest' "$script"
 }
 check "cpuguard-e2e pins the image of metrics-server by digest" cpuguard_pins_metrics_server
+# Q213: the canary with the real coder runs in its own job, which is in the `gate` of the workflow and, like run-pods-e2e, is not in the needs of `push` (it pulls
+# the 3 GB coder); it installs metrics-server from the same manifest and digest as cpuguard-e2e.sh, and installs the chart with the guard's own numbers.
+cpuguard_coder_job() {
+  wf="$here/../../../.github/workflows/operator-image.yml"
+  script="$here/e2e/cpuguard-coder-e2e.sh"
+  push_needs=$(awk '/^  push:$/ { in_push = 1; next } in_push && /^    needs: / { print; exit } /^  [a-z0-9-]+:$/ { in_push = 0 }' "$wf")
+  gate_needs=$(awk '/^  gate:$/ { in_gate = 1; next } in_gate && /^    needs: / { print; exit } /^  [a-z0-9-]+:$/ { in_gate = 0 }' "$wf")
+  # shellcheck disable=SC2016 # the pattern is the script's own text, `$here` and all
+  [ -n "$push_needs" ] && [ -n "$gate_needs" ] \
+    && ! printf '%s\n' "$push_needs" | grep -Eq '[[ ,]cpuguard-coder-e2e[],]' \
+    && printf '%s\n' "$gate_needs" | grep -Eq '[[ ,]cpuguard-coder-e2e[],]' \
+    && grep -q '^  cpuguard-coder-e2e:$' "$wf" \
+    && grep -q 'run: sh deploy/operator/tests/e2e/cpuguard-coder-e2e.sh' "$wf" \
+    && [ "$(cat "$here/e2e/cpuguard-e2e.sh" "$script" | grep -E '^(ms_url|ms_sha256|ms_image|ms_digest)=' | sort -u | wc -l)" -eq 4 ] \
+    && grep -q -- '-f "\$here/run-pods.values.yaml" -f "\$here/cpuguard.values.yaml"' "$script" \
+    && grep -q -- '--set runPods.idleSecs=0' "$script" \
+    && grep -q '^quiet_secs=60 ' "$script" && grep -q '^sustained_secs=120 ' "$script" \
+    && grep -q '^    quietSecs: 60$' "$here/e2e/cpuguard.values.yaml" && grep -q '^    sustainedSecs: 120$' "$here/e2e/cpuguard.values.yaml"
+}
+check "cpuguard-coder-e2e: its own job in the gate and not in the push, the same metrics-server pin, the chart's guard values and the numbers it asserts" cpuguard_coder_job
 
 # ---- Run pods (slice D15a): off by default, and then not a trace; on, exactly these rights and this guard ---------------------------
 # What a render with run pods off must not contain, anywhere: an object, a variable, a right, a mount, a key of the API's file.
