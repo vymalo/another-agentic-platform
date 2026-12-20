@@ -1,0 +1,14 @@
+# Refused: a hostname is a wildcard.
+# expect: hostnames: a wildcard is not allowed
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentRoute
+metadata:
+  name: invalid-agent-route-hostname-wildcard
+  namespace: another-agentic-system
+spec:
+  agentRef:
+    name: coder
+  providerRef:
+    name: external
+  hostnames:
+    - '*.agents.example.com'

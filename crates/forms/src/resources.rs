@@ -95,6 +95,7 @@ fn meta(name: &str, namespace: &str) -> ObjectMeta {
 /// object to.
 pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) -> Resources {
     let service_spec = AgentServiceSpec {
+        authorization: None,
         description: form.description.clone(),
         owner: form.owner.clone(),
         account: form.account.clone(),
@@ -248,6 +249,9 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
 
     let config_spec = AgentConfigSpec {
         harness,
+        tool_universe_ref: None,
+        environment_ref: None,
+        security_ref: None,
         model: form.model.as_ref().map(|m| Model {
             model: m.model.clone(),
             endpoint_ref: Some(NameRef {

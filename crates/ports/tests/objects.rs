@@ -30,7 +30,7 @@ fn status(e: &ObjectsError) -> u16 {
         | ObjectsError::Referenced { .. }
         | ObjectsError::Deleting { .. }
         | ObjectsError::Conflict(_) => 409,
-        ObjectsError::NotFound { .. } => 404,
+        ObjectsError::NotFound { .. } | ObjectsError::NotServed(_) => 404,
         ObjectsError::PreconditionFailed => 412,
         ObjectsError::Invalid(_) => 422,
         ObjectsError::Unavailable(_) => 503,
@@ -55,6 +55,11 @@ fn every_error_has_one_status_and_a_class() {
                 kind: Kind::AgentService,
                 name: name(),
             },
+            404,
+            ErrorClass::NotFound,
+        ),
+        (
+            ObjectsError::NotServed(Kind::AgentRoute),
             404,
             ErrorClass::NotFound,
         ),

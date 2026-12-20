@@ -78,7 +78,9 @@ defaults:
   namespace: another-agentic-system
   offerLabel: agents.vymalo.com/offer
   # Where a new agent's ledger lives: store.cnpg (an operator-owned CloudNativePG cluster per agent) or
-  # store.secretRef ({ name: "{name}-db-app", key: uri }: a Secret per agent, named from the agent's name).
+  # store.secretRef ({ name: "{name}-db-app", key: uri }: a Secret per agent, named from the agent's name), or
+  # store.cnpgRef ({ cluster: pg }: a database on a Cluster someone else made; AD-024, proposed. Add database and
+  # secretRef, each with {name}, to use a Database you made for each agent).
   store:
     cnpg:
       instances: 1

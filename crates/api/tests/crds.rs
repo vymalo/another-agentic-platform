@@ -3,7 +3,8 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
 
 use aap_api::{
-    AgentConfig, AgentEnvironment, AgentService, GROUP, ModelEndpoint, ToolProvider, VERSION, crds,
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentRoute, AgentService, GROUP, ModelEndpoint,
+    SecurityProfile, ToolProvider, ToolUniverse, VERSION, crds,
 };
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use kube::core::CustomResourceExt;
@@ -59,6 +60,10 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
             "agentservices.agents.vymalo.com",
             "modelendpoints.agents.vymalo.com",
             "toolproviders.agents.vymalo.com",
+            "agentroutes.agents.vymalo.com",
+            "tooluniverses.agents.vymalo.com",
+            "accesspolicies.agents.vymalo.com",
+            "securityprofiles.agents.vymalo.com",
             "agentenvironments.agents.vymalo.com"
         ]
     );
@@ -80,6 +85,10 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
     assert_eq!(AgentConfig::crd().spec.names.kind, "AgentConfig");
     assert_eq!(ModelEndpoint::crd().spec.names.plural, "modelendpoints");
     assert_eq!(ToolProvider::crd().spec.names.plural, "toolproviders");
+    assert_eq!(AgentRoute::crd().spec.names.plural, "agentroutes");
+    assert_eq!(ToolUniverse::crd().spec.names.plural, "tooluniverses");
+    assert_eq!(AccessPolicy::crd().spec.names.plural, "accesspolicies");
+    assert_eq!(SecurityProfile::crd().spec.names.plural, "securityprofiles");
     assert_eq!(
         AgentEnvironment::crd().spec.names.plural,
         "agentenvironments"
@@ -261,6 +270,48 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "self.all(a, a.matches('^[!-~]+$'))",
         "access.audience: a value is visible ASCII characters, with no space or control character",
     ),
+    // AD-091: the audience of an AccessPolicy, the grammar of access.audience, whose bounds are in the schema (below)
+    (
+        "!self.exists(a, a == '*') || self.size() == 1",
+        "AccessPolicy audience: the value * is only allowed alone",
+    ),
+    (
+        "self.all(a, a.matches('^[!-~]+$'))",
+        "AccessPolicy audience: a value is visible ASCII characters, with no space or control character",
+    ),
+    // AD-089: a SecurityProfile restates the operator's fixed hardening at its safe value only; its bounds are in the schema (below)
+    (
+        "self == true",
+        "SecurityProfile runAsNonRoot can only be true: the operator always runs agents as a non-root user",
+    ),
+    (
+        "self == false",
+        "SecurityProfile privileged can only be false: an agent never runs privileged",
+    ),
+    (
+        "self == false",
+        "SecurityProfile hostNetwork can only be false: an agent never shares the host network",
+    ),
+    (
+        "self == false",
+        "SecurityProfile hostPID can only be false: an agent never shares the host process namespace",
+    ),
+    (
+        "self.all(c, c == 'ALL')",
+        "SecurityProfile capabilities.drop can only be [ALL]",
+    ),
+    (
+        "self.size() == 0",
+        "SecurityProfile capabilities.add must be empty: an agent never gains a capability",
+    ),
+    (
+        "self == false",
+        "SecurityProfile filesystem.allowHostPath can only be false: an agent never mounts the node's files",
+    ),
+    (
+        "self == 'allow'",
+        "SecurityProfile networking.defaultEgress deny is refused: egress allow-lists are not built yet",
+    ),
     // AD-059, §10a: the release channels (R1), whose count and length are bounds of the schema (below)
     (
         "self.channels.all(k, k.size() <= 32 && k.matches('^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'))",
@@ -269,6 +320,58 @@ const SPEC_RULES: &[(&str, &str)] = &[
     (
         "self.defaultChannel in self.channels",
         "release.defaultChannel names one of release.channels",
+    ),
+    // AD-090: the hostnames of an AgentRoute
+    (
+        "self.all(h, size(h) <= 253 && h.matches('^([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?[.])+[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$'))",
+        "hostnames: each is a lowercase DNS name of two or more labels, at most 253 characters",
+    ),
+    (
+        "self.all(h, !h.contains('*'))",
+        "hostnames: a wildcard is not allowed",
+    ),
+    (
+        "self.all(h, self.exists_one(x, x == h))",
+        "hostnames: each is listed once",
+    ),
+    // AD-089: a provider is visible to external MCP clients only once the MCP interface is served
+    (
+        "!has(self.externalMcp) || !self.externalMcp",
+        "visibility.externalMcp is false while the MCP interface is refused (interfaces.mcp.enabled must be false)",
+    ),
+    // AD-088 to AD-091: a shared kind is named by a `*Ref` or written inline, never both
+    (
+        "(!has(self.environmentRef) || !has(self.environment) || (!has(self.environment.image) && !has(self.environment.resources) && !has(self.environment.cache) && !has(self.environment.terminationGracePeriodSeconds) && (!has(self.environment.volumes) || self.environment.volumes.size() == 0) && (!has(self.environment.audienceTokens) || self.environment.audienceTokens.size() == 0)))",
+        "environmentRef is exclusive with environment",
+    ),
+    (
+        "(!has(self.securityRef) || !has(self.security) || (!has(self.security.runAsUser) && !has(self.security.runAsGroup) && !has(self.security.fsGroup) && !has(self.security.fsGroupChangePolicy)))",
+        "securityRef is exclusive with security",
+    ),
+    (
+        "(!has(self.toolUniverseRef) || !has(self.tools) || (!has(self.tools.githubMcp) && (!has(self.tools.mcpServers) || self.tools.mcpServers.size() == 0) && (!has(self.tools.allowInsecureHttp) || !self.tools.allowInsecureHttp)))",
+        "toolUniverseRef is exclusive with tools",
+    ),
+    (
+        "!(has(self.authorization) && has(self.access) && has(self.access.audience))",
+        "authorization.policyRef is exclusive with access.audience",
+    ),
+    // AD-089: a ToolUniverse
+    (
+        "!has(self.extends) || self.extends.all(e, self.extends.exists_one(x, x.name == e.name))",
+        "extends: each universe is listed once",
+    ),
+    (
+        "!has(self.providerRef) || (!has(self.url) && (!has(self.headers) || self.headers.size() == 0))",
+        "a universe's mcpServers entry: providerRef is exclusive with url and headers",
+    ),
+    (
+        "has(self.providerRef) || has(self.url)",
+        "a universe's mcpServers entry needs a url, or a providerRef",
+    ),
+    (
+        "!has(self.include) || self.include.size() == 0 || has(self.providerRef)",
+        "a universe's mcpServers entry: include needs a providerRef",
     ),
     // AD-023, AD-029: an AgentEnvironment, whose lists are bounded (below) so these rules can be priced
     (
@@ -546,4 +649,85 @@ fn an_audience_token_is_bounded_by_the_schema_as_the_validator_bounds_it() {
     // No white space at either end, any inside: the first and last character are not white space.
     assert!(pattern.starts_with("^[^ \\t\\n"), "{pattern}");
     assert!(pattern.ends_with(")?$"), "{pattern}");
+}
+
+#[test]
+fn a_tool_provider_serves_only_the_type_and_the_transport_of_today() {
+    // AD-089: closed enums, so a value the platform does not serve is a schema error, and an object
+    // written before the fields existed (none of them set) is as valid as it was.
+    let provider = schema_of(&ToolProvider::crd());
+    let spec = property(&provider, &["spec"]);
+    assert_eq!(
+        spec["properties"]["type"]["enum"],
+        serde_json::json!(["mcp"])
+    );
+    let mcp = &spec["properties"]["mcp"];
+    assert_eq!(
+        mcp["properties"]["transport"]["enum"],
+        serde_json::json!(["streamable-http"])
+    );
+    assert_eq!(mcp["required"], serde_json::json!(["url"]));
+    assert_eq!(spec["required"], serde_json::json!(["mcp", "title"]));
+}
+
+#[test]
+fn a_tool_provider_reads_the_new_fields_and_an_old_object_is_unchanged() {
+    use aap_api::{ProviderTransport, ProviderType, ToolProviderSpec};
+    let old = serde_json::json!({"title": "t", "mcp": {"url": "https://x.example.invalid/mcp"}});
+    let spec: ToolProviderSpec = serde_json::from_value(old.clone()).unwrap();
+    assert!(spec.provider_type.is_none() && spec.visibility.is_none());
+    assert!(spec.mcp.transport.is_none());
+    // nothing is added on the way out: an old object stays byte-identical
+    assert_eq!(
+        serde_json::to_value(&spec).unwrap()["mcp"].get("transport"),
+        None
+    );
+    assert_eq!(serde_json::to_value(&spec).unwrap().get("type"), None);
+
+    let new = serde_json::json!({
+        "title": "t",
+        "type": "mcp",
+        "visibility": {"agent": false},
+        "mcp": {"url": "https://x.example.invalid/mcp", "transport": "streamable-http"},
+    });
+    let spec: ToolProviderSpec = serde_json::from_value(new.clone()).unwrap();
+    assert_eq!(spec.provider_type, Some(ProviderType::Mcp));
+    assert_eq!(spec.mcp.transport, Some(ProviderTransport::StreamableHttp));
+    let visibility = spec.visibility.clone().unwrap();
+    assert!(!visibility.agent && !visibility.external_mcp);
+    assert_eq!(
+        serde_json::to_value(&spec).unwrap()["visibility"]["agent"],
+        false
+    );
+
+    // the default of `visibility.agent` is true
+    let spec: ToolProviderSpec = serde_json::from_value(
+        serde_json::json!({"title": "t", "visibility": {}, "mcp": {"url": "https://x.example.invalid/mcp"}}),
+    )
+    .unwrap();
+    assert!(spec.visibility.unwrap().agent);
+}
+
+#[test]
+fn a_tool_provider_refuses_a_type_or_transport_the_platform_does_not_serve() {
+    use aap_api::ToolProviderSpec;
+    for (field, value) in [
+        ("type", "openapi"),
+        ("type", "native"),
+        ("type", "a2a"),
+        ("type", "function"),
+    ] {
+        let spec = serde_json::json!({"title": "t", field: value, "mcp": {"url": "https://x.example.invalid/mcp"}});
+        assert!(
+            serde_json::from_value::<ToolProviderSpec>(spec).is_err(),
+            "{field} {value}"
+        );
+    }
+    for value in ["stdio", "sse", "websocket"] {
+        let spec = serde_json::json!({"title": "t", "mcp": {"url": "https://x.example.invalid/mcp", "transport": value}});
+        assert!(
+            serde_json::from_value::<ToolProviderSpec>(spec).is_err(),
+            "transport {value}"
+        );
+    }
 }

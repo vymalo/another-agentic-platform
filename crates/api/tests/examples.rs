@@ -11,7 +11,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use aap_api::{AgentConfig, AgentEnvironment, AgentService, ModelEndpoint, ToolProvider, crds};
+use aap_api::{
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentRoute, AgentService, ModelEndpoint,
+    SecurityProfile, ToolProvider, ToolUniverse, crds,
+};
 use kube::core::cel::Validator;
 use serde::Deserialize;
 use serde_json::Value;
@@ -57,6 +60,10 @@ fn through_the_types(doc: &Value) -> Value {
                 serde_json::from_value(doc.clone()).expect("a ModelEndpoint");
             serde_json::to_value(&typed).expect("serialises")
         }
+        Some("AccessPolicy") => {
+            let typed: AccessPolicy = serde_json::from_value(doc.clone()).expect("an AccessPolicy");
+            serde_json::to_value(&typed).expect("serialises")
+        }
         Some("AgentEnvironment") => {
             let typed: AgentEnvironment =
                 serde_json::from_value(doc.clone()).expect("an AgentEnvironment");
@@ -64,6 +71,19 @@ fn through_the_types(doc: &Value) -> Value {
         }
         Some("ToolProvider") => {
             let typed: ToolProvider = serde_json::from_value(doc.clone()).expect("a ToolProvider");
+            serde_json::to_value(&typed).expect("serialises")
+        }
+        Some("AgentRoute") => {
+            let typed: AgentRoute = serde_json::from_value(doc.clone()).expect("an AgentRoute");
+            serde_json::to_value(&typed).expect("serialises")
+        }
+        Some("ToolUniverse") => {
+            let typed: ToolUniverse = serde_json::from_value(doc.clone()).expect("a ToolUniverse");
+            serde_json::to_value(&typed).expect("serialises")
+        }
+        Some("SecurityProfile") => {
+            let typed: SecurityProfile =
+                serde_json::from_value(doc.clone()).expect("a SecurityProfile");
             serde_json::to_value(&typed).expect("serialises")
         }
         other => panic!("unexpected kind {other:?}"),
@@ -133,8 +153,10 @@ fn bounds(schema: &Value, value: &Value, path: &str, out: &mut Vec<String>) {
                 .as_u64()
                 .filter(|m| items.len() as u64 > *m)
             {
+                // The API server writes "item" for a bound of 1 (seen on Kubernetes 1.37, 2026-12-20).
+                let noun = if max == 1 { "item" } else { "items" };
                 out.push(format!(
-                    "Too many: {}: must have at most {max} items",
+                    "Too many: {}: must have at most {max} {noun}",
                     items.len()
                 ));
             }
@@ -176,8 +198,10 @@ fn bounds(schema: &Value, value: &Value, path: &str, out: &mut Vec<String>) {
                 .as_u64()
                 .filter(|m| map.len() as u64 > *m)
             {
+                // The API server writes "item" for a bound of 1 (seen on Kubernetes 1.37, 2026-12-20).
+                let noun = if max == 1 { "item" } else { "items" };
                 out.push(format!(
-                    "Too many: {}: must have at most {max} items",
+                    "Too many: {}: must have at most {max} {noun}",
                     map.len()
                 ));
             }
@@ -664,6 +688,37 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "maxLength",
         "a2a-card-signing-jku-too-long",
     ),
+    // AccessPolicy (AD-091): the audience has the bounds of access.audience
+    (
+        "AccessPolicy",
+        "spec.title",
+        "minLength",
+        "access-policy-title-empty",
+    ),
+    (
+        "AccessPolicy",
+        "spec.title",
+        "maxLength",
+        "access-policy-title-too-long",
+    ),
+    (
+        "AccessPolicy",
+        "spec.audience",
+        "maxItems",
+        "access-policy-audience-too-many",
+    ),
+    (
+        "AccessPolicy",
+        "spec.audience[]",
+        "minLength",
+        "access-policy-audience-value-empty",
+    ),
+    (
+        "AccessPolicy",
+        "spec.audience[]",
+        "maxLength",
+        "access-policy-audience-value-too-long",
+    ),
     // ModelEndpoint
     (
         "ModelEndpoint",
@@ -706,6 +761,87 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "spec.models",
         "maxItems",
         "model-endpoint-models-too-many",
+    ),
+    // AgentRoute (AD-090)
+    (
+        "AgentRoute",
+        "spec.hostnames",
+        "maxItems",
+        "agent-route-hostnames-too-many",
+    ),
+    (
+        "AgentRoute",
+        "spec.hostnames[]",
+        "maxLength",
+        "agent-route-hostname-too-long",
+    ),
+    // ToolUniverse (AD-089)
+    (
+        "ToolUniverse",
+        "spec.extends",
+        "maxItems",
+        "tool-universe-extends-too-many",
+    ),
+    (
+        "ToolUniverse",
+        "spec.extends[].name",
+        "maxLength",
+        "tool-universe-extends-name-too-long",
+    ),
+    (
+        "ToolUniverse",
+        "spec.mcpServers",
+        "maxProperties",
+        "tool-universe-servers-too-many",
+    ),
+    (
+        "ToolUniverse",
+        "spec.mcpServers{}.include",
+        "maxItems",
+        "tool-universe-include-too-many",
+    ),
+    (
+        "ToolUniverse",
+        "spec.mcpServers{}.include[]",
+        "maxLength",
+        "tool-universe-include-name-too-long",
+    ),
+    (
+        "ToolUniverse",
+        "spec.mcpServers{}.when.keywords",
+        "maxItems",
+        "tool-universe-when-keywords-too-many",
+    ),
+    (
+        "ToolUniverse",
+        "spec.mcpServers{}.when.keywords[]",
+        "maxLength",
+        "tool-universe-when-keyword-too-long",
+    ),
+    // SecurityProfile (AD-089)
+    (
+        "SecurityProfile",
+        "spec.title",
+        "minLength",
+        "security-profile-title-empty",
+    ),
+    (
+        "SecurityProfile",
+        "spec.title",
+        "maxLength",
+        "security-profile-title-too-long",
+    ),
+    (
+        "SecurityProfile",
+        "spec.capabilities.drop",
+        "maxItems",
+        "security-profile-capabilities-drop-too-many",
+    ),
+    (
+        "SecurityProfile",
+        "spec.capabilities.add",
+        "maxItems",
+        "security-profile-capabilities-add-too-many",
     ),
     // ToolProvider
     (
@@ -835,7 +971,14 @@ fn pointer_of(path: &str) -> String {
 /// (`wake::seen_of`).
 fn needs_an_example(site: &Site) -> bool {
     !site.1.starts_with("status.")
-        && (site.2 != "minLength" || ["ModelEndpoint", "ToolProvider"].contains(&site.0.as_str()))
+        && (site.2 != "minLength"
+            || [
+                "ModelEndpoint",
+                "ToolProvider",
+                "SecurityProfile",
+                "AccessPolicy",
+            ]
+            .contains(&site.0.as_str()))
 }
 
 #[test]

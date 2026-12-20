@@ -309,8 +309,11 @@ impl ToolServerForm {
     fn spec(&self) -> ToolProviderSpec {
         ToolProviderSpec {
             title: self.title.clone(),
+            provider_type: None,
+            visibility: None,
             mcp: ProviderMcp {
                 url: self.url.clone(),
+                transport: None,
                 headers: self
                     .headers
                     .iter()

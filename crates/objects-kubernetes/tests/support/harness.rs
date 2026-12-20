@@ -45,6 +45,12 @@ pub fn resource(kind: Kind) -> ApiResource {
         Kind::AgentConfig => ApiResource::erase::<AgentConfig>(&()),
         Kind::ModelEndpoint => ApiResource::erase::<ModelEndpoint>(&()),
         Kind::ToolProvider => ApiResource::erase::<ToolProvider>(&()),
+        Kind::AgentEnvironment
+        | Kind::SecurityProfile
+        | Kind::ToolUniverse
+        | Kind::AccessPolicy
+        | Kind::AgentRoute
+        | Kind::AgentRevision => unreachable!("the harness runs the served kinds"),
     }
 }
 
