@@ -1,0 +1,12 @@
+# Refused: a ToolProvider's type is openapi; only mcp is served (a closed enum of the schema).
+# expect: spec.type: Unsupported value: "openapi": supported values: "mcp"
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolProvider
+metadata:
+  name: invalid-provider-type-openapi
+  namespace: another-agentic-system
+spec:
+  title: Web search
+  type: openapi
+  mcp:
+    url: https://search.example.invalid/mcp

@@ -283,7 +283,7 @@ fn validate_accepts_every_example() {
 /// rules when a config uses it (the operator judges every endpoint; the CLI judges only the endpoints no config reaches).
 /// The CLI does not read a schema and does not evaluate CEL, so it cannot refuse them: it accepts them, and says so in its
 /// README.
-const REFUSED_BY_THE_API_SERVER_ONLY: [&str; 36] = [
+const REFUSED_BY_THE_API_SERVER_ONLY: [&str; 37] = [
     // ANR-1100's bound (`spec.account` is at most 128 bytes): a schema bound, like the audience's.
     "account-too-long.yaml",
     "audience-star-with-others.yaml",
@@ -318,6 +318,7 @@ const REFUSED_BY_THE_API_SERVER_ONLY: [&str; 36] = [
     "scaling-wake-ahead-out-of-range.yaml",
     "scaling-wake-timeout-out-of-range.yaml",
     "scaling-wake-without-idle-timeout.yaml",
+    "tool-provider-external-mcp.yaml",
     "tool-provider-headers-too-many.yaml",
     "tool-provider-title-empty.yaml",
     "tool-provider-title-too-long.yaml",
