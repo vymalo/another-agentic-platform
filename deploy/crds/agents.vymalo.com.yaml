@@ -943,8 +943,8 @@ spec:
                 type: object
               securityRef:
                 description: |-
-                  A shared `SecurityProfile` of the same namespace that stands for `security`. Exclusive with `security`. A missing
-                  profile is `ConfigInvalid`, naming it.
+                  A shared `SecurityProfile` of the same namespace that stands for `security`. Exclusive with `security`. The kind is
+                  not served yet: a config that names one is `ConfigInvalid` until it is.
                 nullable: true
                 properties:
                   name:
@@ -1336,7 +1336,7 @@ spec:
               authorization:
                 description: |-
                   Who may use the agent, by a shared `AccessPolicy` of the same namespace (AD-091). Exclusive with
-                  `access.audience`. The kind is not served yet: a service that names a policy is `ConfigInvalid` until it is.
+                  `access.audience`. A missing policy is `ConfigInvalid`, naming it, and the audience is empty meanwhile.
                 nullable: true
                 properties:
                   policyRef:
