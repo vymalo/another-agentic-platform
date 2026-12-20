@@ -133,8 +133,10 @@ fn bounds(schema: &Value, value: &Value, path: &str, out: &mut Vec<String>) {
                 .as_u64()
                 .filter(|m| items.len() as u64 > *m)
             {
+                // The API server writes "item" for a bound of 1 (seen on Kubernetes 1.37, 2026-12-20).
+                let noun = if max == 1 { "item" } else { "items" };
                 out.push(format!(
-                    "Too many: {}: must have at most {max} items",
+                    "Too many: {}: must have at most {max} {noun}",
                     items.len()
                 ));
             }
@@ -176,8 +178,10 @@ fn bounds(schema: &Value, value: &Value, path: &str, out: &mut Vec<String>) {
                 .as_u64()
                 .filter(|m| map.len() as u64 > *m)
             {
+                // The API server writes "item" for a bound of 1 (seen on Kubernetes 1.37, 2026-12-20).
+                let noun = if max == 1 { "item" } else { "items" };
                 out.push(format!(
-                    "Too many: {}: must have at most {max} items",
+                    "Too many: {}: must have at most {max} {noun}",
                     map.len()
                 ));
             }
