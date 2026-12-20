@@ -13,7 +13,7 @@ image:
   repository: ghcr.io/vymalo/another-agentic-platform/operator
   # Bumped on every green build of main by .github/workflows/operator-image.yml (`sha-<7 hex>`), with
   # deploy/operator/bump-tag.sh: a plain key, written by that script only. `latest` is refused.
-  tag: sha-4569fb7
+  tag: sha-f3768c1
   # Optional `sha256:...`: when set the image is `repository:tag@digest`.
   digest: ""
   pullPolicy: IfNotPresent
@@ -456,6 +456,32 @@ activity:
 drain:
   enabled: false
 
+# AD-090: how an `AgentRoute` is made real. A route names one provider of THIS list by its key (`spec.providerRef.name`); a provider is not an
+# object of the cluster, so what may reach an agent is decided here and by nobody who can write a route. EMPTY by default, and then the operator
+# watches no route and not a trace of it is in any render (no key of the file, no rule). Each provider is a DNS label with a `kind`:
+#
+#   kind: ingress    an Ingress per route and, beside the agent's own NetworkPolicy, an additive one for the ingress controller's pods
+#   kind: none       judge the route and expose nothing (its Programmed condition is False, reason NotExposed); takes no other key
+#
+# The `ingress` keys: `ingressClassName` (absent: the cluster's default class); `annotations` (put on every Ingress, a route adds none; a key with
+# `snippet` in it is refused); `allowPublic` (default FALSE: a route that says `visibility.public: true` is refused); `peers`, the ingress
+# controller's pods, each `namespaceLabels` and/or `podLabels` (at least one; both set means both must match). With no peers, or an agent that
+# has no NetworkPolicy of its own, the route makes no NetworkPolicy. A hostname names one route of a namespace. Gateway API is not built.
+# Never name a provider `on`, `off`, `yes` or `no` unquoted: YAML reads it as a boolean, and the chart refuses it.
+routes:
+  providers: {}
+  # external:
+  #   kind: ingress
+  #   ingressClassName: nginx
+  #   annotations:
+  #     cert-manager.io/cluster-issuer: letsencrypt
+  #   allowPublic: false
+  #   peers:
+  #     - namespaceLabels: {kubernetes.io/metadata.name: ingress-nginx}
+  #       podLabels: {app.kubernetes.io/name: ingress-nginx}
+  # internal:
+  #   kind: none
+
 # ANR-1103 (AD-069): the pod-minute meter. OFF by default, and then not a trace of it in any render (no key of the file, no volume, no rule).
 # On, the leading replica sends one usage line per pod and whole minute to the OpenTelemetry Collector (`collector`), for the account the
 # orchestrator's broker names for the run (`broker`). It needs run pods with `runPods.nodeType` admitting exactly ONE value (the node type
@@ -715,7 +741,7 @@ api:
     # Bumped on every green build of main by .github/workflows/operator-image.yml (`sha-<7 hex>`), with
     # `deploy/operator/bump-tag.sh <file> <tag> api`: a plain key, written by that script only, in step with `image.tag`
     # (one workflow builds both images from one commit). `latest` is refused. `sha-0000000` is a placeholder: no image has that tag.
-    tag: sha-4569fb7
+    tag: sha-f3768c1
     # Optional `sha256:...`: when set the image is `repository:tag@digest`.
     digest: ""
     pullPolicy: IfNotPresent

@@ -16,7 +16,7 @@ The fields of `spec`; the rows under a field are on the page linked after the ta
 |---|---|---|---|---|---|
 | <code>spec.access</code> | object | no | <code>{"allowFrom":[]}</code> | — | Who may reach the service. |
 | <code>spec.account</code> | string | no | — | minLength <code>1</code>; maxLength <code>128</code>; matches <code>^[A-Za-z0-9._:/-]+$</code> | The account this agent's own pods' minutes are for: the person's opaque id from the identity provider (the `sub`, trimmed and lower-cased), 1 to 128 bytes of `[A-Za-z0-9._:/-]`; an `@` is never one, so an e-mail is not an account. The Platform API writes it o… |
-| <code>spec.authorization</code> | object | no | — | — | Who may use the agent, by a shared `AccessPolicy` of the same namespace (AD-091). Exclusive with `access.audience`. A missing policy is `ConfigInvalid`, naming it, and the audience is empty meanwhile. |
+| <code>spec.authorization</code> | object | no | — | — | Who may use the agent, by a shared `AccessPolicy` of the same namespace (AD-091). Exclusive with `access.audience`. The kind is not served yet: a service that names a policy is `ConfigInvalid` until it is. |
 | <code>spec.configRef</code> | object | yes | — | — | The AgentConfig, in the same namespace, this service runs. |
 | <code>spec.deletionPolicy</code> | string | no | <code>"Retain"</code> | one of <code>"Retain"</code>, <code>"Delete"</code> | What happens to data (work volumes, an operator-owned database) when the service is deleted. |
 | <code>spec.description</code> | string | no | — | — | What the agent does, in a sentence. Listed in the agent registry. |

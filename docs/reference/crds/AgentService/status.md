@@ -31,6 +31,7 @@ Only the operator writes `status`; an object a person applies carries none. It i
 | <code>status.revisions[].openRuns</code> | map of integer | no | — | — | Deprecated, and no longer written (R4b): the drain controller asks the activity port for open runs and keeps none in status. The field stays for one release so old objects still read. |
 | <code>status.revisions[].phase</code> | string | yes | — | one of <code>"Current"</code>, <code>"Draining"</code>, <code>"Retired"</code> | Where it is in the drain lifecycle. |
 | <code>status.revisions[].readyReplicas</code> | integer | no | <code>0</code> | format <code>int32</code> | Pods of its workload that are ready. |
+| <code>status.routes</code> | array of string | no | — | maxItems <code>64</code> | The `AgentRoute`s of the namespace that name this agent (AD-090), sorted. The route names the agent and `AgentService` has no `routes` field, so this only reports. At most 64: the operator's bound, and the schema's. Absent: no route names the agent, or the op… |
 | <code>status.runtime</code> | object | no | — | — | The runtime, as the provider reports it. |
 | <code>status.runtime.phase</code> | string | yes | — | one of <code>"Absent"</code>, <code>"Provisioning"</code>, <code>"Ready"</code>, <code>"Suspended"</code>, <code>"Sleeping"</code>, <code>"Waking"</code>, <code>"Failed"</code> | The phase of §18. |
 | <code>status.runtime.provider</code> | string | yes | — | — | The provider that made it: `kubernetes`. |
