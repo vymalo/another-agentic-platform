@@ -134,8 +134,8 @@ for v in "get secrets" "list secrets" "create secrets" "update agentservices --s
 done
 [ "$(can list agentservices --all-namespaces)" = no ] || die "the operator may list agentservices in every namespace"
 [ "$(can list pods -n kube-system)" = no ] || die "the operator may list pods in kube-system"
-[ "$(kubectl -n "$ns" get role aap-operator -o json | jq -c '[.rules[] | select(.resources == ["clusters"]) | .verbs] | .[0]')" = '["get","patch","create","delete"]' ] \
-  || die "the Role has no rule for CloudNativePG clusters (get, patch, create, delete)"
+[ "$(kubectl -n "$ns" get role aap-operator -o json | jq -c '[.rules[] | select(.resources == ["clusters"]) | .verbs] | .[0]')" = '["get","list","patch","create","delete"]' ] \
+  || die "the Role has no rule for CloudNativePG clusters (get, list, patch, create, delete)"
 ok "the service account has the Role's rights, none on Secrets, none outside $ns"
 
 step "3. the coder: examples/coder.yaml as adapted (coder.yaml), the real image"
