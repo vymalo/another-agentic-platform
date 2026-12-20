@@ -269,15 +269,7 @@ pub(crate) async fn read_referents<R, S>(
 /// Whether `config` names an object that `externals` does not have: a referent that is missing, or
 /// whose whole kind is not served.
 fn is_missing_a_referent(config: &AgentConfig, externals: &Externals) -> bool {
-    let wanted = references(config);
-    wanted
-        .model_endpoint
-        .as_ref()
-        .is_some_and(|n| !externals.model_endpoints.contains_key(n))
-        || wanted
-            .tool_providers
-            .iter()
-            .any(|n| !externals.tool_providers.contains_key(n))
+    externals.lacks(&references(config))
 }
 
 async fn fetch_and_resolve<R, S>(
