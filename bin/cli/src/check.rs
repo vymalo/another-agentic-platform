@@ -198,11 +198,39 @@ fn is_missing_referent(issue: &ConfigIssue) -> bool {
         .any(|f| issue.field.ends_with(f))
 }
 
-/// A reusable object read for the agents that name it. Its own faults are said once, by `crate::reuse`, so a failure to read
-/// it is left out here.
-fn keep<T: DeserializeOwned + serde::Serialize>(object: &Object, into: &mut BTreeMap<Key, T>) {
-    if let Some(t) = typed(object, &mut Vec::new()) {
-        into.insert(key(object.namespace.as_ref(), &object.name), t);
+/// The reusable objects given with the agents: their files (to say whose an issue is), and the kinds that could not be read.
+#[derive(Default)]
+struct Reusable {
+    files: BTreeMap<(&'static str, Key), Object>,
+}
+
+const REUSABLE_KINDS: [&str; 4] = [
+    "AgentEnvironment",
+    "SecurityProfile",
+    "ToolUniverse",
+    "AccessPolicy",
+];
+
+/// A reusable object read for the agents that name it. Its own faults are said once, by `crate::reuse`, so the lines of a
+/// failure to read it are left out here: it is recorded in `unreadable`, so that an agent that names it is not also told that it
+/// is missing.
+fn keep<T: DeserializeOwned + serde::Serialize>(
+    object: &Object,
+    into: &mut BTreeMap<Key, T>,
+    reusable: &mut Reusable,
+    unreadable: &mut BTreeSet<(&'static str, Key)>,
+) {
+    let k = key(object.namespace.as_ref(), &object.name);
+    reusable
+        .files
+        .insert((object.kind, k.clone()), object.clone());
+    match typed(object, &mut Vec::new()) {
+        Some(t) => {
+            into.insert(k, t);
+        }
+        None => {
+            unreadable.insert((object.kind, k));
+        }
     }
 }
 
@@ -213,6 +241,7 @@ pub fn check(objects: &[Object], settings: &Settings, allow_missing: bool) -> Ou
     let mut configs: BTreeMap<Key, Entry<AgentConfig>> = BTreeMap::new();
     let mut endpoints: BTreeMap<Key, Entry<ModelEndpoint>> = BTreeMap::new();
     let mut providers: BTreeMap<Key, Entry<ToolProvider>> = BTreeMap::new();
+    let mut reusable = Reusable::default();
     let mut environments: BTreeMap<Key, AgentEnvironment> = BTreeMap::new();
     let mut profiles: BTreeMap<Key, SecurityProfile> = BTreeMap::new();
     let mut universes: BTreeMap<Key, ToolUniverse> = BTreeMap::new();
@@ -256,10 +285,10 @@ pub fn check(objects: &[Object], settings: &Settings, allow_missing: bool) -> Ou
             }
             // The reusable kinds and the route are judged on their own, after the agents (`crate::reuse`).
             // Those a config or a service names are read for it, below, with their own problems left to that module.
-            "AgentEnvironment" => keep(object, &mut environments),
-            "SecurityProfile" => keep(object, &mut profiles),
-            "ToolUniverse" => keep(object, &mut universes),
-            "AccessPolicy" => keep(object, &mut policies),
+            "AgentEnvironment" => keep(object, &mut environments, &mut reusable, &mut unreadable),
+            "SecurityProfile" => keep(object, &mut profiles, &mut reusable, &mut unreadable),
+            "ToolUniverse" => keep(object, &mut universes, &mut reusable, &mut unreadable),
+            "AccessPolicy" => keep(object, &mut policies, &mut reusable, &mut unreadable),
             "AgentRoute" => {}
             _ => {
                 if let Some(t) = typed(object, &mut out.issues) {
@@ -391,7 +420,21 @@ pub fn check(objects: &[Object], settings: &Settings, allow_missing: bool) -> Ou
             || refs
                 .tool_providers
                 .iter()
-                .any(|n| unreadable.contains(&("ToolProvider", key(namespace, n))));
+                .any(|n| unreadable.contains(&("ToolProvider", key(namespace, n))))
+            || refs
+                .environment
+                .iter()
+                .any(|n| unreadable.contains(&("AgentEnvironment", key(namespace, n))))
+            || refs
+                .security_profile
+                .iter()
+                .any(|n| unreadable.contains(&("SecurityProfile", key(namespace, n))))
+            || chain
+                .iter()
+                .any(|n| unreadable.contains(&("ToolUniverse", key(namespace, n))))
+            || service.typed.spec.authorization.as_ref().is_some_and(|a| {
+                unreadable.contains(&("AccessPolicy", key(namespace, &a.policy_ref.name)))
+            });
 
         let owner = aap_runtime_kubernetes::owner_handle(
             "agents.vymalo.com/v1alpha1",
@@ -419,6 +462,7 @@ pub fn check(objects: &[Object], settings: &Settings, allow_missing: bool) -> Ou
                         &config.object,
                         &endpoints,
                         &providers,
+                        &reusable,
                         namespace,
                     );
                     out.issues.push(line(who, text_of(&issue)));
@@ -472,6 +516,7 @@ fn whose<'a>(
     config: &'a Object,
     endpoints: &'a BTreeMap<Key, Entry<ModelEndpoint>>,
     providers: &'a BTreeMap<Key, Entry<ToolProvider>>,
+    reusable: &'a Reusable,
     namespace: Option<&String>,
 ) -> &'a Object {
     let mut words = issue.field.split(' ');
@@ -483,6 +528,11 @@ fn whose<'a>(
         (Some("ToolProvider"), Some(name)) => providers
             .get(&key(namespace, name))
             .map_or(service, |p| &p.object),
+        // The domain names an issue of a reusable object by its name (`coder-pods spec.image.ref`).
+        (Some(name), Some(_)) => REUSABLE_KINDS
+            .iter()
+            .find_map(|kind| reusable.files.get(&(*kind, key(namespace, name))))
+            .unwrap_or(service),
         _ => service,
     }
 }

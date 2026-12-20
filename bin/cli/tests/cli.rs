@@ -481,6 +481,40 @@ fn the_reusable_kinds_a_config_names_are_read_from_the_documents() {
     }
 }
 
+/// A reusable object that is there and cannot be read is said once, by its own file: the config that names it is not also told
+/// that it is missing.
+#[test]
+fn a_reusable_object_that_cannot_be_read_is_not_also_missing() {
+    let dir = scratch("unreadable-reusable");
+    let mut docs = read_docs(&example("coder.yaml"));
+    for d in &mut docs {
+        if d["kind"] == "AgentConfig" {
+            d["spec"].as_object_mut().unwrap().remove("security");
+            set(d, "/spec/securityRef", json!({"name": "strict"}));
+        }
+    }
+    let agent = dir.join("agent.yaml");
+    write_docs(&agent, &docs);
+    let mut profile = read_docs(&example("security-profile.yaml"));
+    set(&mut profile[0], "/spec/runAsUser", json!("not a number"));
+    set(
+        &mut profile[0],
+        "/metadata/namespace",
+        json!("another-agentic-system"),
+    );
+    let file = dir.join("profile.yaml");
+    write_docs(&file, &profile);
+    let out = aapctl(&["validate", "-f", s(&agent), "-f", s(&file)], None);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert!(!out.stderr.contains("was not found"), "{}", out.stderr);
+    assert!(out.stderr.contains("cannot be read"), "{}", out.stderr);
+    assert!(
+        out.stderr.lines().all(|l| l.starts_with(s(&file))),
+        "every line is the profile's: {}",
+        out.stderr
+    );
+}
+
 #[test]
 fn a_missing_referent_is_an_issue_naming_it() {
     let dir = scratch("missing");
