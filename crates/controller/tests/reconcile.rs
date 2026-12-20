@@ -1254,27 +1254,103 @@ async fn a_policy_changed_just_before_the_delete_is_the_one_honoured() {
     assert!(note.contains("kept the volumes work"), "{note}");
 }
 
-#[tokio::test]
-async fn a_config_that_is_gone_when_the_finalizer_runs_leaves_the_remembered_policy_standing() {
-    // The premise of the dashboard's delete (`aap-objects-kubernetes`, §60a D5): the operator can only honour the policy
-    // it can read. A person who saves `Retain` over `Delete` and deletes at once has had no pass in between; if the
-    // config has gone by the time the finalizer runs, the provider's remembered `Delete` stands and the data goes. So the
-    // dashboard deletes the config only once the service is gone, and this test fails when the operator stops needing it.
-    let w = World::new("coder");
-    w.edit_service(|s| s["spec"]["deletionPolicy"] = json!("Delete"));
-    w.settle().await;
-    w.edit_service(|s| s["spec"]["deletionPolicy"] = json!("Retain"));
-    w.fake.delete(SERVICES, NS, "coder"); // terminating on the finalizer
-    w.fake.delete(CONFIGS, NS, "coder"); // what a dashboard that deletes both at once does
-    w.pass().await.unwrap();
-    assert!(w.fake.get(SERVICES, NS, "coder").is_none());
+/// The policy the service has NOW is on the object itself and needs no resolving. A person who saves `Retain` over `Delete` and deletes
+/// at once has had no pass in between, and whatever kept the next `ensure` from carrying the change (the config is gone, it does not
+/// resolve, the provider refuses the spec) must not make the provider drop what the person said to keep: data goes only if the
+/// remembered policy and the present one both say `Delete`.
+fn assert_kept(w: &World, why: &str) {
+    assert!(
+        w.fake.get(SERVICES, NS, "coder").is_none(),
+        "{why}: released"
+    );
     let note = w.fake.events().pop().unwrap()["note"]
         .as_str()
         .unwrap()
         .to_owned();
     assert!(
-        !note.contains("kept the volumes"),
-        "with no config to read, the policy the provider remembers is the one honoured: {note}"
+        note.contains("kept the volumes work"),
+        "{why}: the volumes: {note}"
+    );
+    assert!(
+        note.contains("kept the database (deletionPolicy: Retain)"),
+        "{why}: the database: {note}"
+    );
+}
+
+fn delete_then_retain_world() -> World {
+    let w = World::new("coder");
+    w.edit_service(|s| {
+        s["spec"]["deletionPolicy"] = json!("Delete");
+        s["spec"]["store"] =
+            json!({"postgres": {"cnpg": {"instances": 1, "storage": {"size": "5Gi"}}}});
+    });
+    w
+}
+
+#[tokio::test]
+async fn a_present_retain_wins_when_the_config_is_gone_when_the_finalizer_runs() {
+    // What a dashboard that deletes the service and its config at once does.
+    let w = delete_then_retain_world();
+    w.settle().await;
+    w.edit_service(|s| s["spec"]["deletionPolicy"] = json!("Retain"));
+    w.fake.delete(SERVICES, NS, "coder");
+    w.fake.delete(CONFIGS, NS, "coder");
+    w.pass().await.unwrap();
+    assert_kept(&w, "the config is gone");
+}
+
+#[tokio::test]
+async fn a_present_retain_wins_when_the_config_does_not_resolve() {
+    let w = delete_then_retain_world();
+    w.settle().await;
+    w.edit_service(|s| s["spec"]["deletionPolicy"] = json!("Retain"));
+    // A mistake that someone sets together with the Retain, sees fail, and deletes the agent.
+    w.edit_config(|c| {
+        // A folder with no instructions: the CRD's schema accepts it, the reconciler's validation does not.
+        c["spec"]["harness"]["adam"]["agent"]["folder"]["files"] =
+            json!({"README.md": "no instructions"});
+    });
+    w.fake.delete(SERVICES, NS, "coder");
+    w.pass().await.unwrap();
+    assert_kept(&w, "the config does not resolve");
+}
+
+#[tokio::test]
+async fn a_present_retain_wins_when_the_provider_refuses_the_spec() {
+    let scripted = Scripted::wrapping(MemoryRuntime::new());
+    let store = MemoryStore::new();
+    let w = World::build("coder", scripted.clone(), store);
+    w.edit_service(|s| {
+        s["spec"]["deletionPolicy"] = json!("Delete");
+        s["spec"]["store"] =
+            json!({"postgres": {"cnpg": {"instances": 1, "storage": {"size": "5Gi"}}}});
+    });
+    w.settle().await;
+    w.edit_service(|s| s["spec"]["deletionPolicy"] = json!("Retain"));
+    scripted.refuse("the provider says no");
+    w.fake.delete(SERVICES, NS, "coder");
+    w.pass().await.unwrap();
+    assert_kept(&w, "the provider refuses the spec");
+}
+
+#[tokio::test]
+async fn kept_data_of_a_present_delete_says_that_it_was_kept_before_and_not_taken_over() {
+    let w = World::new("coder");
+    w.settle().await; // remembered: Retain
+    w.edit_service(|s| s["spec"]["deletionPolicy"] = json!("Delete"));
+    w.fake.delete(SERVICES, NS, "coder");
+    w.fake.delete(CONFIGS, NS, "coder"); // no ensure carries the change
+    w.pass().await.unwrap();
+    let note = w.fake.events().pop().unwrap()["note"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(note.contains("kept the volumes work"), "{note}");
+    assert!(
+        note.contains(
+            "the spec says Delete, but this data was kept before and no check of this agent has taken it over"
+        ),
+        "{note}"
     );
 }
 
@@ -2760,7 +2836,10 @@ async fn a_number_is_not_given_again_after_its_workload_was_deleted_by_hand() {
     let r2 = w.runtime.spec(&revision_id(2)).unwrap();
     // Without `status.revisions` the provider's answer is all the pass has: nothing holds `chat-r2` any more, so the
     // number would go to the next new digest.
-    w.runtime.delete(&revision_id(2)).await.unwrap();
+    w.runtime
+        .delete(&revision_id(2), aap_ports::DeletionPolicy::Delete)
+        .await
+        .unwrap();
 
     let mut next = w.fake.get(CONFIGS, NS, "chat-r51").unwrap();
     next["metadata"]["name"] = json!("chat-r52");

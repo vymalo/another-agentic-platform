@@ -301,11 +301,22 @@ impl<A: Admin, S: Secrets> Shared<A, S> {
         .await
     }
 
-    async fn release_shared(&self, id: &StoreId) -> Result<ReleaseOutcome, StoreError> {
+    async fn release_shared(
+        &self,
+        id: &StoreId,
+        present: DeletionPolicy,
+    ) -> Result<ReleaseOutcome, StoreError> {
         let Some(record) = self.ours(id).await? else {
             return Ok(ReleaseOutcome::default());
         };
-        match record.policy {
+        // The database goes only if the policy of the record (the last `ensure`) and the one the service has now both say `Delete`, and
+        // never when the record carries the retention mark: the mark means no `ensure` of a later agent has taken the database over
+        // (an `ensure` rewrites the record without it).
+        let policy = match (record.policy, present, record.retained_at) {
+            (DeletionPolicy::Delete, DeletionPolicy::Delete, None) => DeletionPolicy::Delete,
+            _ => DeletionPolicy::Retain,
+        };
+        match policy {
             DeletionPolicy::Delete => {
                 self.drop_all(id).await?;
                 // The garbage collector takes the Secret with the service; this is for a release with the service still there.
@@ -357,12 +368,16 @@ impl<I: StoreProvisioner, A: Admin, S: Secrets> StoreProvisioner for SharedPostg
         }
     }
 
-    async fn release(&self, id: &StoreId) -> Result<ReleaseOutcome, StoreError> {
+    async fn release(
+        &self,
+        id: &StoreId,
+        present: DeletionPolicy,
+    ) -> Result<ReleaseOutcome, StoreError> {
         // The wrapped provisioner first: it answers from the objects of the API server, and a service that was never on the
         // shared cluster does not make this one connect.
-        let outcome = self.inner.release(id).await?;
+        let outcome = self.inner.release(id, present).await?;
         match &self.shared {
-            Some(cluster) if !outcome.existed => cluster.release_shared(id).await,
+            Some(cluster) if !outcome.existed => cluster.release_shared(id, present).await,
             _ => Ok(outcome),
         }
     }
