@@ -930,6 +930,7 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
         [
             "account-too-long.yaml",
             "agent-route-hostname-malformed.yaml",
+            "agent-route-hostname-too-long.yaml",
             "agent-route-hostname-twice.yaml",
             "agent-route-hostname-wildcard.yaml",
             "agent-route-hostnames-too-many.yaml",

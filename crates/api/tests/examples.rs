@@ -682,6 +682,12 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "maxItems",
         "agent-route-hostnames-too-many",
     ),
+    (
+        "AgentRoute",
+        "spec.hostnames[]",
+        "maxLength",
+        "agent-route-hostname-too-long",
+    ),
     // ToolProvider
     (
         "ToolProvider",
