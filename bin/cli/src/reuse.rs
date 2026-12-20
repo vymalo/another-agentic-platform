@@ -1,4 +1,5 @@
-//! Judging the four reusable kinds on their own: `AgentEnvironment`, `SecurityProfile`, `ToolUniverse` and `AccessPolicy`.
+//! Judging the reusable kinds and the route on their own: `AgentEnvironment`, `SecurityProfile`, `ToolUniverse`, `AccessPolicy`
+//! and `AgentRoute`.
 //!
 //! The CRDs say most of these rules as schema bounds and CEL, which only an API server reads. Here they are said again, in
 //! Rust, so that `aapctl validate` refuses what the API server would. Where `aap-domain` has the rule (an environment's volumes,
@@ -7,8 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use aap_api::{
-    AccessPolicy, AgentEnvironment, MAX_ENVIRONMENT_TOKENS, MAX_ENVIRONMENT_VOLUMES, MAX_EXTENDS,
-    MAX_UNIVERSE_SERVERS, SecurityProfile, ToolUniverse,
+    AccessPolicy, AgentEnvironment, AgentRoute, MAX_ENVIRONMENT_TOKENS, MAX_ENVIRONMENT_VOLUMES,
+    MAX_EXTENDS, MAX_UNIVERSE_SERVERS, SecurityProfile, ToolUniverse,
 };
 use aap_domain::{ConfigIssue, SecurityIssue, UniverseIssue};
 
@@ -38,7 +39,7 @@ fn text_of(issue: &ConfigIssue) -> String {
     format!("{field}: {}", issue.message)
 }
 
-/// Judge every object of the four kinds in `objects`, adding what is wrong to `out`.
+/// Judge every object of these kinds in `objects`, adding what is wrong to `out`.
 pub fn check(objects: &[Object], allow_missing: bool, out: &mut Outcome) {
     let line = |object: &Object, text: String| Line {
         file: object.file.clone(),
@@ -117,6 +118,17 @@ pub fn check(objects: &[Object], allow_missing: bool, out: &mut Outcome) {
                 }
                 out.issues
                     .extend(found.into_iter().map(|t| line(object, t)));
+            }
+            "AgentRoute" => {
+                let Some(route) = typed::<AgentRoute>(object, &mut out.issues) else {
+                    continue;
+                };
+                // The bounds of the CRD, said once in `aap-forms` for the form and for this check.
+                out.issues.extend(
+                    aap_forms::route_issues(&route.spec)
+                        .into_iter()
+                        .map(|(path, message)| line(object, format!("spec.{path}: {message}"))),
+                );
             }
             "ToolUniverse" => {
                 let Some(universe) = typed::<ToolUniverse>(object, &mut out.issues) else {

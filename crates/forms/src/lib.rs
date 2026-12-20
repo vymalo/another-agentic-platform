@@ -24,6 +24,7 @@ mod referents;
 mod represent;
 mod resources;
 mod reuse;
+mod route;
 mod secret;
 mod shared;
 mod syntax;
@@ -49,10 +50,11 @@ pub use resources::{AgentView, Resources, load_agent, to_resources};
 pub use reuse::{
     EnvironmentForm, PolicyForm, SecurityProfileForm, ToolUniverseForm, UniverseServerForm,
 };
+pub use route::{AgentRouteForm, route_issues};
 pub use secret::{OfferedKeys, SecretPick};
 pub use shared::{BaseUrlForm, HeaderForm, ModelEndpointForm, ToolServerForm, WhenForm};
 pub use validate::{
     DEFAULT_IMAGE_STANDIN, FormTarget, check_replace, from_object_errors, validate_agent,
-    validate_environment, validate_model, validate_policy, validate_security_profile,
-    validate_tool_server, validate_tool_universe,
+    validate_environment, validate_model, validate_policy, validate_route,
+    validate_security_profile, validate_tool_server, validate_tool_universe,
 };

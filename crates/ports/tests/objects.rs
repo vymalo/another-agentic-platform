@@ -59,7 +59,7 @@ fn every_error_has_one_status_and_a_class() {
             ErrorClass::NotFound,
         ),
         (
-            ObjectsError::NotServed(Kind::AgentRoute),
+            ObjectsError::NotServed(Kind::AgentRevision),
             404,
             ErrorClass::NotFound,
         ),
@@ -535,12 +535,14 @@ fn the_samples_of_the_testkit_are_the_shape_of_the_real_custom_resources() {
     );
     let _: aap_api::AccessPolicySpec =
         holds("AccessPolicy", &sample_shared(SharedKind::Policy, "p").spec);
+    let _: aap_api::AgentRouteSpec =
+        holds("AgentRoute", &sample_shared(SharedKind::Route, "r").spec);
 }
 
 #[test]
 fn the_agents_that_name_each_shared_kind_are_read_by_the_rule_the_types_have() {
     // The sample an agent that names an object of each kind is the shape of the real objects, and the agent says which it names.
-    for kind in SharedKind::ALL {
+    for kind in SharedKind::ALL.into_iter().filter(|k| k.agents_name_it()) {
         let draft = sample_agent_naming("a", kind, "shared");
         let _: aap_api::AgentServiceSpec = holds("AgentService", &draft.service);
         let config: aap_api::AgentConfigSpec = holds("AgentConfig", &draft.config);

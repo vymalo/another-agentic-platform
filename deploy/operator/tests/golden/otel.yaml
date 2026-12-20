@@ -274,7 +274,7 @@ metadata:
     helm.sh/chart: aap-operator-0.1.0
 rules:
   - apiGroups: [agents.vymalo.com]
-    resources: [agentservices, agentconfigs, modelendpoints, toolproviders, agentenvironments, securityprofiles, tooluniverses, accesspolicies]
+    resources: [agentservices, agentconfigs, modelendpoints, toolproviders, agentenvironments, securityprofiles, tooluniverses, accesspolicies, agentroutes]
     verbs: [create, delete, get, list, patch]
   - apiGroups: [external-secrets.io]
     resources: [externalsecrets]

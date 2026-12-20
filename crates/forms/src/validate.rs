@@ -12,8 +12,8 @@
 use std::collections::BTreeSet;
 
 use aap_api::{
-    AccessPolicy, AgentConfig, AgentEnvironment, AgentService, MAX_A2A_ENV, ModelEndpoint,
-    SecurityProfile, ToolProvider, ToolUniverse,
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentRoute, AgentService, MAX_A2A_ENV,
+    ModelEndpoint, SecurityProfile, ToolProvider, ToolUniverse,
 };
 use aap_domain::{ConfigIssue, Externals, RunPodSettings, name_issue};
 use aap_ports::{FieldError, Kind, Stored};
@@ -28,6 +28,7 @@ use crate::image::{ImagePolicy, is_host};
 use crate::referents::Referents;
 use crate::resources::{Resources, to_resources};
 use crate::reuse::{EnvironmentForm, PolicyForm, SecurityProfileForm, ToolUniverseForm};
+use crate::route::{AgentRouteForm, route_issues};
 use crate::secret::{OfferedKeys, SecretPick, is_secret_key_name};
 use crate::shared::{BaseUrlForm, ModelEndpointForm, ToolServerForm};
 use crate::syntax::{
@@ -471,6 +472,8 @@ pub enum FormTarget<'a> {
     ToolUniverse,
     /// An access policy form.
     Policy,
+    /// A route form.
+    Route,
 }
 
 /// An error of the objects, parsed: whose, and where in it.
@@ -511,6 +514,7 @@ fn place_of_issue(field: &str) -> Place<'_> {
         "SecurityProfile ",
         "ToolUniverse ",
         "AccessPolicy ",
+        "AgentRoute ",
     ]
     .iter()
     .find_map(|k| field.strip_prefix(k))
@@ -532,9 +536,10 @@ fn place_of_error(error: &FieldError) -> Place<'_> {
         Kind::AgentEnvironment
         | Kind::SecurityProfile
         | Kind::ToolUniverse
-        | Kind::AccessPolicy => Place::Reuse(path),
-        // The forms of these kinds arrive with the kinds.
-        Kind::AgentRoute | Kind::AgentRevision => Place::Other,
+        | Kind::AccessPolicy
+        | Kind::AgentRoute => Place::Reuse(path),
+        // The form of this kind arrives with the kind.
+        Kind::AgentRevision => Place::Other,
     }
 }
 
@@ -887,7 +892,8 @@ fn name_error(
         FormTarget::Environment
         | FormTarget::SecurityProfile
         | FormTarget::ToolUniverse
-        | FormTarget::Policy => match origin {
+        | FormTarget::Policy
+        | FormTarget::Route => match origin {
             Place::Reuse(path) => (reuse_field(path), message.to_owned()),
             _ => (String::new(), message.to_owned()),
         },
@@ -1681,4 +1687,31 @@ pub fn validate_policy(form: &PolicyForm, namespace: &str) -> Result<AccessPolic
         e.add("audience", "the value `*` is only allowed alone");
     }
     finish(e, form.to_resource(namespace))
+}
+
+/// Validate a route form, and give the object to write: the bounds of the CRD, said again so that a save is refused by field.
+/// Whether the agent exists, the provider is known, a hostname is free or a public route is allowed is the operator's to judge
+/// (the route's `Accepted` condition): it depends on state and on a file this process does not read.
+///
+/// # Errors
+///
+/// Every error found, a field once.
+pub fn validate_route(
+    form: &AgentRouteForm,
+    namespace: &str,
+) -> Result<AgentRoute, Vec<FormError>> {
+    let mut e = Errors::default();
+    check_name(&mut e, &form.name);
+    let object = form.to_resource(namespace);
+    for (path, message) in route_issues(&object.spec) {
+        // The form's own words: `agentRef.name` is `agent`, `providerRef.name` is `provider`, `tlsSecretRef.name` is `tlsSecret`.
+        let field = match path.as_str() {
+            "agentRef.name" => "agent".to_owned(),
+            "providerRef.name" => "provider".to_owned(),
+            "tlsSecretRef.name" => "tlsSecret".to_owned(),
+            other => other.to_owned(),
+        };
+        e.add(field, message);
+    }
+    finish(e, object)
 }

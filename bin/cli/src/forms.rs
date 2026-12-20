@@ -13,8 +13,8 @@
 use std::collections::BTreeMap;
 
 use aap_forms::{
-    AgentKind, EnvironmentForm, ModelEndpointForm, PolicyForm, Representation, SecurityProfileForm,
-    ToolServerForm, ToolUniverseForm, load_agent,
+    AgentKind, AgentRouteForm, EnvironmentForm, ModelEndpointForm, PolicyForm, Representation,
+    SecurityProfileForm, ToolServerForm, ToolUniverseForm, load_agent,
 };
 use aap_platform_client::{Collection, clean};
 use aap_ports::{
@@ -75,6 +75,8 @@ pub enum Resource {
     Policy,
     /// An `AgentService` with its `AgentConfig`.
     Agent,
+    /// An `AgentRoute`: it names an agent, so it is written after it.
+    Route,
 }
 
 impl Resource {
@@ -88,6 +90,7 @@ impl Resource {
             Self::SecurityProfile => "security-profile",
             Self::ToolUniverse => "tool-universe",
             Self::Policy => "policy",
+            Self::Route => "route",
         }
     }
 
@@ -101,6 +104,7 @@ impl Resource {
             Self::SecurityProfile => Collection::SecurityProfiles,
             Self::ToolUniverse => Collection::ToolUniverses,
             Self::Policy => Collection::Policies,
+            Self::Route => Collection::Routes,
         }
     }
 
@@ -114,6 +118,7 @@ impl Resource {
             Self::SecurityProfile => "SecurityProfile",
             Self::ToolUniverse => "ToolUniverse",
             Self::Policy => "AccessPolicy",
+            Self::Route => "AgentRoute",
         }
     }
 }
@@ -243,7 +248,7 @@ fn shared_form<F: serde::Serialize>(
     }
 }
 
-/// The forms of everything in `objects`, in the order they are written: models, tool servers, agents (each in the order given).
+/// The forms of everything in `objects`, in the order they are written: the shared objects, agents, then routes (each in the order given).
 ///
 /// # Errors
 ///
@@ -266,6 +271,7 @@ pub fn prepare(objects: &[Object]) -> Result<Vec<Item>, Failure> {
             "SecurityProfile" => (Resource::SecurityProfile, Kind::SecurityProfile),
             "ToolUniverse" => (Resource::ToolUniverse, Kind::ToolUniverse),
             "AccessPolicy" => (Resource::Policy, Kind::AccessPolicy),
+            "AgentRoute" => (Resource::Route, Kind::AgentRoute),
             _ => continue,
         };
         let label = format!("{}/{}", resource.noun(), object.name);
@@ -279,7 +285,8 @@ pub fn prepare(objects: &[Object]) -> Result<Vec<Item>, Failure> {
             | Resource::Environment
             | Resource::SecurityProfile
             | Resource::ToolUniverse
-            | Resource::Policy => {
+            | Resource::Policy
+            | Resource::Route => {
                 let (representation, reasons) = match resource {
                     Resource::Model => {
                         shared_form(ModelEndpointForm::load(&service).representation)
@@ -296,6 +303,7 @@ pub fn prepare(objects: &[Object]) -> Result<Vec<Item>, Failure> {
                     Resource::ToolUniverse => {
                         shared_form(ToolUniverseForm::load(&service).representation)
                     }
+                    Resource::Route => shared_form(AgentRouteForm::load(&service).representation),
                     Resource::Policy | Resource::Agent => {
                         shared_form(PolicyForm::load(&service).representation)
                     }

@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use aap_forms::{
-    AgentView, Defaults, EnvironmentForm, ModelEndpointForm, PolicyForm, SecurityProfileForm,
-    ToolServerForm, ToolUniverseForm,
+    AgentRouteForm, AgentView, Defaults, EnvironmentForm, ModelEndpointForm, PolicyForm,
+    SecurityProfileForm, ToolServerForm, ToolUniverseForm,
 };
 use aap_platform_client::{
     Client, ClientError, Collection, Condition, Options, Reply, Token, clean, clean_multiline,
@@ -92,6 +92,9 @@ pub enum Noun {
     /// Shared access policies.
     #[value(name = "policies", aliases = ["policy"])]
     Policy,
+    /// Routes: the hostnames of an agent.
+    #[value(name = "routes", aliases = ["route"])]
+    Route,
 }
 
 impl Noun {
@@ -104,6 +107,7 @@ impl Noun {
             Self::SecurityProfile => Resource::SecurityProfile,
             Self::ToolUniverse => Resource::ToolUniverse,
             Self::Policy => Resource::Policy,
+            Self::Route => Resource::Route,
         }
     }
 }
@@ -660,7 +664,55 @@ fn row_of(resource: Resource, v: &Value) -> Vec<String> {
             text_of(v, "managedBy"),
             text_of(v, "usedByCount"),
         ],
+        Resource::Route => {
+            let form = v.pointer("/representation/form").unwrap_or(&Value::Null);
+            let hostnames = form
+                .get("hostnames")
+                .and_then(Value::as_array)
+                .map(|hosts| {
+                    hosts
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(clean)
+                        .collect::<Vec<_>>()
+                        .join(",")
+                })
+                .filter(|h| !h.is_empty())
+                .unwrap_or_else(|| "-".to_owned());
+            vec![
+                text_of(v, "name"),
+                text_of(form, "agent"),
+                hostnames,
+                text_of(v, "managedBy"),
+                route_state(v),
+            ]
+        }
     }
+}
+
+/// What the operator said of a route, in two words: `Accepted` then `Programmed`, each `yes`, `no` or `-` before it judged.
+fn route_state(v: &Value) -> String {
+    let say = |kind: &str| {
+        let status = v
+            .pointer("/status/conditions")
+            .and_then(Value::as_array)
+            .and_then(|all| {
+                all.iter()
+                    .find(|c| c.get("type").and_then(Value::as_str) == Some(kind))
+            })
+            .and_then(|c| c.get("status"))
+            .and_then(Value::as_str);
+        match status {
+            Some("True") => "yes",
+            Some("False") => "no",
+            _ => "-",
+        }
+    };
+    format!(
+        "accepted={} programmed={}",
+        say("Accepted"),
+        say("Programmed")
+    )
 }
 
 fn header_of(resource: Resource) -> &'static [&'static str] {
@@ -672,6 +724,7 @@ fn header_of(resource: Resource) -> &'static [&'static str] {
         | Resource::SecurityProfile
         | Resource::ToolUniverse
         | Resource::Policy => &["NAME", "TITLE", "MANAGED-BY", "USED-BY"],
+        Resource::Route => &["NAME", "AGENT", "HOSTNAMES", "MANAGED-BY", "STATE"],
     }
 }
 
@@ -684,6 +737,7 @@ fn members_of(resource: Resource) -> &'static str {
         Resource::SecurityProfile => "securityProfiles",
         Resource::ToolUniverse => "toolUniverses",
         Resource::Policy => "policies",
+        Resource::Route => "routes",
     }
 }
 
@@ -1434,6 +1488,7 @@ fn current_of(resource: Resource, body: &Value) -> Current {
         }
         Resource::ToolUniverse => first_difference::<ToolUniverseForm>(f, "representation.form"),
         Resource::Policy => first_difference::<PolicyForm>(f, "representation.form"),
+        Resource::Route => first_difference::<AgentRouteForm>(f, "representation.form"),
     });
     // What the server holds, as this binary writes it (a form that reads whole): what the file's form is compared with.
     let (form, deployment) = match (skew.is_none(), resource, form_part) {
@@ -1457,6 +1512,9 @@ fn current_of(resource: Resource, body: &Value) -> Current {
             (written_back::<ToolUniverseForm>(f).or(form), deployment)
         }
         (true, Resource::Policy, Some(f)) => (written_back::<PolicyForm>(f).or(form), deployment),
+        (true, Resource::Route, Some(f)) => {
+            (written_back::<AgentRouteForm>(f).or(form), deployment)
+        }
         _ => (form, deployment),
     };
     let yaml_only = representation

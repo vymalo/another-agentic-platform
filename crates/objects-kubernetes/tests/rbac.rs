@@ -56,9 +56,8 @@ fn granted() -> BTreeSet<Right> {
 fn group_of(plural: &str) -> &'static str {
     match plural {
         "agentservices" | "agentconfigs" | "modelendpoints" | "toolproviders"
-        | "agentenvironments" | "securityprofiles" | "tooluniverses" | "accesspolicies" => {
-            "agents.vymalo.com"
-        }
+        | "agentenvironments" | "securityprofiles" | "tooluniverses" | "accesspolicies"
+        | "agentroutes" => "agents.vymalo.com",
         "externalsecrets" => "external-secrets.io",
         "events" | "secrets" => "",
         other => panic!("the crate asked about {other}"),

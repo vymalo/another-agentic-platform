@@ -628,7 +628,7 @@ mod tests {
                 kind: Kind::AgentService,
                 name: name(),
             },
-            ObjectsError::NotServed(Kind::AgentRoute),
+            ObjectsError::NotServed(Kind::AgentRevision),
             ObjectsError::PreconditionFailed,
             ObjectsError::NotOwned {
                 kind: Kind::ModelEndpoint,

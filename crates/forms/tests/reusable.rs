@@ -5,9 +5,9 @@
 use std::collections::BTreeMap;
 
 use aap_forms::{
-    EnvironmentForm, FormTarget, PolicyForm, Representation, SecurityProfileForm, ToolUniverseForm,
-    from_object_errors, validate_environment, validate_policy, validate_security_profile,
-    validate_tool_universe,
+    AgentRouteForm, EnvironmentForm, FormTarget, PolicyForm, Representation, SecurityProfileForm,
+    ToolUniverseForm, from_object_errors, validate_environment, validate_policy, validate_route,
+    validate_security_profile, validate_tool_universe,
 };
 use aap_ports::{
     FieldError, Kind, MANAGED_BY_DASHBOARD, MANAGED_BY_LABEL, ResourceVersion, Stored,
@@ -187,4 +187,125 @@ fn a_universe_edit_that_leaves_a_child_too_deep_is_refused_and_names_the_child()
             .any(|e| e.message.contains("the universe d would be refused")),
         "{errors:?}"
     );
+}
+
+#[test]
+fn the_examples_of_a_route_are_forms_that_write_the_same_spec_back() {
+    for file in ["routes/coder-internal.yaml", "routes/coder-public.yaml"] {
+        let route = object(&example(file)[0], Kind::AgentRoute);
+        let loaded = AgentRouteForm::load(&route);
+        let Representation::Form(form) = loaded.representation else {
+            panic!("{file}: {:?}", loaded.reasons());
+        };
+        // The form writes the default the type has (`visibility.public: false`); the rest is the example's.
+        let typed: aap_api::AgentRouteSpec = serde_json::from_value(route.spec.clone()).unwrap();
+        assert_eq!(form.draft().spec, serde_json::to_value(typed).unwrap());
+        validate_route(&form, NS).unwrap();
+    }
+    let public = AgentRouteForm::load(&object(
+        &example("routes/coder-public.yaml")[0],
+        Kind::AgentRoute,
+    ));
+    let form = public.form().unwrap();
+    assert_eq!(form.agent, "coder");
+    assert!(form.public);
+    assert_eq!(form.tls_secret.as_deref(), Some("coder-tls"));
+}
+
+#[test]
+fn a_route_is_refused_field_by_field_as_the_crd_would() {
+    let base = || -> AgentRouteForm {
+        serde_json::from_value(json!({
+            "name": "web", "agent": "coder", "provider": "external",
+            "hostnames": ["web.agents.example.com"],
+        }))
+        .unwrap()
+    };
+    validate_route(&base(), NS).unwrap();
+    let nine: Vec<String> = (1..=9)
+        .map(|i| format!("h{i}.agents.example.com"))
+        .collect();
+    let long = format!("{}.example.com", "a".repeat(250));
+    let label = format!("{}.example.com", "a".repeat(64));
+    for (hostnames, field) in [
+        (vec![], "hostnames"),
+        (nine, "hostnames"),
+        (vec!["*.agents.example.com".to_owned()], "hostnames[0]"),
+        (vec!["Web.agents.example.com".to_owned()], "hostnames[0]"),
+        (vec!["nodot".to_owned()], "hostnames[0]"),
+        (vec!["-a.example.com".to_owned()], "hostnames[0]"),
+        (vec!["a..example.com".to_owned()], "hostnames[0]"),
+        (vec!["a b.example.com".to_owned()], "hostnames[0]"),
+        (vec![long], "hostnames[0]"),
+        (vec![label], "hostnames[0]"),
+        (
+            vec!["a.example.com".to_owned(), "a.example.com".to_owned()],
+            "hostnames[1]",
+        ),
+    ] {
+        let mut form = base();
+        form.hostnames = hostnames.clone();
+        let errors = validate_route(&form, NS).unwrap_err();
+        assert!(
+            errors.iter().any(|e| e.field == field),
+            "{hostnames:?}: {errors:?}"
+        );
+    }
+    let mut form = base();
+    form.agent = "Coder".to_owned();
+    form.provider = String::new();
+    form.tls_secret = Some("Not A Secret".to_owned());
+    form.name = "Web".to_owned();
+    let fields: Vec<String> = validate_route(&form, NS)
+        .unwrap_err()
+        .into_iter()
+        .map(|e| e.field)
+        .collect();
+    for field in ["name", "agent", "provider", "tlsSecret"] {
+        assert!(fields.iter().any(|f| f == field), "{field}: {fields:?}");
+    }
+    // A hostname of two labels, 253 characters and a digit-only label are the CRD's.
+    let mut ok = base();
+    ok.hostnames = vec![
+        "1.2".to_owned(),
+        format!(
+            "{}.{}.{}.{}",
+            "a".repeat(63),
+            "b".repeat(63),
+            "c".repeat(63),
+            "d".repeat(61)
+        ),
+    ];
+    validate_route(&ok, NS).unwrap();
+}
+
+#[test]
+fn a_route_a_form_cannot_say_is_yaml_only() {
+    // A member this version does not know.
+    let loaded = AgentRouteForm::load(&stored(
+        Kind::AgentRoute,
+        "web",
+        json!({
+            "agentRef": { "name": "coder" }, "hostnames": ["a.example.com"],
+            "providerRef": { "name": "p" }, "later": true,
+        }),
+    ));
+    assert!(matches!(loaded.representation, Representation::YamlOnly(_)));
+    // No agent: not the shape of a route.
+    let loaded = AgentRouteForm::load(&stored(
+        Kind::AgentRoute,
+        "web",
+        json!({ "hostnames": ["a.example.com"] }),
+    ));
+    assert!(matches!(loaded.representation, Representation::YamlOnly(_)));
+    // An API server's refusal is named by the form's field.
+    let errors = from_object_errors(
+        FormTarget::Route,
+        &[FieldError::new(
+            Kind::AgentRoute,
+            "spec.hostnames",
+            "each is listed once",
+        )],
+    );
+    assert_eq!(errors[0].field, "hostnames");
 }

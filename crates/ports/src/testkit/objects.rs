@@ -104,6 +104,11 @@ pub fn sample_shared(kind: SharedKind, name: &str) -> SharedDraft {
             "title": "Engineering agents",
             "audience": ["agent.use:coder", "agent.use:reviewer"],
         }),
+        SharedKind::Route => json!({
+            "agentRef": { "name": "route-target" },
+            "hostnames": ["route.example.invalid"],
+            "providerRef": { "name": "edge" },
+        }),
     };
     SharedDraft {
         name: name.to_owned(),
@@ -122,11 +127,24 @@ pub fn edit(kind: SharedKind, spec: &mut Value, text: &str) {
         SharedKind::ToolUniverse => {
             spec["mcpServers"]["search"]["when"] = json!({ "keywords": [text] });
         }
+        // A route has no `title` either: the edit is its one hostname, which the length of the text makes new.
+        SharedKind::Route => {
+            spec["hostnames"] = json!([format!("edit-{}.example.invalid", text.len())]);
+        }
         SharedKind::Model
         | SharedKind::ToolServer
         | SharedKind::SecurityProfile
         | SharedKind::Policy => spec["title"] = json!(text),
     }
+}
+
+/// A status the operator might write for a shared object: a route's has no `usedBy`.
+fn status_with_users(kind: SharedKind, generation: i64, users: &[&str]) -> Value {
+    let mut status = json!({ "observedGeneration": generation });
+    if kind.agents_name_it() {
+        status["usedBy"] = json!(users);
+    }
+    status
 }
 
 fn remove(object: &mut Value, key: &str) {
@@ -161,6 +179,8 @@ pub fn sample_agent_naming(name: &str, kind: SharedKind, shared: &str) -> AgentD
             draft.service["authorization"] = json!({ "policyRef": name_ref });
         }
         SharedKind::Model | SharedKind::ToolServer => {}
+        // No agent names a route: callers skip it ([`SharedKind::agents_name_it`]).
+        SharedKind::Route => unreachable!("no agent names a route"),
     }
     draft
 }
@@ -1546,6 +1566,9 @@ pub mod cases {
 
     pub async fn a_shared_object_that_agents_name_is_not_deleted<O: ObjectsUnderTest>(p: O) {
         for kind in SharedKind::ALL {
+            if !kind.agents_name_it() {
+                continue;
+            }
             let shared = unique("used");
             let prefix = unique("user");
             let (a, b, bystander, gitops) = (
@@ -1631,6 +1654,9 @@ pub mod cases {
 
     pub async fn a_shared_object_nobody_names_is_deleted<O: ObjectsUnderTest>(p: O) {
         for kind in SharedKind::ALL {
+            if !kind.agents_name_it() {
+                continue;
+            }
             let shared = unique("free");
             let name = unique("ag");
             p.put_shared(
@@ -1710,12 +1736,15 @@ pub mod cases {
                 made.status, None,
                 "{shared:?}: no status before the operator"
             );
-            let status = json!({
+            let mut status = json!({
                 "observedGeneration": 1,
-                "usedBy": ["alpha", "beta"],
                 "conditions": [{ "type": "Accepted", "status": "True", "reason": "Valid", "message": "ok",
                                  "lastTransitionTime": "2026-11-14T00:00:00Z" }]
             });
+            // A route has no `usedBy`: no agent names it, and its status schema does not declare one.
+            if shared.agents_name_it() {
+                status["usedBy"] = json!(["alpha", "beta"]);
+            }
             p.set_status(kind, &name, status.clone()).await;
             let seen = p.get_shared(shared, &name).await.unwrap().unwrap();
             assert_eq!(seen.status, Some(status.clone()), "{shared:?}");
@@ -1745,12 +1774,8 @@ pub mod cases {
                 .put_shared(shared, &draft, &Precondition::DoesNotExist)
                 .await
                 .unwrap();
-            p.set_status(
-                kind,
-                &name,
-                json!({ "observedGeneration": 1, "usedBy": ["a"] }),
-            )
-            .await;
+            p.set_status(kind, &name, status_with_users(shared, 1, &["a"]))
+                .await;
             let seen = p.get_shared(shared, &name).await.unwrap().unwrap();
             assert_ne!(
                 seen.version, made.version,
@@ -1772,12 +1797,8 @@ pub mod cases {
                     panic!("{shared:?}: a status write made the token stale: {e:?}")
                 });
             // ... and the operator's answer to the change does not make the new token stale either.
-            p.set_status(
-                kind,
-                &name,
-                json!({ "observedGeneration": 2, "usedBy": [] }),
-            )
-            .await;
+            p.set_status(kind, &name, status_with_users(shared, 2, &[]))
+                .await;
 
             // A change of the spec by someone else still does.
             let late = p

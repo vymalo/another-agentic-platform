@@ -86,6 +86,14 @@ pub enum RouteId {
     PutPolicy,
     /// `DELETE /v1/policies/{name}`.
     DeletePolicy,
+    /// `GET /v1/routes`.
+    ListRoutes,
+    /// `GET /v1/routes/{name}`.
+    GetRoute,
+    /// `PUT /v1/routes/{name}`.
+    PutRoute,
+    /// `DELETE /v1/routes/{name}`.
+    DeleteRoute,
     /// `GET /v1/secret-keys`.
     SecretKeys,
 }
@@ -164,7 +172,7 @@ const fn route(
 }
 
 /// Every route, in the order of §60a's table.
-pub const ROUTES: [Route; 38] = [
+pub const ROUTES: [Route; 42] = [
     route(RouteId::Me, Verb::Get, "/v1/me", Needs::Token, false),
     route(
         RouteId::Info,
@@ -416,6 +424,34 @@ pub const ROUTES: [Route; 38] = [
         Verb::Delete,
         "/v1/policies/{name}",
         Needs::Permission(permission::POLICIES_WRITE),
+        false,
+    ),
+    route(
+        RouteId::ListRoutes,
+        Verb::Get,
+        "/v1/routes",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::GetRoute,
+        Verb::Get,
+        "/v1/routes/{name}",
+        Needs::Permission(permission::AGENTS_READ),
+        false,
+    ),
+    route(
+        RouteId::PutRoute,
+        Verb::Put,
+        "/v1/routes/{name}",
+        Needs::Permission(permission::ROUTES_WRITE),
+        false,
+    ),
+    route(
+        RouteId::DeleteRoute,
+        Verb::Delete,
+        "/v1/routes/{name}",
+        Needs::Permission(permission::ROUTES_WRITE),
         false,
     ),
     route(

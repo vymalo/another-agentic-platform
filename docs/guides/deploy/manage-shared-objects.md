@@ -13,7 +13,7 @@ The Platform API serves four shared kinds the same way it serves models and tool
 
 Each has a list, a read, a create or replace with `PUT`, and a `DELETE`. A read needs `platform:agents.read`. A write needs its own permission, and none of the four forms holds a secret, so `platform:secrets.pick` is never asked.
 
-Two permissions are in no default composite role: `platform:securityprofiles.write` and `platform:policies.write`. Give them to a person on purpose.
+Two permissions are in no default composite role: `platform:securityprofiles.write` and `platform:policies.write`. Give them to a person on purpose. Routes are served the same way and have their own page: [expose an agent on a hostname](expose-an-agent-on-a-hostname.md).
 
 ## Used by
 
