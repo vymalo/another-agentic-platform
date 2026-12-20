@@ -23,6 +23,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 
 use crate::externals::Externals;
 use crate::syntax::is_dns_subdomain;
+use crate::tool_universe::narrow;
 use crate::validate::ConfigIssue;
 
 /// Where the fields of the materialized config came from, when not from the config itself.
@@ -32,6 +33,14 @@ pub(crate) struct Origins {
     pub endpoint: Option<String>,
     /// The `AgentEnvironment` `spec.environment` was read from.
     pub environment: Option<String>,
+    /// The `ToolUniverse` `spec.tools` was read from (the one the config names; its parents are folded into it).
+    pub tool_universe: Option<String>,
+    /// The universe whose entry won, by server name (`tools.mcpServers`), and the one that gave `githubMcp`: an issue about a
+    /// field of the folded tools names the universe that wrote it, which may be one the config's own extends.
+    pub tool_servers: BTreeMap<String, String>,
+    pub tool_github: Option<String>,
+    /// What the `SecurityProfile` `spec.security` was read from gave: its name, and whether it asks for a digest.
+    pub security: Option<crate::security_profile::ResolvedSecurity>,
     /// The `ToolProvider` each server of `tools.mcpServers` was read from, by server name.
     pub servers: BTreeMap<String, ProviderOrigin>,
 }
@@ -62,7 +71,7 @@ pub(crate) struct Materialized {
 
 /// The object `name` of `map`, or the sentence that says why there is none. When the cluster does not
 /// serve the kind (`not_installed`) nobody can create the object: the sentence says what to install.
-fn find<'a, T>(
+pub(crate) fn find<'a, T>(
     map: &'a BTreeMap<String, T>,
     kind: &str,
     not_installed: &BTreeSet<String>,
@@ -87,17 +96,6 @@ fn find<'a, T>(
             "{kind} {name:?} is in namespace {there:?} and the config in {here:?}: a reference is to the same namespace"
         )),
         _ => Ok(found),
-    }
-}
-
-/// The issue of a reference to a kind this operator does not serve yet. The shared kinds arrive one by one: each one's pull
-/// request replaces the body of its own file under `refs/` and this issue goes with it.
-fn not_served(field: &str, kind: &str, name: &str, inline: &str) -> ConfigIssue {
-    ConfigIssue {
-        field: format!("AgentConfig {field}"),
-        message: format!(
-            "{kind} {name:?} cannot be read: this operator does not serve the kind {kind} yet. Set spec.{inline} inline instead"
-        ),
     }
 }
 
@@ -152,8 +150,11 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
         }
     }
 
-    // The servers. A server is read when it is a reference and nothing else.
-    for (id, server) in &config.spec.tools.mcp_servers {
+    // A universe first: its flattened tools are what the servers below are read from, so a `providerRef` inside a universe
+    // is read as one of the config itself. Then the servers: a server is read when it is a reference and nothing else.
+    let includes = tool_universe::read(config, externals, &mut out, &mut origins, &mut issues);
+    let servers = out.spec.tools.mcp_servers.clone();
+    for (id, server) in &servers {
         let Some(r) = &server.provider_ref else {
             continue;
         };
@@ -186,11 +187,25 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
                     s.files = server.files || mcp.files;
                     s.when = server.when.clone().or_else(|| mcp.when.clone());
                 }
+                // The universe's `include` narrows the provider's own list (an empty result is refused: adam reads it as "every tool").
+                let tools = match includes.get(id) {
+                    None => mcp.tools.clone(),
+                    Some(include) => match narrow(id, &mcp.tools, include) {
+                        Ok(narrowed) => narrowed.tools,
+                        Err(why) => {
+                            issues.push(ConfigIssue {
+                                field: format!("{me} spec.toolUniverseRef"),
+                                message: why.to_string(),
+                            });
+                            mcp.tools.clone()
+                        }
+                    },
+                };
                 origins.servers.insert(
                     id.clone(),
                     ProviderOrigin {
                         provider: r.name.clone(),
-                        tools: mcp.tools.clone(),
+                        tools,
                         when_is_providers: server.when.is_none() && mcp.when.is_some(),
                     },
                 );
@@ -204,9 +219,8 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
 
     // The shared environment: read into `spec.environment`, or an issue that names it.
     environment::read(config, externals, &mut out, &mut origins, &mut issues);
-    // The kinds not served yet: a reference to one is an issue, and the inline field is what the config has.
-    security::read(config, &mut issues);
-    tool_universe::read(config, &mut issues);
+    // The shared security profile: read into `spec.security`, or an issue that names it.
+    security::read(config, externals, &mut out, &mut origins, &mut issues);
 
     // The GitHub identity (ADR 0131, decision 8): the App the operator found for the service's person, read as if the config
     // had named it. The marker stays when none was found, and the issue says so.

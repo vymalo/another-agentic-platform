@@ -319,6 +319,27 @@ pub fn open_tool_body(name: &str) -> Value {
     json!({ "name": name, "title": "Docs", "url": "https://docs.example.com/mcp", "optional": true })
 }
 
+pub fn environment_body(name: &str) -> Value {
+    json!({
+        "name": name,
+        "image": { "ref": "ghcr.io/example/agent:1.0.0" },
+        "volumes": [{ "name": "work", "scope": "agent", "mountPath": "/work", "source": { "persistent": { "size": "20Gi" } } }],
+        "terminationGracePeriodSeconds": 120
+    })
+}
+
+pub fn security_profile_body(name: &str) -> Value {
+    json!({ "name": name, "title": "Strict", "runAsUser": 10001, "runAsGroup": 10001, "fsGroup": 10001, "images": { "requireDigest": true } })
+}
+
+pub fn tool_universe_body(name: &str) -> Value {
+    json!({ "name": name, "mcpServers": { "docs": { "provider": "docs", "include": ["search"] } } })
+}
+
+pub fn policy_body(name: &str) -> Value {
+    json!({ "name": name, "title": "Engineering agents", "audience": ["agent.use:chat"] })
+}
+
 pub fn folder_body(name: &str) -> Value {
     json!({
         "name": name,
@@ -398,6 +419,24 @@ impl Api {
             .send()
             .await;
         assert_eq!(r.code(), 201, "{}", r.text());
+        for (path, body) in [
+            ("/v1/environments/shared", environment_body("shared")),
+            (
+                "/v1/security-profiles/shared",
+                security_profile_body("shared"),
+            ),
+            ("/v1/tool-universes/shared", tool_universe_body("shared")),
+            ("/v1/policies/shared", policy_body("shared")),
+        ] {
+            let r = api
+                .put(path)
+                .token(&token)
+                .create()
+                .json(&body)
+                .send()
+                .await;
+            assert_eq!(r.code(), 201, "{path}: {}", r.text());
+        }
         (api, token)
     }
 }

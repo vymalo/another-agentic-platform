@@ -11,6 +11,7 @@ One task per page.
 - [Require image digests](deploy/require-image-digests.md): a `SecurityProfile`, its fixed hardening, and `images.requireDigest`.
 - [Turn on the pod-minute meter](deploy/metering.md): usage lines to a collector, the broker that names the account, and the network peers it needs. Off by default.
 - [Build a tool set from other tool sets](deploy/build-a-tool-set.md): a `ToolUniverse`, `extends`, and the rules that decide which entry wins.
+- [Manage shared objects through the API](deploy/manage-shared-objects.md): the routes, the permissions and `aapctl` for environments, profiles, universes and policies.
 - [Give several agents the same audience](deploy/share-an-audience.md): an `AccessPolicy`, the list they share, and what a missing one does.
 - [Expose an agent on a hostname](deploy/expose-an-agent-on-a-hostname.md): an `AgentRoute`, a provider of the operator's file, and why a route can be refused.
 

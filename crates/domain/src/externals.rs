@@ -8,7 +8,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use aap_api::{
-    AccessTierCap, AgentConfig, AgentEnvironment, GithubApp, ModelEndpoint, ToolProvider,
+    AccessPolicy, AccessTierCap, AgentConfig, AgentEnvironment, AgentService, GithubApp,
+    ModelEndpoint, SecurityProfile, ToolProvider, ToolUniverse,
 };
 
 use crate::run_pods::RunPodSettings;
@@ -25,6 +26,12 @@ pub struct Externals {
     pub tool_providers: BTreeMap<String, ToolProvider>,
     /// The `AgentEnvironment`s of the config's namespace, by name.
     pub environments: BTreeMap<String, AgentEnvironment>,
+    /// The `AccessPolicy`s of the service's namespace, by name: the one `authorization.policyRef` names.
+    pub access_policies: BTreeMap<String, AccessPolicy>,
+    /// The `ToolUniverse`s of the config's namespace, by name: the one a config names and every one it extends.
+    pub tool_universes: BTreeMap<String, ToolUniverse>,
+    /// The `SecurityProfile`s of the config's namespace, by name.
+    pub security_profiles: BTreeMap<String, SecurityProfile>,
     /// The operator's default agent image (the file's `defaults.agentImage`), used by a config that names none.
     /// `None` (or only white space): the operator has no default, and such a config is invalid.
     pub default_image: Option<String>,
@@ -240,6 +247,14 @@ impl Externals {
                 .as_ref()
                 .is_some_and(|n| !self.environments.contains_key(n))
             || wanted
+                .tool_universe
+                .as_ref()
+                .is_some_and(|n| self.lacks_universe(n))
+            || wanted
+                .security_profile
+                .as_ref()
+                .is_some_and(|n| !self.security_profiles.contains_key(n))
+            || wanted
                 .tool_providers
                 .iter()
                 .any(|n| !self.tool_providers.contains_key(n))
@@ -250,6 +265,67 @@ impl Externals {
     pub fn with_environment(mut self, environment: AgentEnvironment) -> Self {
         let name = environment.metadata.name.clone().unwrap_or_default();
         self.environments.insert(name, environment);
+        self
+    }
+
+    /// Whether `service` names an `AccessPolicy` that this does not hold (it is missing, or the kind is not served).
+    #[must_use]
+    pub fn lacks_policy(&self, service: &AgentService) -> bool {
+        service
+            .spec
+            .authorization
+            .as_ref()
+            .is_some_and(|a| !self.access_policies.contains_key(&a.policy_ref.name))
+    }
+
+    /// An `AccessPolicy`, kept under its name.
+    #[must_use]
+    pub fn with_access_policy(mut self, policy: AccessPolicy) -> Self {
+        let name = policy.metadata.name.clone().unwrap_or_default();
+        self.access_policies.insert(name, policy);
+        self
+    }
+
+    /// Whether the universe `root`, or one it extends (however far), is not here, or names a provider that is not.
+    fn lacks_universe(&self, root: &str) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut todo = vec![root];
+        while let Some(name) = todo.pop() {
+            if !seen.insert(name) {
+                continue;
+            }
+            match self.tool_universes.get(name) {
+                None => return true,
+                Some(u) => {
+                    // A provider a server of a universe names is read like one the config names.
+                    let provider_missing = u.spec.mcp_servers.values().any(|s| {
+                        s.provider_ref
+                            .as_ref()
+                            .is_some_and(|r| !self.tool_providers.contains_key(&r.name))
+                    });
+                    if provider_missing {
+                        return true;
+                    }
+                    todo.extend(u.spec.extends.iter().map(|e| e.name.as_str()));
+                }
+            }
+        }
+        false
+    }
+
+    /// A `ToolUniverse`, kept under its name.
+    #[must_use]
+    pub fn with_tool_universe(mut self, universe: ToolUniverse) -> Self {
+        let name = universe.metadata.name.clone().unwrap_or_default();
+        self.tool_universes.insert(name, universe);
+        self
+    }
+
+    /// A `SecurityProfile`, kept under its name.
+    #[must_use]
+    pub fn with_security_profile(mut self, profile: SecurityProfile) -> Self {
+        let name = profile.metadata.name.clone().unwrap_or_default();
+        self.security_profiles.insert(name, profile);
         self
     }
 
@@ -269,6 +345,10 @@ pub struct References {
     pub model_endpoint: Option<String>,
     /// `spec.environmentRef.name`.
     pub environment: Option<String>,
+    /// `spec.toolUniverseRef.name`: the universe the config names. The ones it extends are read from it.
+    pub tool_universe: Option<String>,
+    /// `spec.securityRef.name`.
+    pub security_profile: Option<String>,
     /// Every `spec.tools.mcpServers.<n>.providerRef.name`, once each, in name order.
     pub tool_providers: BTreeSet<String>,
 }
@@ -278,6 +358,8 @@ impl References {
     pub fn is_empty(&self) -> bool {
         self.model_endpoint.is_none()
             && self.environment.is_none()
+            && self.tool_universe.is_none()
+            && self.security_profile.is_none()
             && self.tool_providers.is_empty()
     }
 }
@@ -297,6 +379,16 @@ pub fn references(config: &AgentConfig) -> References {
             .filter(|n| is_dns_subdomain(n)),
         environment: spec
             .environment_ref
+            .as_ref()
+            .map(|r| r.name.clone())
+            .filter(|n| is_dns_subdomain(n)),
+        tool_universe: spec
+            .tool_universe_ref
+            .as_ref()
+            .map(|r| r.name.clone())
+            .filter(|n| is_dns_subdomain(n)),
+        security_profile: spec
+            .security_ref
             .as_ref()
             .map(|r| r.name.clone())
             .filter(|n| is_dns_subdomain(n)),

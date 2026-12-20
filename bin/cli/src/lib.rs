@@ -21,6 +21,7 @@ mod forms;
 mod load;
 mod peer;
 mod remote;
+mod reuse;
 mod signin;
 mod skew;
 

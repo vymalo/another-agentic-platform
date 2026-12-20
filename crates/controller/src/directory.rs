@@ -13,16 +13,23 @@
 //! `Listed` condition therefore still says `True` for both, which is a known gap: it would take a condition
 //! reason the owner has not decided.
 
-use aap_api::{AgentService, ServiceState};
+use aap_api::{AccessPolicy, AgentService, ServiceState};
 use aap_ports::{AgentDirectory, DirectoryEntry, DirectoryError};
 use futures::FutureExt;
 use kube::ResourceExt;
-use kube::runtime::reflector::Store;
+use kube::runtime::reflector::{ObjectRef, Store};
+use std::sync::Arc;
+
+use crate::audience::resolve_audience;
 
 /// The agents of the cluster, as the controllers' caches have them.
 #[derive(Clone)]
 pub struct ReflectorDirectory {
     stores: Vec<Store<AgentService>>,
+    /// The caches of the `AccessPolicy`s, one per namespace watched. Not part of [`is_synced`](Self::is_synced): a policy
+    /// that has not been listed yet (or a kind that is not installed) is a missing one, and a missing policy is an empty
+    /// audience, which is the safe side.
+    policies: Vec<Store<AccessPolicy>>,
 }
 
 impl ReflectorDirectory {
@@ -35,7 +42,24 @@ impl ReflectorDirectory {
     /// A directory over the readers of the controllers, one per namespace watched: the entries are the
     /// union of their caches.
     pub fn from_stores(stores: Vec<Store<AgentService>>) -> Self {
-        Self { stores }
+        Self {
+            stores,
+            policies: Vec::new(),
+        }
+    }
+
+    /// Read the audience of a service that names an `AccessPolicy` from these caches (AD-091).
+    #[must_use]
+    pub fn with_policies(mut self, policies: Vec<Store<AccessPolicy>>) -> Self {
+        self.policies = policies;
+        self
+    }
+
+    /// The `AccessPolicy` of `namespace` called `name`, when a cache holds it.
+    fn policy(&self, namespace: &str, name: &str) -> Option<Arc<AccessPolicy>> {
+        self.policies
+            .iter()
+            .find_map(|store| store.get(&ObjectRef::<AccessPolicy>::new(name).within(namespace)))
     }
 
     /// Every reflector has listed what it watches at least once. A directory of no cache has listed
@@ -51,7 +75,7 @@ impl ReflectorDirectory {
 
 /// One service as a directory entry. `blocked` is true until the controller has reconciled it:
 /// a registry must not list what the operator has not applied.
-fn entry(svc: &AgentService) -> DirectoryEntry {
+fn entry(svc: &AgentService, policy: Option<&AccessPolicy>) -> DirectoryEntry {
     let status = svc.status.as_ref();
     DirectoryEntry {
         scope: svc.namespace().unwrap_or_default(),
@@ -59,8 +83,17 @@ fn entry(svc: &AgentService) -> DirectoryEntry {
         title: svc.spec.registry.title.clone(),
         description: svc.spec.description.clone(),
         tags: svc.spec.registry.tags.clone(),
-        // As the service states it (absent and `[]` are both empty): the registry normalises.
-        audience: svc.spec.access.audience.clone().unwrap_or_default(),
+        // The service's own list, or its policy's, as they state it (absent and `[]` are both empty): the registry normalises. A
+        // policy that cannot be read is an empty audience (administrators only).
+        audience: resolve_audience(
+            svc.spec.access.audience.as_deref(),
+            svc.spec
+                .authorization
+                .as_ref()
+                .map(|a| a.policy_ref.name.as_str()),
+            policy,
+        )
+        .values,
         agent_card: status
             .and_then(|s| s.endpoints.as_ref())
             .and_then(|e| e.agent_card.clone()),
@@ -85,7 +118,12 @@ impl AgentDirectory for ReflectorDirectory {
                     .state()
                     .iter()
                     .filter(|s| s.metadata.deletion_timestamp.is_none())
-                    .map(|s| entry(s))
+                    .map(|s| {
+                        let policy = s.spec.authorization.as_ref().and_then(|a| {
+                            self.policy(&s.namespace().unwrap_or_default(), &a.policy_ref.name)
+                        });
+                        entry(s, policy.as_deref())
+                    })
                     .collect::<Vec<_>>()
             })
             .collect();

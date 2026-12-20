@@ -12,13 +12,16 @@ use crate::syntax::{
 };
 
 pub(super) fn check_tools(v: &mut Issues, cfg: &AgentConfig, origins: &Origins) {
-    let me = "AgentConfig";
-    let tools = &cfg.spec.tools;
+    check_tools_at(v, "AgentConfig spec.tools", &cfg.spec.tools, origins);
+}
 
+/// The rules of a set of tools, wherever it is written: inline in an `AgentConfig` or in a `ToolUniverse`. Each issue's
+/// field starts with `base` (`AgentConfig spec.tools`, or `ToolUniverse shared spec`).
+pub(super) fn check_tools_at(v: &mut Issues, base: &str, tools: &Tools, origins: &Origins) {
     if let Some(g) = &tools.github_mcp {
         if !(1..=65535).contains(&g.port) {
             v.add(
-                format!("{me} spec.tools.githubMcp.port"),
+                format!("{base}.githubMcp.port"),
                 format!("{}: a port number, 1 to 65535", g.port),
             );
         }
@@ -27,14 +30,14 @@ pub(super) fn check_tools(v: &mut Issues, cfg: &AgentConfig, origins: &Origins) 
             .is_some_and(|h| h.contains(char::is_whitespace))
         {
             v.add(
-                format!("{me} spec.tools.githubMcp.host"),
+                format!("{base}.githubMcp.host"),
                 "a host name, with no space",
             );
         }
     }
 
     for (id, server) in &tools.mcp_servers {
-        let at = format!("{me} spec.tools.mcpServers[{id}]");
+        let at = format!("{base}.mcpServers[{id}]");
         // The URL and the headers of a server that came from a ToolProvider are the provider's: an issue
         // about them is about `ToolProvider websearch spec.mcp.url`, which is what a person has to edit.
         let origin = origins.servers.get(id);
@@ -122,7 +125,7 @@ pub(super) fn check_tools(v: &mut Issues, cfg: &AgentConfig, origins: &Origins) 
     // headers of every server of the agent, a provider's and an inline one's alike: the variable is
     // one per agent.
     for (var, wanted) in plan::header_vars(tools) {
-        let at = format!("{me} spec.tools.mcpServers (header Secret key {var:?})");
+        let at = format!("{base}.mcpServers (header Secret key {var:?})");
         if !is_env_name(var) {
             v.add(
                 &at,

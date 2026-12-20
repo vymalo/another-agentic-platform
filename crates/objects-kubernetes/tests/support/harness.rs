@@ -11,7 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider};
+use aap_api::{
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentService, ModelEndpoint, SecurityProfile,
+    ToolProvider, ToolUniverse,
+};
 use aap_objects_kubernetes::{FIELD_MANAGER, KubernetesObjects};
 use aap_ports::testkit::{EventSeed, Foreign, ObjectsUnderTest, sample_agent};
 use aap_ports::{
@@ -45,12 +48,13 @@ pub fn resource(kind: Kind) -> ApiResource {
         Kind::AgentConfig => ApiResource::erase::<AgentConfig>(&()),
         Kind::ModelEndpoint => ApiResource::erase::<ModelEndpoint>(&()),
         Kind::ToolProvider => ApiResource::erase::<ToolProvider>(&()),
-        Kind::AgentEnvironment
-        | Kind::SecurityProfile
-        | Kind::ToolUniverse
-        | Kind::AccessPolicy
-        | Kind::AgentRoute
-        | Kind::AgentRevision => unreachable!("the harness runs the served kinds"),
+        Kind::AgentEnvironment => ApiResource::erase::<AgentEnvironment>(&()),
+        Kind::SecurityProfile => ApiResource::erase::<SecurityProfile>(&()),
+        Kind::ToolUniverse => ApiResource::erase::<ToolUniverse>(&()),
+        Kind::AccessPolicy => ApiResource::erase::<AccessPolicy>(&()),
+        Kind::AgentRoute | Kind::AgentRevision => {
+            unreachable!("the harness runs the served kinds")
+        }
     }
 }
 

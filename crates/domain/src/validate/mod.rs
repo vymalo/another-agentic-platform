@@ -7,6 +7,7 @@ mod config;
 mod deployment;
 mod environment;
 mod model;
+mod security;
 mod service;
 pub(crate) use self::service::release_name_message;
 mod standalone;
@@ -21,8 +22,10 @@ use crate::refs::{Materialized, Origins, materialize};
 use crate::syntax::is_dns_subdomain;
 
 use self::deployment::{check_deployment_limits, check_run_pods_offered};
+use self::security::check_security_images;
 pub use self::standalone::{
-    validate_config, validate_endpoint, validate_environment, validate_provider,
+    validate_access_policy, validate_config, validate_endpoint, validate_environment,
+    validate_provider, validate_security_profile, validate_tool_universe,
 };
 use self::{config::check_config, model::check_reasoning, service::check_service};
 
@@ -97,16 +100,43 @@ pub(crate) fn check_all(
     externals: &Externals,
 ) -> Result<(), Vec<ConfigIssue>> {
     let mut v = Issues(Vec::new());
-    check_service(&mut v, service, &read.config);
+    check_service(&mut v, service, &read.config, externals);
     v.0.extend(read.issues.iter().cloned());
     let profiles_owned =
         crate::resolve::model_profiles(&read.config, &read.origins, externals).is_some();
     check_config(&mut v, &read.config, &read.origins, profiles_owned);
     check_reasoning(&mut v, &read.config, &read.origins, externals);
     check_run_pods_offered(&mut v, &read.config, externals);
+    check_security_images(&mut v, &read.config, &read.origins, externals);
     check_deployment_limits(&mut v, service, &read.config, externals);
+    name_tool_universe(&mut v, &read.origins);
     name_shared_origins(&mut v, &read.origins);
     if v.0.is_empty() { Ok(()) } else { Err(v.0) }
+}
+
+/// An issue about a field the config took from a tool universe names that universe and the field in it, as its own
+/// check does (`ToolUniverse shared spec.mcpServers[search].url`), and not the config.
+fn name_tool_universe(v: &mut Issues, origins: &Origins) {
+    let Some(root) = &origins.tool_universe else {
+        return;
+    };
+    for issue in &mut v.0 {
+        let Some(rest) = issue.field.strip_prefix("AgentConfig spec.tools") else {
+            continue;
+        };
+        // The universe that wrote the server (or `githubMcp`) the field is about; any other field is the named universe's.
+        let owner = if let Some(after) = rest.strip_prefix(".mcpServers[") {
+            after
+                .split_once(']')
+                .and_then(|(id, _)| origins.tool_servers.get(id))
+        } else if rest.starts_with(".githubMcp") {
+            origins.tool_github.as_ref()
+        } else {
+            None
+        }
+        .unwrap_or(root);
+        issue.field = format!("ToolUniverse {owner} spec{rest}");
+    }
 }
 
 /// An issue about a field the config took from a shared object names that object and the field in it, as

@@ -1,6 +1,6 @@
 # Build a tool set from other tool sets
 
-A `ToolUniverse` is a named set of tools. It has the shape of `AgentConfig.spec.tools`, plus `extends` and a per-server `include` (AD-089). An `AgentConfig` cannot name one yet: the `toolUniverseRef` field follows.
+A `ToolUniverse` is a named set of tools. It has the shape of `AgentConfig.spec.tools`, plus `extends` and a per-server `include` (AD-089). An `AgentConfig` names one with `spec.toolUniverseRef`, in the same namespace, and leaves `spec.tools` empty. The operator folds the chain first, then reads the providers, so a `providerRef` in a set is read as one in the config. The agent gets the same pods and the same digest as the same tools written inline.
 
 ## Build on another set
 
@@ -23,6 +23,10 @@ spec:
 
 ## `include` and `allowInsecureHttp`
 
-- `include` narrows a provider's tool list. An empty result is refused, because an empty list would mean every tool. A name the provider does not list is reported, not refused.
+- `include` narrows a provider's tool list. An empty result is refused, because an empty list would mean every tool. A name the provider does not list is left out of the result, and nothing says so.
 - `include` needs a `providerRef`.
 - `allowInsecureHttp` counts only on the set an agent names. A parent cannot widen it.
+
+## When something is missing
+
+A missing set, a missing parent, a loop and a set of another namespace each make the agent `Blocked`. The message names the set. An edit of any set in the chain rolls the agents that use it, and each set's status lists them in `usedBy`.
