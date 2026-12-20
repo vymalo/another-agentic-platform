@@ -72,7 +72,7 @@ fn find<'a, T>(
     let at = namespace.unwrap_or("(none)");
     if not_installed.contains(kind) {
         return Err(format!(
-            "{kind} {name:?} cannot be read: this cluster does not serve the kind {kind}, because its CustomResourceDefinition is not installed (install the CRDs chart, deploy/operator-crds, which holds all four of agents.vymalo.com), or {instead}"
+            "{kind} {name:?} cannot be read: this cluster does not serve the kind {kind}, because its CustomResourceDefinition is not installed (install the CRDs chart, deploy/operator-crds, which holds every kind of agents.vymalo.com), or {instead}"
         ));
     }
     let Some(found) = map.get(name) else {
