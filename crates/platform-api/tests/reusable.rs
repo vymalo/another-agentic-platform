@@ -446,3 +446,91 @@ async fn a_change_to_a_reusable_object_that_breaks_an_agent_is_refused_with_the_
         .await;
     assert_eq!(r.code(), 200, "{}", r.text());
 }
+
+/// A tool universe is named by the agents whose config names it or a universe that extends it, however far: a change to a parent
+/// that an agent naming its grandchild could not survive is refused with that agent, and so is one that makes the universe the
+/// agent names extend a bad parent. A change they survive is made.
+#[tokio::test]
+async fn a_change_to_a_universe_reaches_the_agents_that_name_one_that_extends_it() {
+    let (api, token) = Api::seeded().await;
+    assert_eq!(
+        make_agent(&api, &token, &folder_body("chat")).await.code(),
+        201
+    );
+    // A server at a plain address: only the universe an agent names may allow it, and this one does not.
+    let mut plain = open_tool_body("plain");
+    plain["url"] = json!("http://plain.elsewhere.example/mcp");
+    let r = api
+        .put("/v1/tool-servers/plain")
+        .token(&token)
+        .create()
+        .json(&plain)
+        .send()
+        .await;
+    assert_eq!(r.code(), 201, "{}", r.text());
+    let universe = |name: &str, extends: &[&str], provider: &str| json!({ "name": name, "extends": extends, "mcpServers": { name: { "provider": provider } } });
+    for (name, extends, provider) in [
+        ("parent", vec![], "docs"),
+        ("child", vec!["parent"], "docs"),
+        ("grand", vec!["child"], "docs"),
+        ("bad", vec![], "plain"),
+    ] {
+        let r = api
+            .put(&format!("/v1/tool-universes/{name}"))
+            .token(&token)
+            .create()
+            .json(&universe(name, &extends, provider))
+            .send()
+            .await;
+        assert_eq!(r.code(), 201, "{name}: {}", r.text());
+    }
+    // A GitOps agent whose config names `grand`, which extends `child`, which extends `parent`.
+    let source = api.objects.get_agent("chat").await.unwrap().unwrap();
+    let mut config = source.config.unwrap().spec;
+    config.as_object_mut().unwrap().remove("tools");
+    config["toolUniverseRef"] = json!({ "name": "grand" });
+    let mut service = source.service.spec.clone();
+    service["configRef"] = json!({ "name": "chat-git" });
+    api.objects
+        .seed_foreign(Kind::AgentConfig, "chat-git", config, Foreign::ArgoTracked);
+    api.objects.seed_foreign(
+        Kind::AgentService,
+        "chat-git",
+        service,
+        Foreign::ArgoTracked,
+    );
+
+    let put = |name: &'static str, body: Value| {
+        let api = &api;
+        let token = token.clone();
+        async move {
+            let path = format!("/v1/tool-universes/{name}");
+            let current = api.get(&path).token(&token).send().await;
+            api.put(&path)
+                .token(&token)
+                .replace(&current.etag())
+                .json(&body)
+                .send()
+                .await
+        }
+    };
+    // The grandparent's server moves to the plain provider: two hops down, the agent would be refused.
+    let r = put("parent", universe("parent", &[], "plain")).await;
+    assert_eq!(r.code(), 409, "{}", r.text());
+    assert!(r.is_problem("breaks-agents"));
+    assert_eq!(r.json()["agents"], json!(["chat-git"]), "{}", r.text());
+    // The universe in the middle starts to extend the bad one.
+    let r = put("child", universe("child", &["parent", "bad"], "docs")).await;
+    assert_eq!(r.code(), 409, "{}", r.text());
+    assert_eq!(r.json()["agents"], json!(["chat-git"]), "{}", r.text());
+    // The one the agent names, the same.
+    let r = put("grand", universe("grand", &["child", "bad"], "docs")).await;
+    assert_eq!(r.code(), 409, "{}", r.text());
+    assert_eq!(r.json()["agents"], json!(["chat-git"]), "{}", r.text());
+    // A change they survive, and one of a universe no agent reaches.
+    let mut titled = universe("parent", &[], "docs");
+    titled["mcpServers"]["parent"]["include"] = json!(["search"]);
+    assert_eq!(put("parent", titled).await.code(), 200);
+    let r = put("bad", universe("bad", &[], "docs")).await;
+    assert_eq!(r.code(), 200, "{}", r.text());
+}
