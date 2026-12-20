@@ -36,14 +36,13 @@ cp deploy/crds/agents.vymalo.com.yaml deploy/operator-crds/files/agents.vymalo.c
 
 ## Upgrading
 
-**Install or upgrade the CRDs first, then the operator.** An operator from slice D2 onward expects every CRD of the chart (`agentservices`,
-`agentconfigs` and the shared kinds): without a shared kind's CRD it no longer stalls (it watches those kinds apart, so a
-list that fails holds no other agent back), but an agent whose config references a shared object stays `ConfigInvalid`, saying the
-kind is not installed, until it is there. Never run an operator older than D1 against CRDs that store a reference
-(`endpointRef`, `providerRef`): it types `baseUrl` as required and cannot decode such an `AgentConfig`. The other order was the
-guidance of D1, when an operator read nothing new and the CRDs were the risk; for a D2 operator it is the one that leaves agents
-blocked, so it is withdrawn. The CRDs over an older operator are safe as long as nobody has stored a reference: an operator from
-before D1 reads every object written before it, and the Platform API of slice D5, which will write references, is not built. The
+**Install or upgrade the CRDs first, then the operator.** An operator from slice D2 onward expects every CRD of the chart: `agentservices`, `agentconfigs` and the shared kinds.
+Without a shared kind's CRD it no longer stalls, because it watches those kinds apart and a list that fails holds no other agent back.
+But an agent whose config references a shared object stays `ConfigInvalid` until the CRD is there, saying the kind is not installed.
+Never run an operator older than D1 against CRDs that store a reference (`endpointRef`, `providerRef`). It types `baseUrl` as required and cannot decode such an `AgentConfig`.
+The other order was the guidance of D1, when an operator read nothing new and the CRDs were the risk. For a D2 operator it is the one that leaves agents blocked, so it is withdrawn.
+The CRDs over an older operator are safe while nobody has stored a reference. An operator from before D1 reads every object written before it, and the Platform API of slice D5, which will write references, is not built.
+The
 two Argo CD Applications sync apart: sequence them with the CRDs first (a sync wave, or their Application first).
 
 The change is additive for what is stored: the `kind` job of
