@@ -1,0 +1,132 @@
+# Refused: resolved.providerTools has 33 servers; at most 32 (a bound of the schema).
+# expect: Too many: 33: must have at most 32 items
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentRevision
+metadata:
+  name: chat-r1
+  namespace: another-agentic-system
+spec:
+  serviceRef:
+    name: chat
+  number: 1
+  source:
+    configRef:
+      name: chat
+    generation: 18
+  resolved:
+    digest: sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9
+    harness:
+      type: adam-rs
+      binary: adam-agent
+    image: registry.example/agent:1
+    environmentDigest: sha256:7171717171717171717171717171717171717171717171717171717171717171
+    toolsDigest: sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9
+    securityDigest: sha256:4444444444444444444444444444444444444444444444444444444444444444
+    providerTools:
+      s0:
+      - t
+      s1:
+      - t
+      s2:
+      - t
+      s3:
+      - t
+      s4:
+      - t
+      s5:
+      - t
+      s6:
+      - t
+      s7:
+      - t
+      s8:
+      - t
+      s9:
+      - t
+      s10:
+      - t
+      s11:
+      - t
+      s12:
+      - t
+      s13:
+      - t
+      s14:
+      - t
+      s15:
+      - t
+      s16:
+      - t
+      s17:
+      - t
+      s18:
+      - t
+      s19:
+      - t
+      s20:
+      - t
+      s21:
+      - t
+      s22:
+      - t
+      s23:
+      - t
+      s24:
+      - t
+      s25:
+      - t
+      s26:
+      - t
+      s27:
+      - t
+      s28:
+      - t
+      s29:
+      - t
+      s30:
+      - t
+      s31:
+      - t
+      s32:
+      - t
+  config:
+    environment:
+      image:
+        ref: registry.example/agent:1
+      resources:
+        limits:
+          memory: 512Mi
+        requests:
+          cpu: 100m
+          memory: 256Mi
+      volumes: []
+    extraEnv: {}
+    harness:
+      adam:
+        agent:
+          folder:
+            files:
+              instructions.md: '---
+
+                name: chat
+
+                description: A chat assistant.
+
+                ---
+
+                Your name is Chat.
+
+                '
+        binary: adam-agent
+      type: adam-rs
+    model:
+      apiKeySecretRef:
+        key: MODEL_API_KEY
+        name: chat-secrets
+      baseUrl:
+        value: https://gateway.example.invalid/v1
+      model: chat-model
+    security: {}
+    tools:
+      allowInsecureHttp: true
+      mcpServers: {}

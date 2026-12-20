@@ -12,8 +12,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use aap_api::{
-    AccessPolicy, AgentConfig, AgentEnvironment, AgentRoute, AgentService, ModelEndpoint,
-    SecurityProfile, ToolProvider, ToolUniverse, crds,
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentRevision, AgentRoute, AgentService,
+    ModelEndpoint, SecurityProfile, ToolProvider, ToolUniverse, crds,
 };
 use kube::core::cel::Validator;
 use serde::Deserialize;
@@ -21,6 +21,20 @@ use serde_json::Value;
 
 fn examples_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples")
+}
+
+/// The directories of valid examples: the ones a person writes, and the one the operator writes (`AgentRevision`, which
+/// `aapctl` does not read, so its examples are kept apart from `examples/invalid`, which `aapctl validate` must refuse in full).
+fn valid_dirs() -> [PathBuf; 2] {
+    [examples_dir(), examples_dir().join("operator-written")]
+}
+
+/// The directories of invalid examples, the same two.
+fn invalid_dirs() -> [PathBuf; 2] {
+    [
+        examples_dir().join("invalid"),
+        examples_dir().join("operator-written/invalid"),
+    ]
 }
 
 fn yaml_files(dir: &Path) -> Vec<PathBuf> {
@@ -84,6 +98,11 @@ fn through_the_types(doc: &Value) -> Value {
         Some("SecurityProfile") => {
             let typed: SecurityProfile =
                 serde_json::from_value(doc.clone()).expect("a SecurityProfile");
+            serde_json::to_value(&typed).expect("serialises")
+        }
+        Some("AgentRevision") => {
+            let typed: AgentRevision =
+                serde_json::from_value(doc.clone()).expect("an AgentRevision");
             serde_json::to_value(&typed).expect("serialises")
         }
         other => panic!("unexpected kind {other:?}"),
@@ -226,6 +245,15 @@ fn bounds(schema: &Value, value: &Value, path: &str, out: &mut Vec<String>) {
 
 /// The object against a schema: its bounds, then its CEL rules.
 fn validate_with(schema: &Value, doc: &Value) -> Result<(), Vec<String>> {
+    validate_update_with(schema, doc, None)
+}
+
+/// The same for an update: `old` is the stored object, which the transition rules (`oldSelf`) compare with.
+fn validate_update_with(
+    schema: &Value,
+    doc: &Value,
+    old: Option<&Value>,
+) -> Result<(), Vec<String>> {
     // A value outside a closed enum is refused by the schema before any type reads it (the types would not
     // read it at all): so the enums are judged on the document as written.
     let mut unsupported = Vec::new();
@@ -237,7 +265,9 @@ fn validate_with(schema: &Value, doc: &Value) -> Result<(), Vec<String>> {
     let typed = through_the_types(doc);
     let mut found = Vec::new();
     bounds(schema, &typed, "", &mut found);
-    if let Err(errors) = Validator::new().validate(schema, &typed, None) {
+    if let Err(errors) =
+        Validator::new().validate(schema, &typed, old.map(through_the_types).as_ref())
+    {
         found.extend(errors.iter().map(|e| e.message.clone()));
     }
     if found.is_empty() { Ok(()) } else { Err(found) }
@@ -250,10 +280,11 @@ fn validate(doc: &Value) -> Result<(), Vec<String>> {
 
 #[test]
 fn examples_round_trip_through_the_types_and_lose_nothing() {
-    let files = yaml_files(&examples_dir());
+    let files: Vec<PathBuf> = valid_dirs().iter().flat_map(|d| yaml_files(d)).collect();
     assert!(
         files.iter().any(|f| f.ends_with("coder.yaml"))
             && files.iter().any(|f| f.ends_with("chat.yaml"))
+            && files.iter().any(|f| f.ends_with("agent-revision.yaml"))
     );
     for file in files {
         for doc in documents(&file) {
@@ -416,7 +447,7 @@ fn an_audience_is_absent_empty_a_star_alone_or_up_to_32_visible_values() {
 
 #[test]
 fn valid_examples_pass_every_cel_rule() {
-    for file in yaml_files(&examples_dir()) {
+    for file in valid_dirs().iter().flat_map(|d| yaml_files(d)) {
         for doc in documents(&file) {
             if let Err(errors) = validate(&doc) {
                 panic!("{} was refused: {errors:#?}", file.display());
@@ -434,9 +465,18 @@ fn expectation(path: &Path) -> String {
         .to_owned()
 }
 
+/// The stored object an invalid example updates: its `# old: <path>` line names a file, relative to the example's directory.
+/// An example with no such line is a creation. A transition rule (`oldSelf`) is judged only against an old object.
+fn stored_object(path: &Path) -> Option<Value> {
+    let text = fs::read_to_string(path).expect("readable");
+    let old = text.lines().find_map(|l| l.strip_prefix("# old: "))?;
+    let file = path.parent().expect("a directory").join(old.trim());
+    Some(documents(&file).remove(0))
+}
+
 #[test]
 fn each_invalid_example_is_refused_for_the_reason_it_states() {
-    let files = yaml_files(&examples_dir().join("invalid"));
+    let files: Vec<PathBuf> = invalid_dirs().iter().flat_map(|d| yaml_files(d)).collect();
     assert!(!files.is_empty());
     for file in files {
         let docs = documents(&file);
@@ -447,7 +487,8 @@ fn each_invalid_example_is_refused_for_the_reason_it_states() {
             file.display()
         );
         let expected = expectation(&file);
-        match validate(&docs[0]) {
+        let kind = docs[0]["kind"].as_str().expect("kind");
+        match validate_update_with(&schema_for(kind), &docs[0], stored_object(&file).as_ref()) {
             Ok(()) => panic!("{} was accepted", file.display()),
             Err(errors) => assert!(
                 errors.contains(&expected),
@@ -460,9 +501,10 @@ fn each_invalid_example_is_refused_for_the_reason_it_states() {
 
 #[test]
 fn every_cel_rule_has_an_invalid_example() {
-    let expected: Vec<String> = yaml_files(&examples_dir().join("invalid"))
+    let expected: Vec<String> = invalid_dirs()
         .iter()
-        .map(|f| expectation(f))
+        .flat_map(|d| yaml_files(d))
+        .map(|f| expectation(&f))
         .collect();
     let mut messages = Vec::new();
     for crd in crds() {
@@ -910,6 +952,79 @@ const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
         "minLength",
         "tool-provider-when-keyword-empty",
     ),
+    // the snapshot of a revision (AD-088): every string, list and map the immutability rules read is bounded
+    (
+        "AgentRevision",
+        "spec.serviceRef.name",
+        "maxLength",
+        "revision-service-name-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.source.configRef.name",
+        "maxLength",
+        "revision-config-name-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.digest",
+        "maxLength",
+        "revision-digest-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.environmentDigest",
+        "maxLength",
+        "revision-environment-digest-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.toolsDigest",
+        "maxLength",
+        "revision-tools-digest-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.securityDigest",
+        "maxLength",
+        "revision-security-digest-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.image",
+        "maxLength",
+        "revision-image-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.providerTools",
+        "maxProperties",
+        "revision-provider-tools-too-many",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.providerTools{}",
+        "maxItems",
+        "revision-provider-tools-tools-too-many",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.providerTools{}[]",
+        "maxLength",
+        "revision-provider-tool-name-too-long",
+    ),
+    (
+        "AgentRevision",
+        "spec.resolved.modelProfiles",
+        "maxLength",
+        "revision-model-profiles-too-long",
+    ),
+    (
+        "AgentRevision",
+        "metadata.name",
+        "maxLength",
+        "revision-name-too-long",
+    ),
 ];
 
 const BOUND_KEYWORDS: [&str; 4] = ["minLength", "maxLength", "maxItems", "maxProperties"];
@@ -952,11 +1067,17 @@ fn pointer_of(path: &str) -> String {
     for segment in path.split('.') {
         let name = segment.trim_end_matches(['[', ']', '{', '}']);
         pointer.push_str(&format!("/properties/{name}"));
-        match &segment[name.len()..] {
-            "" => {}
-            "[]" => pointer.push_str("/items"),
-            "{}" => pointer.push_str("/additionalProperties"),
-            other => panic!("{segment}: unexpected {other:?}"),
+        let mut rest = &segment[name.len()..];
+        while !rest.is_empty() {
+            if let Some(more) = rest.strip_prefix("[]") {
+                pointer.push_str("/items");
+                rest = more;
+            } else if let Some(more) = rest.strip_prefix("{}") {
+                pointer.push_str("/additionalProperties");
+                rest = more;
+            } else {
+                panic!("{segment}: unexpected {rest:?}");
+            }
         }
     }
     pointer
@@ -1003,7 +1124,11 @@ fn every_bound_of_the_fields_d1_added_has_an_invalid_example_that_exercises_it()
             found.contains(site),
             "{site:?} is not a bound of the schema any more: a stale row of BOUND_EXAMPLES"
         );
-        let path = examples_dir().join("invalid").join(format!("{file}.yaml"));
+        let path = invalid_dirs()
+            .iter()
+            .map(|d| d.join(format!("{file}.yaml")))
+            .find(|p| p.exists())
+            .unwrap_or_else(|| panic!("no example {file}.yaml in an invalid directory"));
         let doc = documents(&path).remove(0);
         assert_eq!(doc["kind"], site.0.as_str(), "{}", path.display());
         let expected = expectation(&path);

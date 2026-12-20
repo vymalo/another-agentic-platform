@@ -290,7 +290,8 @@ check "the pod gets a service account token (its way in)" dhas Deployment aap-op
 
 # ---- RBAC: what the READMEs of the crates list, and nothing else ----------------------------------------------------------
 base_rules='[agents.vymalo.com] [agentservices, agentconfigs] [get, list, watch, patch]
-[agents.vymalo.com] [modelendpoints, toolproviders, agentenvironments, securityprofiles, tooluniverses, accesspolicies, agentroutes, agentrevisions] [get, list, watch]
+[agents.vymalo.com] [modelendpoints, toolproviders, agentenvironments, securityprofiles, tooluniverses, accesspolicies, agentroutes] [get, list, watch]
+[agents.vymalo.com] [agentrevisions] [get, list, watch, create, delete]
 [agents.vymalo.com] [agentservices/status, agentconfigs/status] [patch]
 [agents.vymalo.com] [modelendpoints/status, toolproviders/status, agentenvironments/status, securityprofiles/status, tooluniverses/status, accesspolicies/status, agentroutes/status, agentrevisions/status] [patch]
 [events.k8s.io] [events] [create, patch]
@@ -3007,10 +3008,10 @@ crds_equal() {
 check "the CRDs chart renders exactly deploy/crds/agents.vymalo.com.yaml" crds_equal
 crds_kinds() {
   helm template aap-operator-crds "$crds_chart" --namespace "$ns" > "$err" || return 1
-  [ "$(grep -c '^kind: CustomResourceDefinition$' "$err")" -eq 9 ] && [ "$(grep -c '^  name: .*\.agents\.vymalo\.com$' "$err")" -eq 9 ] \
+  [ "$(grep -c '^kind: CustomResourceDefinition$' "$err")" -eq 10 ] && [ "$(grep -c '^  name: .*\.agents\.vymalo\.com$' "$err")" -eq 10 ] \
     && ! grep -Eq '^kind: (Deployment|Role|Secret)$' "$err"
 }
-check "it holds the nine CRDs and nothing else" crds_kinds
+check "it holds the ten CRDs and nothing else" crds_kinds
 
 no_usage_ingest_files() { ! grep -q '^usageIngest:' "$here/../values.yaml" && [ ! -e "$here/../templates/usage-ingest.yaml" ] && [ ! -e "$here/../templates/_usage-ingest.tpl" ]; }
 

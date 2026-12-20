@@ -64,6 +64,9 @@ pub struct Config {
     /// The drain of a release's old revisions (R4b): its own switch, off by default.
     #[serde(default)]
     pub drain: DrainSection,
+    /// How many `AgentRevision` snapshots of a released service the operator keeps (AD-088).
+    #[serde(default)]
+    pub revisions: RevisionsSection,
     /// Where an agent that asks for a GitHub identity finds its App (ADR 0131). Absent: none can.
     #[serde(default)]
     pub github_apps: Option<GithubAppsSection>,
@@ -430,6 +433,31 @@ pub enum RouteProviderSetting {
 
 /// The most providers the file names: a route names one, and a longer list is a template gone wrong.
 const MAX_ROUTE_PROVIDERS: usize = 16;
+
+/// `revisions`: the retention of the `AgentRevision` snapshots the operator writes for a service that has `spec.release` (AD-088).
+///
+/// The operator keeps the newest `keep` of a service, and, besides them, every revision a release channel names and every one that
+/// is still draining. It deletes the others.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RevisionsSection {
+    /// How many of the newest snapshots of one service to keep, 1 to 500.
+    #[serde(default = "default_revisions_keep")]
+    #[schemars(range(min = 1, max = 500))]
+    pub keep: u32,
+}
+
+impl Default for RevisionsSection {
+    fn default() -> Self {
+        Self {
+            keep: default_revisions_keep(),
+        }
+    }
+}
+
+fn default_revisions_keep() -> u32 {
+    20
+}
 
 /// `githubApps`: where an agent that asks for a GitHub identity (`github.identity`, ADR 0131) finds its App: the Platform
 /// API's `/github-app/resolve-for`. Absent: no agent can ask, and one that does is `ConfigInvalid` and says why.
@@ -856,6 +884,8 @@ pub struct Settings {
     pub activity: Activity,
     /// Whether the drain controller runs (`drain.enabled`).
     pub drain: bool,
+    /// How many snapshots of a released service are kept (`revisions.keep`).
+    pub revisions_keep: usize,
     /// Where the App of an agent that asks for a GitHub identity is found, when the file names it.
     pub github_apps: Option<GithubApps>,
     /// The labels of the activator's pods, when the deployment has one (AD-087).
@@ -1188,6 +1218,13 @@ impl Config {
         }
 
         let routes = Self::route_settings(self.routes)?;
+        if !(1..=500).contains(&self.revisions.keep) {
+            bail!(
+                "revisions.keep: {} is not a whole number from 1 to 500",
+                self.revisions.keep
+            );
+        }
+
         let activator = Self::activator_settings(self.activator.as_ref())?;
         // Sleep without a wake is an agent that never answers again: a deployment that lets agents sleep has the activator.
         if self.activity.enabled && activator.is_none() {
@@ -1278,6 +1315,7 @@ impl Config {
             },
             retention_after_delete_days: self.retention.after_delete_days,
             drain: self.drain.enabled,
+            revisions_keep: self.revisions.keep as usize,
             github_apps: github_apps(self.github_apps)?,
             activity: Activity {
                 enabled: self.activity.enabled,
@@ -1305,8 +1343,6 @@ impl Config {
         })
     }
 
-    /// `activator`: absent is no activator; present, its labels are never empty (an empty selector admits and selects every pod of
-    /// the namespace) and none has a blank key or value.
     /// `routes.providers`: a name each, the `ingress` entries checked by the provider's own rules (AD-090).
     fn route_settings(
         section: RoutesSection,
@@ -1362,6 +1398,8 @@ impl Config {
         Ok(out)
     }
 
+    /// `activator`: absent is no activator; present, its labels are never empty (an empty selector admits and selects every pod of
+    /// the namespace) and none has a blank key or value.
     fn activator_settings(section: Option<&ActivatorSection>) -> Result<Option<Activator>> {
         let Some(section) = section else {
             return Ok(None);
@@ -2028,6 +2066,22 @@ mod tests {
             .map(|i| (format!("p{i}"), serde_json::json!({ "kind": "none" })))
             .collect();
         assert!(refused(&with(many.into())).contains("at most 16"));
+    }
+
+    /// AD-088: `revisions.keep` is 20 by default, 1 to 500, and an unknown key under it is refused.
+    #[test]
+    fn revisions_keep_is_twenty_by_default_and_from_one_to_five_hundred() {
+        assert_eq!(settings(&minimal()).revisions_keep, 20);
+        for keep in [1, 20, 500] {
+            let text = format!(r#"{{"version":1,"revisions":{{"keep":{keep}}}}}"#);
+            assert_eq!(settings(&text).revisions_keep, keep);
+        }
+        for keep in [0, 501] {
+            let text = format!(r#"{{"version":1,"revisions":{{"keep":{keep}}}}}"#);
+            assert!(refused(&text).contains("revisions.keep"), "{keep}");
+        }
+        let text = refused(r#"{"version":1,"revisions":{"kepp":3}}"#);
+        assert!(text.contains("kepp"), "an unknown key is refused: {text}");
     }
 
     /// ANR-1030b (ANR-Q143): 8081 by default; 8080 and below 1024 are refused, enabled or not; the new keys are required while

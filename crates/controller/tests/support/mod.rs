@@ -151,6 +151,7 @@ fn kind_of(plural: &str) -> &'static str {
         "tooluniverses" => "ToolUniverse",
         "securityprofiles" => "SecurityProfile",
         "agentroutes" => "AgentRoute",
+        "agentrevisions" => "AgentRevision",
         _ => "AgentConfig",
     }
 }
@@ -715,6 +716,51 @@ impl Fake {
                 }
                 self.announce(if finished { "DELETED" } else { "MODIFIED" }, plural, &out);
                 respond(200, &out)
+            }
+            // AD-088: the operator makes an `AgentRevision` (a 409 when the name is taken, as an API server answers) and
+            // deletes the ones past retention. Nothing else is created or deleted through the fake.
+            ("POST", []) if plural == "agentrevisions" => {
+                let (Some(ns), Some(mut object)) = (ns, call.body.clone()) else {
+                    return failure(400, "a create is namespaced and has a body");
+                };
+                let name = object["metadata"]["name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                let key = path(plural, ns, &name);
+                if s.objects.contains_key(&key) {
+                    return respond(
+                        409,
+                        &json!({"apiVersion": "v1", "kind": "Status", "status": "Failure", "metadata": {},
+                                "message": format!("{plural}.agents.vymalo.com \"{name}\" already exists"),
+                                "reason": "AlreadyExists", "code": 409,
+                                "details": {"name": name, "group": "agents.vymalo.com", "kind": plural}}),
+                    );
+                }
+                s.version += 1;
+                object["metadata"]["namespace"] = json!(ns);
+                object["metadata"]["uid"] = json!(format!("uid-{name}"));
+                object["metadata"]["generation"] = json!(1);
+                object["metadata"]["resourceVersion"] = json!(s.version.to_string());
+                // An API server drops the `status` of an object that is created.
+                if let Some(map) = object.as_object_mut() {
+                    map.remove("status");
+                }
+                s.objects.insert(key, object.clone());
+                self.announce("ADDED", plural, &object);
+                respond(201, &object)
+            }
+            ("DELETE", [name]) if plural == "agentrevisions" => {
+                let Some(ns) = ns else {
+                    return failure(404, "a delete is namespaced");
+                };
+                match s.objects.remove(&path(plural, ns, name)) {
+                    Some(object) => {
+                        self.announce("DELETED", plural, &object);
+                        respond(200, &object)
+                    }
+                    None => not_found(plural, name),
+                }
             }
             _ => failure(405, "not served by the fake"),
         }

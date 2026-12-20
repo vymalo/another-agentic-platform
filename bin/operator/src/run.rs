@@ -121,6 +121,7 @@ impl crate::config::Settings {
             run_pods: self.run_pods.clone(),
             cache_claims: self.defaults.cache_allowed_claims.iter().cloned().collect(),
             max_access_tier: self.defaults.max_access_tier,
+            revisions_keep: self.revisions_keep,
             retention: aap_controller::Retention {
                 after_delete: (self.retention_after_delete_days > 0).then(|| {
                     std::time::Duration::from_secs(

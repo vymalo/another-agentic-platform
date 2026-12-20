@@ -733,6 +733,20 @@ where
         // retires one.
         revisions::keep_draining_up(ctx, &ns, plan, &mut obs.revisions, svc.spec.suspend).await?;
         revisions::retire_drained(ctx, &ns, plan, &mut obs.revisions, present_policy(svc)).await?;
+        // AD-088: one `AgentRevision` for each live revision, the oldest beyond `revisions.keep` removed, and whether each can be
+        // rebuilt. Best effort: a snapshot is a record, and a service that runs does not wait for one.
+        if let Release::Planned { externals, .. } = &release {
+            crate::revision_snapshot::sync(
+                ctx,
+                svc,
+                &ns,
+                plan,
+                externals,
+                &obs.revisions,
+                &revisions::channels_of(plan),
+            )
+            .await;
+        }
         // R5b: which revision each channel names, for the activator. Written with the revisions, so a value is always a name
         // in `status.revisions`.
         obs.channels = revisions::channels_of(plan);
@@ -1115,7 +1129,7 @@ where
     // `status.revisions` to say what there is.
     let previous = svc.status.clone().unwrap_or_default();
     let (plan, held) = match revisions::read_release(svc, ctx).await? {
-        Release::Planned { plan, held } => (Some(plan), held),
+        Release::Planned { plan, held, .. } => (Some(plan), held),
         Release::None | Release::Blocked(_) => (None, Vec::new()),
     };
     // Whatever the plan says, the provider says what it holds: a release whose configs are gone has no plan, and a

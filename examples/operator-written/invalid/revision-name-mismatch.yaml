@@ -1,0 +1,65 @@
+# Refused: the name is not <serviceRef.name>-r<number>.
+# expect: an AgentRevision is named <serviceRef.name>-r<number>
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentRevision
+metadata:
+  name: chat-r2
+  namespace: another-agentic-system
+spec:
+  serviceRef:
+    name: chat
+  number: 1
+  source:
+    configRef:
+      name: chat
+    generation: 18
+  resolved:
+    digest: sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9
+    harness:
+      type: adam-rs
+      binary: adam-agent
+    image: registry.example/agent:1
+    environmentDigest: sha256:7171717171717171717171717171717171717171717171717171717171717171
+    toolsDigest: sha256:c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9c9
+    securityDigest: sha256:4444444444444444444444444444444444444444444444444444444444444444
+  config:
+    environment:
+      image:
+        ref: registry.example/agent:1
+      resources:
+        limits:
+          memory: 512Mi
+        requests:
+          cpu: 100m
+          memory: 256Mi
+      volumes: []
+    extraEnv: {}
+    harness:
+      adam:
+        agent:
+          folder:
+            files:
+              instructions.md: '---
+
+                name: chat
+
+                description: A chat assistant.
+
+                ---
+
+                Your name is Chat.
+
+                '
+        binary: adam-agent
+      type: adam-rs
+    model:
+      apiKeySecretRef:
+        key: MODEL_API_KEY
+        name: chat-secrets
+      baseUrl:
+        value: https://gateway.example.invalid/v1
+      model: chat-model
+    security: {}
+    tools:
+      allowInsecureHttp: true
+      mcpServers: {}

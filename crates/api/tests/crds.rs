@@ -3,8 +3,8 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
 
 use aap_api::{
-    AccessPolicy, AgentConfig, AgentEnvironment, AgentRoute, AgentService, GROUP, ModelEndpoint,
-    SecurityProfile, ToolProvider, ToolUniverse, VERSION, crds,
+    AccessPolicy, AgentConfig, AgentEnvironment, AgentRevision, AgentRoute, AgentService, GROUP,
+    ModelEndpoint, SecurityProfile, ToolProvider, ToolUniverse, VERSION, crds,
 };
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use kube::core::CustomResourceExt;
@@ -64,7 +64,8 @@ fn every_kind_is_namespaced_v1alpha1_of_the_platform_group() {
             "tooluniverses.agents.vymalo.com",
             "accesspolicies.agents.vymalo.com",
             "securityprofiles.agents.vymalo.com",
-            "agentenvironments.agents.vymalo.com"
+            "agentenvironments.agents.vymalo.com",
+            "agentrevisions.agents.vymalo.com"
         ]
     );
     for crd in &all {
@@ -393,6 +394,15 @@ const SPEC_RULES: &[(&str, &str)] = &[
     (
         "!has(self.audienceTokens) || self.audienceTokens.all(t, t.mountPath.startsWith('/'))",
         "an audience token's mountPath is an absolute path: it starts with `/`",
+    ),
+    // AD-088: an AgentRevision is immutable, and named for its service and number (this one is at the root of the schema)
+    (
+        "self == oldSelf",
+        "an AgentRevision is immutable: its spec cannot change",
+    ),
+    (
+        "self.metadata.name.startsWith(self.spec.serviceRef.name + '-r') && self.metadata.name.substring(self.spec.serviceRef.name.size() + 2) == string(self.spec.number)",
+        "an AgentRevision is named <serviceRef.name>-r<number>",
     ),
 ];
 
@@ -730,4 +740,69 @@ fn a_tool_provider_refuses_a_type_or_transport_the_platform_does_not_serve() {
             "transport {value}"
         );
     }
+}
+
+#[test]
+fn an_agent_revision_is_immutable_and_its_name_rule_is_at_the_root() {
+    let crd = AgentRevision::crd();
+    assert_eq!(crd.spec.names.plural, "agentrevisions");
+    let derived = schema_of(&crd);
+    // The immutability rules are on the bounded fields of the spec, never on the spec: `config` is free-form, so a rule
+    // that compares it has no cost bound and the API server refuses the CRD. The name rule is added at the root, the
+    // one place a rule reads `metadata.name`, by `crds()`.
+    let mut spec_rules = Vec::new();
+    validations(&derived["properties"]["spec"], &mut spec_rules);
+    for field in ["serviceRef", "number", "source", "resolved"] {
+        let mut rules = Vec::new();
+        validations(
+            &derived["properties"]["spec"]["properties"][field],
+            &mut rules,
+        );
+        assert!(
+            rules.iter().any(|(rule, _)| rule == "self == oldSelf"),
+            "{field}: {rules:?}"
+        );
+    }
+    let mut config_rules = Vec::new();
+    validations(
+        &derived["properties"]["spec"]["properties"]["config"],
+        &mut config_rules,
+    );
+    assert!(config_rules.is_empty(), "{config_rules:?}");
+    let all = crds();
+    let served = all
+        .iter()
+        .find(|c| c.spec.names.kind == "AgentRevision")
+        .expect("AgentRevision is served");
+    let schema = schema_of(served);
+    let root: Vec<_> = schema["x-kubernetes-validations"]
+        .as_array()
+        .expect("rules at the root")
+        .iter()
+        .filter_map(|r| r["rule"].as_str())
+        .collect();
+    assert_eq!(
+        root,
+        [
+            "self.metadata.name.startsWith(self.spec.serviceRef.name + '-r') && self.metadata.name.substring(self.spec.serviceRef.name.size() + 2) == string(self.spec.number)"
+        ]
+    );
+    // The snapshot's config is free-form here: the operator reads it as an AgentConfig spec, so this CRD copies none of
+    // that kind's rules.
+    assert_eq!(
+        schema["properties"]["spec"]["properties"]["config"]["x-kubernetes-preserve-unknown-fields"],
+        true
+    );
+    assert_eq!(
+        schema["properties"]["spec"]["properties"]["number"]["minimum"].as_f64(),
+        Some(1.0)
+    );
+    let status = served.spec.versions[0]
+        .subresources
+        .as_ref()
+        .and_then(|s| s.status.as_ref());
+    assert!(
+        status.is_some(),
+        "the Reproducible condition has a subresource"
+    );
 }

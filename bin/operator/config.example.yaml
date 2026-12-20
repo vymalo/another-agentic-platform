@@ -100,6 +100,11 @@ activity:
 drain:
   enabled: false
 
+# The AgentRevision snapshots of a service that has `spec.release` (AD-088): the operator keeps the newest `keep` of each service,
+# and also every revision a release channel names and every one that is still draining. 1 to 500.
+revisions:
+  keep: 20
+
 # The activator that fronts a sleeping agent (AD-058, AD-087): the `operator activator` command, one per namespace, with a file of
 # its own (`activator.config.example.yaml`). Here, the labels every one of its pods carries: while an agent sleeps its Service
 # selects these pods, and the agent's NetworkPolicy admits them to `<name>-direct`. **Required while `activity.enabled`**, so no

@@ -66,6 +66,10 @@
       "description": "What the operator keeps of a deleted agent's store (ANR-770).",
       "$ref": "#/$defs/RetentionSection"
     },
+    "revisions": {
+      "description": "How many `AgentRevision` snapshots of a released service the operator keeps (AD-088).",
+      "$ref": "#/$defs/RevisionsSection"
+    },
     "routes": {
       "description": "The providers an `AgentRoute` may name (AD-090): `routes.providers.<name>`. Absent or empty: the operator watches no route.",
       "$ref": "#/$defs/RoutesSection"
@@ -901,6 +905,21 @@
           "format": "uint64",
           "default": 90,
           "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "RevisionsSection": {
+      "description": "`revisions`: the retention of the `AgentRevision` snapshots the operator writes for a service that has `spec.release` (AD-088).\n\nThe operator keeps the newest `keep` of a service, and, besides them, every revision a release channel names and every one that\nis still draining. It deletes the others.",
+      "type": "object",
+      "properties": {
+        "keep": {
+          "description": "How many of the newest snapshots of one service to keep, 1 to 500.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 20,
+          "maximum": 500,
+          "minimum": 1
         }
       },
       "additionalProperties": false
