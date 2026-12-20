@@ -8,7 +8,7 @@ use aap_domain::{ConfigIssue, validate_provider};
 use aap_tool_probe::{ProbeOutcome, ProbeReason};
 use kube::runtime::controller::Action;
 
-use super::{Shared, SharedContext, policy, reconcile};
+use super::{Shared, SharedContext, policy, reconcile_shared};
 use crate::error::Error;
 use crate::watches::users_of_provider;
 
@@ -54,7 +54,7 @@ pub async fn reconcile_provider(
     provider: Arc<ToolProvider>,
     ctx: Arc<SharedContext>,
 ) -> Result<Action, Error> {
-    reconcile(provider, ctx).await
+    reconcile_shared(provider, ctx).await
 }
 
 /// The error policy of [`reconcile_provider`].

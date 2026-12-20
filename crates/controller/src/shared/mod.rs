@@ -138,7 +138,11 @@ pub(crate) trait Shared:
     fn current(&self) -> Option<&SharedStatus>;
     /// Probe the object's MCP server, if it has one and the deployment probes (K3b, AD-053). `accepted` is the verdict of
     /// [`judge`](Self::judge): an invalid object is not probed.
-    async fn probe(&self, ctx: &SharedContext, accepted: bool) -> Option<ProbeOutcome>;
+    fn probe(
+        &self,
+        ctx: &SharedContext,
+        accepted: bool,
+    ) -> impl std::future::Future<Output = Option<ProbeOutcome>> + Send;
 }
 
 /// The condition `type_`, keeping the time of the transition when the truth did not change.
@@ -434,7 +438,11 @@ async fn pass<K: Shared>(object: &K, ctx: &SharedContext) -> Result<Action, Erro
     Ok(Action::requeue(RESYNC))
 }
 
-async fn reconcile<K: Shared>(object: Arc<K>, ctx: Arc<SharedContext>) -> Result<Action, Error> {
+/// One pass over a shared object of any kind.
+pub(crate) async fn reconcile_shared<K: Shared>(
+    object: Arc<K>,
+    ctx: Arc<SharedContext>,
+) -> Result<Action, Error> {
     let key = format!(
         "{}/{}",
         object.namespace().unwrap_or_default(),
@@ -451,13 +459,22 @@ async fn reconcile<K: Shared>(object: Arc<K>, ctx: Arc<SharedContext>) -> Result
     .await
 }
 
-fn policy<K: Shared>(object: &K, err: &Error, ctx: &SharedContext) -> Action {
+pub(crate) fn policy<K: Shared>(object: &K, err: &Error, ctx: &SharedContext) -> Action {
     let key = format!(
         "{}/{}",
         object.namespace().unwrap_or_default(),
         object.name_any()
     );
     failed(K::CONTROLLER, &key, &ctx.retries, &ctx.metrics, err)
+}
+
+/// The error policy of every shared kind.
+pub(crate) fn shared_error_policy<K: Shared>(
+    object: Arc<K>,
+    err: &Error,
+    ctx: Arc<SharedContext>,
+) -> Action {
+    policy(&*object, err, &ctx)
 }
 
 /// The objects of kind `K` a changed or deleted `config` concerns: those it names, and those that list as a user a

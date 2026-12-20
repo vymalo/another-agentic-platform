@@ -72,8 +72,8 @@ use crate::metrics::{Metrics, name};
 use crate::options::Options;
 use crate::service::{reconcile_service, service_error_policy};
 use crate::shared::{
-    SharedContext, endpoint_error_policy, provider_error_policy, reconcile_endpoint,
-    reconcile_provider, touched_by_config, touched_by_service,
+    Shared, SharedContext, reconcile_shared, shared_error_policy, touched_by_config,
+    touched_by_service,
 };
 use crate::watches::{
     endpoint_of_config, providers_of_config, services_of_endpoint, services_of_provider,
@@ -716,112 +716,141 @@ async fn run_shard<R, S>(
         signal(stopped.clone()),
     );
 
-    // The status of the shared kinds (K2). One cache of the configs and one of the services for both controllers, each
-    // fed by one watch whose changes go to the two controllers after the cache has them.
+    // The status of the shared kinds (K2). One cache of the configs and one of the services for every shared controller, each
+    // fed by one watch whose changes go to the controllers after the cache has them.
     let (shared_configs, config_events) =
         reflected(api_in::<AgentConfig>(&client, namespace.as_deref()));
     let (shared_services, service_events) =
         reflected(api_in::<AgentService>(&client, namespace.as_deref()));
-    let (feed_configs, [endpoint_config_events, provider_config_events]) = tee(config_events);
-    let (feed_services, [endpoint_service_events, provider_service_events]) = tee(service_events);
-    let feeds = until_stopped(
-        "the shared kinds' watches",
-        &scope,
-        GRACE,
-        async {
-            futures::join!(feed_configs, feed_services);
-        },
-        signal(stopped.clone()),
+    let mut deps = SharedDeps {
+        client: client.clone(),
+        namespace: namespace.clone(),
+        metrics: metrics.clone(),
+        tracer: tracer.clone(),
+        leader: leader.clone(),
+        stopped: stopped.clone(),
+        scope: scope.clone(),
+        cfg: cfg.clone(),
+        pass_timeout,
+        probe,
+        configs: shared_configs,
+        services: shared_services,
+        config_events: Fan::new(config_events),
+        service_events: Fan::new(service_events),
+    };
+    // One line a kind: its controller, in the order they are listed in the log.
+    let kinds: Vec<Pin<Box<dyn Future<Output = ()> + Send>>> = vec![
+        Box::pin(shared_controller::<ModelEndpoint>(
+            &mut deps,
+            endpoint_of_config,
+            "modelendpoint",
+        )),
+        Box::pin(shared_controller::<ToolProvider>(
+            &mut deps,
+            providers_of_config,
+            "toolprovider",
+        )),
+    ];
+    let feeds = deps.feeds();
+
+    futures::join!(services, configs, futures::future::join_all(kinds), feeds);
+}
+
+/// What every shared kind's controller needs of its shard: the API, the caches the passes read, and the feeds the caches'
+/// changes reach it by.
+struct SharedDeps {
+    client: Client,
+    namespace: Option<String>,
+    metrics: Arc<Metrics>,
+    tracer: aap_trace::Tracer,
+    leader: Arc<dyn LeaderElection>,
+    stopped: watch::Receiver<bool>,
+    scope: String,
+    cfg: ControllerConfig,
+    pass_timeout: Duration,
+    probe: crate::options::Probe,
+    configs: Store<AgentConfig>,
+    services: Store<AgentService>,
+    config_events: Fan<AgentConfig>,
+    service_events: Fan<AgentService>,
+}
+
+impl SharedDeps {
+    /// The future that drives both feeds. Every controller must have been made first: a copy is made for each.
+    fn feeds(self) -> impl Future<Output = ()> {
+        let (scope, stopped) = (self.scope, self.stopped);
+        let (configs, services) = (self.config_events.drive(), self.service_events.drive());
+        async move {
+            until_stopped(
+                "the shared kinds' watches",
+                &scope,
+                GRACE,
+                async {
+                    futures::join!(configs, services);
+                },
+                signal_of(stopped),
+            )
+            .await;
+        }
+    }
+}
+
+/// The controller of one shared kind `K` (K2): its own cache and watch, the configs and services that name it, and the pass
+/// that writes its status. `named` gives the objects of `K` a config names.
+fn shared_controller<K: Shared>(
+    deps: &mut SharedDeps,
+    named: fn(&AgentConfig) -> Vec<ObjectRef<K>>,
+    label: &'static str,
+) -> impl Future<Output = ()> + Send + use<K> {
+    // The object's own watch is isolated too: a kind whose CRD is absent must not keep the controller from
+    // stopping (its own failing watch would hold the shutdown until the process is killed).
+    let (own, own_events) = reflected(api_in::<K>(&deps.client, deps.namespace.as_deref()));
+    let controller = Controller::for_stream(own_events, own.clone())
+        .with_config(deps.cfg.clone())
+        .graceful_shutdown_on(signal_of(deps.stopped.clone()));
+    let ctx = Arc::new(
+        SharedContext::new(
+            deps.client.clone(),
+            deps.metrics.clone(),
+            deps.configs.clone(),
+            deps.services.clone(),
+        )
+        .with_pass_timeout(deps.pass_timeout)
+        .with_tracer(deps.tracer.clone())
+        .with_probe(deps.probe),
     );
-
-    let endpoints = {
-        // The object's own watch is isolated too: a kind whose CRD is absent must not keep the controller from
-        // stopping (its own failing watch would hold the shutdown until the process is killed).
-        let (own, own_events) = reflected(api_in::<ModelEndpoint>(&client, namespace.as_deref()));
-        let controller = Controller::for_stream(own_events, own.clone())
-            .with_config(cfg.clone())
-            .graceful_shutdown_on(signal(stopped.clone()));
-        let ctx = Arc::new(
-            SharedContext::new(
-                client.clone(),
-                metrics.clone(),
-                shared_configs.clone(),
-                shared_services.clone(),
-            )
-            .with_pass_timeout(pass_timeout)
-            .with_tracer(tracer.clone())
-            .with_probe(probe),
-        );
-        let (own_c, services_c, configs_s) =
-            (own.clone(), shared_services.clone(), shared_configs.clone());
-        let endpoint_leader = leader.clone();
-        let run = controller
-            .watches_stream(endpoint_config_events, move |config| {
-                touched_by_config(&config, &services_c, &own_c, endpoint_of_config)
-            })
-            .watches_stream(endpoint_service_events, move |service| {
-                touched_by_service(&service, &configs_s, &own, endpoint_of_config)
-            })
-            .run(
-                move |endpoint, ctx| {
-                    let leader = endpoint_leader.clone();
-                    async move {
-                        if !leader.is_leader() {
-                            return Ok(Action::requeue(FOLLOWER_RECHECK));
-                        }
-                        reconcile_endpoint(endpoint, ctx).await
+    let (own_c, services_c, configs_s) = (own.clone(), deps.services.clone(), deps.configs.clone());
+    let config_events = deps.config_events.subscribe();
+    let service_events = deps.service_events.subscribe();
+    let leader = deps.leader.clone();
+    let (scope, stopped) = (deps.scope.clone(), deps.stopped.clone());
+    let run = controller
+        .watches_stream(config_events, move |config| {
+            touched_by_config(&config, &services_c, &own_c, named)
+        })
+        .watches_stream(service_events, move |service| {
+            touched_by_service(&service, &configs_s, &own, named)
+        })
+        .run(
+            move |object, ctx| {
+                let leader = leader.clone();
+                async move {
+                    if !leader.is_leader() {
+                        return Ok(Action::requeue(FOLLOWER_RECHECK));
                     }
-                },
-                endpoint_error_policy,
-                ctx,
-            )
-            .for_each(|result| async move { log_plumbing("modelendpoint", result) });
-        until_stopped("modelendpoint", &scope, GRACE, run, signal(stopped.clone()))
-    };
-    let providers = {
-        let (own, own_events) = reflected(api_in::<ToolProvider>(&client, namespace.as_deref()));
-        let controller = Controller::for_stream(own_events, own.clone())
-            .with_config(cfg.clone())
-            .graceful_shutdown_on(signal(stopped.clone()));
-        let ctx = Arc::new(
-            SharedContext::new(
-                client.clone(),
-                metrics.clone(),
-                shared_configs.clone(),
-                shared_services.clone(),
-            )
-            .with_pass_timeout(pass_timeout)
-            .with_tracer(tracer.clone())
-            .with_probe(probe),
-        );
-        let (own_c, services_c, configs_s) =
-            (own.clone(), shared_services.clone(), shared_configs.clone());
-        let provider_leader = leader.clone();
-        let run = controller
-            .watches_stream(provider_config_events, move |config| {
-                touched_by_config(&config, &services_c, &own_c, providers_of_config)
-            })
-            .watches_stream(provider_service_events, move |service| {
-                touched_by_service(&service, &configs_s, &own, providers_of_config)
-            })
-            .run(
-                move |provider, ctx| {
-                    let leader = provider_leader.clone();
-                    async move {
-                        if !leader.is_leader() {
-                            return Ok(Action::requeue(FOLLOWER_RECHECK));
-                        }
-                        reconcile_provider(provider, ctx).await
-                    }
-                },
-                provider_error_policy,
-                ctx,
-            )
-            .for_each(|result| async move { log_plumbing("toolprovider", result) });
-        until_stopped("toolprovider", &scope, GRACE, run, signal(stopped.clone()))
-    };
+                    reconcile_shared(object, ctx).await
+                }
+            },
+            shared_error_policy,
+            ctx,
+        )
+        .for_each(move |result| async move { log_plumbing(label, result) });
+    async move { until_stopped(label, &scope, GRACE, run, signal_of(stopped)).await }
+}
 
-    futures::join!(services, configs, endpoints, providers, feeds);
+/// Resolves when `rx` says stop, or is closed.
+async fn signal_of(mut rx: watch::Receiver<bool>) {
+    let _ = rx.wait_for(|stop| *stop).await;
 }
 
 /// How long a shared controller may take to stop once it has been told to.
@@ -863,27 +892,39 @@ async fn until_stopped(
     }
 }
 
-/// The two ends of one stream of changes, for two controllers: what `events` yields goes to both, in order. `events`
-/// is a [`reflected`] stream, which writes its cache **before** it yields, so a pass that a copy wakes reads a cache that
-/// has the change. The returned future drives the stream and must be polled; it ends when the stream does.
-fn tee<K>(
-    events: impl Stream<Item = Result<K, watcher::Error>> + Send + 'static,
-) -> (impl Future<Output = ()>, [Trigger<K>; 2])
-where
-    K: Clone + Send + 'static,
-{
-    let ((first, a), (second, b)) = (mpsc::unbounded_channel(), mpsc::unbounded_channel());
-    let feed = async move {
-        let mut events = std::pin::pin!(events);
-        while let Some(item) = events.next().await {
+/// One stream of changes, for as many controllers as ask for a copy: what `events` yields goes to each, in order.
+/// `events` is a [`reflected`] stream, which writes its cache **before** it yields, so a pass that a copy wakes reads a
+/// cache that has the change. [`Fan::drive`] gives the future that drives the stream; it ends when the stream does.
+struct Fan<K> {
+    events: Trigger<K>,
+    senders: Vec<mpsc::UnboundedSender<K>>,
+}
+
+impl<K: Clone + Send + 'static> Fan<K> {
+    fn new(events: impl Stream<Item = Result<K, watcher::Error>> + Send + 'static) -> Self {
+        Self {
+            events: Box::pin(events),
+            senders: Vec::new(),
+        }
+    }
+
+    /// A copy of the stream, from now on.
+    fn subscribe(&mut self) -> Trigger<K> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        self.senders.push(tx);
+        receiving(rx)
+    }
+
+    async fn drive(mut self) {
+        while let Some(item) = self.events.next().await {
             if let Ok(object) = item {
                 // A controller that has stopped has dropped its end: nothing is lost by that.
-                let _ = first.send(object.clone());
-                let _ = second.send(object);
+                for tx in &self.senders {
+                    let _ = tx.send(object.clone());
+                }
             }
         }
-    };
-    (feed, [receiving(a), receiving(b)])
+    }
 }
 
 /// One stream's items, to every one of `count` readers, in order: the runtime provider's signals, once per
@@ -913,7 +954,7 @@ where
     (feed, streams)
 }
 
-/// A stream of the changes a [`tee`] passes on.
+/// A stream of the changes a [`Fan`] passes on.
 type Trigger<K> = Pin<Box<dyn Stream<Item = Result<K, watcher::Error>> + Send>>;
 
 fn receiving<K: Send + 'static>(rx: mpsc::UnboundedReceiver<K>) -> Trigger<K> {
