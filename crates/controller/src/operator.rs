@@ -55,7 +55,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider};
+use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider, ToolUniverse};
 use aap_ports::{AlwaysLeader, LeaderElection, RuntimeId, RuntimeProvider, StoreProvisioner};
 use futures::stream::BoxStream;
 use futures::{FutureExt, Stream, StreamExt};
@@ -77,6 +77,7 @@ use crate::shared::{
 };
 use crate::watches::{
     endpoint_of_config, providers_of_config, services_of_endpoint, services_of_provider,
+    services_of_provider_through_universes, services_of_tool_universe, tool_universes_of_config,
 };
 
 /// A handle that says whether the controllers have listed the cluster. `/readyz` reads it.
@@ -649,6 +650,13 @@ async fn run_shard<R, S>(
     let mapper_reader = reader.clone();
     let (endpoint_services, endpoint_configs) = (reader.clone(), config_reader.clone());
     let (provider_services, provider_configs) = (reader.clone(), config_reader.clone());
+    // The cache of the universes, which the services' watch and the status controller of the kind both read: a universe's users
+    // are found through the universes that extend it, and the chain is read from here.
+    let (universes, universe_events) =
+        reflected_by_generation(api_in::<ToolUniverse>(&client, namespace.as_deref()));
+    let (universe_services, universe_configs, universe_cache) =
+        (reader.clone(), config_reader.clone(), universes.clone());
+    let provider_universes = universes.clone();
     let service_leader = leader.clone();
     let services = services
         .with_config(cfg.clone())
@@ -664,8 +672,28 @@ async fn run_shard<R, S>(
         )
         .watches_stream(
             isolated(api_in::<ToolProvider>(&client, namespace.as_deref())),
-            move |provider| services_of_provider(&provider_services, &provider_configs, &provider),
+            move |provider| {
+                let mut services =
+                    services_of_provider(&provider_services, &provider_configs, &provider);
+                services.extend(services_of_provider_through_universes(
+                    &provider_services,
+                    &provider_configs,
+                    &provider_universes,
+                    &provider,
+                ));
+                services.sort_by(|a, b| (&a.namespace, &a.name).cmp(&(&b.namespace, &b.name)));
+                services.dedup();
+                services
+            },
         )
+        .watches_stream(universe_events, move |universe| {
+            services_of_tool_universe(
+                &universe_services,
+                &universe_configs,
+                &universe_cache,
+                &universe,
+            )
+        })
         .reconcile_on(signals)
         .run(
             move |svc, ctx| {
@@ -735,6 +763,7 @@ async fn run_shard<R, S>(
         probe,
         configs: shared_configs,
         services: shared_services,
+        universes: universes.clone(),
         config_events: Fan::new(config_events),
         service_events: Fan::new(service_events),
     };
@@ -744,6 +773,11 @@ async fn run_shard<R, S>(
             &mut deps,
             endpoint_of_config,
             "modelendpoint",
+        )),
+        Box::pin(shared_controller(
+            &mut deps,
+            tool_universes_of_config(universes),
+            "tooluniverse",
         )),
         Box::pin(shared_controller(
             &mut deps,
@@ -771,6 +805,7 @@ struct SharedDeps {
     probe: crate::options::Probe,
     configs: Store<AgentConfig>,
     services: Store<AgentService>,
+    universes: Store<ToolUniverse>,
     config_events: Fan<AgentConfig>,
     service_events: Fan<AgentService>,
 }
@@ -820,7 +855,8 @@ where
         )
         .with_pass_timeout(deps.pass_timeout)
         .with_tracer(deps.tracer.clone())
-        .with_probe(deps.probe),
+        .with_probe(deps.probe)
+        .with_universes(deps.universes.clone()),
     );
     let (own_c, services_c, configs_s) = (own.clone(), deps.services.clone(), deps.configs.clone());
     let config_events = deps.config_events.subscribe();
@@ -1083,6 +1119,33 @@ where
             writer,
             watcher(api, watcher::Config::default()),
         )),
+    )
+}
+
+/// [`reflected`], with the changes that are only a status left out ([`generation_changes`]) after the cache has them: the
+/// cache is written before the filter, so a status-only change is in the cache and wakes nobody.
+fn reflected_by_generation<K>(
+    api: Api<K>,
+) -> (
+    Store<K>,
+    impl Stream<Item = Result<K, watcher::Error>> + Send + 'static,
+)
+where
+    K: Resource<DynamicType = ()>
+        + Clone
+        + serde::de::DeserializeOwned
+        + std::fmt::Debug
+        + Send
+        + Sync
+        + 'static,
+{
+    let (store, writer) = reflector::store();
+    (
+        store,
+        quiet(generation_changes(reflector::reflector(
+            writer,
+            watcher(api, watcher::Config::default()),
+        ))),
     )
 }
 

@@ -41,5 +41,5 @@ pub use syntax::is_dns_subdomain;
 pub use tool_universe::{Flattened, Narrowed, UniverseIssue, flatten, narrow};
 pub use validate::{
     ConfigIssue, name_issue, validate, validate_config, validate_endpoint, validate_environment,
-    validate_provider,
+    validate_provider, validate_tool_universe,
 };

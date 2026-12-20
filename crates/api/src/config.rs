@@ -61,8 +61,8 @@ pub struct AgentConfigSpec {
     #[serde(default)]
     pub tools: Tools,
 
-    /// A shared `ToolUniverse` of the same namespace that stands for `tools` (AD-089). Exclusive with `tools`. The kind is
-    /// not served yet: a config that names one is `ConfigInvalid` until it is.
+    /// A shared `ToolUniverse` of the same namespace that stands for `tools` (AD-089). Exclusive with `tools`. A missing
+    /// universe, or one it extends, is `ConfigInvalid`, naming it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_universe_ref: Option<NameRef>,
 

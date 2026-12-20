@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use aap_api::{
     AgentConfig, AgentService, AgentServiceStatus, ConfigStatus, Endpoints, ModelEndpoint,
-    RevisionPhase, ServiceState, ToolProvider,
+    RevisionPhase, ServiceState, ToolProvider, ToolUniverse,
 };
 use aap_domain::{Externals, ResolvedAgent, name_issue, references, resolve};
 use aap_ports::{
@@ -245,9 +245,50 @@ pub(crate) async fn read_referents<R, S>(
             }
         }
     }
-    if !wanted.tool_providers.is_empty() {
+    if let Some(root) = &wanted.tool_universe {
+        // The universe the config names and every one it extends: each is read once, and at most as many as one resolution
+        // reads (the domain refuses a chain that reaches more).
+        let api: Api<ToolUniverse> = Api::namespaced(ctx.client.clone(), ns);
+        let mut todo = vec![root.clone()];
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(name) = todo.pop() {
+            if seen.len() > aap_api::MAX_UNIVERSES_PER_RESOLUTION
+                || !aap_domain::is_dns_subdomain(&name)
+                || !seen.insert(name.clone())
+            {
+                continue;
+            }
+            match read_referent(&api, &name).await? {
+                Referent::Found(found) => {
+                    todo.extend(found.spec.extends.iter().map(|e| e.name.clone()));
+                    externals.tool_universes.insert(name, found);
+                }
+                Referent::Absent => {}
+                Referent::KindNotInstalled => {
+                    externals
+                        .kinds_not_installed
+                        .insert(ToolUniverse::kind(&()).into_owned());
+                    break;
+                }
+            }
+        }
+    }
+    // The providers the config names, and those the servers of its universes name.
+    let mut providers = wanted.tool_providers.clone();
+    for universe in externals.tool_universes.values() {
+        providers.extend(
+            universe
+                .spec
+                .mcp_servers
+                .values()
+                .filter_map(|s| s.provider_ref.as_ref())
+                .map(|r| r.name.clone())
+                .filter(|n| aap_domain::is_dns_subdomain(n)),
+        );
+    }
+    if !providers.is_empty() {
         let api: Api<ToolProvider> = Api::namespaced(ctx.client.clone(), ns);
-        for name in &wanted.tool_providers {
+        for name in &providers {
             match read_referent(&api, name).await? {
                 Referent::Found(found) => {
                     externals.tool_providers.insert(name.clone(), found);

@@ -28,6 +28,7 @@ const SERVICES: &str = "agentservices";
 const CONFIGS: &str = "agentconfigs";
 const ENDPOINTS: &str = "modelendpoints";
 const PROVIDERS: &str = "toolproviders";
+const UNIVERSES: &str = "tooluniverses";
 
 const DEFAULT_IMAGE: &str = "ghcr.io/vymalo/another-adam-rs/coder:sha-9a1fd4e@sha256:c3c178b7d73599f40d53f798616e510346abd3300a622b09b2bc233109f12b44";
 
@@ -117,7 +118,11 @@ async fn start_on(fake: Fake, namespaces: &[&str], shared: bool) -> Running {
                 .iter()
                 .all(|ns| fake.watchers_in(SERVICES, ns) >= 1 && fake.watchers_in(CONFIGS, ns) >= 2)
         };
-        kinds && (!shared || (fake.watchers(ENDPOINTS) >= 1 && fake.watchers(PROVIDERS) >= 1))
+        kinds
+            && (!shared
+                || (fake.watchers(ENDPOINTS) >= 1
+                    && fake.watchers(PROVIDERS) >= 1
+                    && fake.watchers(UNIVERSES) >= 1))
     })
     .await
 }
@@ -976,6 +981,87 @@ async fn a_shared_object_gets_its_status_and_follows_the_agents_that_use_it() {
         status(PROVIDERS, "websearch")["usedBy"] == json!([])
     })
     .await;
+    r.stop().await;
+}
+
+fn universe(ns: &str, name: &str, spec: Value) -> Value {
+    json!({
+        "apiVersion": "agents.vymalo.com/v1alpha1", "kind": "ToolUniverse",
+        "metadata": {"name": name, "namespace": ns}, "spec": spec,
+    })
+}
+
+/// An agent that names a `ToolUniverse` runs the tools of the whole chain, follows an edit of any universe in it (a parent
+/// too: a third hop), is blocked by the deletion of one, and every universe of the chain says who uses it.
+#[tokio::test]
+async fn a_shared_tool_universe_is_read_through_its_chain_followed_and_given_a_status() {
+    let r = start(&[]).await;
+    let (_, _, _, provider) = dashboard("team");
+    let (service, mut config) = example("chat", "team");
+    config["spec"]["tools"] = json!({});
+    config["spec"]["toolUniverseRef"] = json!({ "name": "child" });
+    let base = universe(
+        "team",
+        "base",
+        json!({"mcpServers": {"websearch": {"providerRef": {"name": "websearch"}}}}),
+    );
+    r.fake.put(PROVIDERS, provider);
+    r.fake.put(UNIVERSES, base.clone());
+    r.fake.put(
+        UNIVERSES,
+        universe(
+            "team",
+            "child",
+            // The provider of the dashboard example is plain http: only the universe the config names may allow it.
+            json!({"extends": [{"name": "base"}], "allowInsecureHttp": true}),
+        ),
+    );
+    r.fake.put(CONFIGS, config);
+    r.fake.put(SERVICES, service);
+    eventually("Ready", || {
+        r.state("team", "chat").as_deref() == Some("Ready")
+    })
+    .await;
+    eventually("both universes to list their user", || {
+        ["base", "child"].iter().all(|name| {
+            r.fake.get(UNIVERSES, "team", name).unwrap()["status"]["usedBy"] == json!(["chat"])
+        })
+    })
+    .await;
+    let running = r.digest("team", "chat");
+
+    // Only the parent changes: the service and its config and the universe it names do not.
+    let mut edited = base.clone();
+    edited["spec"]["mcpServers"]["websearch"]["include"] = json!(["search"]);
+    r.fake.put(UNIVERSES, edited);
+    eventually("the service to follow a parent", || {
+        r.digest("team", "chat") != running
+    })
+    .await;
+    let after_parent = r.digest("team", "chat");
+
+    // A provider that only a parent names (a fourth hop) is followed too.
+    let mut provider = r.fake.get(PROVIDERS, "team", "websearch").unwrap();
+    let url = provider["spec"]["mcp"]["url"]
+        .as_str()
+        .unwrap()
+        .replace("/mcp", "/mcp2");
+    provider["spec"]["mcp"]["url"] = json!(url);
+    r.fake.put(PROVIDERS, provider);
+    eventually("the service to follow a provider named by a parent", || {
+        r.digest("team", "chat") != after_parent
+    })
+    .await;
+    let followed = r.digest("team", "chat");
+
+    r.fake.delete(UNIVERSES, "team", "base");
+    eventually("Blocked by the deletion of a parent", || {
+        r.state("team", "chat").as_deref() == Some("Blocked")
+    })
+    .await;
+    let message = r.message("team", "chat");
+    assert!(message.contains("\"base\""), "{message}");
+    assert_eq!(r.digest("team", "chat"), followed, "what runs is what ran");
     r.stop().await;
 }
 

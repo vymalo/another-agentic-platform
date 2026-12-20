@@ -17,12 +17,13 @@ use std::fmt;
 use aap_api::{AgentConfig, AgentService, SecretKeyRef};
 
 use crate::externals::Externals;
-use crate::refs::{Materialized, materialize};
+use crate::refs::{Materialized, Origins, materialize};
 use crate::syntax::is_dns_subdomain;
 
 use self::deployment::{check_deployment_limits, check_run_pods_offered};
 pub use self::standalone::{
     validate_config, validate_endpoint, validate_environment, validate_provider,
+    validate_tool_universe,
 };
 use self::{config::check_config, model::check_reasoning, service::check_service};
 
@@ -105,7 +106,20 @@ pub(crate) fn check_all(
     check_reasoning(&mut v, &read.config, &read.origins, externals);
     check_run_pods_offered(&mut v, &read.config, externals);
     check_deployment_limits(&mut v, service, &read.config, externals);
+    name_tool_universe(&mut v, &read.origins);
     if v.0.is_empty() { Ok(()) } else { Err(v.0) }
+}
+
+/// An issue about a field the config took from a tool universe names that universe and the field in it, as its own
+/// check does (`ToolUniverse shared spec.mcpServers[search].url`), and not the config.
+fn name_tool_universe(v: &mut Issues, origins: &Origins) {
+    if let Some(name) = &origins.tool_universe {
+        for issue in &mut v.0 {
+            if let Some(rest) = issue.field.strip_prefix("AgentConfig spec.tools") {
+                issue.field = format!("ToolUniverse {name} spec{rest}");
+            }
+        }
+    }
 }
 
 /// The issue for `name`, written in `field`, when it cannot be the name of an object: not a DNS-1123

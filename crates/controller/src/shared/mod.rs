@@ -24,6 +24,7 @@
 
 mod endpoint;
 mod provider;
+mod tool_universe;
 
 pub use endpoint::{endpoint_error_policy, reconcile_endpoint};
 pub use provider::{provider_error_policy, reconcile_provider};
@@ -32,7 +33,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use aap_api::{
-    AgentConfig, AgentService, MAX_USED_BY, ProbeStatus, ServiceState, SharedStatus,
+    AgentConfig, AgentService, MAX_USED_BY, ProbeStatus, ServiceState, SharedStatus, ToolUniverse,
     condition_type, reason,
 };
 use aap_domain::ConfigIssue;
@@ -68,6 +69,8 @@ pub struct SharedContext {
     pub(crate) services: Store<AgentService>,
     pub(crate) tracer: aap_trace::Tracer,
     pub(crate) probe: Probe,
+    /// The cache of the `ToolUniverse`s, for the users of one: a universe's users are those of the universes that extend it.
+    pub(crate) universes: Option<Store<ToolUniverse>>,
 }
 
 impl SharedContext {
@@ -88,7 +91,15 @@ impl SharedContext {
             services,
             tracer: aap_trace::Tracer::off(),
             probe: Probe::default(),
+            universes: None,
         }
+    }
+
+    /// Read the users of a `ToolUniverse` through the universes that extend it, from this cache.
+    #[must_use]
+    pub fn with_universes(mut self, universes: Store<ToolUniverse>) -> Self {
+        self.universes = Some(universes);
+        self
     }
 
     /// Probe the MCP servers of `ToolProvider`s with `probe` (K3b, AD-053). Off by default: no request is made and the

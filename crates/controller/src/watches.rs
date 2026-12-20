@@ -1,4 +1,4 @@
-//! Which services a changed `ModelEndpoint` or `ToolProvider` concerns (§60a, AD-029).
+//! Which services a changed `ModelEndpoint`, `ToolProvider` or `ToolUniverse` concerns (§60a, AD-029).
 //!
 //! A service names its config and a config names its referents, so the way from a referent to the
 //! services is two hops through the caches the controllers already keep: the configs of the
@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider};
+use aap_api::{AgentConfig, AgentService, ModelEndpoint, ToolProvider, ToolUniverse};
 use aap_domain::{References, references};
 use kube::ResourceExt;
 use kube::runtime::reflector::{ObjectRef, Store};
@@ -80,6 +80,178 @@ pub fn services_of_provider(
     services_using(services, configs, provider.namespace().as_deref(), |r| {
         r.tool_providers.contains(&name)
     })
+}
+
+/// `root` and every universe of `namespace` that `root` extends, however far, as the cache has them.
+fn universes_below(
+    universes: &Store<ToolUniverse>,
+    namespace: &str,
+    root: &str,
+) -> BTreeSet<String> {
+    let mut seen = BTreeSet::new();
+    let mut todo = vec![root.to_owned()];
+    while let Some(name) = todo.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        if let Some(universe) =
+            universes.get(&ObjectRef::<ToolUniverse>::new(&name).within(namespace))
+        {
+            todo.extend(universe.spec.extends.iter().map(|e| e.name.clone()));
+        }
+    }
+    seen
+}
+
+/// `name` and every universe of `namespace` that extends it, however far: the universes whose edit is also an edit of `name`'s
+/// users' tools, read the other way round.
+fn universes_above(
+    universes: &Store<ToolUniverse>,
+    namespace: &str,
+    name: &str,
+) -> BTreeSet<String> {
+    universes_above_all(universes, namespace, BTreeSet::from([name.to_owned()]))
+}
+
+/// Every name of `seeds`, and every universe of `namespace` that extends one of them, however far.
+fn universes_above_all(
+    universes: &Store<ToolUniverse>,
+    namespace: &str,
+    seeds: BTreeSet<String>,
+) -> BTreeSet<String> {
+    let all: Vec<Arc<ToolUniverse>> = universes
+        .state()
+        .into_iter()
+        .filter(|u| u.namespace().as_deref() == Some(namespace))
+        .collect();
+    let mut set = seeds;
+    loop {
+        let before = set.len();
+        for u in &all {
+            if u.spec.extends.iter().any(|e| set.contains(&e.name)) {
+                set.insert(u.name_any());
+            }
+        }
+        if set.len() == before {
+            return set;
+        }
+    }
+}
+
+/// The services to reconcile when `universe` changes or is deleted: those whose config names it, or a universe that extends it
+/// (a third hop: universe, universe, config, service).
+pub fn services_of_tool_universe(
+    services: &Store<AgentService>,
+    configs: &Store<AgentConfig>,
+    universes: &Store<ToolUniverse>,
+    universe: &ToolUniverse,
+) -> Vec<ObjectRef<AgentService>> {
+    let Some(ns) = universe.namespace() else {
+        return Vec::new();
+    };
+    let reaching = universes_above(universes, &ns, &universe.name_any());
+    services_using(services, configs, Some(&ns), |r| {
+        r.tool_universe
+            .as_ref()
+            .is_some_and(|n| reaching.contains(n))
+    })
+}
+
+/// The services that run a config whose universe is, or extends, `universe` (the users of a `ToolUniverse`). Without the cache
+/// of the universes only the ones that name it directly are found.
+pub(crate) fn users_of_tool_universe(
+    services: &Store<AgentService>,
+    configs: &Store<AgentConfig>,
+    universes: Option<&Store<ToolUniverse>>,
+    universe: &ToolUniverse,
+) -> Vec<Arc<AgentService>> {
+    let Some(ns) = universe.namespace() else {
+        return Vec::new();
+    };
+    let name = universe.name_any();
+    let reaching = universes.map_or_else(
+        || BTreeSet::from([name.clone()]),
+        |u| universes_above(u, &ns, &name),
+    );
+    users(services, configs, Some(&ns), |r| {
+        r.tool_universe
+            .as_ref()
+            .is_some_and(|n| reaching.contains(n))
+    })
+}
+
+/// The universes of `namespace` whose servers name `provider`, and every universe that extends one of them.
+fn universes_using_provider(
+    universes: &Store<ToolUniverse>,
+    namespace: &str,
+    provider: &str,
+) -> BTreeSet<String> {
+    let direct = universes
+        .state()
+        .iter()
+        .filter(|u| u.namespace().as_deref() == Some(namespace))
+        .filter(|u| {
+            u.spec
+                .mcp_servers
+                .values()
+                .any(|s| s.provider_ref.as_ref().is_some_and(|r| r.name == provider))
+        })
+        .map(|u| u.name_any())
+        .collect();
+    universes_above_all(universes, namespace, direct)
+}
+
+/// The services to reconcile when `provider` changes or is deleted and a universe names it: those whose config names that
+/// universe, or one that extends it. The providers of the config itself are [`services_of_provider`]'s.
+pub(crate) fn services_of_provider_through_universes(
+    services: &Store<AgentService>,
+    configs: &Store<AgentConfig>,
+    universes: &Store<ToolUniverse>,
+    provider: &ToolProvider,
+) -> Vec<ObjectRef<AgentService>> {
+    let Some(ns) = provider.namespace() else {
+        return Vec::new();
+    };
+    let reaching = universes_using_provider(universes, &ns, &provider.name_any());
+    services_using(services, configs, Some(&ns), |r| {
+        r.tool_universe
+            .as_ref()
+            .is_some_and(|n| reaching.contains(n))
+    })
+}
+
+/// The services that run a config whose universes name `provider` (its users beyond the ones that name it themselves).
+pub(crate) fn users_of_provider_through_universes(
+    services: &Store<AgentService>,
+    configs: &Store<AgentConfig>,
+    universes: &Store<ToolUniverse>,
+    provider: &ToolProvider,
+) -> Vec<Arc<AgentService>> {
+    let Some(ns) = provider.namespace() else {
+        return Vec::new();
+    };
+    let reaching = universes_using_provider(universes, &ns, &provider.name_any());
+    users(services, configs, Some(&ns), |r| {
+        r.tool_universe
+            .as_ref()
+            .is_some_and(|n| reaching.contains(n))
+    })
+}
+
+/// The universes of a namespace that `config` names: the one it names and every one that one extends. What a changed or
+/// deleted config or service triggers. A closure over the cache of the universes, because the chain is read from it.
+pub(crate) fn tool_universes_of_config(
+    universes: Store<ToolUniverse>,
+) -> impl Fn(&AgentConfig) -> Vec<ObjectRef<ToolUniverse>> + Clone + Send + Sync + 'static {
+    move |config| {
+        let (Some(ns), Some(root)) = (config.namespace(), references(config).tool_universe) else {
+            return Vec::new();
+        };
+        universes_below(&universes, &ns, &root)
+            .into_iter()
+            .map(|name| ObjectRef::new(&name).within(&ns))
+            .collect()
+    }
 }
 
 /// The services that run a config naming `endpoint`, as the caches have them (K2: the users of a `ModelEndpoint`).
