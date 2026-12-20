@@ -740,12 +740,12 @@ async fn run_shard<R, S>(
     };
     // One line a kind: its controller, in the order they are listed in the log.
     let kinds: Vec<Pin<Box<dyn Future<Output = ()> + Send>>> = vec![
-        Box::pin(shared_controller::<ModelEndpoint>(
+        Box::pin(shared_controller(
             &mut deps,
             endpoint_of_config,
             "modelendpoint",
         )),
-        Box::pin(shared_controller::<ToolProvider>(
+        Box::pin(shared_controller(
             &mut deps,
             providers_of_config,
             "toolprovider",
@@ -797,11 +797,14 @@ impl SharedDeps {
 
 /// The controller of one shared kind `K` (K2): its own cache and watch, the configs and services that name it, and the pass
 /// that writes its status. `named` gives the objects of `K` a config names.
-fn shared_controller<K: Shared>(
+fn shared_controller<K: Shared, N>(
     deps: &mut SharedDeps,
-    named: fn(&AgentConfig) -> Vec<ObjectRef<K>>,
+    named: N,
     label: &'static str,
-) -> impl Future<Output = ()> + Send + use<K> {
+) -> impl Future<Output = ()> + Send + use<K, N>
+where
+    N: Fn(&AgentConfig) -> Vec<ObjectRef<K>> + Clone + Send + Sync + 'static,
+{
     // The object's own watch is isolated too: a kind whose CRD is absent must not keep the controller from
     // stopping (its own failing watch would hold the shutdown until the process is killed).
     let (own, own_events) = reflected(api_in::<K>(&deps.client, deps.namespace.as_deref()));
@@ -825,11 +828,12 @@ fn shared_controller<K: Shared>(
     let leader = deps.leader.clone();
     let (scope, stopped) = (deps.scope.clone(), deps.stopped.clone());
     let run = controller
-        .watches_stream(config_events, move |config| {
-            touched_by_config(&config, &services_c, &own_c, named)
+        .watches_stream(config_events, {
+            let named = named.clone();
+            move |config| touched_by_config(&config, &services_c, &own_c, &named)
         })
         .watches_stream(service_events, move |service| {
-            touched_by_service(&service, &configs_s, &own, named)
+            touched_by_service(&service, &configs_s, &own, &named)
         })
         .run(
             move |object, ctx| {

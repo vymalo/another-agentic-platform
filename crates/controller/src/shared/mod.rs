@@ -483,7 +483,7 @@ pub(crate) fn touched_by_config<K: Shared>(
     config: &AgentConfig,
     services: &Store<AgentService>,
     shared: &Store<K>,
-    named: fn(&AgentConfig) -> Vec<ObjectRef<K>>,
+    named: impl Fn(&AgentConfig) -> Vec<ObjectRef<K>>,
 ) -> Vec<ObjectRef<K>> {
     let mut out = named(config);
     let (ns, name_of) = (config.namespace(), config.name_any());
@@ -502,7 +502,7 @@ pub(crate) fn touched_by_service<K: Shared>(
     service: &AgentService,
     configs: &Store<AgentConfig>,
     shared: &Store<K>,
-    named: fn(&AgentConfig) -> Vec<ObjectRef<K>>,
+    named: impl Fn(&AgentConfig) -> Vec<ObjectRef<K>>,
 ) -> Vec<ObjectRef<K>> {
     let ns = service.namespace();
     let mut out = ns
