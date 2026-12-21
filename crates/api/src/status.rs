@@ -268,7 +268,8 @@ pub struct SharedStatus {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub used_by_more: i32,
 
-    /// `Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).
+    /// `Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b); on an accepted
+    /// `ToolUniverse`, also `ToolsResolved`, which informs and gates nothing (AD-089).
     #[serde(default)]
     pub conditions: Vec<Condition>,
 
@@ -337,6 +338,9 @@ pub mod condition_type {
     pub const AGENTS_READY: &str = "AgentsReady";
     /// ToolProvider: the MCP server answered the probe (K3b, AD-053). Absent when probing is off.
     pub const REACHABLE: &str = "Reachable";
+    /// ToolUniverse: whether every `include` name is listed by its server's provider (AD-089). Informs: a name that is not
+    /// listed is dropped, and the agents that use the universe keep working.
+    pub const TOOLS_RESOLVED: &str = "ToolsResolved";
     /// AgentRevision: resolving the recorded config now gives the recorded digest (AD-088).
     pub const REPRODUCIBLE: &str = "Reproducible";
 }
@@ -404,6 +408,11 @@ pub mod reason {
     /// `Accepted` false, and `Reachable` unknown for an invalid `ToolProvider`: the object fails the validation of
     /// `aap-domain`; the message names each field.
     pub const INVALID: &str = "Invalid";
+    /// `Accepted` false on a `ToolUniverse`: its `extends` chain has a loop, a parent that is not in its namespace, or is over the
+    /// depth or width limit (AD-089). The message names the problem.
+    pub const BROKEN_CHAIN: &str = "BrokenChain";
+    /// `ToolsResolved` false: a server's `include` names tools its provider does not list; the message names them (AD-089).
+    pub const UNKNOWN_INCLUDE: &str = "UnknownInclude";
     /// `InUse` true.
     pub const REFERENCED: &str = "Referenced";
     /// `InUse` false.

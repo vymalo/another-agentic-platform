@@ -1210,6 +1210,102 @@ async fn a_shared_tool_universe_is_read_through_its_chain_followed_and_given_a_s
     r.stop().await;
 }
 
+/// A universe reports a fault of its own chain: `Accepted` is false with the chain's reason and a message that names the
+/// parent, and it follows the parent coming into being, with no change to the universe itself.
+#[tokio::test]
+async fn a_tool_universe_with_a_missing_parent_is_not_accepted_until_the_parent_exists() {
+    let r = start(&[]).await;
+    let child = universe("team", "child", json!({"extends": [{"name": "base"}]}));
+    r.fake.put(UNIVERSES, child);
+    let accepted = || {
+        r.fake
+            .get(UNIVERSES, "team", "child")
+            .and_then(|u| {
+                u["status"]["conditions"]
+                    .as_array()?
+                    .iter()
+                    .find(|c| c["type"] == "Accepted")
+                    .cloned()
+            })
+            .unwrap_or(Value::Null)
+    };
+    eventually("Accepted false with BrokenChain", || {
+        accepted()["reason"] == "BrokenChain"
+    })
+    .await;
+    let now = accepted();
+    assert_eq!(now["status"], "False");
+    assert!(
+        now["message"].as_str().unwrap().contains("\"base\""),
+        "{now}"
+    );
+    r.fake.put(UNIVERSES, universe("team", "base", json!({})));
+    eventually("Accepted true once the parent exists", || {
+        accepted()["status"] == "True"
+    })
+    .await;
+    r.stop().await;
+}
+
+/// An `include` name that the provider does not list is reported on the universe (`ToolsResolved` false, the name in the
+/// message) and refuses nothing: the universe stays `Accepted`, and the agent that uses it is `Ready` with the narrowed list.
+#[tokio::test]
+async fn a_tool_universe_reports_an_include_its_provider_does_not_list_and_the_agent_stays_ready() {
+    let r = start(&[]).await;
+    let (_, _, _, mut provider) = dashboard("team");
+    provider["spec"]["mcp"]["tools"] = json!(["search"]);
+    let (service, mut config) = example("chat", "team");
+    config["spec"]["tools"] = json!({});
+    config["spec"]["toolUniverseRef"] = json!({ "name": "tools" });
+    r.fake.put(PROVIDERS, provider);
+    r.fake.put(
+        UNIVERSES,
+        universe(
+            "team",
+            "tools",
+            json!({
+                "mcpServers": {"websearch": {
+                    "providerRef": {"name": "websearch"}, "include": ["search", "no_such_tool"],
+                }},
+                "allowInsecureHttp": true,
+            }),
+        ),
+    );
+    r.fake.put(CONFIGS, config);
+    r.fake.put(SERVICES, service);
+    let condition = |type_: &str| {
+        r.fake
+            .get(UNIVERSES, "team", "tools")
+            .and_then(|u| {
+                u["status"]["conditions"]
+                    .as_array()?
+                    .iter()
+                    .find(|c| c["type"] == type_)
+                    .cloned()
+            })
+            .unwrap_or(Value::Null)
+    };
+    eventually("ToolsResolved false, naming the dropped include", || {
+        condition("ToolsResolved")["reason"] == "UnknownInclude"
+    })
+    .await;
+    let resolved = condition("ToolsResolved");
+    assert_eq!(resolved["status"], "False");
+    let message = resolved["message"].as_str().unwrap();
+    assert!(
+        message.contains("websearch")
+            && message.contains("no_such_tool")
+            && !message.contains("search,"),
+        "{message}"
+    );
+    assert_eq!(condition("Accepted")["status"], "True");
+    eventually("the agent to be Ready", || {
+        r.state("team", "chat").as_deref() == Some("Ready")
+    })
+    .await;
+    r.stop().await;
+}
+
 /// An edit of a `ToolUniverse` reaches the status of the providers it names, and of those it no longer names, at once:
 /// nothing else about the agent, its config or the providers changes.
 #[tokio::test]

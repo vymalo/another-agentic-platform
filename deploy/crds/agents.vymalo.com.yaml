@@ -2336,7 +2336,9 @@ spec:
             properties:
               conditions:
                 default: []
-                description: '`Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).'
+                description: |-
+                  `Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b); on an accepted
+                  `ToolUniverse`, also `ToolsResolved`, which informs and gates nothing (AD-089).
                 items:
                   description: Condition contains details for one aspect of the current state of this API Resource.
                   properties:
@@ -2593,7 +2595,9 @@ spec:
             properties:
               conditions:
                 default: []
-                description: '`Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).'
+                description: |-
+                  `Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b); on an accepted
+                  `ToolUniverse`, also `ToolsResolved`, which informs and gates nothing (AD-089).
                 items:
                   description: Condition contains details for one aspect of the current state of this API Resource.
                   properties:
@@ -3025,7 +3029,9 @@ spec:
             properties:
               conditions:
                 default: []
-                description: '`Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).'
+                description: |-
+                  `Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b); on an accepted
+                  `ToolUniverse`, also `ToolsResolved`, which informs and gates nothing (AD-089).
                 items:
                   description: Condition contains details for one aspect of the current state of this API Resource.
                   properties:
@@ -3180,7 +3186,9 @@ spec:
             properties:
               conditions:
                 default: []
-                description: '`Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).'
+                description: |-
+                  `Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b); on an accepted
+                  `ToolUniverse`, also `ToolsResolved`, which informs and gates nothing (AD-089).
                 items:
                   description: Condition contains details for one aspect of the current state of this API Resource.
                   properties:
@@ -3435,7 +3443,9 @@ spec:
             properties:
               conditions:
                 default: []
-                description: '`Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).'
+                description: |-
+                  `Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b); on an accepted
+                  `ToolUniverse`, also `ToolsResolved`, which informs and gates nothing (AD-089).
                 items:
                   description: Condition contains details for one aspect of the current state of this API Resource.
                   properties:
@@ -3737,7 +3747,9 @@ spec:
             properties:
               conditions:
                 default: []
-                description: '`Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b).'
+                description: |-
+                  `Accepted`, `InUse` and `AgentsReady`; on a `ToolProvider` the deployment probes, also `Reachable` (K3b); on an accepted
+                  `ToolUniverse`, also `ToolsResolved`, which informs and gates nothing (AD-089).
                 items:
                   description: Condition contains details for one aspect of the current state of this API Resource.
                   properties:

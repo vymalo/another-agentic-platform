@@ -18,7 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use aap_api::{
-    MAX_UNIVERSE_DEPTH, MAX_UNIVERSES_PER_RESOLUTION, ToolUniverse, Tools, UniverseMcpServer,
+    MAX_UNIVERSE_DEPTH, MAX_UNIVERSES_PER_RESOLUTION, ToolProvider, ToolUniverse, Tools,
+    UniverseMcpServer,
 };
 
 /// What `flatten` gives: the tools, and what has no inline field.
@@ -276,4 +277,58 @@ pub fn narrow(
         tools,
         unknown: unknown.into_iter().collect(),
     })
+}
+
+/// The problem with the `extends` chain of `universe`, read against the universes of its own namespace: a parent that is
+/// not there (a parent of another namespace is not there either), a loop, a chain over the depth limit or one that reads
+/// too many universes. `universes` is the namespace's universes by name; `universe` itself is read as given.
+///
+/// This is what a universe's own status says (`Accepted`): the same fault otherwise shows only on the agents that use it.
+///
+/// # Errors
+/// The [`UniverseIssue`] that `flatten` finds first.
+pub fn check_chain(
+    universe: &ToolUniverse,
+    universes: &BTreeMap<String, ToolUniverse>,
+) -> Result<Flattened, UniverseIssue> {
+    let name = universe.metadata.name.clone().unwrap_or_default();
+    let mut all = universes.clone();
+    all.insert(name.clone(), universe.clone());
+    flatten(&name, &all)
+}
+
+/// The names of each server's `include` that its provider does not list, by server, sorted, each once. Only servers with
+/// something unknown are in it. A server whose provider is not in `providers`, or lists no tool (every tool), has none:
+/// nothing can be said about it. It is a report, never a refusal (`narrow` drops these names without a message).
+#[must_use]
+pub fn unknown_includes(
+    flat: &Flattened,
+    providers: &BTreeMap<String, ToolProvider>,
+) -> BTreeMap<String, Vec<String>> {
+    let mut out = BTreeMap::new();
+    for (server, include) in &flat.includes {
+        let Some(provider) = flat
+            .tools
+            .mcp_servers
+            .get(server)
+            .and_then(|s| s.provider_ref.as_ref())
+            .and_then(|r| providers.get(&r.name))
+        else {
+            continue;
+        };
+        let listed = &provider.spec.mcp.tools;
+        let unknown: BTreeSet<String> = if listed.is_empty() {
+            BTreeSet::new()
+        } else {
+            include
+                .iter()
+                .filter(|n| !listed.contains(n))
+                .cloned()
+                .collect()
+        };
+        if !unknown.is_empty() {
+            out.insert(server.clone(), unknown.into_iter().collect());
+        }
+    }
+    out
 }

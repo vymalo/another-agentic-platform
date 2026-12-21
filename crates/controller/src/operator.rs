@@ -1084,6 +1084,15 @@ where
         .watches_stream(service_events, move |service| {
             touched_by_service(&service, &configs_s, &own, &named)
         });
+    // A universe's own status reads its parents: an edit of one reaches those that extend it.
+    let controller = if K::WOKEN_BY_UNIVERSES {
+        let (universes, events) = (deps.universes.clone(), deps.universe_events.subscribe());
+        controller.watches_stream(events, move |universe| {
+            K::woken_by_universe(&universe, &universes)
+        })
+    } else {
+        controller
+    };
     let controller = match universe_events {
         Some(events) => controller.watches_stream(events, move |universe| {
             touched_by_universe(
