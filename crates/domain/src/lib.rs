@@ -42,7 +42,9 @@ pub use run_pods::{
 pub use security_profile::{ResolvedSecurity, SecurityIssue, check_images, resolve_security};
 pub use snapshot::{Reproduced, reproduces, resolve_revision};
 pub use syntax::is_dns_subdomain;
-pub use tool_universe::{Flattened, Narrowed, UniverseIssue, flatten, narrow};
+pub use tool_universe::{
+    Flattened, Narrowed, UniverseIssue, check_chain, flatten, narrow, unknown_includes,
+};
 pub use validate::{
     ConfigIssue, name_issue, validate, validate_access_policy, validate_config, validate_endpoint,
     validate_environment, validate_provider, validate_security_profile, validate_tool_universe,

@@ -704,3 +704,42 @@ fn version_prints_the_version_and_nothing_else() {
     );
     assert_eq!(out.stderr, "");
 }
+
+/// An `include` name that the provider (given with the universe) does not list is a warning, not a refusal: the exit code stays 0.
+/// A provider that is not given is not judged.
+#[test]
+fn a_universe_include_that_its_provider_does_not_list_is_a_warning() {
+    let dir = scratch("universe-unknown-include");
+    let ns = "another-agentic-system";
+    let mut provider = read_docs(&example("coder-me.yaml"))
+        .into_iter()
+        .find(|d| d["kind"] == "ToolProvider")
+        .unwrap();
+    set(&mut provider, "/metadata/name", json!("search"));
+    set(&mut provider, "/metadata/namespace", json!(ns));
+    set(&mut provider, "/spec/mcp/tools", json!(["issue_read"]));
+    let universe = json!({
+        "apiVersion": "agents.vymalo.com/v1alpha1", "kind": "ToolUniverse",
+        "metadata": {"name": "review", "namespace": ns},
+        "spec": {"mcpServers": {"search": {
+            "providerRef": {"name": "search"},
+            "include": ["issue_read", "no_such_tool"],
+        }}},
+    });
+    let file = dir.join("universe.yaml");
+    write_docs(&file, &[provider, universe.clone()]);
+    let out = aapctl(&["validate", "-f", s(&file)], None);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.stderr.contains("warning")
+            && out.stderr.contains("no_such_tool")
+            && !out.stderr.contains("issue_read,"),
+        "{}",
+        out.stderr
+    );
+
+    write_docs(&file, &[universe]);
+    let out = aapctl(&["validate", "-f", s(&file)], None);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(!out.stderr.contains("no_such_tool"), "{}", out.stderr);
+}

@@ -147,12 +147,41 @@ pub(crate) trait Shared:
     + 'static
 {
     const CONTROLLER: &'static str;
+    /// Whether an edit of a `ToolUniverse` can change this kind's own status ([`woken_by_universe`](Self::woken_by_universe)).
+    const WOKEN_BY_UNIVERSES: bool = false;
+    /// Whether an edit of a `ToolProvider` can change this kind's own status ([`woken_by_provider`](Self::woken_by_provider)).
+    const WOKEN_BY_PROVIDERS: bool = false;
     fn judge(&self) -> Result<(), Vec<ConfigIssue>>;
     fn users(&self, ctx: &SharedContext) -> Vec<Arc<AgentService>>;
     fn current(&self) -> Option<&SharedStatus>;
     /// The objects of this kind a `service` names itself, and not through its config. Most kinds are named through the
     /// config only, and take the default: none.
     fn named_by_service(_service: &AgentService) -> Vec<ObjectRef<Self>> {
+        Vec::new()
+    }
+    /// What the object says of itself beyond its own fields (`ToolUniverse`: its `extends` chain and its `include` names), read
+    /// from the cluster. `accepted` is the verdict of [`judge`](Self::judge). Most kinds say nothing, and take the default.
+    fn resolve(
+        &self,
+        _ctx: &SharedContext,
+        _accepted: bool,
+    ) -> impl std::future::Future<Output = Result<Resolution, Error>> + Send {
+        async { Ok(Resolution::default()) }
+    }
+    /// The objects of this kind whose status a change of `universe` can alter, besides its users' (`ToolUniverse`: itself and
+    /// the universes that extend it).
+    fn woken_by_universe(
+        _universe: &ToolUniverse,
+        _universes: &Store<ToolUniverse>,
+    ) -> Vec<ObjectRef<Self>> {
+        Vec::new()
+    }
+    /// The objects of this kind whose status a change or deletion of `provider` can alter (`ToolUniverse`: those whose servers
+    /// name it, and those that extend them).
+    fn woken_by_provider(
+        _provider: &aap_api::ToolProvider,
+        _universes: &Store<ToolUniverse>,
+    ) -> Vec<ObjectRef<Self>> {
         Vec::new()
     }
     /// Probe the object's MCP server, if it has one and the deployment probes (K3b, AD-053). `accepted` is the verdict of
@@ -162,6 +191,17 @@ pub(crate) trait Shared:
         ctx: &SharedContext,
         accepted: bool,
     ) -> impl std::future::Future<Output = Option<ProbeOutcome>> + Send;
+}
+
+/// What an object says of itself beyond its own fields: the faults of the objects it builds on, and what it asks for that does not
+/// exist. Both are read from the cluster, so `judge` (a pure function of the object) cannot give them.
+#[derive(Default)]
+pub(crate) struct Resolution {
+    /// Faults of the chain the object extends (a loop, a missing parent, over the limits). They make `Accepted` false.
+    pub(crate) chain: Vec<ConfigIssue>,
+    /// Per server, the `include` names its provider does not list. `None`: not judged (the object is not accepted, or says
+    /// nothing of the kind); `Some` and empty: all resolve. Informs only; it never makes `Accepted` false.
+    pub(crate) unknown: Option<std::collections::BTreeMap<String, Vec<String>>>,
 }
 
 /// The condition `type_`, keeping the time of the transition when the truth did not change.
@@ -200,6 +240,7 @@ pub(crate) fn shared_status(
     previous: &[Condition],
     now: &Time,
     probe: Option<&ProbeOutcome>,
+    resolution: &Resolution,
 ) -> SharedStatus {
     let mut names: Vec<String> = users.iter().map(|s| s.name_any()).collect();
     names.sort();
@@ -208,6 +249,15 @@ pub(crate) fn shared_status(
     names.truncate(MAX_USED_BY);
 
     let accepted = match verdict {
+        Ok(()) if !resolution.chain.is_empty() => condition(
+            previous,
+            condition_type::ACCEPTED,
+            "False",
+            reason::BROKEN_CHAIN,
+            join_issues(&resolution.chain),
+            generation,
+            now,
+        ),
         Ok(()) => condition(
             previous,
             condition_type::ACCEPTED,
@@ -222,11 +272,7 @@ pub(crate) fn shared_status(
             condition_type::ACCEPTED,
             "False",
             reason::INVALID,
-            issues
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join("; "),
+            join_issues(issues.iter().chain(&resolution.chain)),
             generation,
             now,
         ),
@@ -320,6 +366,37 @@ pub(crate) fn shared_status(
     };
 
     let mut conditions = vec![accepted, in_use, agents_ready];
+    if let Some(unknown) = &resolution.unknown {
+        let (status, why, message) = if unknown.is_empty() {
+            (
+                "True",
+                reason::RESOLVED,
+                "every include names a tool its provider lists (or there is no include)".to_owned(),
+            )
+        } else {
+            (
+                "False",
+                reason::UNKNOWN_INCLUDE,
+                format!(
+                    "dropped, the provider does not list them: {}",
+                    unknown
+                        .iter()
+                        .map(|(server, names)| format!("mcpServers.{server}: {}", names.join(", ")))
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                ),
+            )
+        };
+        conditions.push(condition(
+            previous,
+            condition_type::TOOLS_RESOLVED,
+            status,
+            why,
+            message,
+            generation,
+            now,
+        ));
+    }
     let mut probe_status = None;
     if let Some(outcome) = probe {
         let (status, why, message) = match outcome.reason {
@@ -385,6 +462,14 @@ pub(crate) fn shared_status(
     }
 }
 
+fn join_issues<'a>(issues: impl IntoIterator<Item = &'a ConfigIssue>) -> String {
+    issues
+        .into_iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 /// The pass: judge, find the users, write the status if it changed.
 async fn pass<K: Shared>(object: &K, ctx: &SharedContext) -> Result<Action, Error> {
     let (Some(ns), name_of) = (object.namespace(), object.name_any()) else {
@@ -401,7 +486,11 @@ async fn pass<K: Shared>(object: &K, ctx: &SharedContext) -> Result<Action, Erro
     }
     let previous = object.current().cloned().unwrap_or_default();
     let verdict = object.judge();
-    let probe = object.probe(ctx, verdict.is_ok()).await;
+    let resolution = object.resolve(ctx, verdict.is_ok()).await?;
+    // A broken chain is `Accepted: False`: nothing is probed (`Accepted` is the judge of the object's own verdict only).
+    let probe = object
+        .probe(ctx, verdict.is_ok() && resolution.chain.is_empty())
+        .await;
     // The probe's outcome as a series (ANR-1520): `Reachable` is a condition of the status, and a dashboard cannot
     // query a status. The label is `ProbeReason::as_str`, a closed set.
     if let Some(outcome) = probe.as_ref() {
@@ -420,6 +509,7 @@ async fn pass<K: Shared>(object: &K, ctx: &SharedContext) -> Result<Action, Erro
         &previous.conditions,
         &(ctx.clock)(),
         probe.as_ref(),
+        &resolution,
     );
     if object.current() != Some(&status) {
         let api: Api<K> = Api::namespaced(ctx.client.clone(), &ns);

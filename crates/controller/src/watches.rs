@@ -140,7 +140,7 @@ fn universes_below(
 
 /// `name` and every universe of `namespace` that extends it, however far: the universes whose edit is also an edit of `name`'s
 /// users' tools, read the other way round.
-fn universes_above(
+pub(crate) fn universes_above(
     universes: &Store<ToolUniverse>,
     namespace: &str,
     name: &str,
@@ -216,7 +216,7 @@ pub(crate) fn users_of_tool_universe(
 }
 
 /// The universes of `namespace` whose servers name `provider`, and every universe that extends one of them.
-fn universes_using_provider(
+pub(crate) fn universes_using_provider(
     universes: &Store<ToolUniverse>,
     namespace: &str,
     provider: &str,

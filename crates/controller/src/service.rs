@@ -125,7 +125,7 @@ enum Resolution {
 }
 
 /// What the GET of a referent found.
-enum Referent<K> {
+pub(crate) enum Referent<K> {
     Found(K),
     /// The kind is served and the object is not there.
     Absent,
@@ -139,7 +139,7 @@ enum Referent<K> {
 /// which kube turns into a `Status` with code 404, the reason "Failed to parse error data" and no
 /// details. `Api::get_opt` would call the second an error (its `is_not_found` reads the reason), and
 /// the pass would fail and retry for as long as the CRD is missing, with nothing said in the status.
-async fn read_referent<K>(api: &Api<K>, name: &str) -> Result<Referent<K>, Error>
+pub(crate) async fn read_referent<K>(api: &Api<K>, name: &str) -> Result<Referent<K>, Error>
 where
     K: Clone + serde::de::DeserializeOwned + std::fmt::Debug,
 {

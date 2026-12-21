@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use aap_api::{
     AccessPolicy, AgentEnvironment, AgentRoute, MAX_ENVIRONMENT_TOKENS, MAX_ENVIRONMENT_VOLUMES,
-    MAX_EXTENDS, MAX_UNIVERSE_SERVERS, SecurityProfile, ToolUniverse,
+    MAX_EXTENDS, MAX_UNIVERSE_SERVERS, SecurityProfile, ToolProvider, ToolUniverse,
 };
 use aap_domain::{ConfigIssue, SecurityIssue, UniverseIssue};
 
@@ -202,12 +202,39 @@ pub fn check(objects: &[Object], allow_missing: bool, out: &mut Outcome) {
             .filter(|((ns, _), _)| ns == namespace)
             .map(|((_, n), (_, u))| (n.clone(), u.clone()))
             .collect();
-        if let Err(issue) = aap_domain::flatten(name, &same) {
-            let text = format!("spec.extends: {issue}");
-            if allow_missing && matches!(issue, UniverseIssue::NotFound { .. }) {
-                out.warnings.push(line(object, text));
-            } else {
-                out.issues.push(line(object, text));
+        match aap_domain::flatten(name, &same) {
+            Err(issue) => {
+                let text = format!("spec.extends: {issue}");
+                if allow_missing && matches!(issue, UniverseIssue::NotFound { .. }) {
+                    out.warnings.push(line(object, text));
+                } else {
+                    out.issues.push(line(object, text));
+                }
+            }
+            // An `include` name that a provider given with the universes does not list is dropped, so it is a warning: the
+            // operator reports it on the universe and refuses nothing (a provider that is not given is not judged).
+            Ok(flat) => {
+                let providers: BTreeMap<String, ToolProvider> = objects
+                    .iter()
+                    .filter(|o| {
+                        o.kind == "ToolProvider"
+                            && o.namespace.as_deref().unwrap_or_default() == namespace
+                    })
+                    .filter_map(|o| {
+                        serde_json::from_value::<ToolProvider>(o.doc.clone())
+                            .ok()
+                            .map(|p| (o.name.clone(), p))
+                    })
+                    .collect();
+                for (server, names) in aap_domain::unknown_includes(&flat, &providers) {
+                    out.warnings.push(line(
+                        object,
+                        format!(
+                            "spec.mcpServers.{server}.include: the provider does not list {}; they are dropped",
+                            names.join(", ")
+                        ),
+                    ));
+                }
             }
         }
     }

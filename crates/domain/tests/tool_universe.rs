@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use aap_api::{ToolUniverse, ToolUniverseSpec, Tools};
-use aap_domain::{UniverseIssue, flatten, narrow};
+use aap_api::{ToolProvider, ToolUniverse, ToolUniverseSpec, Tools};
+use aap_domain::{UniverseIssue, check_chain, flatten, narrow, unknown_includes};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
@@ -514,4 +514,107 @@ proptest! {
         prop_assert_eq!(got, model);
         prop_assert!(!flat.tools.allow_insecure_http);
     }
+}
+
+// ------------------------------------------------------------------------------ what a universe reports of itself
+
+fn one(name: &str, spec: Value) -> ToolUniverse {
+    universe(name, spec).1
+}
+
+#[test]
+fn check_chain_names_a_missing_parent() {
+    let me = one("child", json!({"extends": extends(&["gone"])}));
+    let err = check_chain(&me, &BTreeMap::new()).unwrap_err();
+    assert_eq!(
+        err,
+        UniverseIssue::NotFound {
+            name: "gone".into(),
+            named_by: Some("child".into())
+        }
+    );
+}
+
+#[test]
+fn check_chain_does_not_find_a_parent_that_the_namespace_does_not_hold() {
+    // The map is the universe's own namespace: a parent of another namespace is simply not in it.
+    let me = one("child", json!({"extends": extends(&["elsewhere"])}));
+    assert!(matches!(
+        check_chain(&me, &BTreeMap::new()),
+        Err(UniverseIssue::NotFound { .. })
+    ));
+}
+
+#[test]
+fn check_chain_names_a_loop() {
+    let a = one("a", json!({"extends": extends(&["b"])}));
+    let b = one("b", json!({"extends": extends(&["a"])}));
+    let others = set(vec![("b".into(), b)]);
+    let err = check_chain(&a, &others).unwrap_err();
+    assert_eq!(
+        err,
+        UniverseIssue::Cycle {
+            path: strs(&["a", "b", "a"])
+        }
+    );
+}
+
+#[test]
+fn check_chain_names_a_chain_over_the_depth_limit() {
+    let all = chain(5);
+    let me = all["u1"].clone();
+    assert!(matches!(
+        check_chain(&me, &all),
+        Err(UniverseIssue::TooDeep { .. })
+    ));
+}
+
+#[test]
+fn check_chain_reads_the_universe_as_given_not_as_stored() {
+    let stored = one("a", json!({"extends": extends(&["b"])}));
+    let edited = one("a", json!({}));
+    let others = set(vec![("a".into(), stored)]);
+    assert!(check_chain(&edited, &others).is_ok());
+}
+
+fn listed(name: &str, tools: &[&str]) -> ToolProvider {
+    serde_json::from_value(json!({
+        "apiVersion": "agents.vymalo.com/v1alpha1", "kind": "ToolProvider",
+        "metadata": {"name": name},
+        "spec": {"title": name, "mcp": {"url": "https://tools.example.invalid/mcp", "tools": tools}},
+    }))
+    .unwrap()
+}
+
+fn flat_with_include(include: &[&str]) -> aap_domain::Flattened {
+    let u = one(
+        "u",
+        json!({"mcpServers": {"search": {"providerRef": {"name": "search"}, "include": include}}}),
+    );
+    flatten("u", &set(vec![("u".into(), u)])).unwrap()
+}
+
+#[test]
+fn unknown_includes_lists_the_names_the_provider_does_not_list() {
+    let flat = flat_with_include(&["web", "gone", "also-gone", "gone"]);
+    let providers = BTreeMap::from([("search".to_owned(), listed("search", &["web", "docs"]))]);
+    assert_eq!(
+        unknown_includes(&flat, &providers),
+        BTreeMap::from([("search".to_owned(), strs(&["also-gone", "gone"]))])
+    );
+}
+
+#[test]
+fn unknown_includes_is_empty_when_every_name_is_listed() {
+    let flat = flat_with_include(&["web"]);
+    let providers = BTreeMap::from([("search".to_owned(), listed("search", &["web", "docs"]))]);
+    assert!(unknown_includes(&flat, &providers).is_empty());
+}
+
+#[test]
+fn unknown_includes_says_nothing_of_a_provider_that_lists_every_tool_or_is_not_read() {
+    let flat = flat_with_include(&["web"]);
+    let every = BTreeMap::from([("search".to_owned(), listed("search", &[]))]);
+    assert!(unknown_includes(&flat, &every).is_empty());
+    assert!(unknown_includes(&flat, &BTreeMap::new()).is_empty());
 }
