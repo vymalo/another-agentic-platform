@@ -216,7 +216,7 @@ pub(crate) fn users_of_tool_universe(
 }
 
 /// The universes of `namespace` whose servers name `provider`, and every universe that extends one of them.
-fn universes_using_provider(
+pub(crate) fn universes_using_provider(
     universes: &Store<ToolUniverse>,
     namespace: &str,
     provider: &str,

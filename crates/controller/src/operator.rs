@@ -1093,6 +1093,19 @@ where
     } else {
         controller
     };
+    // A universe's report of its `include` names reads its providers: a change of one reaches the universes that name it.
+    let controller = if K::WOKEN_BY_PROVIDERS {
+        let universes = deps.universes.clone();
+        controller.watches_stream(
+            isolated(api_in::<ToolProvider>(
+                &deps.client,
+                deps.namespace.as_deref(),
+            )),
+            move |provider| K::woken_by_provider(&provider, &universes),
+        )
+    } else {
+        controller
+    };
     let controller = match universe_events {
         Some(events) => controller.watches_stream(events, move |universe| {
             touched_by_universe(

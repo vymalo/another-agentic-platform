@@ -1303,6 +1303,15 @@ async fn a_tool_universe_reports_an_include_its_provider_does_not_list_and_the_a
         r.state("team", "chat").as_deref() == Some("Ready")
     })
     .await;
+
+    // The provider starts to list the tool: the universe follows with no change of its own.
+    let mut provider = r.fake.get(PROVIDERS, "team", "websearch").unwrap();
+    provider["spec"]["mcp"]["tools"] = json!(["search", "no_such_tool"]);
+    r.fake.put(PROVIDERS, provider);
+    eventually("ToolsResolved true once the provider lists it", || {
+        condition("ToolsResolved")["status"] == "True"
+    })
+    .await;
     r.stop().await;
 }
 

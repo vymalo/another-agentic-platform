@@ -15,11 +15,12 @@ use kube::{Api, ResourceExt};
 use super::{Resolution, Shared, SharedContext};
 use crate::error::Error;
 use crate::service::{Referent, read_referent};
-use crate::watches::{universes_above, users_of_tool_universe};
+use crate::watches::{universes_above, universes_using_provider, users_of_tool_universe};
 
 impl Shared for ToolUniverse {
     const CONTROLLER: &'static str = "tooluniverse";
     const WOKEN_BY_UNIVERSES: bool = true;
+    const WOKEN_BY_PROVIDERS: bool = true;
     fn judge(&self) -> Result<(), Vec<ConfigIssue>> {
         validate_tool_universe(self)
     }
@@ -38,6 +39,12 @@ impl Shared for ToolUniverse {
         let (Some(universes), Some(ns)) = (ctx.universes.as_ref(), self.namespace()) else {
             return Ok(Resolution::default());
         };
+        // A cache that has not listed the cluster yet holds none of the parents: a chain judged now would be falsely broken.
+        if universes.wait_until_ready().await.is_err() {
+            return Err(Error::Malformed(
+                "the cache of the universes stopped before it listed the cluster",
+            ));
+        }
         let same: BTreeMap<String, ToolUniverse> = universes
             .state()
             .iter()
@@ -96,6 +103,18 @@ impl Shared for ToolUniverse {
             return Vec::new();
         };
         universes_above(universes, &ns, &universe.name_any())
+            .into_iter()
+            .map(|name| ObjectRef::new(&name).within(&ns))
+            .collect()
+    }
+    fn woken_by_provider(
+        provider: &ToolProvider,
+        universes: &Store<ToolUniverse>,
+    ) -> Vec<ObjectRef<Self>> {
+        let Some(ns) = provider.namespace() else {
+            return Vec::new();
+        };
+        universes_using_provider(universes, &ns, &provider.name_any())
             .into_iter()
             .map(|name| ObjectRef::new(&name).within(&ns))
             .collect()

@@ -149,6 +149,8 @@ pub(crate) trait Shared:
     const CONTROLLER: &'static str;
     /// Whether an edit of a `ToolUniverse` can change this kind's own status ([`woken_by_universe`](Self::woken_by_universe)).
     const WOKEN_BY_UNIVERSES: bool = false;
+    /// Whether an edit of a `ToolProvider` can change this kind's own status ([`woken_by_provider`](Self::woken_by_provider)).
+    const WOKEN_BY_PROVIDERS: bool = false;
     fn judge(&self) -> Result<(), Vec<ConfigIssue>>;
     fn users(&self, ctx: &SharedContext) -> Vec<Arc<AgentService>>;
     fn current(&self) -> Option<&SharedStatus>;
@@ -170,6 +172,14 @@ pub(crate) trait Shared:
     /// the universes that extend it).
     fn woken_by_universe(
         _universe: &ToolUniverse,
+        _universes: &Store<ToolUniverse>,
+    ) -> Vec<ObjectRef<Self>> {
+        Vec::new()
+    }
+    /// The objects of this kind whose status a change or deletion of `provider` can alter (`ToolUniverse`: those whose servers
+    /// name it, and those that extend them).
+    fn woken_by_provider(
+        _provider: &aap_api::ToolProvider,
         _universes: &Store<ToolUniverse>,
     ) -> Vec<ObjectRef<Self>> {
         Vec::new()
