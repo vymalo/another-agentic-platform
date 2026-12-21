@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.19.0](https://github.com/vymalo/another-agentic-platform/compare/v0.18.0...v0.19.0) (2026-12-21)
+
+
+### Features
+
+* **controller:** a ToolUniverse reports a broken chain and unknown include names (AD-089) ([#405](https://github.com/vymalo/another-agentic-platform/issues/405)) ([bef5945](https://github.com/vymalo/another-agentic-platform/commit/bef59454536b6ecaa33f4afde62e5dba41317714))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-0c6d670 ([ac2334b](https://github.com/vymalo/another-agentic-platform/commit/ac2334bd2f1fe384a532945445edc09b2286c12b))
+
 ## [0.18.0](https://github.com/vymalo/another-agentic-platform/compare/v0.17.2...v0.18.0) (2026-12-20)
 
 
