@@ -267,6 +267,62 @@ fn apply_account_rule(
     Ok(())
 }
 
+/// Who may choose the shared objects an agent names (`environment`, `securityProfile`, `toolUniverse`, `policy`): the
+/// administrator's route alone. On an owner-scoped route a form that adds or changes one is `422` on it. As for `account`,
+/// an absent member means "keep the stored one" and the stored name sent back is kept, so an owner's save never drops
+/// what an administrator set. A stored name is never quoted.
+fn apply_owner_reference_rule(
+    form: &mut AgentForm,
+    current: Option<&aap_ports::Agent>,
+) -> Result<(), Problem> {
+    let stored = |pointer: &str, of_service: bool| {
+        let agent = current?;
+        let spec = if of_service {
+            &agent.service.spec
+        } else {
+            &agent.config.as_ref()?.spec
+        };
+        spec.pointer(pointer)?.as_str().map(str::to_owned)
+    };
+    let mut refused = Vec::new();
+    for (field, sent, stored) in [
+        (
+            "environment",
+            &mut form.environment,
+            stored("/environmentRef/name", false),
+        ),
+        (
+            "securityProfile",
+            &mut form.security_profile,
+            stored("/securityRef/name", false),
+        ),
+        (
+            "toolUniverse",
+            &mut form.tool_universe,
+            stored("/toolUniverseRef/name", false),
+        ),
+        (
+            "policy",
+            &mut form.policy,
+            stored("/authorization/policyRef/name", true),
+        ),
+    ] {
+        if sent.is_some() && *sent != stored {
+            refused.push(FormError {
+                field: field.to_owned(),
+                message: "cannot be set or changed here: an administrator chooses shared objects. Leave it out to keep what the agent has".to_owned(),
+            });
+        } else {
+            *sent = stored;
+        }
+    }
+    if refused.is_empty() {
+        Ok(())
+    } else {
+        Err(Problem::validation(&refused))
+    }
+}
+
 /// The header a request lowers the owner's limit with (the orchestrator's, for the person's plan): a whole number of at
 /// least 1. It never raises the deployment's `maxAgentsPerOwner`.
 pub(crate) const OWNER_AGENT_LIMIT: &str = "owner-agent-limit";
@@ -393,6 +449,9 @@ where
         }
     };
     apply_account_rule(&caller, &mut form, current.as_ref())?;
+    if scope.is_some() {
+        apply_owner_reference_rule(&mut form, current.as_ref())?;
+    }
     let deployment = match &current {
         Some(agent) => match load_agent(agent).representation {
             Representation::Form(view) => {
@@ -400,7 +459,9 @@ where
                 if !errors.is_empty() {
                     return Err(Problem::validation(&errors));
                 }
-                view.deployment
+                // What the form no longer shares comes from the defaults, as for a new agent.
+                let fresh = state.defaults.deployment_for(form.kind(), &form.name);
+                view.deployment.replaced(&view.form, &form, &fresh)
             }
             Representation::YamlOnly(reasons) => return Err(Problem::yaml_only(&reasons)),
         },
@@ -408,11 +469,15 @@ where
     };
 
     let around = Surroundings::read(&state).await?;
+    let referents = around
+        .referents_of(&state, &form)
+        .await
+        .map_err(|e| read_failed(&e))?;
     let draft = validate_agent(
         &form,
         &deployment,
         state.namespace(),
-        &around.referents(),
+        &referents,
         &around.offered,
         &state.images,
     )

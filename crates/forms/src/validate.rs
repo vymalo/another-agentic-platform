@@ -301,6 +301,8 @@ fn check_agent(
         }
     }
 
+    check_shared(&mut e, form, referents);
+
     match &form.agent {
         AgentKindForm::Coder(c) => {
             if !has_text(&c.github.app_id) {
@@ -453,6 +455,54 @@ fn check_agent(
     e
 }
 
+/// The shared objects a form names: each a name, never beside the inline form of the same thing (the CRDs' CEL
+/// rules, said by field). Whether the object is there is `aap-domain`'s to say.
+fn check_shared(e: &mut Errors, form: &AgentForm, referents: &Referents) {
+    let tools_inline = !form.tool_servers.is_empty() || form.allow_insecure_http;
+    for (field, name, kind, inline) in [
+        (
+            "environment",
+            &form.environment,
+            Kind::AgentEnvironment,
+            form.image.is_some().then_some("`image`"),
+        ),
+        (
+            "securityProfile",
+            &form.security_profile,
+            Kind::SecurityProfile,
+            None,
+        ),
+        (
+            "toolUniverse",
+            &form.tool_universe,
+            Kind::ToolUniverse,
+            tools_inline.then_some("`toolServers` and `allowInsecureHttp`"),
+        ),
+        (
+            "policy",
+            &form.policy,
+            Kind::AccessPolicy,
+            form.audience.is_some().then_some("`audience`"),
+        ),
+    ] {
+        let Some(name) = name else { continue };
+        if field == "toolUniverse" && matches!(form.agent, AgentKindForm::A2a(_)) {
+            e.add(
+                field,
+                "an A2A image gets no tools from the platform: it brings its own",
+            );
+        } else if let Some(inline) = inline {
+            e.add(field, format!("is exclusive with {inline}: set one"));
+        } else if !has_text(name) {
+            e.add(field, format!("name the {kind}, or leave it out"));
+        } else if let Some(issue) = name_issue(field, name) {
+            e.add(field, issue.message);
+        } else if referents.unreadable.contains(&(kind, name.clone())) {
+            e.add(field, unreadable_message(&kind.to_string(), name));
+        }
+    }
+}
+
 // ------------------------------------------------------------------ mapping
 
 /// Which form an error is about, to name its field.
@@ -488,8 +538,12 @@ enum Place<'a> {
         name: &'a str,
         path: &'a str,
     },
-    /// An object of one of the four reusable kinds, by the path from it.
-    Reuse(&'a str),
+    /// An object of one of the reusable kinds (and a route): its kind, its name and the path from it.
+    Reuse {
+        kind: &'a str,
+        name: &'a str,
+        path: &'a str,
+    },
     Other,
 }
 
@@ -509,17 +563,18 @@ fn place_of_issue(field: &str) -> Place<'_> {
     } else if let Some(rest) = field.strip_prefix("ToolProvider ") {
         let (name, path) = named(rest);
         Place::Tool { name, path }
-    } else if let Some(rest) = [
-        "AgentEnvironment ",
-        "SecurityProfile ",
-        "ToolUniverse ",
-        "AccessPolicy ",
-        "AgentRoute ",
+    } else if let Some((kind, rest)) = [
+        "AgentEnvironment",
+        "SecurityProfile",
+        "ToolUniverse",
+        "AccessPolicy",
+        "AgentRoute",
     ]
     .iter()
-    .find_map(|k| field.strip_prefix(k))
+    .find_map(|k| Some((*k, field.strip_prefix(k)?.strip_prefix(' ')?)))
     {
-        Place::Reuse(named(rest).1)
+        let (name, path) = named(rest);
+        Place::Reuse { kind, name, path }
     } else {
         Place::Other
     }
@@ -537,7 +592,11 @@ fn place_of_error(error: &FieldError) -> Place<'_> {
         | Kind::SecurityProfile
         | Kind::ToolUniverse
         | Kind::AccessPolicy
-        | Kind::AgentRoute => Place::Reuse(path),
+        | Kind::AgentRoute => Place::Reuse {
+            kind: "",
+            name: "",
+            path,
+        },
         // The form of this kind arrives with the kind.
         Kind::AgentRevision => Place::Other,
     }
@@ -585,20 +644,42 @@ fn agent_field(form: &AgentForm, issue: &Place<'_>, message: &str) -> (String, S
         }
         Place::Tool { name, path } => {
             message = format!("the ToolProvider {name} ({path}) is not valid: {message}");
+            // With a universe the servers are its own, and so is the rule about plain http.
+            if form.tool_universe.is_some() {
+                "toolUniverse".to_owned()
             // The only fix on this form of the one rule that is about the agent.
-            if message.contains("allowInsecureHttp") {
+            } else if message.contains("allowInsecureHttp") {
                 "allowInsecureHttp".to_owned()
             } else {
                 server_field(form, name)
             }
         }
-        Place::Reuse(_) | Place::Other => String::new(),
+        Place::Reuse { kind, name, path } => match shared_field(kind) {
+            Some(field) => {
+                message = format!("the {kind} {name} ({path}) is not valid: {message}");
+                field.to_owned()
+            }
+            None => String::new(),
+        },
+        Place::Other => String::new(),
     };
     (field, message)
 }
 
+/// The field of an agent form that names an object of `kind`.
+fn shared_field(kind: &str) -> Option<&'static str> {
+    match kind {
+        "AgentEnvironment" => Some("environment"),
+        "SecurityProfile" => Some("securityProfile"),
+        "ToolUniverse" => Some("toolUniverse"),
+        "AccessPolicy" => Some("policy"),
+        _ => None,
+    }
+}
+
 fn service_field(path: &str) -> String {
     const MAP: &[(&str, &str)] = &[
+        ("spec.authorization", "policy"),
         ("metadata.name", "name"),
         ("spec.configRef", "name"),
         ("spec.description", "description"),
@@ -752,6 +833,9 @@ fn config_field(form: &AgentForm, path: &str) -> String {
         ("spec.model", "model"),
         ("spec.tools.githubMcp", "deployment.githubMcp"),
         ("spec.tools.allowInsecureHttp", "allowInsecureHttp"),
+        ("spec.environmentRef", "environment"),
+        ("spec.securityRef", "securityProfile"),
+        ("spec.toolUniverseRef", "toolUniverse"),
         ("spec.environment.image", "image"),
         ("spec.environment.resources", "deployment.resources"),
         ("spec.environment.volumes", "deployment.volumes"),
@@ -894,7 +978,7 @@ fn name_error(
         | FormTarget::ToolUniverse
         | FormTarget::Policy
         | FormTarget::Route => match origin {
-            Place::Reuse(path) => (reuse_field(path), message.to_owned()),
+            Place::Reuse { path, .. } => (reuse_field(path), message.to_owned()),
             _ => (String::new(), message.to_owned()),
         },
     };
@@ -1021,6 +1105,10 @@ fn probe(
             prompt_cache_key: None,
         }),
         tool_servers: tool_server.iter().map(|s| (*s).to_owned()).collect(),
+        environment: None,
+        security_profile: None,
+        tool_universe: None,
+        policy: None,
         // The rule about a plain `http://` server is the agent's, and this is not an agent.
         allow_insecure_http: true,
         image: None,
@@ -1353,6 +1441,10 @@ impl Defaults {
             tool_servers: BTreeSet::new(),
             allow_insecure_http: false,
             image: None,
+            environment: None,
+            security_profile: None,
+            tool_universe: None,
+            policy: None,
             audience: None,
             max_parallel_tool_calls: None,
             sessions: None,

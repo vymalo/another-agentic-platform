@@ -25,7 +25,7 @@ use k8s_openapi::api::core::v1::ResourceRequirements;
 use k8s_openapi::api::networking::v1::NetworkPolicyPeer;
 use serde::{Deserialize, Serialize};
 
-use crate::agent::AgentKind;
+use crate::agent::{AgentForm, AgentKind};
 use crate::image::ImagePolicy;
 
 /// What the Platform API's configuration file says every agent gets, apart from what its form sets.
@@ -497,6 +497,53 @@ pub struct Deployment {
     /// whose name starts with `.` ([`is_deployment_file`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub folder_files: BTreeMap<String, String>,
+}
+
+impl Deployment {
+    /// This part as `form`'s objects hold it: **without what a shared object stands for** (an environment: the
+    /// resources and the volumes; a security profile: the security; a tool universe: the `githubMcp` sidecar),
+    /// which the CRD refuses beside a reference.
+    #[must_use]
+    pub fn without_referenced(&self, form: &AgentForm) -> Self {
+        let mut part = self.clone();
+        if form.environment.is_some() {
+            part.resources = None;
+            part.volumes = Vec::new();
+        }
+        if form.security_profile.is_some() {
+            part.security = Security::default();
+        }
+        if form.tool_universe.is_some() {
+            part.github_mcp = None;
+        }
+        part
+    }
+
+    /// Whether a replace of `old` by `new` puts something that was shared back inline, so that
+    /// [`replaced`](Self::replaced) needs the deployment's defaults.
+    pub fn reference_dropped(old: &AgentForm, new: &AgentForm) -> bool {
+        (old.environment.is_some() && new.environment.is_none())
+            || (old.security_profile.is_some() && new.security_profile.is_none())
+            || (old.tool_universe.is_some() && new.tool_universe.is_none())
+    }
+
+    /// What a replace of `old`, whose objects hold this part, by `new` writes. It is this part, unmoved, but for
+    /// what a reference stood for and `new` no longer shares: that comes from `fresh`
+    /// ([`Defaults::deployment_for`]), as for a new agent, never from nothing. What `new` shares is left out.
+    #[must_use]
+    pub fn replaced(mut self, old: &AgentForm, new: &AgentForm, fresh: &Self) -> Self {
+        if old.environment.is_some() && new.environment.is_none() {
+            self.resources.clone_from(&fresh.resources);
+            self.volumes.clone_from(&fresh.volumes);
+        }
+        if old.security_profile.is_some() && new.security_profile.is_none() {
+            self.security.clone_from(&fresh.security);
+        }
+        if old.tool_universe.is_some() && new.tool_universe.is_none() {
+            self.github_mcp.clone_from(&fresh.github_mcp);
+        }
+        self.without_referenced(new)
+    }
 }
 
 /// The coder-only part of a [`Deployment`].

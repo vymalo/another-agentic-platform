@@ -78,6 +78,24 @@ pub struct AgentForm {
     /// The agent's own image, under *Advanced*. Absent: the operator's default coder image (AD-029).
     #[serde(default)]
     pub image: Option<String>,
+    /// A shared `AgentEnvironment` of the namespace, by name (`environmentRef.name`). It stands for the image, the
+    /// resources and the volumes, so `image` is absent with it and the deployment's part holds neither. Absent: inline,
+    /// and absent on the wire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+    /// A shared `SecurityProfile` of the namespace, by name (`securityRef.name`). It stands for the deployment's
+    /// `security`, which is empty with it. Absent: the deployment's, and absent on the wire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub security_profile: Option<String>,
+    /// A shared `ToolUniverse` of the namespace, by name (`toolUniverseRef.name`). It stands for the agent's tools, so
+    /// `toolServers` is empty and `allowInsecureHttp` false with it, and the deployment's part has no `githubMcp`.
+    /// Absent: inline, and absent on the wire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_universe: Option<String>,
+    /// A shared `AccessPolicy` of the namespace, by name (`authorization.policyRef.name`). It stands for `audience`,
+    /// which is absent with it. Absent: inline, and absent on the wire.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<String>,
     /// Who may use the agent (`access.audience`, AD-028): the values of a person's roles claim that admit
     /// them, by convention `agent.use:<name>`; `*` admits everyone. Absent or empty: administrators only.
     #[serde(default)]
