@@ -5,6 +5,8 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
 
+mod coder_pin;
+
 use std::path::Path;
 
 use aap_api::{AgentConfig, AgentService};
@@ -52,9 +54,7 @@ fn the_coder_fixture_resolves_to_the_real_image_with_its_sidecar() {
     let workload = &resolved.runtime.workloads[0];
     let image = &workload.container.image;
     assert!(
-        image.starts_with("ghcr.io/vymalo/another-adam-rs/coder:sha-")
-            && image.contains("@sha256:")
-            && image.len() == "ghcr.io/vymalo/another-adam-rs/coder:sha-0000000@sha256:".len() + 64,
+        coder_pin::parse(image).is_some(),
         "the image is the real coder, by tag and digest: {image}"
     );
     assert_eq!(
@@ -133,7 +133,7 @@ fn the_chart_ships_the_image_the_end_to_end_runs_as_its_default_agent_image() {
         .as_str()
         .expect("the chart has a defaultAgentImage");
     assert!(
-        default.contains(":sha-") && default.contains("@sha256:"),
+        coder_pin::parse(default).is_some(),
         "tag and digest: {default}"
     );
 
