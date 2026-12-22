@@ -59,6 +59,8 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../../.." && pwd)
+# shellcheck source=deploy/operator/tests/coder-pin.sh
+. "$here/../coder-pin.sh"
 
 step() { printf '\n== %s\n' "$1"; }
 # printf, never echo, for anything that can hold a body: dash's echo interprets backslashes, and a JSON body has them.
@@ -341,8 +343,8 @@ is_waking() {
 step "0. what the script needs"
 coder_image=$(sed -n 's/^ *ref: //p' "$here/sleep.yaml" | sort -u)
 { [ -n "$coder_image" ] && [ "$(printf '%s\n' "$coder_image" | wc -l)" -eq 1 ]; } || die "sleep.yaml pins no coder image, or two different ones"
-printf '%s' "$coder_image" | grep -Eq '^ghcr\.io/vymalo/another-adam-rs/coder:sha-[0-9a-f]{7}@sha256:[0-9a-f]{64}$' \
-  || die "the coder's image in sleep.yaml is not sha-<7 hex>@sha256:<64 hex>: $coder_image"
+coder_pin_ok "$coder_image" \
+  || die "the coder's image in sleep.yaml is not a sha-<7 hex> or X.Y.Z tag with @sha256:<64 hex>: $coder_image"
 ok "the coder is pinned by tag and digest: $coder_image"
 # sleep.yaml and run-pods.yaml must agree on the coder image (one pin in the repo).
 run_pods_image=$(sed -n 's/^ *ref: //p' "$here/run-pods.yaml" | sort -u)

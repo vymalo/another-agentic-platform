@@ -5,6 +5,8 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
 
+mod coder_pin;
+
 use std::path::Path;
 
 use aap_api::{AgentConfig, AgentService};
@@ -204,14 +206,10 @@ fn both_coders_run_the_pin_of_the_fixture_and_it_is_one_pin() {
     assert_eq!(refs.len(), 2, "one for each coder: {refs:?}");
     assert_eq!(refs[0], refs[1], "the same image");
     let pin = refs[0];
-    let (tag, digest) = pin
-        .strip_prefix("ghcr.io/vymalo/another-adam-rs/coder:sha-")
-        .and_then(|rest| rest.split_once("@sha256:"))
-        .unwrap_or_else(|| panic!("tag and digest of the coder: {pin}"));
-    assert_eq!(tag.len(), 7, "sha-<7 hex>");
-    assert!(tag.chars().all(|c| c.is_ascii_hexdigit()));
-    assert_eq!(digest.len(), 64);
-    assert!(digest.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(
+        coder_pin::parse(pin).is_some(),
+        "tag and digest of the coder: {pin}"
+    );
     for which in ["plain", "coder"] {
         let (_, config) = part(which);
         assert_eq!(
