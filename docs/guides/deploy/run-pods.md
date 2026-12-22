@@ -10,7 +10,7 @@ Install the operator first: [Install the CRDs and the operator](install.md).
 
 - **Kubernetes 1.37 or later**, which is the platform's floor (AD-067) and the chart's own `kubeVersion` (`>=1.37.0-0`). The guard is a `ValidatingAdmissionPolicy`, which is GA from 1.30. It uses `params` in a match condition, which is proven on v1.35.8 (the record is in [the agent page](../../../.agents/docs/guides/deploy/run-pods.md)); that it works on 1.37 is **unverified until CI has run `run-pods-e2e` on v1.37.0** ([What a person must know](../../../deploy/operator/docs/run-pods-what-a-person-must-know.md#what-a-person-must-know)).
 - **A CNI that enforces `NetworkPolicy`.** The run pods' network is deny by default, and a policy is only as real as the plugin behind it. On a cluster whose CNI does not enforce it, you get the proxy and no deny.
-- **A coder image that carries `adam-egress` and `adam-git-sandbox`.** See the next two sections. The chart's `defaultAgentImage` (`sha-b6ff2ba`) has both. An image you pin yourself must have them.
+- **A coder image that carries `adam-egress` and `adam-git-sandbox`.** See the next two sections. The chart's `defaultAgentImage` (`0.41.0`) has both. An image you pin yourself must have them.
 - **With the Platform API on:** `api.config.defaults.coder.workVolume`, because run pods mount the coder's work volume. The chart refuses the render without it. The snippet is in the next section.
 
 ## The values
@@ -58,7 +58,7 @@ The values not shown (the run image, the idle and ready timeouts, node placement
 
 `runPods.repositoryImages.allowedPrefixes` lets a repository's own `devcontainer.json` name the image of its run pod. It is empty by default. Name prefixes such as `ghcr.io/acme/`, and quote them. The coder then offers `use_repository_environment`, and the admission policy admits the run container alone under a prefix.
 
-An agent then asks for them by naming a class. This is a **fragment** of an `AgentConfig`, not a whole one: a coder also needs `binary: adam-agent`, `agent.embedded`, its model, its GitHub settings and the rest. The agent also needs a work volume, and an image from the right adam-rs revision (below). The repository proves `sha-b6ff2ba` in [`run-pods.yaml`](../../../deploy/operator/tests/e2e/run-pods.yaml); read the digest from that file, not from this page.
+An agent then asks for them by naming a class. This is a **fragment** of an `AgentConfig`, not a whole one: a coder also needs `binary: adam-agent`, `agent.embedded`, its model, its GitHub settings and the rest. The agent also needs a work volume, and an image from the right adam-rs revision (below). The repository proves `0.41.0` in [`run-pods.yaml`](../../../deploy/operator/tests/e2e/run-pods.yaml); read the digest from that file, not from this page.
 
 ```yaml
 kind: AgentConfig
@@ -74,7 +74,7 @@ spec:
           sizeClass: standard
   environment:
     image:
-      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-b6ff2ba@sha256:<digest, from run-pods.yaml>
+      ref: ghcr.io/vymalo/another-adam-rs/coder:0.41.0@sha256:<digest, from run-pods.yaml>
     volumes:
       - { name: work, scope: agent, mountPath: /work, source: { persistent: { size: 20Gi, perReplica: true } } }
 ```

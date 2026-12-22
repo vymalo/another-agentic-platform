@@ -48,9 +48,9 @@ spec:
     mcpServers: {}
   environment:
     image:
-      # The coder image of the parity goldens and of the chart's default (sha-b6ff2ba, read from ghcr.io on 2026-12-16, anonymously):
+      # The coder image of the parity goldens and of the chart's default (release 0.41.0, read from ghcr.io on 2026-12-22, anonymously):
       # tag and digest. render-check.sh holds it equal to `defaultAgentImage`.
-      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-b6ff2ba@sha256:40455550ae416be0a36057a583a6a310ec3e012395bd58e1a4116c6bf418d55f
+      ref: ghcr.io/vymalo/another-adam-rs/coder:0.41.0@sha256:5761383bc1f6f616ee32536821f8448aab89d35e924f728b425b77471be17263
     resources: # e2e: a runner, not netcup
       requests:
         cpu: 100m

@@ -8,15 +8,16 @@
 #
 # THE PIN OF THE CODER IS HERE (the two `ref:` lines, which are one pin: bin/operator/tests/e2e_run_pods_fixture.rs and render-check.sh hold
 # them equal), and in the chart's `defaultAgentImage` and S9's `coder.yaml`, which are the same image since ANR-1200 (render-check.sh holds the
-# three together, with this README, and allows no fifth copy). `sha-b6ff2ba` is the build of adam-rs `b6ff2ba` (the CPU guard of run pods, #990; 2026-12-16), eleven commits after v0.38.1: the
+# three together, with this README, and allows no fifth copy). `0.41.0` is the adam-rs release `v0.41.0` (commit `aa03090`, 2026-12-22): the
 # coder is the `coder` profile of the one binary `adam-agent` (ADR 0109; the entrypoint is `tini -- adam-agent`), run pods carry
 # `app.kubernetes.io/managed-by: adam-agent` (adam-rs#967), the coder exits 78 on `TURN_SIGNING_*` and `RUN_CERT_*` (ADR 0104), and it still has
-# `adam-egress`, `adam-git-sandbox` and its relay `adam-git`, the activity listener and the run pod that reads no Secret. *Verified 2026-12-16* by
-# anonymous requests to ghcr.io: the tag is an OCI index (one linux/amd64 image of 14 layers and 3.2 GB, and an attestation) whose digest is the one
+# `adam-egress`, `adam-git-sandbox` and its relay `adam-git`, the activity listener and the run pod that reads no Secret. *Verified 2026-12-22* by
+# anonymous requests to ghcr.io: the tag is an OCI index (one linux/amd64 image of 14 layers and 3.3 GB, and an attestation) whose digest is the one
 # below; the image's user is 10001, its entrypoint `tini -- adam-agent`, its label org.opencontainers.image.revision
-# b6ff2ba6d7e65e8050f7430ff7342ca66744962e, and its history has the layer that copies `adam-agent`, `adam-kube-exec`, `adam-egress`,
-# `adam-git-sandbox` and `adam-git` into /usr/local/bin. The run pods run the `workspace` image of the chart's runPods.image (1.100.0-ad9df5b).
-# The package is public (no credential is needed to pull it). The pin is the commit whose chart the parity goldens are rendered from (`b6ff2ba`: the image's revision label is that commit).
+# aa03090746b593a212cf79ceed5b325458417d7e, and its history has the layer that copies `adam-agent`, `adam-kube-exec`, `adam-egress`,
+# `adam-git-sandbox` and `adam-git` into /usr/local/bin. `cosign verify` passed for this digest, with the identity of adam-rs's release.yml at
+# refs/tags/v0.41.0. The run pods run the `workspace` image of the chart's runPods.image (1.100.0-e0ada7d).
+# The package is public (no credential is needed to pull it). The pin is the commit whose chart the parity goldens are rendered from (`aa03090`: the image's revision label is that commit).
 #
 # The script gives the same image to the scripted model (run-pods-support.yaml's `__CODER_IMAGE__`), which runs a Node script in it.
 #
@@ -74,7 +75,7 @@ spec:
     mcpServers: {}
   environment:
     image:
-      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-b6ff2ba@sha256:40455550ae416be0a36057a583a6a310ec3e012395bd58e1a4116c6bf418d55f
+      ref: ghcr.io/vymalo/another-adam-rs/coder:0.41.0@sha256:5761383bc1f6f616ee32536821f8448aab89d35e924f728b425b77471be17263
     resources: # a runner, not netcup
       requests:
         cpu: 100m
@@ -183,7 +184,7 @@ spec:
     mcpServers: {}
   environment:
     image:
-      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-b6ff2ba@sha256:40455550ae416be0a36057a583a6a310ec3e012395bd58e1a4116c6bf418d55f
+      ref: ghcr.io/vymalo/another-adam-rs/coder:0.41.0@sha256:5761383bc1f6f616ee32536821f8448aab89d35e924f728b425b77471be17263
     resources: # the coder alone: no build runs in it with run pods on
       requests:
         cpu: 100m

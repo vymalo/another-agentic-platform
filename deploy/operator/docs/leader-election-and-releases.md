@@ -126,7 +126,7 @@ value of its chart that CI bumps by GitOps": the value is the GitOps repository'
 
 * **What a change does.** A new value is a new digest for exactly the agents that name no image, and so a rollout of them; an agent that
   pins its own image is not touched. Changing it is how a new coder is rolled out to every agent made from the dashboard.
-* **The pin the chart ships** is `sha-b6ff2ba` of `ghcr.io/vymalo/another-adam-rs/coder`, the image `tests/e2e/coder.yaml` runs under the
+* **The pin the chart ships** is `0.41.0` of `ghcr.io/vymalo/another-adam-rs/coder`, the image `tests/e2e/coder.yaml` runs under the
   operator in kind. The real coder runs up to its startup checks ([`tests/e2e/README.md`](../tests/e2e/README.md)). Its digest was read from
   ghcr.io on 2026-12-16, anonymously: HTTP 200, `sha256:40455550…d55f`. **Two tests hold the two together**: `render-check.sh` and
   `cargo test -p aap-operator --test e2e_fixture` fail when the chart's value and the image of `coder.yaml` differ. A pin that has not been
