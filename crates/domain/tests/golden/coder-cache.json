@@ -37,7 +37,7 @@
     "namespace": "another-agentic-system",
     "release": "coder",
     "repository": "https://github.com/vymalo/another-adam-rs",
-    "revision": "b6ff2ba6d7e65e8050f7430ff7342ca66744962e",
+    "revision": "aa03090746b593a212cf79ceed5b325458417d7e",
     "values": "tools/adam-parity/cases/coder-cache.yaml"
   },
   "workloads": {
