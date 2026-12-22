@@ -5,8 +5,8 @@
 mod common;
 
 use aap_api::permission::{
-    AGENTS_READ, ENVIRONMENTS_WRITE, MODELS_WRITE, POLICIES_WRITE, SECURITYPROFILES_WRITE,
-    TOOLUNIVERSES_WRITE,
+    AGENTS_OWN, AGENTS_READ, AGENTS_READ_OWNER, ENVIRONMENTS_WRITE, MODELS_WRITE, POLICIES_WRITE,
+    SECURITYPROFILES_WRITE, TOOLUNIVERSES_WRITE,
 };
 use aap_ports::testkit::Foreign;
 use aap_ports::{AgentObjects, Kind};
@@ -641,5 +641,146 @@ async fn an_agent_form_names_the_shared_objects_and_goes_back_inline() {
     );
     for (field, _) in REFERENCES {
         assert_eq!(view["form"].get(field), None, "{field}");
+    }
+}
+
+/// (member, collection, the inline member of `folder_body` it cannot stand beside, the body of one of its objects).
+fn owner_cases() -> [(&'static str, &'static str, Option<&'static str>, Value); 4] {
+    let mut profile = security_profile_body("first");
+    profile["images"] = json!({ "requireDigest": false });
+    [
+        (
+            "environment",
+            "environments",
+            None,
+            environment_body("first"),
+        ),
+        ("securityProfile", "security-profiles", None, profile),
+        (
+            "toolUniverse",
+            "tool-universes",
+            None,
+            tool_universe_body("first"),
+        ),
+        ("policy", "policies", Some("audience"), policy_body("first")),
+    ]
+}
+
+/// The owner-scoped route chooses no shared object: adding or changing one is `422` on the member. What an administrator
+/// set is read there, and is kept by a save that sends it back or leaves it out.
+#[tokio::test]
+async fn an_owner_neither_adds_nor_changes_a_shared_object_and_never_drops_one() {
+    for (field, collection, inline, object) in owner_cases() {
+        let (api, admin) = Api::seeded().await;
+        let orch = api.token("orchestrator", &[AGENTS_OWN, AGENTS_READ_OWNER]);
+        for name in ["first", "second"] {
+            let mut object = object.clone();
+            object["name"] = json!(name);
+            let r = api
+                .put(&format!("/v1/{collection}/{name}"))
+                .token(&admin)
+                .create()
+                .json(&object)
+                .send()
+                .await;
+            assert_eq!(r.code(), 201, "{field}: {}", r.text());
+        }
+        let mine = "/v1/owners/alice/agents/mine";
+        let mut plain = folder_body("mine");
+        plain["owner"] = json!("alice");
+        let mut named = plain.clone();
+        if let Some(inline) = inline {
+            named.as_object_mut().unwrap().remove(inline);
+        }
+        named[field] = json!("first");
+        let refused = |r: &Reply| {
+            assert_eq!(r.code(), 422, "{field}: {}", r.text());
+            assert_eq!(r.json()["errors"][0]["field"], field, "{}", r.text());
+            assert_eq!(r.json()["errors"].as_array().unwrap().len(), 1);
+        };
+
+        // Added: on a create and on a replace.
+        let r = api
+            .put(mine)
+            .token(&orch)
+            .create()
+            .json(&named)
+            .send()
+            .await;
+        refused(&r);
+        let created = api
+            .put(mine)
+            .token(&orch)
+            .create()
+            .json(&plain)
+            .send()
+            .await;
+        assert_eq!(created.code(), 201, "{field}: {}", created.text());
+        let r = api
+            .put(mine)
+            .token(&orch)
+            .replace(&created.etag())
+            .json(&named)
+            .send()
+            .await;
+        refused(&r);
+
+        // The administrator sets it, and the owner reads it.
+        let set = api
+            .put("/v1/agents/mine")
+            .token(&admin)
+            .replace(&created.etag())
+            .json(&named)
+            .send()
+            .await;
+        assert_eq!(set.code(), 200, "{field}: {}", set.text());
+        let read = api.get(mine).token(&orch).send().await;
+        assert_eq!(
+            read.json()["representation"]["form"]["form"][field],
+            "first"
+        );
+
+        // Changed.
+        let mut changed = named.clone();
+        changed[field] = json!("second");
+        let r = api
+            .put(mine)
+            .token(&orch)
+            .replace(&read.etag())
+            .json(&changed)
+            .send()
+            .await;
+        refused(&r);
+
+        // The same name, then left out: kept both times.
+        let mut omitted = named.clone();
+        omitted.as_object_mut().unwrap().remove(field);
+        let mut tag = read.etag();
+        for body in [&named, &omitted] {
+            let mut body = body.clone();
+            body["suspend"] = json!(true);
+            let r = api
+                .put(mine)
+                .token(&orch)
+                .replace(&tag)
+                .json(&body)
+                .send()
+                .await;
+            assert_eq!(r.code(), 200, "{field}: {}", r.text());
+            assert_eq!(r.json()["representation"]["form"]["form"][field], "first");
+            tag = r.etag();
+        }
+
+        // Left out with the inline member it stands for: refused, not dropped.
+        if inline.is_some() {
+            let r = api
+                .put(mine)
+                .token(&orch)
+                .replace(&tag)
+                .json(&plain)
+                .send()
+                .await;
+            refused(&r);
+        }
     }
 }

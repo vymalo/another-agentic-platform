@@ -1268,7 +1268,7 @@ fn describe(id: RouteId) -> Op {
         RouteId::GetOwnerAgent => Op {
             id: "getOwnerAgent",
             summary: "One agent of an owner",
-            description: "As `GET /v1/agents/{name}`, for an agent whose `spec.owner` is the owner in the path. Any other agent, one with no owner included, is 404 `not-found`: the answer does not tell them apart. Needs `platform:agents.read.owner`, as the list does.",
+            description: "As `GET /v1/agents/{name}`, for an agent whose `spec.owner` is the owner in the path. Any other agent, one with no owner included, is 404 `not-found`: the answer does not tell them apart. Needs `platform:agents.read.owner`, as the list does. The form names the shared objects the agent uses (`environment`, `securityProfile`, `toolUniverse`, `policy`), which this owner cannot set or change.",
             name: true,
             request: None,
             ok: vec![ok(
@@ -1282,7 +1282,7 @@ fn describe(id: RouteId) -> Op {
         RouteId::PutOwnerAgent => Op {
             id: "putOwnerAgent",
             summary: "Create or replace an agent of an owner",
-            description: "As `PUT /v1/agents/{name}`, and the agent belongs to the owner in the path: `owner` in the form is that owner or absent (another value is 422 on `owner`). A replace, which is also how the agent is suspended (`suspend`) or resumed, of an agent that is not that owner's is 404 `not-found`. A body that names a secret key needs `platform:secrets.pick` as well. A save that gives the owner an agent (a create) is refused with 409 `owner-limit` when the owner already has as many agents as the limit: the deployment's `maxAgentsPerOwner`, or the lower whole number of at least 1 in the header `Owner-Agent-Limit` (the orchestrator sends the person's own). Agents being deleted are not counted.",
+            description: "As `PUT /v1/agents/{name}`, and the agent belongs to the owner in the path: `owner` in the form is that owner or absent (another value is 422 on `owner`). A replace, which is also how the agent is suspended (`suspend`) or resumed, of an agent that is not that owner's is 404 `not-found`. A body that names a secret key needs `platform:secrets.pick` as well. A save that gives the owner an agent (a create) is refused with 409 `owner-limit` when the owner already has as many agents as the limit: the deployment's `maxAgentsPerOwner`, or the lower whole number of at least 1 in the header `Owner-Agent-Limit` (the orchestrator sends the person's own). Agents being deleted are not counted. **The shared objects are the administrator's to choose**: a form that adds or changes `environment`, `securityProfile`, `toolUniverse` or `policy` is 422 on that member. A replace that leaves one out, or sends the stored name back, keeps it; so this route never removes one, and the inline member it stands for (`image`, `toolServers`, `allowInsecureHttp`, `audience`) is refused beside it.",
             name: true,
             request: Some(("AgentForm", example_folder_form())),
             ok: vec![
