@@ -19,7 +19,7 @@ A token that carries a `cnf` claim is refused as a bearer (`InvalidToken::BoundT
 - The token's `cnf` must be exactly `{"jkt": <the key's thumbprint>}`.
 - Each refusal is a word of `InvalidProof` or `InvalidDpopToken`.
 
-**The `jti`s are in this process's memory** (at most 100 000, then `503`): several replicas accept a proof once each.
+**The `jti`s are in this process's memory** for `maxAgeSeconds` + `futureSkewSeconds` + 1 s (at most 100 000, then `503`): several replicas accept a proof once each.
 The tests are `tests/dpop.rs`; `testkit::DpopKey` signs the proofs.
 
 ```rust

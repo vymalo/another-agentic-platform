@@ -16,8 +16,8 @@
 //!
 //! # Replay
 //!
-//! The `jti`s seen are kept **in the memory of this process**, for as long as a proof stays valid (the age and the
-//! skew), at most [`REPLAY_CAPACITY`] of them: past that every DPoP request is refused as unavailable until the oldest
+//! The `jti`s seen are kept **in the memory of this process**, for as long as a proof stays valid (the age, the
+//! skew and one second for the clock's rounding), at most [`REPLAY_CAPACITY`] of them: past that every DPoP request is refused as unavailable until the oldest
 //! expire. **The API keeps no shared store, so a deployment of several replicas accepts a proof once per replica
 //! within that window**, and a restart forgets what was seen.
 
@@ -272,8 +272,10 @@ impl Dpop {
             origins,
             max_age: secs(config.max_age_seconds),
             future_skew: secs(config.future_skew_seconds),
-            // A proof is good until `iat + maxAge`, and its `iat` may be `futureSkew` ahead of the clock.
-            keep: Duration::from_secs(config.max_age_seconds + config.future_skew_seconds),
+            // A proof is good until `iat + maxAge`, and its `iat` may be `futureSkew` ahead of the clock. The
+            // clock is read in whole seconds, rounded down, so it is good for up to one second more than that:
+            // the record must not expire before the proof does.
+            keep: Duration::from_secs(config.max_age_seconds + config.future_skew_seconds + 1),
             capacity,
             seen: watch::Sender::new(Seen::default()),
         })
@@ -297,6 +299,17 @@ impl Dpop {
             expected.set_path(if path.is_empty() { "/" } else { path });
             expected == given
         })
+    }
+
+    /// Whether a proof issued at `iat` is inside the window at `now`, both in whole seconds since the epoch.
+    fn in_window(&self, iat: i64, now: i64) -> Result<(), InvalidProof> {
+        if iat < now.saturating_sub(self.max_age) {
+            return Err(InvalidProof::TooOld);
+        }
+        if iat > now.saturating_add(self.future_skew) {
+            return Err(InvalidProof::FromFuture);
+        }
+        Ok(())
     }
 
     /// Every check of the proof that needs neither the token to be valid nor any state.
@@ -339,12 +352,7 @@ impl Dpop {
             return Err(InvalidProof::Url);
         }
         let now = unix_now();
-        if claims.iat < now.saturating_sub(self.max_age) {
-            return Err(InvalidProof::TooOld);
-        }
-        if claims.iat > now.saturating_add(self.future_skew) {
-            return Err(InvalidProof::FromFuture);
-        }
+        self.in_window(claims.iat, now)?;
         if claims.jti.is_empty() || claims.jti.len() > MAX_JTI_BYTES {
             return Err(InvalidProof::Jti);
         }
@@ -397,6 +405,28 @@ mod tests {
             Admit::Replayed
         );
         assert_eq!(seen.admit("a", t0 + KEEP, KEEP, 10), Admit::Fresh);
+    }
+
+    #[test]
+    fn a_jti_is_remembered_for_as_long_as_its_proof_can_be_accepted() {
+        let dpop = Dpop::new(&DpopConfig::new(["https://a.example"]), 10).unwrap();
+        // The worst case: admitted right as a second begins, with an `iat` as far ahead as allowed.
+        let admitted = 1_000;
+        let iat = admitted + dpop.future_skew;
+        let last = iat + dpop.max_age;
+        assert!(dpop.in_window(iat, last).is_ok());
+        assert!(dpop.in_window(iat, last + 1).is_err());
+
+        let mut seen = Seen::default();
+        let t0 = Instant::now();
+        assert_eq!(seen.admit("a", t0, dpop.keep, 10), Admit::Fresh);
+        // The clock still reads `last` until just before the next second begins.
+        let still_valid = Duration::from_secs(u64::try_from(last - admitted).unwrap())
+            + Duration::from_millis(999);
+        assert_eq!(
+            seen.admit("a", t0 + still_valid, dpop.keep, 10),
+            Admit::Replayed
+        );
     }
 
     #[test]

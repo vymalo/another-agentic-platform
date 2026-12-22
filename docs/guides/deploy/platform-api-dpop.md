@@ -32,7 +32,7 @@ List the web app's origin when the browser calls the API under `/v1` there. List
 
 ## Replay
 
-Each replica remembers the proofs it has seen, in memory, for `maxAgeSeconds` plus `futureSkewSeconds`. The API has no shared store. With more than one replica, a captured request can be sent once to each other replica within that window. It must be the same method and URL, with the same token. A restart forgets what was seen. Keep the window short, and keep tokens and proofs out of the edge's logs.
+Each replica remembers the proofs it has seen, in memory, for `maxAgeSeconds` plus `futureSkewSeconds` plus one second. The extra second is there because the clock is read in whole seconds. The API has no shared store. With more than one replica, a captured request can be sent once to each other replica within that window. It must be the same method and URL, with the same token. A restart forgets what was seen. Keep the window short, and keep tokens and proofs out of the edge's logs.
 
 A replica remembers at most 100 000 proofs. Past that, DPoP requests get `503` until the oldest expire.
 
