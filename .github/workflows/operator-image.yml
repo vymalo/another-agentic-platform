@@ -366,6 +366,9 @@ jobs:
           node --check tools/release/write-aapctl-formula.mjs
           node --check tools/release/update-homebrew-tap.mjs
           node --test tools/release/release.test.mjs
+      # release.yml's chart push (the test runs that step's own `run:` block): only the "stored but not yet taggable" failure of the registry is retried (stub helm).
+      - name: the chart push retries the registry's lag and nothing else
+        run: node --test tools/release/push-chart.test.mjs
       # ANR-1326: release-please.yml refuses a release branch whose top commit is not release-please's before it adds the lock commit.
       # This proves the guard accepts the two identities release-please uses and refuses a person's commit.
       # mise.toml is the local toolchain (`mise install`). Each version it names must be the one the workflows install, so a pin
