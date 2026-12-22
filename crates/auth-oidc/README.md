@@ -5,16 +5,20 @@ slice D6, AD-020, AD-025, AD-027, AD-032): a bearer JWT signed by an OIDC issuer
 the API is an OAuth 2 resource server and trusts no header a client can send. The values of the configured roles claim are the
 person's **permissions** (`agentic_roles` on netcup); the API checks them one by one and never compares a role name.
 
-It is the checker of another-agentic-system's orchestrator (`orch-auth-jwt`, its ADR 0033), ported: the same algorithms, the same
-claims, the same key cache, the same tests where they apply. It leaves out the user and e-mail claims (below).
+It is the checker of another-agentic-system's orchestrator (`orch-auth-jwt`, its ADR 0033), ported. The algorithms, claims
+and key cache are the same, and the tests where they apply. It leaves out the user and e-mail claims (below).
 
 A token that carries a `cnf` claim is refused as a bearer (`InvalidToken::BoundToken`): it would lose its binding.
 
 ## DPoP
 
-`OidcAuthenticator::with_dpop(&DpopConfig)` turns on RFC 9449; without it the `DPoP` scheme is not accepted. A DPoP request
-needs one proof (`typ` `dpop+jwt`, `ES256` or `EdDSA`, a public `jwk`) whose `htm`, `htu`, `iat`, `ath` and `jti` hold, and a
-token whose `cnf` is exactly `{"jkt": <the key's thumbprint>}`. Each refusal is a word of `InvalidProof` or `InvalidDpopToken`.
+`OidcAuthenticator::with_dpop(&DpopConfig)` turns on RFC 9449. Without it the `DPoP` scheme is not accepted.
+
+- A DPoP request needs one proof: `typ` `dpop+jwt`, `ES256` or `EdDSA`, a public `jwk`.
+- Its `htm`, `htu`, `iat`, `ath` and `jti` must hold.
+- The token's `cnf` must be exactly `{"jkt": <the key's thumbprint>}`.
+- Each refusal is a word of `InvalidProof` or `InvalidDpopToken`.
+
 **The `jti`s are in this process's memory** (at most 100 000, then `503`): several replicas accept a proof once each.
 The tests are `tests/dpop.rs`; `testkit::DpopKey` signs the proofs.
 
