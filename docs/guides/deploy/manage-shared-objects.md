@@ -31,4 +31,17 @@ aapctl get policies
 
 `aapctl export` still reads agents only, because the API has no YAML route for the shared objects.
 
-The agent form has no picker for these kinds yet. An agent that names one is edited as YAML.
+## Name one in an agent form
+
+The agent form takes a name instead of the inline value. Each member is optional.
+
+| Member | Leave out |
+|---|---|
+| `"environment": "coder-pods"` | `image` |
+| `"securityProfile": "strict"` | nothing |
+| `"toolUniverse": "review"` | `toolServers`, `allowInsecureHttp` |
+| `"policy": "engineering-agents"` | `audience` |
+
+The object must exist in the namespace, or the save is a `422` on that member. An environment also stands for the deployment's resources and volumes. A profile stands for its security context, and a universe for its GitHub MCP sidecar. Removing a name puts the deployment's defaults back.
+
+Naming an object needs only agent write. The dashboard has no picker for these members yet.

@@ -174,6 +174,10 @@ pub fn coder_form(name: &str) -> AgentForm {
         tool_servers: ["websearch".to_owned()].into(),
         allow_insecure_http: true,
         image: None,
+        environment: None,
+        security_profile: None,
+        tool_universe: None,
+        policy: None,
         audience: Some(vec![format!("agent.use:{name}")]),
         max_parallel_tool_calls: None,
         sessions: None,
@@ -224,6 +228,10 @@ pub fn folder_form(name: &str) -> AgentForm {
         tool_servers: BTreeSet::new(),
         allow_insecure_http: false,
         image: None,
+        environment: None,
+        security_profile: None,
+        tool_universe: None,
+        policy: None,
         audience: Some(vec!["*".to_owned()]),
         max_parallel_tool_calls: None,
         sessions: None,
@@ -259,6 +267,10 @@ pub fn a2a_form(name: &str) -> AgentForm {
         tool_servers: BTreeSet::new(),
         allow_insecure_http: false,
         image: None,
+        environment: None,
+        security_profile: None,
+        tool_universe: None,
+        policy: None,
         audience: Some(vec![format!("agent.use:{name}")]),
         max_parallel_tool_calls: None,
         sessions: None,
@@ -893,6 +905,10 @@ pub fn arb_agent_form() -> impl Strategy<Value = AgentForm> {
                     tool_servers: if a2a { BTreeSet::new() } else { tool_servers },
                     allow_insecure_http: !a2a && insecure,
                     image: if a2a { None } else { image },
+                    environment: None,
+                    security_profile: None,
+                    tool_universe: None,
+                    policy: None,
                     audience,
                     max_parallel_tool_calls: if a2a { None } else { extras.max_parallel },
                     sessions: if a2a { None } else { extras.sessions },
@@ -1118,10 +1134,47 @@ pub fn arb_deployment(kind: AgentKind) -> impl Strategy<Value = Deployment> {
 
 /// A form and a deployment that fit each other (a folder agent has no coder block).
 pub fn arb_agent() -> impl Strategy<Value = (AgentForm, Deployment)> {
-    arb_agent_form().prop_flat_map(|form| {
-        let kind = form.kind();
-        (Just(form), arb_deployment(kind))
-    })
+    // Boxed at each layer: the value trees are large, and a test thread's stack is small in a debug build.
+    (arb_agent_form().boxed(), arb_shared().boxed())
+        .prop_flat_map(|(form, shared)| {
+            let form = share(form, shared);
+            let kind = form.kind();
+            (Just(form), arb_deployment(kind).boxed())
+        })
+        // As the dashboard holds it: nothing of the deployment's beside a reference.
+        .prop_map(|(form, deployment)| {
+            let deployment = deployment.without_referenced(&form);
+            (form, deployment)
+        })
+        .boxed()
+}
+
+/// The names of the shared environment, security profile, tool universe and policy an agent may use.
+pub type Shared = [Option<String>; 4];
+
+fn arb_shared() -> impl Strategy<Value = Shared> {
+    let name = || prop::option::weighted(0.25, ident());
+    (name(), name(), name(), name()).prop_map(|(a, b, c, d)| [a, b, c, d])
+}
+
+/// `form` with the references of `shared`, the inline form of each left out, as a valid form says them.
+pub fn share(mut form: AgentForm, shared: Shared) -> AgentForm {
+    let [environment, security_profile, tool_universe, policy] = shared;
+    if environment.is_some() {
+        form.image = None;
+        form.environment = environment;
+    }
+    form.security_profile = security_profile;
+    if tool_universe.is_some() && form.kind() != AgentKind::A2a {
+        form.tool_servers.clear();
+        form.allow_insecure_http = false;
+        form.tool_universe = tool_universe;
+    }
+    if policy.is_some() {
+        form.audience = None;
+        form.policy = policy;
+    }
+    form
 }
 
 pub fn arb_model_form() -> impl Strategy<Value = ModelEndpointForm> {

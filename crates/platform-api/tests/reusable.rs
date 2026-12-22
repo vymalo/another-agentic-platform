@@ -534,3 +534,112 @@ async fn a_change_to_a_universe_reaches_the_agents_that_name_one_that_extends_it
     let r = put("bad", universe("bad", &[], "docs")).await;
     assert_eq!(r.code(), 200, "{}", r.text());
 }
+
+/// The members of a folder agent's form that name a shared object, each with the path of its own object.
+const REFERENCES: [(&str, &str); 4] = [
+    ("environment", "environments"),
+    ("securityProfile", "security-profiles"),
+    ("toolUniverse", "tool-universes"),
+    ("policy", "policies"),
+];
+
+/// `folder_body` naming the four shared objects `name`, with no inline form of what they stand for.
+fn sharing_body(agent: &str, name: &str) -> Value {
+    let mut body = folder_body(agent);
+    body.as_object_mut().unwrap().remove("audience");
+    for (field, _) in REFERENCES {
+        body[field] = json!(name);
+    }
+    body
+}
+
+/// A create or a replace that names a shared object which is not there is refused as one that names a missing model is:
+/// `422` on the field. One that is there is written, read back as a form, and counted as a use.
+#[tokio::test]
+async fn an_agent_form_names_the_shared_objects_and_goes_back_inline() {
+    let (api, token) = Api::seeded().await;
+
+    let r = make_agent(&api, &token, &sharing_body("chat", "gone")).await;
+    assert_eq!(r.code(), 422, "{}", r.text());
+    let errors = r.json()["errors"].clone();
+    for (field, _) in REFERENCES {
+        assert!(
+            errors
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["field"] == field),
+            "{field}: {errors}"
+        );
+    }
+
+    // The profile asks for a digest and the environment's image has none: the two shared objects are judged together.
+    let r = make_agent(&api, &token, &sharing_body("chat", "shared")).await;
+    assert_eq!(r.code(), 422, "{}", r.text());
+    assert_eq!(
+        r.json()["errors"][0]["field"],
+        "environment",
+        "{}",
+        r.text()
+    );
+    let mut pinned = environment_body("shared");
+    pinned["image"]["ref"] = json!(format!(
+        "ghcr.io/example/agent:1.0.0@sha256:{}",
+        "a".repeat(64)
+    ));
+    let current = api
+        .get("/v1/environments/shared")
+        .token(&token)
+        .send()
+        .await;
+    let r = api
+        .put("/v1/environments/shared")
+        .token(&token)
+        .replace(&current.etag())
+        .json(&pinned)
+        .send()
+        .await;
+    assert_eq!(r.code(), 200, "{}", r.text());
+
+    let created = make_agent(&api, &token, &sharing_body("chat", "shared")).await;
+    assert_eq!(created.code(), 201, "{}", created.text());
+    let view = created.json()["representation"]["form"].clone();
+    for (field, collection) in REFERENCES {
+        assert_eq!(view["form"][field], "shared", "{field}");
+        let object = api
+            .get(&format!("/v1/{collection}/shared"))
+            .token(&token)
+            .send()
+            .await;
+        assert_eq!(object.json()["usedBy"], json!(["chat"]), "{collection}");
+    }
+    assert_eq!(view["deployment"]["security"], json!({}));
+
+    // A replace with a missing name is refused too, and writes nothing.
+    let r = api
+        .put("/v1/agents/chat")
+        .token(&token)
+        .replace(&created.etag())
+        .json(&sharing_body("chat", "gone"))
+        .send()
+        .await;
+    assert_eq!(r.code(), 422, "{}", r.text());
+
+    // Back inline: what stopped being shared is the deployment's default again, not nothing.
+    let r = api
+        .put("/v1/agents/chat")
+        .token(&token)
+        .replace(&created.etag())
+        .json(&folder_body("chat"))
+        .send()
+        .await;
+    assert_eq!(r.code(), 200, "{}", r.text());
+    let view = r.json()["representation"]["form"].clone();
+    assert_eq!(
+        view["deployment"]["security"],
+        json!({ "runAsUser": 10001, "runAsGroup": 10001, "fsGroup": 10001 })
+    );
+    for (field, _) in REFERENCES {
+        assert_eq!(view["form"].get(field), None, "{field}");
+    }
+}

@@ -1555,3 +1555,72 @@ fn validate_and_render_read_no_environment_and_no_network() {
     };
     assert_eq!((plain.code, plain.stdout, plain.stderr), with);
 }
+
+/// An agent that names the four shared objects is a form: `apply` creates it, finds it unchanged, and moves it between the
+/// references and the inline form, where the deployment part is the server's defaults again.
+#[test]
+fn apply_takes_an_agent_that_names_shared_objects() {
+    let api = Api::start("apply-shared-refs");
+    let shared = [
+        json!({ "kind": "AgentEnvironment", "spec": {} }),
+        json!({ "kind": "SecurityProfile", "spec": { "title": "Strict", "runAsUser": 10001 } }),
+        json!({ "kind": "ToolUniverse", "spec": {} }),
+        json!({ "kind": "AccessPolicy", "spec": { "title": "Staff", "audience": ["agent.use:chat"] } }),
+    ]
+    .map(|mut doc| {
+        doc["apiVersion"] = json!("agents.vymalo.com/v1alpha1");
+        doc["metadata"] = json!({ "name": "shared", "namespace": api::NS });
+        doc
+    });
+
+    let mut form = folder_form("chat", "Chat");
+    form.audience = None;
+    for name in [
+        &mut form.environment,
+        &mut form.security_profile,
+        &mut form.tool_universe,
+        &mut form.policy,
+    ] {
+        *name = Some("shared".to_owned());
+    }
+    let deployment = api::defaults()
+        .deployment_for(form.kind(), "chat")
+        .without_referenced(&form);
+    let resources = aap_forms::to_resources(&form, &deployment, api::NS);
+    let mut docs = vec![
+        serde_json::to_value(&resources.config).unwrap(),
+        serde_json::to_value(&resources.service).unwrap(),
+        model_doc("gateway"),
+    ];
+    docs.extend(shared.iter().cloned());
+    let refs = file(&api.dir, "refs.yaml", &docs);
+    let refs = refs.to_str().unwrap();
+
+    let first = api.ctl(&["apply", "-f", refs], Some(TOKEN));
+    assert_eq!(first.code, 0, "{}", first.stderr);
+    assert!(
+        first.stdout.contains("agent/chat created"),
+        "{}",
+        first.stdout
+    );
+    let again = api.ctl(&["apply", "-f", refs], Some(TOKEN));
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    assert!(
+        again.stdout.contains("agent/chat unchanged"),
+        "{}",
+        again.stdout
+    );
+
+    let mut inline = agent_docs("chat", "Chat");
+    inline.push(model_doc("gateway"));
+    let inline = file(&api.dir, "inline.yaml", &inline);
+    for path in [inline.to_str().unwrap(), refs] {
+        let out = api.ctl(&["apply", "-f", path], Some(TOKEN));
+        assert_eq!(out.code, 0, "{}", out.stderr);
+        assert!(
+            out.stdout.contains("agent/chat configured"),
+            "{}",
+            out.stdout
+        );
+    }
+}

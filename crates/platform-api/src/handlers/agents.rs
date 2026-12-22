@@ -400,7 +400,9 @@ where
                 if !errors.is_empty() {
                     return Err(Problem::validation(&errors));
                 }
-                view.deployment
+                // What the form no longer shares comes from the defaults, as for a new agent.
+                let fresh = state.defaults.deployment_for(form.kind(), &form.name);
+                view.deployment.replaced(&view.form, &form, &fresh)
             }
             Representation::YamlOnly(reasons) => return Err(Problem::yaml_only(&reasons)),
         },
@@ -408,11 +410,15 @@ where
     };
 
     let around = Surroundings::read(&state).await?;
+    let referents = around
+        .referents_of(&state, &form)
+        .await
+        .map_err(|e| read_failed(&e))?;
     let draft = validate_agent(
         &form,
         &deployment,
         state.namespace(),
-        &around.referents(),
+        &referents,
         &around.offered,
         &state.images,
     )

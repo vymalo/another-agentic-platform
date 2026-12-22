@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use aap_forms::{
-    AgentRouteForm, AgentView, Defaults, EnvironmentForm, ModelEndpointForm, PolicyForm,
-    SecurityProfileForm, ToolServerForm, ToolUniverseForm,
+    AgentForm, AgentRouteForm, AgentView, Defaults, Deployment, EnvironmentForm, ModelEndpointForm,
+    PolicyForm, SecurityProfileForm, ToolServerForm, ToolUniverseForm,
 };
 use aap_platform_client::{
     Client, ClientError, Collection, Condition, Options, Reply, Token, clean, clean_multiline,
@@ -1754,6 +1754,57 @@ fn deployment_refusal(label: &str, item: &Item, server: &Value, why: &str) -> Op
     Some(failure.also("remove the difference from the file (an export of the agent has the server's), or change the server's defaults"))
 }
 
+/// The body of an agent form, read; `None` for what is not one.
+fn agent_form(form: &Value) -> Option<AgentForm> {
+    serde_json::from_value(form.clone()).ok()
+}
+
+/// The deployment part a replace by `item` writes, to compare the file's with: the server's, unmoved, but for what a
+/// reference to a shared object stands for (left out, or put back from the server's defaults). `None` for a model or
+/// another shared object, which has none.
+async fn expected_deployment(
+    net: &Net<'_>,
+    item: &Item,
+    current: &Current,
+    info: &mut Option<Info>,
+) -> Result<Option<Value>, Failure> {
+    let held = current.deployment.clone();
+    let (Some(kind), Some(old), Some(new)) = (
+        item.agent_kind,
+        current.form.as_ref().and_then(agent_form),
+        agent_form(&item.form),
+    ) else {
+        return Ok(held);
+    };
+    let Some(part) = held
+        .as_ref()
+        .and_then(|d| serde_json::from_value::<Deployment>(d.clone()).ok())
+    else {
+        return Ok(held);
+    };
+    let part = if Deployment::reference_dropped(&old, &new) {
+        if info.is_none() {
+            *info = Some(
+                fetch_info(
+                    net,
+                    &format!(
+                        "{}: no longer shares an object, so its deployment part is compared with the server's defaults, read from /v1/info, which needs platform:agents.read: ",
+                        item.label()
+                    ),
+                )
+                .await?,
+            );
+        }
+        match info.as_ref() {
+            Some(i) => part.replaced(&old, &new, &i.defaults.deployment_for(kind, &item.name)),
+            None => part,
+        }
+    } else {
+        part.without_referenced(&new)
+    };
+    Ok(serde_json::to_value(part).ok())
+}
+
 /// Create, replace or leave alone the object of `item`. `if_match` is the tag a replace carries when the person gave one: the object
 /// is read all the same, and every check is made, and it is never retried.
 async fn apply_item(
@@ -1791,9 +1842,12 @@ async fn apply_item(
                         );
                     }
                     if let Some(i) = info.as_ref() {
-                        let server =
-                            serde_json::to_value(i.defaults.deployment_for(kind, &item.name))
-                                .unwrap_or(Value::Null);
+                        let mut defaults = i.defaults.deployment_for(kind, &item.name);
+                        // The API writes no default beside a reference.
+                        if let Some(form) = agent_form(&item.form) {
+                            defaults = defaults.without_referenced(&form);
+                        }
+                        let server = serde_json::to_value(defaults).unwrap_or(Value::Null);
                         if let Some(refusal) = deployment_refusal(
                             &label,
                             item,
@@ -1831,7 +1885,8 @@ async fn apply_item(
                     Some(_) => {}
                     None => baseline = Some(seen),
                 }
-                if let Some(server) = &current.deployment
+                let server = expected_deployment(net, item, &current, info).await?;
+                if let Some(server) = &server
                     && let Some(refusal) = deployment_refusal(
                         &label,
                         item,
