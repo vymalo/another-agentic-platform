@@ -944,6 +944,15 @@ check "a blank roles claim is refused" refused_api 'api.config.oidc.rolesClaim i
 check "a jwksUrl that is not a URL is refused" refused_api 'api.config.oidc.jwksUrl must be an http(s) URL' --set api.config.oidc.jwksUrl=keys
 check "an oidc key that is not a setting is refused (a typo would leave a default in its place)" refused_api 'api.config.oidc.rolesClam is not a setting' --set api.config.oidc.rolesClam=x
 check "a key of api.config that is not oidc, cors or defaults is refused (listen is api.port)" refused_api 'api.config.listen is not a setting of the chart' --set api.config.listen=0.0.0.0:9
+render -f "$here/api.values.yaml"
+check "api on: no auth section unless the values say one (DPoP is off)" lacks 'publicOrigins'
+render -f "$here/api.values.yaml" --set-json 'api.config.auth.dpop.publicOrigins=["https://api.example.com"]'
+check "api on: auth.dpop is written into the API's file as given" has 'publicOrigins:'
+check "an auth key that is not dpop is refused" refused_api 'api.config.auth.jwt is not a setting' --set api.config.auth.jwt=x
+check "a dpop block with no public origin is refused" refused_api 'publicOrigins is required' --set api.config.auth.dpop.maxAgeSeconds=60
+check "a dpop origin with a path is refused" refused_api 'is not an origin' --set-json 'api.config.auth.dpop.publicOrigins=["https://a.example.com/v1"]'
+check "a dpop proof age of 0 is refused" refused_api 'maxAgeSeconds is 1 to 600' --set-json 'api.config.auth.dpop={"publicOrigins":["https://a.example.com"],"maxAgeSeconds":0}'
+check "a dpop future skew above 60 is refused" refused_api 'futureSkewSeconds is 0 to 60' --set-json 'api.config.auth.dpop={"publicOrigins":["https://a.example.com"],"futureSkewSeconds":61}'
 check "a cors wildcard is refused" refused_api 'a wildcard is refused' --set-json 'api.config.cors.allowedOrigins=["*"]'
 check "a cors wildcard inside an origin is refused" refused_api 'a wildcard is refused' --set-json 'api.config.cors.allowedOrigins=["https://*.example.com"]'
 check "a cors origin null is refused" refused_api 'is refused: it is the origin of any sandboxed page' --set-json 'api.config.cors.allowedOrigins=["null"]'

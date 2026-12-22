@@ -73,11 +73,11 @@ const PROBLEMS: [(&str, u16, &str); 24] = [
         400,
         "The body is not JSON of the form of the route (an unknown member, a wrong type). The detail names a member and never quotes the body.",
     ),
-    ("missing-token", 401, "No bearer token."),
+    ("missing-token", 401, "No access token."),
     (
         "invalid-token",
         401,
-        "A token that does not verify (expired, wrong issuer or audience, bad signature).",
+        "A token or a DPoP proof that does not verify (expired, wrong issuer or audience, bad signature).",
     ),
     (
         "forbidden",
@@ -810,8 +810,8 @@ fn problem_responses_raw() -> Value {
                 "invalid-body": problem(400, "invalid-body", "The body is not a form", "the body is not a JSON form of this route", &none),
             })),
         "Problem401": entry(
-            "No token, or a token that does not verify. The detail never echoes the token.",
-            json!({ "WWW-Authenticate": { "description": "`Bearer`, or `Bearer error=\"invalid_token\"` for a token that does not verify (RFC 6750).", "schema": { "type": "string" } } }),
+            "No token, or a token or DPoP proof that does not verify. The detail never echoes either.",
+            json!({ "WWW-Authenticate": { "description": "`Bearer`, or `Bearer error=\"invalid_token\"` for a token that does not verify (RFC 6750). With DPoP configured a second challenge names `DPoP algs=\"ES256 EdDSA\"`; a refused DPoP request names only `DPoP`, with `error=\"invalid_dpop_proof\"` or `error=\"invalid_token\"` (RFC 9449).", "schema": { "type": "string" } } }),
             json!({
                 "missing-token": problem(401, "missing-token", "Unauthorized", "send the access token as Authorization: Bearer <token>", &none),
                 "invalid-token": problem(401, "invalid-token", "Unauthorized", "the bearer token is not valid: expired", &none),
@@ -1983,7 +1983,7 @@ fn operation(route: &Route) -> Value {
             Needs::Token => Value::Null,
             Needs::Permission(p) => json!(p),
         },
-        "security": [{ "bearer": [] }],
+        "security": [{ "bearer": [] }, { "dpop": [] }],
         "parameters": parameters,
         "responses": responses,
     });
@@ -2003,7 +2003,10 @@ fn components() -> Value {
     json!({
         "securitySchemes": { "bearer": {
             "type": "http", "scheme": "bearer", "bearerFormat": "JWT",
-            "description": "The access token of an OIDC issuer, `Authorization: Bearer <token>`: RS256, RS384, ES256 or EdDSA; `iss` exactly, `aud` one of the configured audiences, `exp` required. The values of the configured roles claim are the permissions; the ones that start with `platform:` are this API's. There is no cookie, and no DPoP: a token that carries a `cnf` claim is refused with `401`, not read as a plain bearer."
+            "description": "The access token of an OIDC issuer, `Authorization: Bearer <token>`: RS256, RS384, ES256 or EdDSA; `iss` exactly, `aud` one of the configured audiences, `exp` required. The values of the configured roles claim are the permissions; the ones that start with `platform:` are this API's. There is no cookie. A token that carries a `cnf` claim is bound to a key or a certificate and is refused here with `401`, not read as a plain bearer."
+        }, "dpop": {
+            "type": "http", "scheme": "dpop",
+            "description": "A token bound to the client's key (RFC 9449), for a deployment that configures `auth.dpop`; otherwise the scheme is not read. Send `Authorization: DPoP <token>` and one `DPoP` proof: `typ` `dpop+jwt`, `alg` `ES256` or `EdDSA`, the public key as `jwk`, and `jti`, `htm` (the method), `htu` (a public origin of the deployment followed by the path, without query or fragment), `iat` and `ath`. The token is checked as a bearer is and its `cnf.jkt` must be the RFC 7638 thumbprint of that key. A proof is accepted once per replica of the API. A `401` says `WWW-Authenticate: DPoP error=\"invalid_dpop_proof\"` (the proof) or `error=\"invalid_token\"` (the token), with `algs=\"ES256 EdDSA\"`."
         } },
         "parameters": {
             "owner": { "name": "owner", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 63, "pattern": "^[a-z0-9][a-z0-9_-]*$" },
@@ -2033,10 +2036,10 @@ fn info() -> Value {
         "title": "Platform API",
         "version": CONTRACT,
         "summary": "The API of the admin dashboard and of aapctl: agents, model endpoints, tool servers and the keys a form may name.",
-        "description": "Everything is under `/v1`. **The server enforces; a client only offers**: a permission, an ETag, a name and a form are all checked again here, whatever a screen showed.\n\nA write is conditional (`If-None-Match: *` creates, `If-Match` replaces or deletes; 428 otherwise) and every error is RFC 9457 problem details with the form field of every 422. Every answer is `Cache-Control: no-store`.\n\n**Reading this document.** `x-permission` on an operation is the one permission the route needs (a value of the token's roles claim, e.g. `platform:agents.read`); `null` means any valid token. `x-secrets-pick` is present on a write whose body can name a Secret key: such a write needs that permission as well, and is a 403 naming it without it. **Problems** (`application/problem+json`): `type` is `urn:vymalo:agents:problem:<slug>` and the table `x-problem-table` of this `info` object lists every slug with its status and meaning; a path that is no route is 404 `no-such-route` and a method a path does not serve is 405 `method-not-allowed` with an `Allow` header, both answered before a token is asked for, on every path below. **Base URL:** the deployment's public address of this API (the chart's Ingress host), which a client is configured with; the paths here are under `/v1` and relative to it.\n\n**Deliberately absent:** cookies and sessions (the token is the only credential); CORS credentials (`Access-Control-Allow-Credentials` is never sent) and a wildcard origin (only the deployment's exact origins are allowed); an unconditional write or delete; a secret value anywhere (a form names a Secret key, and the API reads no Secret); DPoP.\n\nThis document is generated from the API's table of routes and held equal to the checked-in `docs/api/platform-api-v1.openapi.json` by a test.",
+        "description": "Everything is under `/v1`. **The server enforces; a client only offers**: a permission, an ETag, a name and a form are all checked again here, whatever a screen showed.\n\nA write is conditional (`If-None-Match: *` creates, `If-Match` replaces or deletes; 428 otherwise) and every error is RFC 9457 problem details with the form field of every 422. Every answer is `Cache-Control: no-store`.\n\n**Reading this document.** `x-permission` on an operation is the one permission the route needs (a value of the token's roles claim, e.g. `platform:agents.read`); `null` means any valid token. `x-secrets-pick` is present on a write whose body can name a Secret key: such a write needs that permission as well, and is a 403 naming it without it. **Problems** (`application/problem+json`): `type` is `urn:vymalo:agents:problem:<slug>` and the table `x-problem-table` of this `info` object lists every slug with its status and meaning; a path that is no route is 404 `no-such-route` and a method a path does not serve is 405 `method-not-allowed` with an `Allow` header, both answered before a token is asked for, on every path below. **Base URL:** the deployment's public address of this API (the chart's Ingress host), which a client is configured with; the paths here are under `/v1` and relative to it.\n\n**Deliberately absent:** cookies and sessions (the token is the only credential); CORS credentials (`Access-Control-Allow-Credentials` is never sent) and a wildcard origin (only the deployment's exact origins are allowed); an unconditional write or delete; a secret value anywhere (a form names a Secret key, and the API reads no Secret).\n\nThis document is generated from the API's table of routes and held equal to the checked-in `docs/api/platform-api-v1.openapi.json` by a test.",
         "license": { "name": "Apache-2.0", "identifier": "Apache-2.0" },
         "x-problem-table": PROBLEMS.iter().map(|(slug, status, meaning)| json!({ "type": format!("urn:vymalo:agents:problem:{slug}"), "status": status, "meaning": meaning })).collect::<Vec<_>>(),
-        "x-absent": ["cookie authentication", "CORS credentials", "wildcard CORS origin", "unconditional write", "secret values", "DPoP"],
+        "x-absent": ["cookie authentication", "CORS credentials", "wildcard CORS origin", "unconditional write", "secret values"],
     })
 }
 
@@ -2060,7 +2063,7 @@ pub fn document() -> Value {
             "description": "The deployment's public address of the Platform API. It is configuration of the client (the chart's Ingress host); the API does not tell it.",
             "variables": { "base": { "default": "https://platform-api.example.invalid", "description": "Scheme and host, no trailing slash." } }
         }],
-        "security": [{ "bearer": [] }],
+        "security": [{ "bearer": [] }, { "dpop": [] }],
         "tags": [
             { "name": "agents", "description": "An agent is an AgentService and the AgentConfig it runs, saved, read and deleted as one unit." },
             { "name": "models", "description": "Shared model endpoints that agents name." },

@@ -142,6 +142,8 @@ pub struct Tuning {
     pub timeout: Duration,
     /// Whether to honour `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` from the environment.
     pub use_system_proxy: bool,
+    /// How many DPoP proofs are remembered at most.
+    pub dpop_replay_capacity: usize,
 }
 
 impl Default for Tuning {
@@ -153,6 +155,7 @@ impl Default for Tuning {
             stale_grace: STALE_GRACE,
             timeout: FETCH_TIMEOUT,
             use_system_proxy: true,
+            dpop_replay_capacity: crate::dpop::REPLAY_CAPACITY,
         }
     }
 }
@@ -175,6 +178,17 @@ pub enum ConfigError {
     /// The roles claim is blank: nobody would hold a permission.
     #[error("the roles claim is blank")]
     RolesClaim,
+    /// DPoP is configured with no public origin: every proof would be refused.
+    #[error("DPoP needs at least one public origin")]
+    NoDpopOrigin,
+    /// A DPoP public origin is not `http(s)://host[:port]`.
+    #[error(
+        "a DPoP public origin is not an http(s) origin without credentials, path, query, fragment or trailing slash"
+    )]
+    DpopOrigin,
+    /// `maxAgeSeconds` or `futureSkewSeconds` is out of range.
+    #[error("DPoP maxAgeSeconds is 1 to 600 and futureSkewSeconds 0 to 60")]
+    DpopWindow,
     /// The HTTP client could not be built (the TLS roots, the proxy settings).
     #[error("cannot build the HTTP client")]
     HttpClient(#[source] Box<dyn std::error::Error + Send + Sync>),

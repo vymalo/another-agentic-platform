@@ -18,7 +18,9 @@
 use std::error::Error as StdError;
 
 use aap_forms::{FormError, FormTarget, Unrepresentable, from_object_errors};
-use aap_ports::{AuthError, ClientAuthError, InvalidToken, Kind, ObjectsError};
+use aap_ports::{
+    AuthError, ClientAuthError, InvalidDpopToken, InvalidProof, InvalidToken, Kind, ObjectsError,
+};
 use axum::http::header::{ALLOW, CONTENT_TYPE, RETRY_AFTER, WWW_AUTHENTICATE};
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -31,6 +33,9 @@ const TYPE_PREFIX: &str = "urn:vymalo:agents:problem:";
 
 /// What a `503` tells a client to wait, in seconds: the keys and the cluster come back in seconds or not at all.
 const RETRY_AFTER_SECONDS: &str = "5";
+
+/// The `algs` of a `WWW-Authenticate: DPoP` challenge (RFC 9449 §7.1): what a proof may be signed with.
+const DPOP_ALGS: &str = "ES256 EdDSA";
 
 /// The slug of a problem answer, put on the response so that the span of the request can say it (K5): a `&'static str`
 /// the program wrote, never a word of the request.
@@ -75,6 +80,11 @@ impl Problem {
             headers: Vec::new(),
             naming: None,
         }
+    }
+
+    fn detail(mut self, detail: &str) -> Self {
+        detail.clone_into(&mut self.detail);
+        self
     }
 
     fn with(mut self, member: &str, value: Value) -> Self {
@@ -172,11 +182,28 @@ impl Problem {
 
     // ------------------------------------------------------------------ who
 
-    /// `401` or `503` for a token that did not become a person.
-    pub fn from_auth(error: &AuthError) -> Self {
+    /// `401` or `503` for a token that did not become a person. `dpop` says whether DPoP is on: a `401` then
+    /// names both schemes, as the orchestrator does.
+    pub fn from_auth(error: &AuthError, dpop: bool) -> Self {
         match error {
+            AuthError::Missing if dpop => Self::missing_token()
+                .detail(
+                    "send the access token as Authorization: Bearer <token>, or as Authorization: DPoP <token> with a DPoP proof",
+                )
+                .header(WWW_AUTHENTICATE, &dpop_challenge(None)),
             AuthError::Missing => Self::missing_token(),
+            AuthError::Invalid(why) if dpop => Self::invalid_token(*why)
+                .header(WWW_AUTHENTICATE, &dpop_challenge(None)),
             AuthError::Invalid(why) => Self::invalid_token(*why),
+            AuthError::InvalidProof(why) => Self::invalid_proof(*why),
+            AuthError::InvalidDpopToken(why) => Self::invalid_dpop_token(*why),
+            AuthError::ReplayCacheFull => Self::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "keys-unavailable",
+                "The token cannot be checked now",
+                "too many DPoP proofs are being tracked, so this one could not be checked: try again",
+            )
+            .header(RETRY_AFTER, RETRY_AFTER_SECONDS),
             AuthError::Unavailable(_) => Self::new(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "keys-unavailable",
@@ -234,6 +261,36 @@ impl Problem {
             format!("the bearer token is not valid: {why}"),
         )
         .header(WWW_AUTHENTICATE, "Bearer error=\"invalid_token\"")
+    }
+
+    /// `401`: a DPoP proof that is refused (RFC 9449 §7.1). The slug is the token's: a client tells the two apart
+    /// by the challenge.
+    fn invalid_proof(why: InvalidProof) -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid-token",
+            "Unauthorized",
+            format!("the DPoP proof is not valid: {why}"),
+        )
+        .header(
+            WWW_AUTHENTICATE,
+            &dpop_challenge(Some("invalid_dpop_proof")),
+        )
+    }
+
+    /// `401`: a token refused as a DPoP one.
+    fn invalid_dpop_token(why: InvalidDpopToken) -> Self {
+        let detail = match why {
+            InvalidDpopToken::Token(InvalidToken::BoundToken) => "the access token is not valid: bound token (send a token bound to a key with the DPoP scheme and a proof)".to_owned(),
+            why => format!("the access token is not valid: {why}"),
+        };
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid-token",
+            "Unauthorized",
+            detail,
+        )
+        .header(WWW_AUTHENTICATE, &dpop_challenge(Some("invalid_token")))
     }
 
     /// `400`, RFC 6750 §3.1: more than one credential on the request.
@@ -541,6 +598,14 @@ impl IntoResponse for Problem {
         }
         response.extensions_mut().insert(ProblemSlug(self.slug));
         response
+    }
+}
+
+/// A `DPoP` challenge, with its `error` when there is one.
+fn dpop_challenge(error: Option<&str>) -> String {
+    match error {
+        Some(error) => format!("DPoP error=\"{error}\", algs=\"{DPOP_ALGS}\""),
+        None => format!("DPoP algs=\"{DPOP_ALGS}\""),
     }
 }
 

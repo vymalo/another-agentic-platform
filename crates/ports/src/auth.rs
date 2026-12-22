@@ -84,8 +84,8 @@ pub enum InvalidToken {
     WrongAudience,
     /// A claim the API needs (`sub`, `exp`) is not there.
     MissingClaim,
-    /// The token carries a `cnf` claim: the issuer bound it to a key or a certificate, and this API checks no proof of
-    /// possession (no DPoP, AD-044), so it will not take the token as a plain bearer.
+    /// The token carries a `cnf` claim: the issuer bound it to a key or a certificate. It is not taken as a plain
+    /// bearer (AD-044), and a binding this API cannot check (a certificate) is not taken with a DPoP proof either.
     BoundToken,
 }
 
@@ -123,6 +123,107 @@ impl fmt::Display for InvalidToken {
     }
 }
 
+/// Why a DPoP proof (RFC 9449) was refused: a closed set of words, so that a reason holds nothing of the proof.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum InvalidProof {
+    /// There is not exactly one `DPoP` header.
+    Count,
+    /// Not a JWT of the shape of a proof: too long, not decodable, or a claim is missing or of the wrong type.
+    Malformed,
+    /// The header's `typ` is not `dpop+jwt`.
+    Type,
+    /// The `alg` is not `ES256` or `EdDSA` (`none`, HMAC and RSA are not).
+    Algorithm,
+    /// The header's `jwk` is missing, not a public key of the algorithm's kind, or holds private material.
+    Key,
+    /// The signature does not verify with the proof's own key, or the claims are malformed.
+    Signature,
+    /// `htm` is not the request's method.
+    Method,
+    /// `htu` is not a configured public origin followed by the request's path.
+    Url,
+    /// `iat` is older than allowed.
+    TooOld,
+    /// `iat` is further ahead than allowed.
+    FromFuture,
+    /// `jti` is empty or too long.
+    Jti,
+    /// `ath` is not the hash of the access token sent with the proof.
+    TokenHash,
+    /// This process has seen the proof before.
+    Replayed,
+}
+
+impl InvalidProof {
+    /// The words for a problem detail.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Count => "exactly one DPoP proof is needed",
+            Self::Malformed => "malformed",
+            Self::Type => "typ is not dpop+jwt",
+            Self::Algorithm => "its algorithm is not allowed",
+            Self::Key => "its key is not a usable public key",
+            Self::Signature => "its signature does not verify, or its claims are malformed",
+            Self::Method => "it is for another method (htm)",
+            Self::Url => "it is for another URL (htu)",
+            Self::TooOld => "it is too old (iat)",
+            Self::FromFuture => "it is from the future (iat)",
+            Self::Jti => "its jti is missing or too long",
+            Self::TokenHash => "it is for another token (ath)",
+            Self::Replayed => "it was already used (jti)",
+        }
+    }
+}
+
+impl fmt::Display for InvalidProof {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Why the access token of a DPoP request, or a bound token where DPoP is on, was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum InvalidDpopToken {
+    /// The token does not verify, as a bearer would not. [`InvalidToken::BoundToken`] is a bound token sent as a
+    /// bearer, or one with a binding this API cannot check.
+    Token(InvalidToken),
+    /// The token has no `cnf.jkt`: it is bound to no key.
+    NotBound,
+    /// The token's `cnf.jkt` is not the thumbprint of the proof's key.
+    OtherKey,
+}
+
+impl InvalidDpopToken {
+    /// The words for a problem detail.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Token(why) => why.as_str(),
+            Self::NotBound => "it is not bound to a key (no cnf.jkt)",
+            Self::OtherKey => "it is bound to another key than the proof's",
+        }
+    }
+}
+
+impl fmt::Display for InvalidDpopToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A request made with `Authorization: DPoP <token>`, as the router read it. It has no `Debug`, so that neither the
+/// token nor a proof can be printed by accident.
+#[derive(Clone, Copy)]
+pub struct DpopRequest<'a> {
+    /// The credential after the scheme; empty when there is none.
+    pub token: &'a str,
+    /// Every `DPoP` header of the request, in order; one that is not text is empty.
+    pub proofs: &'a [&'a str],
+    /// The request's method, as `htm` must name it.
+    pub method: &'a str,
+    /// The request's path as this API received it, without the query.
+    pub path: &'a str,
+}
+
 /// Why a token was not turned into a [`Principal`]. **None of the variants holds the token**, nor a
 /// claim of it: the message reaches logs and the body of a response.
 #[derive(Debug, thiserror::Error)]
@@ -145,13 +246,27 @@ pub enum AuthError {
     /// reads all three.
     #[error("the issuer's keys are unavailable")]
     Unavailable(#[source] BoxError),
+    /// A DPoP request whose proof is refused. The API answers `401`.
+    #[error("the DPoP proof is not valid: {0}")]
+    InvalidProof(InvalidProof),
+    /// A token refused as a DPoP one (RFC 9449 §7.1): the token of a DPoP request, or a bound token sent as a
+    /// bearer where DPoP is on. The API answers `401`.
+    #[error("the access token is not valid: {0}")]
+    InvalidDpopToken(InvalidDpopToken),
+    /// There is no room to remember one more proof, so none is let in: a replay is never accepted for want of
+    /// room. The API answers `503`.
+    #[error("too many DPoP proofs are being tracked")]
+    ReplayCacheFull,
 }
 
 impl Classify for AuthError {
     fn class(&self) -> ErrorClass {
         match self {
-            Self::Missing | Self::Invalid(_) => ErrorClass::Invalid,
-            Self::Unavailable(_) => ErrorClass::Transient,
+            Self::Missing
+            | Self::Invalid(_)
+            | Self::InvalidProof(_)
+            | Self::InvalidDpopToken(_) => ErrorClass::Invalid,
+            Self::Unavailable(_) | Self::ReplayCacheFull => ErrorClass::Transient,
         }
     }
 }
@@ -172,4 +287,26 @@ pub trait Authenticator: Send + Sync {
         &self,
         token: Option<&str>,
     ) -> impl Future<Output = Result<Principal, AuthError>> + Send;
+
+    /// Whether [`authenticate_dpop`](Self::authenticate_dpop) reads DPoP requests. `false` unless the
+    /// implementation is configured for it: the router then does not read the `DPoP` scheme at all.
+    fn accepts_dpop(&self) -> bool {
+        false
+    }
+
+    /// The person of a DPoP request (RFC 9449 §7): the proof is checked, the token verified as a bearer's is, and
+    /// the token must be bound to the proof's key. The default refuses, so an implementation accepts no proof it
+    /// does not check.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthError::InvalidProof`], [`AuthError::InvalidDpopToken`], [`AuthError::Unavailable`] or
+    /// [`AuthError::ReplayCacheFull`]; [`AuthError::Missing`] by default.
+    fn authenticate_dpop(
+        &self,
+        request: DpopRequest<'_>,
+    ) -> impl Future<Output = Result<Principal, AuthError>> + Send {
+        let _ = request;
+        async { Err(AuthError::Missing) }
+    }
 }

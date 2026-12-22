@@ -4,8 +4,8 @@
 //! of the closed error and never its text: an `ObjectsError` names objects and a `Conflict` holds free text.
 
 use aap_ports::{
-    Agent, AgentDraft, AgentEvents, AgentObjects, AuthError, Authenticator, ETag, ObjectsError,
-    OfferedSecret, Precondition, Principal, SharedDraft, SharedKind, Stored,
+    Agent, AgentDraft, AgentEvents, AgentObjects, AuthError, Authenticator, DpopRequest, ETag,
+    ObjectsError, OfferedSecret, Precondition, Principal, SharedDraft, SharedKind, Stored,
 };
 use aap_trace::{Attr, Span, child};
 
@@ -31,6 +31,19 @@ fn slug(error: &ObjectsError) -> &'static str {
 fn set(span: &Span, attr: Option<Attr>) {
     if let Some(attr) = attr {
         span.set(attr);
+    }
+}
+
+/// What came of an authentication, on its span.
+fn record(span: &Span, out: &Result<Principal, AuthError>) {
+    match out {
+        Ok(_) => set(span, Attr::auth_result("ok")),
+        Err(e) => {
+            set(span, Attr::auth_result(reason_label(e)));
+            if matches!(e, AuthError::Unavailable(_) | AuthError::ReplayCacheFull) {
+                span.fail();
+            }
+        }
     }
 }
 
@@ -183,15 +196,18 @@ impl<A: Authenticator> Authenticator for TracedAuth<A> {
     async fn authenticate(&self, token: Option<&str>) -> Result<Principal, AuthError> {
         let span = child("authenticate");
         let out = self.0.authenticate(token).await;
-        match &out {
-            Ok(_) => set(&span, Attr::auth_result("ok")),
-            Err(e) => {
-                set(&span, Attr::auth_result(reason_label(e)));
-                if matches!(e, AuthError::Unavailable(_)) {
-                    span.fail();
-                }
-            }
-        }
+        record(&span, &out);
+        out
+    }
+
+    fn accepts_dpop(&self) -> bool {
+        self.0.accepts_dpop()
+    }
+
+    async fn authenticate_dpop(&self, request: DpopRequest<'_>) -> Result<Principal, AuthError> {
+        let span = child("authenticate");
+        let out = self.0.authenticate_dpop(request).await;
+        record(&span, &out);
         out
     }
 }

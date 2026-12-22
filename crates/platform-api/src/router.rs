@@ -115,7 +115,7 @@ where
     O: AgentObjects + 'static,
     A: Authenticator + 'static,
 {
-    let cors = state.cors.layer();
+    let cors = state.cors.layer(state.auth.accepts_dpop());
     let metrics = state.metrics.clone();
     let tracer = state.tracer.clone();
     let state: S<O, A> = Arc::new(state);

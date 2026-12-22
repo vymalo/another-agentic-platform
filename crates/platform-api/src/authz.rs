@@ -16,13 +16,15 @@
 //! * No token, another scheme, an empty token: `401`, `WWW-Authenticate: Bearer`. A token that does not verify: `401` with
 //!   `error="invalid_token"` (RFC 6750 §3). Keys that cannot be fetched: `503`, never `401`.
 //! * A token without the permission: `403`, naming that permission and no other.
-//! * The token is never logged, echoed or kept: it is passed to the authenticator and dropped.
+//! * With DPoP configured, `Authorization: DPoP <token>` and one `DPoP` proof are read too (RFC 9449), a `401` names
+//!   both schemes, and a token bound to a key is refused as a bearer. Without it, the scheme is no credential.
+//! * The token and the proof are never logged, echoed or kept: they are passed to the authenticator and dropped.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use aap_api::permission;
-use aap_ports::{AgentObjects, AuthError, Authenticator, Principal};
+use aap_ports::{AgentObjects, AuthError, Authenticator, DpopRequest, Principal};
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::HeaderMap;
 use axum::http::header::AUTHORIZATION;
@@ -92,6 +94,25 @@ fn bearer(headers: &HeaderMap) -> Result<Option<&str>, Problem> {
     Ok((!token.is_empty()).then_some(token))
 }
 
+/// The token of the one `Authorization: DPoP <token>` header: empty when the scheme stands alone. `None` for another
+/// scheme and for a header that is not text. Two headers were refused by [`bearer`] before this is read.
+fn dpop_token(headers: &HeaderMap) -> Option<&str> {
+    let text = headers.get(AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, rest) = text.split_once(' ').unwrap_or((text, ""));
+    scheme
+        .eq_ignore_ascii_case("dpop")
+        .then(|| rest.trim_matches(' '))
+}
+
+/// Every `DPoP` header of the request, in order; one that is not text is empty, and so refused.
+fn dpop_proofs(headers: &HeaderMap) -> Vec<&str> {
+    headers
+        .get_all("dpop")
+        .iter()
+        .map(|v| v.to_str().unwrap_or(""))
+        .collect()
+}
+
 /// The layer. `state` holds the authenticator.
 pub(crate) async fn guard<O, A>(
     State(state): State<Arc<ApiState<O, A>>>,
@@ -128,7 +149,23 @@ where
         Ok(token) => token,
         Err(problem) => return problem.into_response(),
     };
-    let principal = match state.auth.authenticate(token).await {
+    // Without DPoP configured the `DPoP` scheme is not read: it is no credential, as before.
+    let dpop = state.auth.accepts_dpop();
+    let outcome = match dpop_token(request.headers()).filter(|_| dpop) {
+        Some(token) => {
+            let proofs = dpop_proofs(request.headers());
+            let credentials = DpopRequest {
+                token,
+                proofs: &proofs,
+                method: request.method().as_str(),
+                // The routes are not nested, so this is the path the API received.
+                path: request.uri().path(),
+            };
+            state.auth.authenticate_dpop(credentials).await
+        }
+        None => state.auth.authenticate(token).await,
+    };
+    let principal = match outcome {
         Ok(principal) => {
             if let Some(a) = aap_trace::Attr::auth_result("ok") {
                 aap_trace::current_set(a);
@@ -149,7 +186,7 @@ where
             {
                 tracing::warn!(error = %chain(source.as_ref()), "the issuer's keys are unavailable: tokens cannot be checked until they are");
             }
-            return Problem::from_auth(&error).into_response();
+            return Problem::from_auth(&error, dpop).into_response();
         }
     };
     tracing::Span::current().record("subject", principal.subject());

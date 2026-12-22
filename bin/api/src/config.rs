@@ -9,7 +9,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use aap_auth_oidc::OidcConfig;
+use aap_auth_oidc::{DpopConfig, OidcConfig};
 use aap_auth_workload::{IdentityMode, WorkloadClient, WorkloadClients};
 use aap_forms::Defaults;
 use aap_platform_api::CorsOrigins;
@@ -102,6 +102,9 @@ pub struct ApiConfig {
     pub telemetry: TelemetrySection,
     /// Whose tokens are accepted.
     pub oidc: OidcConfig,
+    /// How tokens may be presented, beyond a bearer. Absent: a bearer only.
+    #[serde(default)]
+    pub auth: AuthSection,
     /// Which browser origins may call the API.
     #[serde(default)]
     pub cors: CorsSection,
@@ -546,6 +549,15 @@ fn github_app(
     }))
 }
 
+/// The `auth` block.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AuthSection {
+    /// DPoP-bound tokens (RFC 9449). Absent: the `DPoP` scheme is not read and a token with `cnf` is refused.
+    #[serde(default)]
+    pub dpop: Option<DpopConfig>,
+}
+
 /// The `cors` block.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -566,6 +578,8 @@ pub struct Settings {
     pub metrics_listen: SocketAddr,
     /// The authenticator's configuration (validated).
     pub oidc: OidcConfig,
+    /// DPoP, when the file configures it (validated).
+    pub dpop: Option<DpopConfig>,
     /// The browser origins (validated).
     pub cors: CorsOrigins,
     /// The deployment's defaults (checked).
@@ -663,6 +677,9 @@ impl ApiConfig {
         // A `HOST`/`PORT` pair that does not parse is refused here, so `--check` and the start say so (ANR-1564).
         host_and_port().map_err(|why| anyhow::anyhow!("{why}"))?;
         self.oidc.validate().context("oidc")?;
+        if let Some(dpop) = &self.auth.dpop {
+            dpop.validate().context("auth.dpop")?;
+        }
         let cors = CorsOrigins::new(&self.cors.allowed_origins).context("cors")?;
         let problems = self.defaults.check();
         if !problems.is_empty() {
@@ -697,6 +714,7 @@ impl ApiConfig {
             health_listen: self.health_listen,
             metrics_listen: self.metrics_listen,
             oidc: self.oidc,
+            dpop: self.auth.dpop,
             cors,
             github_app: github_app(self.github_app, &self.defaults.namespace)?,
             defaults: self.defaults,
@@ -949,6 +967,45 @@ openbao:
   kubernetes:
     role: aap-github-app
 ";
+
+    #[test]
+    fn dpop_is_off_unless_the_file_asks_and_a_bad_block_is_refused() {
+        let text = serde_yaml::to_string(&example()).unwrap();
+        let none = ApiConfig::parse(&text)
+            .and_then(ApiConfig::validate)
+            .unwrap();
+        assert!(none.dpop.is_none(), "the example configures no DPoP");
+
+        let with = |block: &str| {
+            let mut v = example();
+            v["auth"] = serde_yaml::from_str(block).unwrap();
+            v
+        };
+        let text = serde_yaml::to_string(&with("dpop: {publicOrigins: [https://a.example]}"));
+        let on = ApiConfig::parse(&text.unwrap())
+            .and_then(ApiConfig::validate)
+            .unwrap();
+        let dpop = on.dpop.unwrap();
+        assert_eq!((dpop.max_age_seconds, dpop.future_skew_seconds), (60, 5));
+
+        for (block, word) in [
+            ("dpop: {publicOrigins: []}", "public origin"),
+            ("dpop: {publicOrigins: [https://a.example/v1]}", "origin"),
+            (
+                "dpop: {publicOrigins: [https://a.example], maxAgeSeconds: 0}",
+                "maxAgeSeconds",
+            ),
+            ("dpop: {}", "publicOrigins"),
+            (
+                "dpop: {publicOrigins: [https://a.example], nonce: true}",
+                "nonce",
+            ),
+            ("dpops: {}", "dpops"),
+        ] {
+            let why = refused(&with(block));
+            assert!(why.contains(word), "{block}: {why}");
+        }
+    }
 
     #[test]
     fn the_github_app_section_is_optional_and_its_defaults_are_the_clusters() {

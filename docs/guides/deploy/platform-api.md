@@ -93,9 +93,9 @@ api:
 
 The API checks a bearer token against the keys of your issuer. The `iss` must equal `issuer` exactly, as a string. The chart accepts a trailing slash when you deploy; if the tokens' `iss` has none, every token is then refused with `401`. Copy `issuer` from the `issuer` field of the issuer's `/.well-known/openid-configuration`. `aud` must hold one of `audiences`. The values of the `rolesClaim` are the person's permissions. The algorithms accepted are RS256, RS384, ES256 and EdDSA ([§60a, slice D6](../../architecture/README.md)). Run `GET /v1/me` to see what a token grants: it lists the claim's values that start with `platform:`.
 
-The API refuses a token that carries a `cnf` claim, with `401` and the reason `bound token`. A `cnf` claim means the issuer bound the token to a key or a certificate. The API checks no proof of possession (no DPoP), so taking the token as a plain bearer would drop the binding.
+The API refuses a token that carries a `cnf` claim as a bearer, with `401` and the reason `bound token`. A `cnf` claim means the issuer bound the token to a key or a certificate, so taking it as a plain bearer would drop the binding. For clients whose tokens are bound to a key, turn on [DPoP](platform-api-dpop.md).
 
-Before you point the API at an issuer, mint a token and read its payload. Some issuers add `cnf` to every token, for example with a setting that binds tokens to a client certificate. If yours does, turn that setting off for the API's client, or every request is refused.
+Before you point the API at an issuer, mint a token and read its payload. Some issuers add `cnf` to every token, for example with a setting that binds tokens to a client certificate. If yours does, turn that setting off for the API's client, or every request is refused. A key binding (`cnf.jkt`) is the exception, with DPoP on.
 
 ### The network policy peers
 

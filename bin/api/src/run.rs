@@ -400,6 +400,7 @@ pub async fn run(settings: Settings) -> Result<()> {
         health_listen,
         metrics_listen,
         oidc,
+        dpop,
         cors,
         defaults,
         workload,
@@ -428,7 +429,14 @@ pub async fn run(settings: Settings) -> Result<()> {
     let probe = cluster_probe(client.clone(), &defaults.namespace);
     let objects = KubernetesObjects::new(client.clone(), &defaults.namespace)
         .with_offer_label(&defaults.offer_label);
-    let auth = OidcAuthenticator::new(oidc).context("the token authenticator")?;
+    let mut auth = OidcAuthenticator::new(oidc).context("the token authenticator")?;
+    if let Some(dpop) = &dpop {
+        auth = auth.with_dpop(dpop).context("auth.dpop")?;
+        tracing::info!(
+            origins = dpop.public_origins.len(),
+            "DPoP proofs are checked; a proof's replay is refused within this process only"
+        );
+    }
     // The GitHub App routes take the same authenticator as `/v1`. Built before the cluster client is moved into the objects.
     let github_routes = match &github_app {
         Some(settings) => {
