@@ -50,8 +50,8 @@
       "sourceType": "github"
     },
     "aa-hexagonal": {
-      "commit": "c6a41243bbf56d6c36b1d0b0bffeda822ca9ff43",
-      "computedHash": "2003c88043df6386a8d226657ec087188e47541bfd85c7679c2c64af62fddd9d",
+      "commit": "cfcc207991bb1f7773ed9ca0d569353c81237eb5",
+      "computedHash": "856a2cd9c35f54617a994ec1aada34006600f2e58d494b1918410c02eead779e",
       "skillPath": "skills/aa-hexagonal/SKILL.md",
       "source": "vaam-apps/aa-ssdlc",
       "sourceType": "github"
@@ -64,8 +64,8 @@
       "sourceType": "github"
     },
     "aa-madr": {
-      "commit": "c6a41243bbf56d6c36b1d0b0bffeda822ca9ff43",
-      "computedHash": "8e16d4b14a592125bb2c6d269a5d38c4d3cfe8a2775e27dffdef0b9c22d8dbe8",
+      "commit": "cfcc207991bb1f7773ed9ca0d569353c81237eb5",
+      "computedHash": "9c3bf506f5c8497a7f6bfd070c944160847186246ba55244c15e6315698169bd",
       "skillPath": "skills/aa-madr/SKILL.md",
       "source": "vaam-apps/aa-ssdlc",
       "sourceType": "github"

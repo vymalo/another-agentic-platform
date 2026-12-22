@@ -29,7 +29,14 @@ export function countWords(text) {
 
 let failed = false;
 for (const f of files) {
-  const n = countWords(readFileSync(f, 'utf8'));
+  let text;
+  try {
+    text = readFileSync(f, 'utf8');
+  } catch (e) {
+    console.error(`adr-budget: cannot read ${f}: ${e.code ?? e.message}`);
+    process.exit(2);
+  }
+  const n = countWords(text);
   const state = n > max ? 'OVER' : n > soft ? 'long' : 'ok';
   console.log(`${f}: ${n} words (${state}; target ${soft}, limit ${max})`);
   if (n > max) failed = true;
