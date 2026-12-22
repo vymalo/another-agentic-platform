@@ -1,9 +1,9 @@
-//! [`Authenticator`] for the Platform API (§60a, slice D6): a bearer JWT signed by an OIDC issuer, checked here
-//! against the issuer's keys, so that the API is an OAuth 2 resource server and trusts no header a client can
+//! [`Authenticator`] for the Platform API (§60a, slice D6): a JWT signed by an OIDC issuer (a bearer, or with
+//! DPoP configured a token bound to the client's key), checked here against the issuer's keys, so that the API is an OAuth 2 resource server and trusts no header a client can
 //! send. The values of the configured roles claim are the person's permissions.
 //!
-//! This is the checker of another-agentic-system's orchestrator (its `orch-auth-jwt`, ADR 0033 there), without
-//! DPoP and without a user or an e-mail claim; the [README](https://github.com/vymalo/another-agentic-platform/blob/main/crates/auth-oidc/README.md)
+//! This is the checker of another-agentic-system's orchestrator (its `orch-auth-jwt`, ADR 0033 there), without a
+//! user or an e-mail claim; DPoP (RFC 9449) is off until [`OidcAuthenticator::with_dpop`] is called; the [README](https://github.com/vymalo/another-agentic-platform/blob/main/crates/auth-oidc/README.md)
 //! has the two diagrams (a request, and the life of the key cache) and the list of what is left out.
 //!
 //! # What is checked, in this order
@@ -18,7 +18,7 @@
 //!   too small, for encryption, another curve) is skipped.
 //! - **Signature**, then **claims**, in this order: `exp` required and not past, `nbf` not in the future, both
 //!   with 60 seconds of leeway ([`LEEWAY_SECS`]); `iss` a text equal to the configured issuer; one of the
-//!   configured audiences in `aud`; no `cnf` claim (a bound token is refused: no proof of possession is checked);
+//!   configured audiences in `aud`; no `cnf` claim on a bearer (a bound token is refused);
 //!   `sub` required, not blank and without a control character. `iat` is **not**
 //!   required. With several claims wrong, the word is the first in this order.
 //! - **Roles**: the values at the configured claim. A claim that is absent or of another shape is no
@@ -52,6 +52,7 @@
 
 mod claims;
 mod config;
+mod dpop;
 mod fetch;
 mod keys;
 #[cfg(feature = "testkit")]
@@ -60,7 +61,7 @@ pub mod testkit;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use aap_ports::{AuthError, Authenticator, InvalidToken, Principal};
+use aap_ports::{AuthError, Authenticator, DpopRequest, InvalidDpopToken, InvalidToken, Principal};
 use jsonwebtoken::errors::ErrorKind;
 use jsonwebtoken::{Algorithm, DecodingKey, TokenData, Validation, decode, decode_header};
 use serde_json::{Map, Value};
@@ -70,6 +71,11 @@ use url::Url;
 pub use crate::config::{
     ConfigError, FETCH_TIMEOUT, KID_REFETCH_INTERVAL, LEEWAY_SECS, MAX_TOKEN_BYTES, OidcConfig,
     REFRESH_INTERVAL, RETRY_INTERVAL, STALE_GRACE, Tuning,
+};
+use crate::dpop::Dpop;
+pub use crate::dpop::{
+    DEFAULT_FUTURE_SKEW_SECONDS, DEFAULT_MAX_AGE_SECONDS, DpopConfig, FUTURE_SKEW_LIMIT_SECONDS,
+    MAX_AGE_LIMIT_SECONDS, MAX_PROOF_BYTES, REPLAY_CAPACITY,
 };
 pub use crate::fetch::FetchFailure;
 use crate::fetch::{Fetcher, Source};
@@ -178,6 +184,8 @@ impl Drop for Flight {
 #[derive(Clone)]
 pub struct OidcAuthenticator {
     inner: Arc<Inner>,
+    /// The DPoP checks, and the proofs seen, when configured; clones share them.
+    dpop: Option<Arc<Dpop>>,
 }
 
 impl std::fmt::Debug for OidcAuthenticator {
@@ -186,6 +194,7 @@ impl std::fmt::Debug for OidcAuthenticator {
             .field("issuer", &self.inner.issuer)
             .field("audiences", &self.inner.audiences)
             .field("roles_claim", &self.inner.roles_claim)
+            .field("dpop", &self.dpop.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -237,6 +246,7 @@ impl OidcAuthenticator {
         let http = fetch::client(tuning.timeout, tuning.use_system_proxy)
             .map_err(|e| ConfigError::HttpClient(e.without_url().into()))?;
         Ok(Self {
+            dpop: None,
             inner: Arc::new(Inner {
                 issuer: config.issuer,
                 audiences: config.audiences,
@@ -246,6 +256,18 @@ impl OidcAuthenticator {
                 state: watch::Sender::new(State::default()),
             }),
         })
+    }
+
+    /// Takes DPoP-bound tokens too (RFC 9449), and refuses a bound token sent as a bearer in DPoP's words.
+    /// Without this, the `DPoP` scheme is not read and a token with `cnf` is refused.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] for a configuration that cannot work ([`DpopConfig::validate`]).
+    pub fn with_dpop(mut self, config: &DpopConfig) -> Result<Self, ConfigError> {
+        let capacity = self.inner.tuning.dpop_replay_capacity;
+        self.dpop = Some(Arc::new(Dpop::new(config, capacity)?));
+        Ok(self)
     }
 
     /// Whether the keys can be had: they are fetched now if there is no fresh copy. For a readiness probe of
@@ -483,11 +505,6 @@ impl Inner {
         if !named {
             return Err(InvalidToken::WrongAudience);
         }
-        // `cnf` binds the token to a key or a certificate. No proof of possession is checked here (no DPoP), so a bound
-        // token is refused, whatever the claim holds: taking it as a plain bearer would drop the binding.
-        if claims.contains_key("cnf") {
-            return Err(InvalidToken::BoundToken);
-        }
         Ok(())
     }
 
@@ -576,6 +593,65 @@ impl Authenticator for OidcAuthenticator {
         };
         let inner = &self.inner;
         let claims = inner.verify(token).await?;
+        // `cnf` binds the token to a key or a certificate (RFC 9449 §7.1): taking it as a plain bearer would drop
+        // the binding, so it is refused whatever it holds.
+        if claims.contains_key("cnf") {
+            return Err(if self.dpop.is_some() {
+                AuthError::InvalidDpopToken(InvalidDpopToken::Token(InvalidToken::BoundToken))
+            } else {
+                AuthError::Invalid(InvalidToken::BoundToken)
+            });
+        }
         claims::principal(&claims, &inner.roles_claim).map_err(AuthError::Invalid)
     }
+
+    fn accepts_dpop(&self) -> bool {
+        self.dpop.is_some()
+    }
+
+    async fn authenticate_dpop(&self, request: DpopRequest<'_>) -> Result<Principal, AuthError> {
+        let Some(dpop) = &self.dpop else {
+            return Err(AuthError::Missing);
+        };
+        let refused = |why| AuthError::InvalidDpopToken(InvalidDpopToken::Token(why));
+        if request.token.is_empty() || request.token.len() > MAX_TOKEN_BYTES {
+            return Err(refused(InvalidToken::Malformed));
+        }
+        // The proof first: a request with a bad one never makes a request to the issuer.
+        let proven = dpop
+            .check_proof(&request)
+            .map_err(AuthError::InvalidProof)?;
+        let claims = self
+            .inner
+            .verify(request.token)
+            .await
+            .map_err(|error| match error {
+                AuthError::Invalid(why) => refused(why),
+                other => other,
+            })?;
+        bound_to_the_proof(&claims, &proven.jkt).map_err(AuthError::InvalidDpopToken)?;
+        let principal = claims::principal(&claims, &self.inner.roles_claim).map_err(refused)?;
+        // Last: a proof is remembered only when everything else holds, so a caller with no valid token cannot fill
+        // the cache.
+        dpop.admit(&proven)?;
+        Ok(principal)
+    }
+}
+
+/// `cnf` must be `{"jkt": <the proof key's thumbprint>}`. A second member beside `jkt` (a certificate's
+/// `x5t#S256`) is a binding this API cannot check, so the token is refused.
+fn bound_to_the_proof(claims: &Map<String, Value>, jkt: &str) -> Result<(), InvalidDpopToken> {
+    let cnf = claims.get("cnf").and_then(Value::as_object);
+    let Some((cnf, bound)) =
+        cnf.and_then(|cnf| Some((cnf, cnf.get("jkt").and_then(Value::as_str)?)))
+    else {
+        return Err(InvalidDpopToken::NotBound);
+    };
+    if cnf.len() != 1 {
+        return Err(InvalidDpopToken::Token(InvalidToken::BoundToken));
+    }
+    if bound != jkt {
+        return Err(InvalidDpopToken::OtherKey);
+    }
+    Ok(())
 }

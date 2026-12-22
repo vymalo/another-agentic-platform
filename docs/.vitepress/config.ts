@@ -48,6 +48,7 @@ const sidebar = [
         items: pages("guides/deploy", [
           "install.md",
           "platform-api.md",
+          "platform-api-dpop.md",
           "platform-api/the-workload-listener-and-its-certificates.md",
           "run-pods.md",
           "run-pods/putting-it-together.md",

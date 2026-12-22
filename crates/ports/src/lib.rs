@@ -43,7 +43,9 @@ pub use activator::{
     UpstreamError, UpstreamRequest, UpstreamResponse, WakeError, WakeOutcome, Waker,
 };
 pub use activity::{Activity, ActivityError, ActivityProbe, ActivitySource, UnavailableCause};
-pub use auth::{AuthError, Authenticator, InvalidToken, Principal};
+pub use auth::{
+    AuthError, Authenticator, DpopRequest, InvalidDpopToken, InvalidProof, InvalidToken, Principal,
+};
 pub use client_auth::{
     Certificate, ClientAuthError, ClientAuthenticator, InvalidCertificate, MAX_INTERMEDIATES,
 };

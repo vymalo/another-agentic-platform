@@ -772,6 +772,14 @@ api:
       audiences: []
       rolesClaim: ""
       # jwksUrl: https://keycloak.example.com/realms/another-agentic/protocol/openid-connect/certs
+    # DPoP (RFC 9449) for clients whose tokens are bound to their key. Off without it (the names are the orchestrator's). A proof's
+    # `htu` must be one of `publicOrigins` followed by the path; no forwarded header is read. A proof is accepted once per replica:
+    # see docs/guides/deploy/platform-api-dpop.md before running more than one.
+    # auth:
+    #   dpop:
+    #     publicOrigins: [https://api.example.com, https://chat.example.com]
+    #     maxAgeSeconds: 60
+    #     futureSkewSeconds: 5
     # The browser origins that may call the API (the web as a single-page app, the native shells): exact origins, `scheme://host[:port]`,
     # lower case, no path, no wildcard, and not the default port of the scheme. Empty: no CORS. Added to what the edge does: none.
     cors:

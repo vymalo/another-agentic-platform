@@ -12,8 +12,10 @@
 
 use std::time::Duration;
 
-use axum::http::header::{AUTHORIZATION, CONTENT_TYPE, ETAG, IF_MATCH, IF_NONE_MATCH};
-use axum::http::{HeaderValue, Method};
+use axum::http::header::{
+    AUTHORIZATION, CONTENT_TYPE, DATE, ETAG, IF_MATCH, IF_NONE_MATCH, WWW_AUTHENTICATE,
+};
+use axum::http::{HeaderName, HeaderValue, Method};
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 /// How long a browser may keep the answer to a preflight: ten minutes.
@@ -100,8 +102,9 @@ impl CorsOrigins {
         self.0.is_empty()
     }
 
-    /// The layer, or `None` for no origin.
-    pub(crate) fn layer(&self) -> Option<CorsLayer> {
+    /// The layer, or `None` for no origin. With `dpop` a browser may also send the `DPoP` header and read the
+    /// challenge and the server's clock (a proof's `iat` is stamped with it).
+    pub(crate) fn layer(&self, dpop: bool) -> Option<CorsLayer> {
         if self.0.is_empty() {
             return None;
         }
@@ -111,12 +114,18 @@ impl CorsOrigins {
             .iter()
             .filter_map(|o| HeaderValue::from_str(o).ok())
             .collect();
+        let mut allowed = vec![AUTHORIZATION, CONTENT_TYPE, IF_MATCH, IF_NONE_MATCH];
+        let mut exposed = vec![ETAG];
+        if dpop {
+            allowed.push(HeaderName::from_static("dpop"));
+            exposed.extend([WWW_AUTHENTICATE, DATE]);
+        }
         Some(
             CorsLayer::new()
                 .allow_origin(AllowOrigin::list(origins))
                 .allow_methods([Method::GET, Method::PUT, Method::DELETE, Method::OPTIONS])
-                .allow_headers([AUTHORIZATION, CONTENT_TYPE, IF_MATCH, IF_NONE_MATCH])
-                .expose_headers([ETAG])
+                .allow_headers(allowed)
+                .expose_headers(exposed)
                 .max_age(PREFLIGHT_MAX_AGE),
         )
     }

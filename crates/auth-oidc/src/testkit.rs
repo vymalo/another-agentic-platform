@@ -248,6 +248,13 @@ impl Drop for TestIdp {
 }
 
 impl TestIdp {
+    /// The claims of a good token that is bound to `key` (`cnf.jkt`, RFC 9449 §6).
+    pub fn bound_claims(&self, audience: &str, subject: &str, key: &DpopKey) -> Map<String, Value> {
+        let mut claims = self.claims(audience, subject);
+        claims.insert("cnf".to_owned(), json!({"jkt": key.jkt()}));
+        claims
+    }
+
     /// Starts the issuer on a free port of `127.0.0.1`.
     pub async fn start() -> Self {
         Self::start_at("127.0.0.1:0", "127.0.0.1").await
@@ -535,4 +542,106 @@ impl AuthenticatorUnderTest for TestAuthenticator {
         let token = off.token_for("anybody", &["platform:agents.read"]);
         Some((off, token))
     }
+}
+
+/// A client's DPoP key, and the proofs it signs, the ones that must be refused included.
+pub enum DpopKey {
+    /// ECDSA P-256 (`ES256`).
+    Es256(EcdsaKeyPair),
+    /// Ed25519 (`EdDSA`).
+    EdDsa(Ed25519KeyPair),
+}
+
+impl DpopKey {
+    /// A new P-256 key.
+    pub fn es256() -> Self {
+        Self::Es256(EcdsaKeyPair::generate(&ECDSA_P256_SHA256_FIXED_SIGNING).unwrap())
+    }
+
+    /// A new Ed25519 key.
+    pub fn ed25519() -> Self {
+        Self::EdDsa(Ed25519KeyPair::generate().unwrap())
+    }
+
+    /// The `alg` this key signs with.
+    pub fn alg(&self) -> &'static str {
+        match self {
+            Self::Es256(_) => "ES256",
+            Self::EdDsa(_) => "EdDSA",
+        }
+    }
+
+    /// The public key as a JWK.
+    pub fn jwk(&self) -> Value {
+        match self {
+            Self::Es256(key) => {
+                let point = key.public_key().as_ref();
+                json!({"kty": "EC", "crv": "P-256", "x": b64(&point[1..33]), "y": b64(&point[33..65])})
+            }
+            Self::EdDsa(key) => {
+                json!({"kty": "OKP", "crv": "Ed25519", "x": b64(key.public_key().as_ref())})
+            }
+        }
+    }
+
+    /// The RFC 7638 SHA-256 thumbprint, the value of a bound token's `cnf.jkt`, computed here from the canonical
+    /// JSON and not by the code under test.
+    pub fn jkt(&self) -> String {
+        let jwk = self.jwk();
+        let text = |name: &str| jwk[name].as_str().unwrap().to_owned();
+        let canonical = match self {
+            Self::Es256(_) => format!(
+                r#"{{"crv":"P-256","kty":"EC","x":"{}","y":"{}"}}"#,
+                text("x"),
+                text("y")
+            ),
+            Self::EdDsa(_) => format!(r#"{{"crv":"Ed25519","kty":"OKP","x":"{}"}}"#, text("x")),
+        };
+        b64(aws_lc_rs::digest::digest(
+            &aws_lc_rs::digest::SHA256,
+            canonical.as_bytes(),
+        ))
+    }
+
+    /// The header of a good proof: `typ`, this key's `alg` and public `jwk`.
+    pub fn header(&self) -> Map<String, Value> {
+        object(json!({"typ": "dpop+jwt", "alg": self.alg(), "jwk": self.jwk()}))
+    }
+
+    /// The claims of a good proof of `method` to `htu` with `access_token`, made now, with a `jti` nobody used.
+    pub fn claims(method: &str, htu: &str, access_token: &str) -> Map<String, Value> {
+        let mut jti = [0u8; 16];
+        aws_lc_rs::rand::fill(&mut jti).unwrap();
+        let ath = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, access_token.as_bytes());
+        object(json!({
+            "jti": b64(jti), "htm": method, "htu": htu, "iat": now(), "ath": b64(ath),
+        }))
+    }
+
+    /// A good proof.
+    pub fn proof(&self, method: &str, htu: &str, access_token: &str) -> String {
+        self.sign(&self.header(), &Self::claims(method, htu, access_token))
+    }
+
+    /// A proof with exactly this header and these claims, signed with this key whatever the header says.
+    pub fn sign(&self, header: &Map<String, Value>, claims: &Map<String, Value>) -> String {
+        let input = format!(
+            "{}.{}",
+            b64(serde_json::to_vec(header).unwrap()),
+            b64(serde_json::to_vec(claims).unwrap())
+        );
+        let signature = match self {
+            Self::Es256(key) => key
+                .sign(&SystemRandom::new(), input.as_bytes())
+                .unwrap()
+                .as_ref()
+                .to_vec(),
+            Self::EdDsa(key) => key.sign(input.as_bytes()).as_ref().to_vec(),
+        };
+        format!("{input}.{}", b64(signature))
+    }
+}
+
+fn object(value: Value) -> Map<String, Value> {
+    value.as_object().cloned().unwrap_or_default()
 }

@@ -5,7 +5,7 @@
 //! [`ROUTES`](crate::ROUTES) or `unmatched`, the method one of six words or `other`, the status a number, the reason one of
 //! nine words. So the series are bounded, and no token, body, path, name or user id can reach them.
 
-use aap_ports::{AuthError, ClientAuthError, InvalidCertificate, InvalidToken};
+use aap_ports::{AuthError, ClientAuthError, InvalidCertificate, InvalidDpopToken, InvalidToken};
 use axum::http::Method;
 use std::collections::BTreeMap;
 use tokio::sync::watch;
@@ -77,17 +77,28 @@ fn method_label(method: &Method) -> &'static str {
 pub(crate) fn reason_label(error: &AuthError) -> &'static str {
     match error {
         AuthError::Missing => "missing",
-        AuthError::Unavailable(_) => "unavailable",
-        AuthError::Invalid(why) => match why {
-            InvalidToken::Malformed => "malformed",
-            InvalidToken::BadSignature => "bad_signature",
-            InvalidToken::UnknownKey => "unknown_key",
-            InvalidToken::Expired => "expired",
-            InvalidToken::WrongIssuer => "wrong_issuer",
-            InvalidToken::WrongAudience => "wrong_audience",
-            InvalidToken::MissingClaim => "missing_claim",
-            InvalidToken::BoundToken => "bound_token",
+        AuthError::Unavailable(_) | AuthError::ReplayCacheFull => "unavailable",
+        AuthError::Invalid(why) => token_label(*why),
+        // DPoP adds no word to the label: a refused proof is `malformed`, a binding that does not hold is
+        // `bound_token`, and a refused token keeps its own.
+        AuthError::InvalidProof(_) => "malformed",
+        AuthError::InvalidDpopToken(why) => match why {
+            InvalidDpopToken::Token(why) => token_label(*why),
+            InvalidDpopToken::NotBound | InvalidDpopToken::OtherKey => "bound_token",
         },
+    }
+}
+
+fn token_label(why: InvalidToken) -> &'static str {
+    match why {
+        InvalidToken::Malformed => "malformed",
+        InvalidToken::BadSignature => "bad_signature",
+        InvalidToken::UnknownKey => "unknown_key",
+        InvalidToken::Expired => "expired",
+        InvalidToken::WrongIssuer => "wrong_issuer",
+        InvalidToken::WrongAudience => "wrong_audience",
+        InvalidToken::MissingClaim => "missing_claim",
+        InvalidToken::BoundToken => "bound_token",
     }
 }
 

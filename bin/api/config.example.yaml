@@ -26,6 +26,17 @@ oidc:
   rolesClaim: agentic_roles
   # jwksUrl: https://keycloak.example.com/realms/another-agentic/protocol/openid-connect/certs   # when not in the discovery document
 
+# DPoP (RFC 9449), for clients whose tokens are bound to their key. OFF without this block: the `DPoP` scheme is not read and a
+# token with a `cnf` claim is refused. With it, a bound token is sent as `Authorization: DPoP` with a proof, and is refused as a
+# bearer; an unbound token is still a bearer. The names are the orchestrator's (`auth.dpop`). `publicOrigins` are the origins
+# clients call the API at: a proof's `htu` must be one of them followed by the request's path. The API reads no forwarded header.
+# A proof is accepted once per replica.
+# auth:
+#   dpop:
+#     publicOrigins: [https://api.agents.example.com, https://agents.example.com]
+#     maxAgeSeconds: 60          # 1 to 600; the default
+#     futureSkewSeconds: 5       # 0 to 60; the default
+
 # The origins a browser may call the API from (the web as a single-page app, the native shells). Exact origins as a browser
 # writes them: scheme://host[:port], lower case, no path. No wildcard (refused), no credentials. Empty: no CORS.
 cors:

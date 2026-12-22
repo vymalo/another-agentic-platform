@@ -191,10 +191,10 @@
             }
           }
         },
-        "description": "No token, or a token that does not verify. The detail never echoes the token.",
+        "description": "No token, or a token or DPoP proof that does not verify. The detail never echoes either.",
         "headers": {
           "WWW-Authenticate": {
-            "description": "`Bearer`, or `Bearer error=\"invalid_token\"` for a token that does not verify (RFC 6750).",
+            "description": "`Bearer`, or `Bearer error=\"invalid_token\"` for a token that does not verify (RFC 6750). With DPoP configured a second challenge names `DPoP algs=\"ES256 EdDSA\"`; a refused DPoP request names only `DPoP`, with `error=\"invalid_dpop_proof\"` or `error=\"invalid_token\"` (RFC 9449).",
             "schema": {
               "type": "string"
             }
@@ -4232,14 +4232,19 @@
     "securitySchemes": {
       "bearer": {
         "bearerFormat": "JWT",
-        "description": "The access token of an OIDC issuer, `Authorization: Bearer <token>`: RS256, RS384, ES256 or EdDSA; `iss` exactly, `aud` one of the configured audiences, `exp` required. The values of the configured roles claim are the permissions; the ones that start with `platform:` are this API's. There is no cookie, and no DPoP: a token that carries a `cnf` claim is refused with `401`, not read as a plain bearer.",
+        "description": "The access token of an OIDC issuer, `Authorization: Bearer <token>`: RS256, RS384, ES256 or EdDSA; `iss` exactly, `aud` one of the configured audiences, `exp` required. The values of the configured roles claim are the permissions; the ones that start with `platform:` are this API's. There is no cookie. A token that carries a `cnf` claim is bound to a key or a certificate and is refused here with `401`, not read as a plain bearer.",
         "scheme": "bearer",
+        "type": "http"
+      },
+      "dpop": {
+        "description": "A token bound to the client's key (RFC 9449), for a deployment that configures `auth.dpop`; otherwise the scheme is not read. Send `Authorization: DPoP <token>` and one `DPoP` proof: `typ` `dpop+jwt`, `alg` `ES256` or `EdDSA`, the public key as `jwk`, and `jti`, `htm` (the method), `htu` (a public origin of the deployment followed by the path, without query or fragment), `iat` and `ath`. The token is checked as a bearer is and its `cnf.jkt` must be the RFC 7638 thumbprint of that key. A proof is accepted once per replica of the API. A `401` says `WWW-Authenticate: DPoP error=\"invalid_dpop_proof\"` (the proof) or `error=\"invalid_token\"` (the token), with `algs=\"ES256 EdDSA\"`.",
+        "scheme": "dpop",
         "type": "http"
       }
     }
   },
   "info": {
-    "description": "Everything is under `/v1`. **The server enforces; a client only offers**: a permission, an ETag, a name and a form are all checked again here, whatever a screen showed.\n\nA write is conditional (`If-None-Match: *` creates, `If-Match` replaces or deletes; 428 otherwise) and every error is RFC 9457 problem details with the form field of every 422. Every answer is `Cache-Control: no-store`.\n\n**Reading this document.** `x-permission` on an operation is the one permission the route needs (a value of the token's roles claim, e.g. `platform:agents.read`); `null` means any valid token. `x-secrets-pick` is present on a write whose body can name a Secret key: such a write needs that permission as well, and is a 403 naming it without it. **Problems** (`application/problem+json`): `type` is `urn:vymalo:agents:problem:<slug>` and the table `x-problem-table` of this `info` object lists every slug with its status and meaning; a path that is no route is 404 `no-such-route` and a method a path does not serve is 405 `method-not-allowed` with an `Allow` header, both answered before a token is asked for, on every path below. **Base URL:** the deployment's public address of this API (the chart's Ingress host), which a client is configured with; the paths here are under `/v1` and relative to it.\n\n**Deliberately absent:** cookies and sessions (the token is the only credential); CORS credentials (`Access-Control-Allow-Credentials` is never sent) and a wildcard origin (only the deployment's exact origins are allowed); an unconditional write or delete; a secret value anywhere (a form names a Secret key, and the API reads no Secret); DPoP.\n\nThis document is generated from the API's table of routes and held equal to the checked-in `docs/api/platform-api-v1.openapi.json` by a test.",
+    "description": "Everything is under `/v1`. **The server enforces; a client only offers**: a permission, an ETag, a name and a form are all checked again here, whatever a screen showed.\n\nA write is conditional (`If-None-Match: *` creates, `If-Match` replaces or deletes; 428 otherwise) and every error is RFC 9457 problem details with the form field of every 422. Every answer is `Cache-Control: no-store`.\n\n**Reading this document.** `x-permission` on an operation is the one permission the route needs (a value of the token's roles claim, e.g. `platform:agents.read`); `null` means any valid token. `x-secrets-pick` is present on a write whose body can name a Secret key: such a write needs that permission as well, and is a 403 naming it without it. **Problems** (`application/problem+json`): `type` is `urn:vymalo:agents:problem:<slug>` and the table `x-problem-table` of this `info` object lists every slug with its status and meaning; a path that is no route is 404 `no-such-route` and a method a path does not serve is 405 `method-not-allowed` with an `Allow` header, both answered before a token is asked for, on every path below. **Base URL:** the deployment's public address of this API (the chart's Ingress host), which a client is configured with; the paths here are under `/v1` and relative to it.\n\n**Deliberately absent:** cookies and sessions (the token is the only credential); CORS credentials (`Access-Control-Allow-Credentials` is never sent) and a wildcard origin (only the deployment's exact origins are allowed); an unconditional write or delete; a secret value anywhere (a form names a Secret key, and the API reads no Secret).\n\nThis document is generated from the API's table of routes and held equal to the checked-in `docs/api/platform-api-v1.openapi.json` by a test.",
     "license": {
       "identifier": "Apache-2.0",
       "name": "Apache-2.0"
@@ -4252,8 +4257,7 @@
       "CORS credentials",
       "wildcard CORS origin",
       "unconditional write",
-      "secret values",
-      "DPoP"
+      "secret values"
     ],
     "x-problem-table": [
       {
@@ -4267,12 +4271,12 @@
         "type": "urn:vymalo:agents:problem:invalid-body"
       },
       {
-        "meaning": "No bearer token.",
+        "meaning": "No access token.",
         "status": 401,
         "type": "urn:vymalo:agents:problem:missing-token"
       },
       {
-        "meaning": "A token that does not verify (expired, wrong issuer or audience, bad signature).",
+        "meaning": "A token or a DPoP proof that does not verify (expired, wrong issuer or audience, bad signature).",
         "status": 401,
         "type": "urn:vymalo:agents:problem:invalid-token"
       },
@@ -4480,6 +4484,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The agents",
@@ -4608,6 +4615,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Delete an agent",
@@ -4865,6 +4875,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "One agent",
@@ -5422,6 +5435,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Create or replace an agent",
@@ -5541,6 +5557,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The Events of an agent's objects",
@@ -5641,6 +5660,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The revisions of an agent",
@@ -5828,6 +5850,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "One revision of an agent",
@@ -5885,6 +5910,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "An agent as YAML",
@@ -6034,6 +6062,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The environments",
@@ -6090,6 +6121,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Delete a environment",
@@ -6241,6 +6275,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "One environment",
@@ -6584,6 +6621,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Create or replace a environment",
@@ -6752,6 +6792,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The capability document",
@@ -6807,6 +6850,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The dashboard permissions of the token",
@@ -6948,6 +6994,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The model endpoints",
@@ -7004,6 +7053,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Delete a model endpoint",
@@ -7147,6 +7199,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "One model endpoint",
@@ -7466,6 +7521,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Create or replace a model endpoint",
@@ -7516,6 +7574,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "This document",
@@ -7629,6 +7690,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The agents of one owner",
@@ -7760,6 +7824,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Delete an agent of an owner",
@@ -8020,6 +8087,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "One agent of an owner",
@@ -8580,6 +8650,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Create or replace an agent of an owner",
@@ -8708,6 +8781,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The access policys",
@@ -8764,6 +8840,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Delete a access policy",
@@ -8893,6 +8972,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "One access policy",
@@ -9170,6 +9252,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Create or replace a access policy",
@@ -9307,6 +9392,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The routes",
@@ -9363,6 +9451,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Delete a route",
@@ -9502,6 +9593,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "One route",
@@ -9803,6 +9897,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Create or replace a route",
@@ -9872,6 +9969,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The Secret keys a form may name",
@@ -10003,6 +10103,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The security profiles",
@@ -10059,6 +10162,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Delete a security profile",
@@ -10192,6 +10298,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "One security profile",
@@ -10481,6 +10590,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Create or replace a security profile",
@@ -10624,6 +10736,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The tool servers",
@@ -10680,6 +10795,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Delete a tool server",
@@ -10825,6 +10943,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "One tool server",
@@ -11150,6 +11271,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Create or replace a tool server",
@@ -11294,6 +11418,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "The tool universes",
@@ -11350,6 +11477,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Delete a tool universe",
@@ -11495,6 +11625,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "One tool universe",
@@ -11820,6 +11953,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "dpop": []
           }
         ],
         "summary": "Create or replace a tool universe",
@@ -11833,6 +11969,9 @@
   "security": [
     {
       "bearer": []
+    },
+    {
+      "dpop": []
     }
   ],
   "servers": [

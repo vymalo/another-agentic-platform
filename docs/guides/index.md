@@ -7,6 +7,7 @@ One task per page.
 - [Install `aapctl`](install-aapctl.md): the command line of the platform's release, with Homebrew or a tarball, and the two commands that verify what you downloaded.
 - [Install the CRDs and the operator](deploy/install.md): the two charts, in order, with `watchNamespaces`, the store, the registry token and `replicas`.
 - [Turn on the Platform API](deploy/platform-api.md): `api.enabled`, the issuer, the network peers and the edge.
+- [Accept DPoP tokens on the Platform API](deploy/platform-api-dpop.md): `api.config.auth.dpop`, the public origins and replay.
 - [Turn on run pods](deploy/run-pods.md): the egress proxy, the git sandbox and the sandboxed runtime.
 - [Require image digests](deploy/require-image-digests.md): a `SecurityProfile`, its fixed hardening, and `images.requireDigest`.
 - [Turn on the pod-minute meter](deploy/metering.md): usage lines to a collector, the broker that names the account, and the network peers it needs. Off by default.
