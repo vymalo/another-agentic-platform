@@ -1512,13 +1512,18 @@ impl Config {
         };
         // A name, an IPv4 address, or an IPv6 address in brackets: no scheme, path, userinfo, port or space, which would
         // change what an agent's connection string means.
-        let host_ok = host
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'[' | b']' | b':'))
-            && host.contains(':') == host.starts_with('[');
+        let host_ok = match host.strip_prefix('[') {
+            // The closing bracket ends the host: a port after it would get a second one from the connection string.
+            Some(rest) => rest
+                .strip_suffix(']')
+                .is_some_and(|address| address.parse::<std::net::Ipv6Addr>().is_ok()),
+            None => host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-')),
+        };
         if !host_ok {
             bail!(
-                "sharedPostgres.host: {host:?} is not a host name or an address (no scheme, path, port or userinfo)"
+                "sharedPostgres.host: {host:?} is not a host name, an IPv4 address or an IPv6 address in brackets (no scheme, path, port or userinfo; the port is sharedPostgres.port)"
             );
         }
         if p.port == 0 {
@@ -2947,6 +2952,23 @@ mod tests {
         for host in ["pg/x", "user@pg", "pg:5432", "", "a b"] {
             let text = SHARED.replace("pg-rw.databases.svc", &format!("\"{host}\""));
             assert!(refused(&text).contains("host"), "{host}");
+        }
+        // Brackets hold one IPv6 address and nothing else: a port after it would get a second one in the connection string.
+        for host in [
+            "[::1]:5432",
+            "[fd00::5]:5432",
+            "[::1",
+            "::1]",
+            "pg]",
+            "[pg:5432]",
+            "[[::1]]",
+        ] {
+            let text = SHARED.replace("pg-rw.databases.svc", &format!("\"{host}\""));
+            assert!(refused(&text).contains("sharedPostgres.host"), "{host}");
+        }
+        for host in ["10.0.0.5", "[::1]", "[fd00::5]", "[::ffff:10.0.0.5]"] {
+            let text = SHARED.replace("pg-rw.databases.svc", &format!("\"{host}\""));
+            assert_eq!(settings(&text).shared_postgres.unwrap().host, host);
         }
         assert!(refused(&format!("{SHARED}  port: 0\n")).contains("port"));
         assert!(refused(&format!("{SHARED}  agentSslMode: require\n")).contains("agentSslMode"));
