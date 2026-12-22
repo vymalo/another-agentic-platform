@@ -27,8 +27,16 @@ let key = 'hexagonal';
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i += 1) {
   const [flag, value] = [args[i], args[i + 1]];
+  if (['--key', '--allow', '--deny'].includes(flag) && value === undefined) {
+    console.error(`missing value for ${flag}\nusage: rings.mjs [--key K] [--allow RING=A,B]... [--deny RING=CRATE,..]...`);
+    process.exit(2);
+  }
   if (flag === '--key') key = value;
   else if (flag === '--allow' || flag === '--deny') {
+    if (!value.includes('=')) {
+      console.error(`${flag} needs RING=LIST, got ${value}\nusage: rings.mjs [--key K] [--allow RING=A,B]... [--deny RING=CRATE,..]...`);
+      process.exit(2);
+    }
     const [ring, list] = value.split('=');
     (flag === '--allow' ? allow : deny)[ring] = list ? list.split(',').filter(Boolean) : [];
   } else {
