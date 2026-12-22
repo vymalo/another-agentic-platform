@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 
 use aap_api::{
     A2a, A2aCardSigning, A2aEnv, A2aInterface, A2aPush, Access, Adam, AgentConfig, AgentConfigSpec,
-    AgentService, AgentServiceSpec, AgentSource, Binary, Coder, ConfigMapKeyRef, DeletionPolicy,
-    Empty, Environment, Folder, Github, GithubApp, Harness, HarnessType, Image, Interfaces,
-    McpServer, Model, ModelOauth, NameRef, PushUrl, ReferencesFile, Registry, RunPods, Scaling,
-    Sessions, Tools, UnsupportedInterface,
+    AgentService, AgentServiceSpec, AgentSource, Authorization, Binary, Coder, ConfigMapKeyRef,
+    DeletionPolicy, Empty, Environment, Folder, Github, GithubApp, Harness, HarnessType, Image,
+    Interfaces, McpServer, Model, ModelOauth, NameRef, PushUrl, ReferencesFile, Registry, RunPods,
+    Scaling, Sessions, Tools, UnsupportedInterface,
 };
 use aap_ports::{Agent, AgentDraft, Kind, MANAGED_BY_DASHBOARD, MANAGED_BY_LABEL};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -94,8 +94,14 @@ fn meta(name: &str, namespace: &str) -> ObjectMeta {
 /// address, `deletionPolicy: Retain`, no `extraEnv`, no tunable of the coder. That is what [`load_agent`] holds an
 /// object to.
 pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) -> Resources {
+    // A shared object stands for a part of the deployment's too: that part is not written beside the reference.
+    let inline = deployment.without_referenced(form);
+    let deployment = &inline;
+    let name_ref = |name: &Option<String>| name.clone().map(|name| NameRef { name });
     let service_spec = AgentServiceSpec {
-        authorization: None,
+        authorization: form.policy.clone().map(|name| Authorization {
+            policy_ref: NameRef { name },
+        }),
         description: form.description.clone(),
         owner: form.owner.clone(),
         account: form.account.clone(),
@@ -249,9 +255,9 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
 
     let config_spec = AgentConfigSpec {
         harness,
-        tool_universe_ref: None,
-        environment_ref: None,
-        security_ref: None,
+        tool_universe_ref: name_ref(&form.tool_universe),
+        environment_ref: name_ref(&form.environment),
+        security_ref: name_ref(&form.security_profile),
         model: form.model.as_ref().map(|m| Model {
             model: m.model.clone(),
             endpoint_ref: Some(NameRef {
@@ -539,6 +545,13 @@ fn extract(
                 .image
                 .as_ref()
                 .map(|i| i.reference.clone()),
+            environment: config.environment_ref.as_ref().map(|r| r.name.clone()),
+            security_profile: config.security_ref.as_ref().map(|r| r.name.clone()),
+            tool_universe: config.tool_universe_ref.as_ref().map(|r| r.name.clone()),
+            policy: service
+                .authorization
+                .as_ref()
+                .map(|a| a.policy_ref.name.clone()),
             audience: service.access.audience.clone(),
             max_parallel_tool_calls: adam.and_then(|a| a.max_parallel_tool_calls),
             uploads_inline_max_bytes: adam.and_then(|a| a.uploads_inline_max_bytes),

@@ -36,6 +36,9 @@ name: release
 # The charts: a COPY of deploy/operator has `image.tag` and `api.image.tag` set to X.Y.Z and both digests set by
 # deploy/operator/release-pin.sh, and is packaged; git keeps `sha-<7>`, written by bump-tag.sh only, and main's bump commit is unchanged.
 #
+# A chart push that GHCR answers with "Tag ... not found" (the manifest is stored but not yet visible) is retried for about a
+# minute by the `publish` job; a published chart is never replaced.
+#
 # The binaries are BUILT here, unlike the images (AD-071). There is no earlier tested run to copy a tarball from, and four
 # targets are not one image. Linux is musl (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`): `aapctl` links rustls
 # and aws-lc-rs, and a static binary runs on any distribution, including the alpine images people put it in. macOS is built on a
@@ -124,6 +127,10 @@ jobs:
           fetch-depth: 0
           ref: ${{ inputs.tag || '' }}
           persist-credentials: false
+      # The chart push of `publish`, run with a stub registry. Here too, because a change to this file does not start operator-image.yml.
+      - name: the chart push retries the registry's lag and nothing else
+        if: github.event_name == 'pull_request'
+        run: node --test tools/release/push-chart.test.mjs
       - id: v
         name: read the tag and refuse what contradicts it
         env:
@@ -443,14 +450,17 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
+        # tools/release/push-chart.test.mjs runs this very block with stub `helm`, `cosign` and `sleep`.
         run: |
           set -euo pipefail
           helm registry login ghcr.io --username "$ACTOR" --password-stdin <<< "$GHCR_TOKEN"
           pkg="$RUNNER_TEMP/charts"
-          for name in aap-operator aap-operator-crds; do
-            ref="oci://$CHARTS/$name"; img="$CHARTS/$name"; tgz="$pkg/$name-$VERSION.tgz"
+          waits=(4 8 16 32) # seconds, so five tries in about a minute
+          # Sets `digest` when $img:$VERSION is published with this release's values; leaves it empty when it is not published.
+          look_up() {
+            digest=""
             if out=$(helm show chart "$ref" --version "$VERSION" 2>&1); then
-              # Published already (a re-run): never pushed over. It must be this release's chart, the same pins, or this run stops.
+              # Published already: never pushed over. It must be this release's chart, the same pins, or this run stops.
               digest=$(sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' <<< "$out" | head -1)
               [ -n "$digest" ] || { echo "::error::$img:$VERSION is published but helm printed no digest for it: $out"; exit 1; }
               mkdir -p "$RUNNER_TEMP/published"
@@ -459,13 +469,26 @@ jobs:
                 echo "::error::$img:$VERSION is published with other values than this release's: a published chart is never replaced"; exit 1
               fi
               echo "$img:$VERSION is published ($digest) with the same values: signing it again, not pushing"
-            elif grep -q 'not found' <<< "$out"; then
-              helm push "$tgz" "oci://$CHARTS" 2>&1 | tee "$RUNNER_TEMP/push.log"
-              digest=$(sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' "$RUNNER_TEMP/push.log" | head -1)
-              [ -n "$digest" ] || { echo "::error::helm push printed no digest; nothing to sign"; exit 1; }
-            else
+            elif ! grep -q 'not found' <<< "$out"; then
               echo "::error::cannot tell whether $img:$VERSION is published (helm failed for a reason that is not 'not found'): $out"; exit 1
             fi
+          }
+          for name in aap-operator aap-operator-crds; do
+            ref="oci://$CHARTS/$name"; img="$CHARTS/$name"; tgz="$pkg/$name-$VERSION.tgz"
+            for try in 1 2 3 4 5; do
+              look_up
+              [ -z "$digest" ] || break
+              if helm push "$tgz" "oci://$CHARTS" 2>&1 | tee "$RUNNER_TEMP/push.log"; then
+                digest=$(sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' "$RUNNER_TEMP/push.log" | head -1)
+                [ -n "$digest" ] || { echo "::error::helm push printed no digest; nothing to sign"; exit 1; }
+                break
+              fi
+              # One failure only is retried: the registry does not yet see the manifest it has just stored, so cannot tag it.
+              grep -Eqx 'Error: failed to perform "Tag" on destination: sha256:[0-9a-f]{64}: not found' "$RUNNER_TEMP/push.log" || exit 1
+              [ "$try" -lt 5 ] || { echo "::error::$img:$VERSION is still not tagged after 5 tries; it is not signed"; exit 1; }
+              echo "the registry does not see the pushed manifest yet (try $try of 5): waiting ${waits[try - 1]} s"
+              sleep "${waits[try - 1]}"
+            done
             cosign sign --yes "$img@$digest"
             key=${name//-/_}
             echo "${key}=${digest}" >> "$GITHUB_OUTPUT"

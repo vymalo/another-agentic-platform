@@ -149,4 +149,31 @@ impl Surroundings {
         )
         .with_max_access_tier(self.max_access_tier)
     }
+
+    /// [`referents`](Self::referents) and the reusable objects `form` names: each kind is listed only when the form
+    /// names one of it, so an agent that names none is read and judged as before.
+    pub(crate) async fn referents_of<O, A>(
+        &self,
+        state: &ApiState<O, A>,
+        form: &aap_forms::AgentForm,
+    ) -> Result<aap_forms::Referents, aap_ports::ObjectsError>
+    where
+        O: aap_ports::AgentObjects,
+        A: aap_ports::Authenticator,
+    {
+        use aap_ports::SharedKind;
+        let named = async |name: &Option<String>, kind| match name {
+            Some(_) => state.objects.list_shared(kind).await,
+            None => Ok(Vec::new()),
+        };
+        let (environments, profiles, universes, policies) = futures::try_join!(
+            named(&form.environment, SharedKind::Environment),
+            named(&form.security_profile, SharedKind::SecurityProfile),
+            named(&form.tool_universe, SharedKind::ToolUniverse),
+            named(&form.policy, SharedKind::Policy),
+        )?;
+        Ok(self
+            .referents()
+            .with_reusable(&environments, &profiles, &universes, &policies))
+    }
 }

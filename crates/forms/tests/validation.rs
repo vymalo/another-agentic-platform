@@ -11,6 +11,7 @@ use aap_forms::{
 };
 use aap_ports::{FieldError, Kind, OfferedSecret};
 use proptest::prelude::*;
+use serde_json::json;
 use support::*;
 
 fn externals() -> Referents {
@@ -140,7 +141,26 @@ fn what_the_dashboard_accepts_the_operator_resolves() {
                     )
                 })
                 .collect();
-            let externals = aap_forms::externals(&models, &tools, None, &classes());
+            // The shared objects it names must exist too.
+            let shared = |name: &Option<String>, kind, spec: serde_json::Value| {
+                name.iter()
+                    .map(|n| stored(kind, n, spec.clone(), true))
+                    .collect::<Vec<_>>()
+            };
+            let externals = aap_forms::externals(&models, &tools, None, &classes()).with_reusable(
+                &shared(&form.environment, Kind::AgentEnvironment, json!({})),
+                &shared(
+                    &form.security_profile,
+                    Kind::SecurityProfile,
+                    json!({ "title": "Strict" }),
+                ),
+                &shared(&form.tool_universe, Kind::ToolUniverse, json!({})),
+                &shared(
+                    &form.policy,
+                    Kind::AccessPolicy,
+                    json!({ "title": "Staff", "audience": ["*"] }),
+                ),
+            );
             let offer: Vec<OfferedSecret> = form
                 .secret_picks()
                 .iter()
@@ -148,10 +168,12 @@ fn what_the_dashboard_accepts_the_operator_resolves() {
                 .collect();
             let offered = OfferedKeys::from_offered(aap_ports::OFFER_LABEL, &offer);
             // The tool servers of the sample are plain http; an A2A image gets no tools at all.
-            if form.kind() != AgentKind::A2a {
+            if form.kind() != AgentKind::A2a && form.tool_universe.is_none() {
                 form.allow_insecure_http = true;
             }
-            let deployment = defaults().deployment_for(form.kind(), &form.name);
+            let deployment = defaults()
+                .deployment_for(form.kind(), &form.name)
+                .without_referenced(&form);
             if let Ok(resources) = validate_agent(
                 &form,
                 &deployment,

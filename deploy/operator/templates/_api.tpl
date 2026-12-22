@@ -67,6 +67,10 @@ api.port and api.healthPort, which the probes and the Service use) and `defaults
 {{- $_ := set $defaults "maxAccessTier" .Values.maxAccessTier -}}
 {{- end -}}
 {{- $cfg := dict "version" 1 "listen" (printf "0.0.0.0:%d" (int .Values.api.port)) "healthListen" (printf "0.0.0.0:%d" (int .Values.api.healthPort)) "log" (dict "filter" .Values.api.logLevel) "oidc" $c.oidc "cors" (default (dict) $c.cors) "defaults" $defaults -}}
+{{- /* DPoP: only when the values say so: otherwise the file is what it was. */ -}}
+{{- if $c.auth -}}
+{{- $_ := set $cfg "auth" $c.auth -}}
+{{- end -}}
 {{- /* Only when the metrics port is exposed: otherwise the file is what it was and the binary's default (9090) stands. */ -}}
 {{- if include "aap.api.metricsExposed" . -}}
 {{- $_ := set $cfg "metricsListen" (printf "0.0.0.0:%d" (int .Values.api.metrics.port)) -}}

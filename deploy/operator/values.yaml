@@ -13,7 +13,7 @@ image:
   repository: ghcr.io/vymalo/another-agentic-platform/operator
   # Bumped on every green build of main by .github/workflows/operator-image.yml (`sha-<7 hex>`), with
   # deploy/operator/bump-tag.sh: a plain key, written by that script only. `latest` is refused.
-  tag: sha-383e42d
+  tag: sha-81cad07
   # Optional `sha256:...`: when set the image is `repository:tag@digest`.
   digest: ""
   pullPolicy: IfNotPresent
@@ -741,7 +741,7 @@ api:
     # Bumped on every green build of main by .github/workflows/operator-image.yml (`sha-<7 hex>`), with
     # `deploy/operator/bump-tag.sh <file> <tag> api`: a plain key, written by that script only, in step with `image.tag`
     # (one workflow builds both images from one commit). `latest` is refused. `sha-0000000` is a placeholder: no image has that tag.
-    tag: sha-383e42d
+    tag: sha-81cad07
     # Optional `sha256:...`: when set the image is `repository:tag@digest`.
     digest: ""
     pullPolicy: IfNotPresent
@@ -772,6 +772,14 @@ api:
       audiences: []
       rolesClaim: ""
       # jwksUrl: https://keycloak.example.com/realms/another-agentic/protocol/openid-connect/certs
+    # DPoP (RFC 9449) for clients whose tokens are bound to their key. Off without it (the names are the orchestrator's). A proof's
+    # `htu` must be one of `publicOrigins` followed by the path; no forwarded header is read. A proof is accepted once per replica:
+    # see docs/guides/deploy/platform-api-dpop.md before running more than one.
+    # auth:
+    #   dpop:
+    #     publicOrigins: [https://api.example.com, https://chat.example.com]
+    #     maxAgeSeconds: 60
+    #     futureSkewSeconds: 5
     # The browser origins that may call the API (the web as a single-page app, the native shells): exact origins, `scheme://host[:port]`,
     # lower case, no path, no wildcard, and not the default port of the scheme. Empty: no CORS. Added to what the edge does: none.
     cors:

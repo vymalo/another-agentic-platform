@@ -96,7 +96,7 @@ fn openapi_permission_matches_the_table() {
         if r.secrets_named_in_body {
             assert_eq!(op["x-secrets-pick"], permission::SECRETS_PICK);
         }
-        assert_eq!(op["security"], json!([{ "bearer": [] }]));
+        assert_eq!(op["security"], json!([{ "bearer": [] }, { "dpop": [] }]));
         // The conditional-request headers are on exactly the routes that use them.
         let params: Vec<&str> = op["parameters"]
             .as_array()
@@ -142,13 +142,17 @@ fn openapi_permission_matches_the_table() {
 fn the_document_says_what_is_deliberately_absent_and_every_reference_resolves() {
     let doc = checked_in();
     let text = doc["info"]["description"].as_str().unwrap();
-    for absent in ["cookies", "CORS credentials", "wildcard origin", "DPoP"] {
+    for absent in ["cookies", "CORS credentials", "wildcard origin"] {
         assert!(text.contains(absent), "{absent}");
     }
     assert_eq!(doc["openapi"], "3.1.0");
     assert_eq!(
         doc["components"]["securitySchemes"]["bearer"]["scheme"],
         "bearer"
+    );
+    assert_eq!(
+        doc["components"]["securitySchemes"]["dpop"]["scheme"],
+        "dpop"
     );
     assert!(doc["components"]["securitySchemes"].get("cookie").is_none());
     // Every `$ref` points at something.
@@ -1593,6 +1597,10 @@ const MAY_BE_ABSENT: &[&str] = &[
     "A2aSettings/env",
     "A2aEnvForm/value",
     "A2aEnvForm/secret",
+    "AgentForm/environment",
+    "AgentForm/securityProfile",
+    "AgentForm/toolUniverse",
+    "AgentForm/policy",
     "CoderSettings/createRepoOwners",
     "CoderSettings/workers",
     "CoderSettings/prDraft",

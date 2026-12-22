@@ -1110,8 +1110,8 @@ for each tested shape (tests/api-shapes.sh) to find such a value before it is de
 {{- /* The configuration file: the keys the chart owns, and the ones the binary requires. */ -}}
 {{- $c := $api.config -}}
 {{- range $k, $v := $c -}}
-{{- if not (has $k (list "oidc" "cors" "defaults")) -}}
-{{- fail (printf "api.config.%s is not a setting of the chart: oidc, cors or defaults (listen, healthListen and metricsListen are api.port, api.healthPort and api.metrics.port)" $k) -}}
+{{- if not (has $k (list "oidc" "auth" "cors" "defaults")) -}}
+{{- fail (printf "api.config.%s is not a setting of the chart: oidc, auth, cors or defaults (listen, healthListen and metricsListen are api.port, api.healthPort and api.metrics.port)" $k) -}}
 {{- end -}}
 {{- end -}}
 {{- $oidc := default (dict) $c.oidc -}}
@@ -1136,6 +1136,40 @@ for each tested shape (tests/api-shapes.sh) to find such a value before it is de
 {{- end -}}
 {{- if and (hasKey $oidc "jwksUrl") (not (and (kindIs "string" $oidc.jwksUrl) (include "aap.api.httpUrlOk" (dict "url" $oidc.jwksUrl "query" true)))) -}}
 {{- fail (printf "api.config.oidc.jwksUrl must be an http(s) URL with a host, no credentials and a port from 1 to 65535 (or left out), got %q" (toString $oidc.jwksUrl)) -}}
+{{- end -}}
+{{- /* DPoP (auth.dpop): the binary's own rules, so that a bad block fails the render and not the pod. */ -}}
+{{- $auth := default (dict) $c.auth -}}
+{{- range $k, $v := $auth -}}
+{{- if ne $k "dpop" -}}
+{{- fail (printf "api.config.auth.%s is not a setting: dpop" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if hasKey $auth "dpop" -}}
+{{- if not (kindIs "invalid" $auth.dpop) -}}
+{{- range $k, $v := $auth.dpop -}}
+{{- if not (has $k (list "publicOrigins" "maxAgeSeconds" "futureSkewSeconds")) -}}
+{{- fail (printf "api.config.auth.dpop.%s is not a setting: publicOrigins, maxAgeSeconds or futureSkewSeconds" $k) -}}
+{{- end -}}
+{{- end -}}
+{{- if not (and (kindIs "slice" $auth.dpop.publicOrigins) $auth.dpop.publicOrigins) -}}
+{{- fail "api.config.auth.dpop.publicOrigins is required: at least one origin clients call the API at" -}}
+{{- end -}}
+{{- range $o := $auth.dpop.publicOrigins -}}
+{{- if not (and (kindIs "string" $o) (regexMatch `^https?://([A-Za-z0-9.-]+|\[[A-Fa-f0-9.:]+\])(:[0-9]{1,5})?$` $o)) -}}
+{{- fail (printf "api.config.auth.dpop.publicOrigins: %v is not an origin (http(s)://host[:port], no path, no trailing slash)" $o) -}}
+{{- end -}}
+{{- end -}}
+{{- if hasKey $auth.dpop "maxAgeSeconds" -}}
+{{- if not (regexMatch `^([1-9]|[1-9][0-9]|[1-5][0-9][0-9]|600)$` (toString $auth.dpop.maxAgeSeconds)) -}}
+{{- fail "api.config.auth.dpop.maxAgeSeconds is 1 to 600" -}}
+{{- end -}}
+{{- end -}}
+{{- if hasKey $auth.dpop "futureSkewSeconds" -}}
+{{- if not (regexMatch `^([0-9]|[1-5][0-9]|60)$` (toString $auth.dpop.futureSkewSeconds)) -}}
+{{- fail "api.config.auth.dpop.futureSkewSeconds is 0 to 60" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- /* CORS: exact origins as a browser writes them, never a wildcard, never the default port of the scheme. */ -}}
 {{- $cors := default (dict) $c.cors -}}
