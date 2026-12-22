@@ -36,6 +36,9 @@ name: release
 # The charts: a COPY of deploy/operator has `image.tag` and `api.image.tag` set to X.Y.Z and both digests set by
 # deploy/operator/release-pin.sh, and is packaged; git keeps `sha-<7>`, written by bump-tag.sh only, and main's bump commit is unchanged.
 #
+# A chart push that GHCR answers with "Tag ... not found" (the manifest is stored but not yet visible) is retried for about a
+# minute by tools/release/push-chart.sh, which never replaces a published chart.
+#
 # The binaries are BUILT here, unlike the images (AD-071). There is no earlier tested run to copy a tarball from, and four
 # targets are not one image. Linux is musl (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`): `aapctl` links rustls
 # and aws-lc-rs, and a static binary runs on any distribution, including the alpine images people put it in. macOS is built on a
@@ -318,9 +321,10 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # The job that writes to the registry and signs the images and charts. It checks out no code: it runs
-  # pinned actions and the CLIs of the runner on the digests the jobs above found and the packages they made. `id-token: write`
-  # is here and in `aapctl-release` (AD-071), the two signing jobs, and in no other job; neither of them checks out code.
+  # The job that writes to the registry and signs the images and charts. Of this repository it checks out one script,
+  # tools/release/push-chart.sh; else it runs pinned actions and the runner's CLIs on the digests and packages made above.
+  # `id-token: write` is here and in `aapctl-release` (AD-071), the two signing jobs, and in no other job; `aapctl-release` checks
+  # out no code.
   publish:
     name: publish, sign and attest
     needs: [version, images, charts]
@@ -438,6 +442,15 @@ jobs:
           push-to-registry: true
           create-storage-record: false
 
+      # The one file of this repository the job runs, from the commit of this workflow file, not the tag's (an older tag lacks it).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: tools/release/push-chart.sh
+          sparse-checkout-cone-mode: false
+          path: workflow
+          persist-credentials: false
+
       - id: charts
         name: push and cosign sign both charts (OCI)
         env:
@@ -446,26 +459,10 @@ jobs:
         run: |
           set -euo pipefail
           helm registry login ghcr.io --username "$ACTOR" --password-stdin <<< "$GHCR_TOKEN"
-          pkg="$RUNNER_TEMP/charts"
           for name in aap-operator aap-operator-crds; do
-            ref="oci://$CHARTS/$name"; img="$CHARTS/$name"; tgz="$pkg/$name-$VERSION.tgz"
-            if out=$(helm show chart "$ref" --version "$VERSION" 2>&1); then
-              # Published already (a re-run): never pushed over. It must be this release's chart, the same pins, or this run stops.
-              digest=$(sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' <<< "$out" | head -1)
-              [ -n "$digest" ] || { echo "::error::$img:$VERSION is published but helm printed no digest for it: $out"; exit 1; }
-              mkdir -p "$RUNNER_TEMP/published"
-              helm pull "$ref" --version "$VERSION" --destination "$RUNNER_TEMP/published"
-              if ! cmp -s <(tar -xOzf "$RUNNER_TEMP/published/$name-$VERSION.tgz" "$name/values.yaml") <(tar -xOzf "$tgz" "$name/values.yaml"); then
-                echo "::error::$img:$VERSION is published with other values than this release's: a published chart is never replaced"; exit 1
-              fi
-              echo "$img:$VERSION is published ($digest) with the same values: signing it again, not pushing"
-            elif grep -q 'not found' <<< "$out"; then
-              helm push "$tgz" "oci://$CHARTS" 2>&1 | tee "$RUNNER_TEMP/push.log"
-              digest=$(sed -n 's/^Digest: \(sha256:[0-9a-f]\{64\}\)$/\1/p' "$RUNNER_TEMP/push.log" | head -1)
-              [ -n "$digest" ] || { echo "::error::helm push printed no digest; nothing to sign"; exit 1; }
-            else
-              echo "::error::cannot tell whether $img:$VERSION is published (helm failed for a reason that is not 'not found'): $out"; exit 1
-            fi
+            img="$CHARTS/$name"
+            # Prints the digest the version tag resolves to: pushed now, or published already with the same values.
+            digest=$(bash workflow/tools/release/push-chart.sh "$RUNNER_TEMP/charts/$name-$VERSION.tgz" "$CHARTS" "$name" "$VERSION")
             cosign sign --yes "$img@$digest"
             key=${name//-/_}
             echo "${key}=${digest}" >> "$GITHUB_OUTPUT"

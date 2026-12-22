@@ -352,7 +352,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: shellcheck
-        run: shellcheck deploy/operator/bump-tag.sh deploy/operator/release-pin.sh tools/check-release-version.sh tools/check-release-branch-author.sh tools/check-release-branch-author-test.sh tools/check-release-skip.sh tools/check-release-skip-test.sh deploy/operator/tests/*.sh deploy/operator/tests/e2e/*.sh tools/release/homebrew-smoke.sh
+        run: shellcheck deploy/operator/bump-tag.sh deploy/operator/release-pin.sh tools/check-release-version.sh tools/check-release-branch-author.sh tools/check-release-branch-author-test.sh tools/check-release-skip.sh tools/check-release-skip-test.sh deploy/operator/tests/*.sh deploy/operator/tests/e2e/*.sh tools/release/homebrew-smoke.sh tools/release/push-chart.sh
       # ANR-1323: the release-PR skip guards are copies (a job-level `if:` cannot read `env`); this fails when one drifts — a clause
       # outside the !( ), `||` for `&&`, a missing author or actor check, a lost ANR-1206 comment, a split guard, or no guard at all.
       - name: the release-PR skip guards are the exact guard
@@ -366,6 +366,9 @@ jobs:
           node --check tools/release/write-aapctl-formula.mjs
           node --check tools/release/update-homebrew-tap.mjs
           node --test tools/release/release.test.mjs
+      # release.yml's chart push: only the "stored but not yet taggable" failure of the registry is retried (stub helm).
+      - name: the chart push retries the registry's lag and nothing else
+        run: node --test tools/release/push-chart.test.mjs
       # ANR-1326: release-please.yml refuses a release branch whose top commit is not release-please's before it adds the lock commit.
       # This proves the guard accepts the two identities release-please uses and refuses a person's commit.
       # mise.toml is the local toolchain (`mise install`). Each version it names must be the one the workflows install, so a pin
