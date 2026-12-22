@@ -17,6 +17,8 @@ set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 chart="$here/.."
+# shellcheck source=deploy/operator/tests/coder-pin.sh
+. "$here/coder-pin.sh"
 crds_chart="$chart/../operator-crds"
 crds_file="$chart/../crds/agents.vymalo.com.yaml"
 api_rbac_file="$chart/../../crates/objects-kubernetes/tests/rbac.yaml"
@@ -1917,7 +1919,7 @@ rp_pin() {
   fixtures="$here/e2e/run-pods.yaml"
   [ "$(grep -Ec '^ +ref: ghcr\.io/vymalo/another-adam-rs/coder:' "$fixtures")" -eq 2 ] || return 1
   [ "$(grep -E '^ +ref: ghcr\.io/vymalo/another-adam-rs/coder:' "$fixtures" | sed 's/^ *//' | sort -u | wc -l)" -eq 1 ] || return 1
-  grep -Eq '^ +ref: ghcr\.io/vymalo/another-adam-rs/coder:sha-[0-9a-f]{7}@sha256:[0-9a-f]{64}$' "$fixtures" || return 1
+  grep -Eq "^ +ref: $coder_pin_re\$" "$fixtures" || return 1
   pin_digest=$(sed -n 's/^ *ref: ghcr\.io\/vymalo\/another-adam-rs\/coder:[^@]*@\(sha256:[0-9a-f]*\)$/\1/p' "$fixtures" | sort -u)
   [ -n "$pin_digest" ] && [ "$(grep -cF "$pin_digest" "$fixtures")" -eq 2 ] || return 1
   # The digest is in this file of deploy/ and .github/ (the script reads the pin from it, the model's manifest gets it from the script) and in four
@@ -1930,9 +1932,27 @@ rp_pin() {
   for f in '/values\.yaml$' '/tests/e2e/run-pods\.yaml$' '/tests/e2e/sleep\.yaml$' '/tests/e2e/coder\.yaml$' '/docs/values\.md$'; do
     printf '%s\n' "$found" | grep -Eq "$f" || return 1
   done
-  grep -Eq "^defaultAgentImage: ghcr\.io/vymalo/another-adam-rs/coder:sha-[0-9a-f]{7}@$pin_digest\$" "$chart/values.yaml"
+  grep -Eq "^defaultAgentImage: ghcr\.io/vymalo/another-adam-rs/coder:($coder_tag_re)@$pin_digest\$" "$chart/values.yaml"
 }
 check "run pods e2e: the coder is pinned by tag and digest, on two lines of run-pods.yaml that are one pin, and its digest is in no file of deploy/ or .github/ but run-pods.yaml, the chart's defaultAgentImage, S9's coder, the sleep end-to-end's coder and the README's Values (docs/values.md)" rp_pin
+rp_pin_forms() {
+  d=$(printf 'a%.0s' $(seq 64))
+  r=ghcr.io/vymalo/another-adam-rs/coder
+  for good in "$r:sha-b6ff2ba@sha256:$d" "$r:0.41.0@sha256:$d" "$r:1.0.10@sha256:$d" "$r:10.200.3000@sha256:$d"; do
+    coder_pin_ok "$good" || return 1
+  done
+  for bad in "$r:latest@sha256:$d" "$r@sha256:$d" "$r:0.41.0" "$r:sha-b6ff2ba" "$r:0.41@sha256:$d" "$r:v0.41.0@sha256:$d" \
+    "$r:0.41.0-rc.1@sha256:$d" "$r:0.41.0.1@sha256:$d" "$r:00.41.0@sha256:$d" "$r:0.041.0@sha256:$d" "$r:sha-b6ff2b@sha256:$d" "$r:sha-b6ff2bab@sha256:$d" \
+    "$r:sha-B6FF2BA@sha256:$d" "$r:0.41.0@sha256:${d%a}" "$r:0.41.0@sha256:${d}a" "x$r:0.41.0@sha256:$d" "ghcr.io/other/coder:0.41.0@sha256:$d"; do
+    ! coder_pin_ok "$bad" || return 1
+  done
+  # The three end-to-ends refuse with this same function.
+  # shellcheck disable=SC2016 # the pattern is the script's own text
+  for script in run-pods sleep k10; do
+    grep -qF 'coder_pin_ok "$coder_image"' "$here/e2e/$script-e2e.sh" || return 1
+  done
+}
+check "a coder pin is a sha-<7 hex> or an X.Y.Z tag and a sha256 digest, nothing else, and the end-to-ends hold it so" rp_pin_forms
 rp_support() {
   support="$here/e2e/run-pods-support.yaml"
   [ "$(grep -c '^          image: __CODER_IMAGE__$' "$support")" -eq 1 ] || return 1
