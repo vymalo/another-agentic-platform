@@ -153,7 +153,7 @@ entry would match nothing. Every answer of the router, a preflight and a refusal
 ## Not here
 
 * The binary, its configuration file, health and shutdown: [`bin/api`](../../bin/api/README.md). The image, the chart's `api` component and the kind end-to-end are D7b.
-* TLS, rate limits and request timeouts: the edge's (§60a, *Clients without a web server*). **DPoP** is read when the authenticator accepts it (`Authorization: DPoP` and a `DPoP` proof); then a `401` names both schemes and CORS allows `DPoP` and exposes `WWW-Authenticate` and `Date`. Without it a token with a `cnf` claim is refused (`bound token`).
+* TLS, rate limits and request timeouts: the edge's (§60a, *Clients without a web server*). The API reads **DPoP** (`Authorization: DPoP` and a `DPoP` proof) when the authenticator accepts it. Then a `401` names the schemes. CORS also allows `DPoP` and exposes `WWW-Authenticate` and `Date`. Without it a token with a `cnf` claim is refused (`bound token`).
 * A route for the orphan configs a slow delete leaves (`list_orphans`) and the **Adopt** action of the takeover (D16): the port has them, no route does.
 * The Agents screen's *In chat*: the page's own check.
 
