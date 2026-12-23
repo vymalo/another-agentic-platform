@@ -19,7 +19,7 @@ repository.
 | [05h-crates-to-binaries.md](05h-crates-to-binaries.md) | Building blocks: from ports to binaries | Reference | 2026-12-09, commit `cb85f3b` |
 | [05i-how-the-blocks-are-checked.md](05i-how-the-blocks-are-checked.md) | Building blocks: how they are checked | Reference | 2026-12-09, commit `cb85f3b` |
 | [09-architecture-decisions.md](09-architecture-decisions.md) | Architecture decisions: the titles of the `AD-NNN` decisions | Reference | 2026-12-07, commit `f8c49e6` (AD-086 added) |
-| [09a-cnpg-ref.md](09a-cnpg-ref.md) | Proposed amendment to AD-024: a database on a CloudNativePG cluster that the operator makes | Reference | 2026-12-19 |
+| [09a-cnpg-ref.md](09a-cnpg-ref.md) | Amendment to AD-024 (AD-092): a database on a CloudNativePG cluster that the operator makes | Reference | 2026-12-23 |
 | [12-glossary.md](12-glossary.md) | Glossary | Reference | 2026-12-03, commit `cb0a61f` |
 | [10-control-plane-and-crds.md](README.md) | Not an arc42 section: the permissions of the Platform API | Reference | Held equal to `aap_api::permission` by `crates/api/tests/permission.rs` |
 
