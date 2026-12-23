@@ -1674,7 +1674,7 @@
             "type": "array"
           },
           "allowedImageRegistries": {
-            "description": "The registries an agent's own image may come from (an image needs a tag or digest and one of these); null: none is configured, and a form that names an image is refused.",
+            "description": "The registries an agent's own image may come from (an image needs a tag or digest and one of these). null: any registry, with a tag or digest. An empty list: none, so no agent may name its own image.",
             "items": {
               "type": "string"
             },
@@ -1800,6 +1800,11 @@
             ],
             "type": "string"
           },
+          "maxAgentsPerOwner": {
+            "description": "The most agents one owner may have; agents being deleted are not counted. Absent: no limit. The request header `Owner-Agent-Limit` may lower it, never raise it.",
+            "minimum": 1,
+            "type": "integer"
+          },
           "namespace": {
             "type": "string"
           },
@@ -1820,6 +1825,14 @@
                   "integer",
                   "null"
                 ]
+              },
+              "fsGroupChangePolicy": {
+                "description": "When the volumes are made to match `fsGroup`. Absent when unset.",
+                "enum": [
+                  "OnRootMismatch",
+                  "Always"
+                ],
+                "type": "string"
               },
               "runAsGroup": {
                 "type": [
@@ -1900,6 +1913,20 @@
             "required": [],
             "type": "object"
           },
+          "extraEnv": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Literal variables of a folder agent, from the deployment's defaults. Absent when there are none.",
+            "type": "object"
+          },
+          "folderFiles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The files of a folder agent's folder that are the deployment's, at its top, each named `.…`. Absent when there are none.",
+            "type": "object"
+          },
           "githubMcp": {
             "type": [
               "object",
@@ -1913,6 +1940,39 @@
               "null"
             ]
           },
+          "secretEnv": {
+            "description": "Variables a folder agent reads from a Secret key: the reference only. Absent when there are none.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "secretRef": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "name"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "name",
+                "secretRef"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "security": {
             "additionalProperties": false,
             "properties": {
@@ -1921,6 +1981,14 @@
                   "integer",
                   "null"
                 ]
+              },
+              "fsGroupChangePolicy": {
+                "description": "When the volumes are made to match `fsGroup`. Absent when unset.",
+                "enum": [
+                  "OnRootMismatch",
+                  "Always"
+                ],
+                "type": "string"
               },
               "runAsGroup": {
                 "type": [
@@ -1939,7 +2007,7 @@
             "type": "object"
           },
           "store": {
-            "description": "AgentService.spec.store: `cnpg`, `secretRef` or `shared`, as the CRD says.",
+            "description": "AgentService.spec.store: a `postgres` member that holds exactly one of `cnpg`, `secretRef`, `shared` and `cnpgRef`, as the CRD says.",
             "type": "object"
           },
           "volumes": {
@@ -2974,7 +3042,7 @@
         "description": "An error, as RFC 9457 problem details (media type application/problem+json). `type` is a URN, not an address to fetch. No problem holds a token, a secret value or a quotation of the body.",
         "properties": {
           "agentCount": {
-            "description": "409 referenced and breaks-agents: how many agents name the object.",
+            "description": "409 referenced and breaks-agents: how many agents name the object. 409 owner-limit: how many agents the owner has.",
             "minimum": 0,
             "type": "integer"
           },
@@ -2997,7 +3065,7 @@
             "type": "array"
           },
           "limit": {
-            "description": "413 payload-too-large: the most a body may hold, in bytes.",
+            "description": "413 payload-too-large: the most a body may hold, in bytes. 409 owner-limit: the most agents the owner may have.",
             "type": "integer"
           },
           "permission": {
@@ -3757,6 +3825,13 @@
       "ServiceStatus": {
         "description": "`AgentService.status` as the operator wrote it, passed through: these members, each present only when the operator wrote it. Open on purpose: it is the custom resource's own status.",
         "properties": {
+          "channels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Channel name to revision name.",
+            "type": "object"
+          },
           "conditions": {
             "items": {
               "$ref": "#/components/schemas/Condition"
@@ -3773,6 +3848,20 @@
           },
           "observedGeneration": {
             "type": "integer"
+          },
+          "revisions": {
+            "description": "The revisions of the service: name, digest, epochs, phase (Current, Draining or Retired), readyReplicas, openRuns.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "routes": {
+            "description": "The AgentRoutes that name the agent.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "runtime": {
             "description": "The runtime as the provider reports it: provider, phase, replicas.",
@@ -4738,10 +4827,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -4842,10 +4933,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -5065,10 +5158,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -5169,10 +5264,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -5283,10 +5380,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -5387,10 +5486,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -8055,10 +8156,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -8159,10 +8262,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -8385,10 +8490,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -8489,10 +8596,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -8603,10 +8712,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -8707,10 +8818,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },

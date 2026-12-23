@@ -196,6 +196,33 @@ fn representation(form: &str, yaml_only: &str) -> Value {
     })
 }
 
+/// The pod's security numbers, of the deployment's defaults and of an agent's part: each absent when unset, never null.
+fn security_numbers() -> Value {
+    object(
+        json!({
+            "runAsUser": { "type": ["integer", "null"] },
+            "runAsGroup": { "type": ["integer", "null"] },
+            "fsGroup": { "type": ["integer", "null"] },
+            "fsGroupChangePolicy": { "type": "string", "enum": ["OnRootMismatch", "Always"],
+                                     "description": "When the volumes are made to match `fsGroup`. Absent when unset." },
+        }),
+        &["runAsUser", "runAsGroup", "fsGroup", "fsGroupChangePolicy"],
+    )
+}
+
+/// The variables read from a Secret key: the reference only, never the value.
+fn secret_env(description: &str) -> Value {
+    let reference = object(
+        json!({ "name": { "type": "string" }, "key": { "type": "string" } }),
+        &[],
+    );
+    let item = object(
+        json!({ "name": { "type": "string" }, "secretRef": reference }),
+        &[],
+    );
+    json!({ "type": "array", "items": item, "description": description })
+}
+
 fn summary_properties() -> Map<String, Value> {
     let Value::Object(map) = json!({
         "name": { "type": "string" },
@@ -306,11 +333,11 @@ fn schemas() -> Value {
                 "errors": { "type": "array", "items": schema("FormError"),
                             "description": "422 validation: every mistake with its form field. 409 breaks-agents: for a caller that holds platform:agents.read." },
                 "permission": { "type": "string", "description": "403 forbidden: the one permission the request lacked." },
-                "agentCount": { "type": "integer", "minimum": 0, "description": "409 referenced and breaks-agents: how many agents name the object." },
+                "agentCount": { "type": "integer", "minimum": 0, "description": "409 referenced and breaks-agents: how many agents name the object. 409 owner-limit: how many agents the owner has." },
                 "agents": { "type": "array", "items": { "type": "string" },
                             "description": "The same, only for a caller that holds platform:agents.read: the agents that name the object, in byte order." },
                 "reasons": { "type": "array", "items": schema("Unrepresentable"), "description": "409 yaml-only: what a form cannot say." },
-                "limit": { "type": "integer", "description": "413 payload-too-large: the most a body may hold, in bytes." }
+                "limit": { "type": "integer", "description": "413 payload-too-large: the most a body may hold, in bytes. 409 owner-limit: the most agents the owner may have." }
             },
             "allOf": [
                 { "if": { "required": ["status"], "properties": { "status": { "const": 422 } } }, "then": { "required": ["errors"] } },
@@ -351,6 +378,9 @@ fn schemas() -> Value {
                 "runtime": { "type": "object", "description": "The runtime as the provider reports it: provider, phase, replicas." },
                 "endpoints": { "type": "object", "description": "Where the agent can be reached: a2a, agentCard." },
                 "sleep": { "type": "object", "description": "Present only while the agent is asleep or waking: since, nextDueAt, wakeAtSeen, waking{since,cause} (AD-058)." },
+                "revisions": { "type": "array", "items": { "type": "object" }, "description": "The revisions of the service: name, digest, epochs, phase (Current, Draining or Retired), readyReplicas, openRuns." },
+                "channels": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Channel name to revision name." },
+                "routes": { "type": "array", "items": { "type": "string" }, "description": "The AgentRoutes that name the agent." },
                 "conditions": { "type": "array", "items": schema("Condition") }
             }
         },
@@ -385,7 +415,7 @@ fn schemas() -> Value {
             "store": { "type": "object", "description": "Exactly one of `cnpg` (a CloudNativePG cluster per agent: instances, storage), `secretRef` (a Secret name pattern), `sharedPostgres` (a database of its own on the operator's one shared cluster, `{}`) and `cnpgRef` (a database on a CloudNativePG Cluster someone else made: `cluster`, and `database` with `secretRef`, each with `{name}`); their members are the operator's CRD members, not repeated here." },
             "a2aBearer": object(json!({ "name": { "type": "string" }, "key": { "type": "string" } }), &[]),
             "allowFrom": { "type": "array", "items": { "type": "object" }, "description": "Kubernetes NetworkPolicy peers, as in the CRD." },
-            "security": object(json!({ "runAsUser": { "type": ["integer", "null"] }, "runAsGroup": { "type": ["integer", "null"] }, "fsGroup": { "type": ["integer", "null"] } }), &["runAsUser", "runAsGroup", "fsGroup"]),
+            "security": security_numbers(),
             "coder": object(json!({
                 "gitAuthor": { "type": ["object", "null"], "description": "name and email of the commits." },
                 "allowedRepoHosts": { "type": "array", "items": { "type": "string" } },
@@ -397,15 +427,17 @@ fn schemas() -> Value {
             "folder": object(json!({
                 "resources": { "type": ["object", "null"], "description": "Kubernetes resource requirements." },
                 "extraEnv": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Literal variables every folder agent gets; never a secret." },
-                "secretEnv": { "type": "array", "items": object(json!({ "name": { "type": "string" }, "secretRef": object(json!({ "name": { "type": "string" }, "key": { "type": "string" } }), &[]) }), &[]), "description": "Variables every folder agent reads from a Secret key: the reference only." },
+                "secretEnv": secret_env("Variables every folder agent reads from a Secret key: the reference only."),
                 "files": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Files added at the top of every folder agent's folder, each named `.…`; public material only." },
             }), &["resources", "extraEnv", "secretEnv", "files"]),
             "a2a": object(json!({ "resources": { "type": ["object", "null"], "description": "Kubernetes resource requirements of an image that serves A2A itself (K11b)." } }), &["resources"]),
             "allowedImageRegistries": { "type": ["array", "null"], "items": { "type": "string" },
-                                        "description": "The registries an agent's own image may come from (an image needs a tag or digest and one of these); null: none is configured, and a form that names an image is refused." },
+                                        "description": "The registries an agent's own image may come from (an image needs a tag or digest and one of these). null: any registry, with a tag or digest. An empty list: none, so no agent may name its own image." },
             "runPodSizeClasses": { "type": "array", "items": { "type": "string" } },
             "maxAccessTier": { "type": "string", "enum": ["plan", "edits", "auto", "bypass"], "description": "The ceiling of the access tier a coder form may set." },
-        }), &[]),
+            "maxAgentsPerOwner": { "type": "integer", "minimum": 1,
+                                   "description": "The most agents one owner may have; agents being deleted are not counted. Absent: no limit. The request header `Owner-Agent-Limit` may lower it, never raise it." },
+        }), &["maxAgentsPerOwner"]),
         "OfferedSecret": object(json!({
             "secret": { "type": "string" },
             "key": { "type": ["string", "null"], "description": "null: the Secret is made with `dataFrom`, and any key of valid syntax is accepted." },
@@ -445,10 +477,10 @@ fn schemas() -> Value {
             "properties": { "conditions": { "type": "array", "items": schema("Condition") } }
         },
         "Deployment": object(json!({
-            "store": { "type": "object", "description": "AgentService.spec.store: `cnpg`, `secretRef` or `shared`, as the CRD says." },
+            "store": { "type": "object", "description": "AgentService.spec.store: a `postgres` member that holds exactly one of `cnpg`, `secretRef`, `shared` and `cnpgRef`, as the CRD says." },
             "a2aBearer": { "type": ["object", "null"], "description": "The Secret key that holds the A2A bearer tokens: name, key." },
             "allowFrom": { "type": "array", "items": { "type": "object" }, "description": "NetworkPolicy peers." },
-            "security": object(json!({ "runAsUser": { "type": ["integer", "null"] }, "runAsGroup": { "type": ["integer", "null"] }, "fsGroup": { "type": ["integer", "null"] } }), &["runAsUser", "runAsGroup", "fsGroup"]),
+            "security": security_numbers(),
             "resources": { "type": ["object", "null"], "description": "Kubernetes resource requirements." },
             "volumes": { "type": "array", "items": { "type": "object" }, "description": "Kubernetes volumes as the CRD says them." },
             "githubMcp": { "type": ["object", "null"] },
@@ -457,7 +489,12 @@ fn schemas() -> Value {
                 "allowedRepoHosts": { "type": "array", "items": { "type": "string" } },
                 "githubApiUrl": { "type": ["string", "null"] },
             }), &["gitAuthor", "allowedRepoHosts", "githubApiUrl"]),
-        }), &[]),
+            "extraEnv": { "type": "object", "additionalProperties": { "type": "string" },
+                          "description": "Literal variables of a folder agent, from the deployment's defaults. Absent when there are none." },
+            "secretEnv": secret_env("Variables a folder agent reads from a Secret key: the reference only. Absent when there are none."),
+            "folderFiles": { "type": "object", "additionalProperties": { "type": "string" },
+                             "description": "The files of a folder agent's folder that are the deployment's, at its top, each named `.…`. Absent when there are none." },
+        }), &["extraEnv", "secretEnv", "folderFiles"]),
         "AgentView": object(json!({
             "form": schema("AgentForm"),
             "deployment": schema("Deployment"),
@@ -966,7 +1003,7 @@ fn example_agent_detail() -> Value {
         d.insert(
             "representation".into(),
             json!({ "form": { "form": form, "deployment": {
-            "store": { "cnpg": { "instances": 1, "storage": { "size": "5Gi" } } },
+            "store": { "postgres": { "cnpg": { "instances": 1, "storage": { "size": "5Gi" } } } },
             "a2aBearer": { "name": "agent-a2a", "key": "AGENT_TOKEN" }, "allowFrom": [],
             "security": { "runAsUser": 10001, "runAsGroup": 10001, "fsGroup": 10001 },
             "resources": null, "volumes": [], "githubMcp": null,

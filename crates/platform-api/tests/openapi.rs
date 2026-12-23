@@ -9,6 +9,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
 mod common;
+#[path = "openapi/members.rs"]
+mod members;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -1744,6 +1746,8 @@ const MAY_BE_ABSENT: &[&str] = &[
     "Defaults/security/runAsUser",
     "Defaults/security/runAsGroup",
     "Defaults/security/fsGroup",
+    "Defaults/security/fsGroupChangePolicy",
+    "Defaults/maxAgentsPerOwner",
     "Defaults/coder/gitAuthor",
     "Defaults/coder/allowedRepoHosts",
     "Defaults/coder/githubApiUrl",
@@ -1758,6 +1762,11 @@ const MAY_BE_ABSENT: &[&str] = &[
     "Deployment/security/runAsUser",
     "Deployment/security/runAsGroup",
     "Deployment/security/fsGroup",
+    "Deployment/security/fsGroupChangePolicy",
+    // A folder agent's part of the deployment's defaults, written only when it holds something.
+    "Deployment/extraEnv",
+    "Deployment/secretEnv",
+    "Deployment/folderFiles",
     "Deployment/coder/gitAuthor",
     "Deployment/coder/allowedRepoHosts",
     "Deployment/coder/githubApiUrl",
