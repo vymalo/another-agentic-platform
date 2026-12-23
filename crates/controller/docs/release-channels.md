@@ -31,6 +31,7 @@ stateDiagram-v2
 ```
 
 * A revision's workload goes only with its service, or when the drain controller retires it (R4b, below). A revision whose channel moved on keeps what it has until then.
+* An edit of an `AgentConfig` starts a pass of every service that names it, in `spec.configRef` or in a release channel. An edit of an object that only a channel's config references does not: the timer finds it (5 minutes for a service that is `Ready`).
 * A blocked release leaves what runs as it is, like a config that does not resolve. A missing config or referent is looked at again soon.
 * `suspend` and a sleeping service hold every revision at zero. Every revision gets `<revision>-direct` and admits the activator. The activator forwards to a revision by name.
 * **The activator is the permanent front.** With an activator configured, the default revision's front `<service>` always sets `route_to` to the activator's pods, awake or asleep. It is never cleared, so a wake has one apply and no switch-back. Only the default revision carries it. A service with neither `spec.release` nor a sleep policy keeps its name on its pods.
