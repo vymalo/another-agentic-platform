@@ -20,6 +20,7 @@ pub struct Scripted {
     pub inner: MemoryRuntime,
     script: Arc<watch::Sender<Option<RuntimeStatus>>>,
     refuse: Arc<watch::Sender<Option<String>>>,
+    suspends: Arc<watch::Sender<usize>>,
     signals: broadcast::Sender<RuntimeId>,
 }
 
@@ -33,6 +34,7 @@ impl Scripted {
             inner,
             script: Arc::default(),
             refuse: Arc::default(),
+            suspends: Arc::default(),
             signals: broadcast::channel(64).0,
         }
     }
@@ -45,6 +47,11 @@ impl Scripted {
     /// Refuse every `ensure` as an invalid spec.
     pub fn refuse(&self, why: &str) {
         self.refuse.send_replace(Some(why.to_owned()));
+    }
+
+    /// How many times `suspend` was called.
+    pub fn suspends(&self) -> usize {
+        *self.suspends.borrow()
     }
 
     /// Tell `watch()` that this runtime changed.
@@ -80,6 +87,7 @@ impl RuntimeProvider for Scripted {
     }
 
     async fn suspend(&self, id: &RuntimeId) -> Result<RuntimeStatus, RuntimeError> {
+        self.suspends.send_modify(|n| *n += 1);
         self.inner.suspend(id).await
     }
 

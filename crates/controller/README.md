@@ -89,6 +89,10 @@ A service with `spec.release` gets one workload per live revision, `<service>-r<
 
 The controller makes one `AgentRevision` for each live revision and prunes the old ones, best effort: [revision snapshots](docs/revision-snapshots.md).
 
+## Suspend while blocked
+
+A blocked service with `spec.suspend` is scaled to zero, every revision too ([why](../../docs/guides/operate/not-ready.md)).
+
 ## Retention sweep (ANR-770)
 
 A deleted `AgentService` with `deletionPolicy: Retain` leaves its CloudNativePG `Cluster` and its volume claims. `release` and `delete`

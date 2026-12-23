@@ -39,7 +39,11 @@ Read them in this order:
 
 `Ready` takes the status, reason and message of the first of `ConfigResolved`, `StoreReady` and `RuntimeReady` that is not `True`. So the reason on `Ready` is the one to start from. `Listed` never decides `Ready`: in the answer above the agent is listed and not ready.
 
-`Blocked` means the operator did **not** apply the desired state and left what runs untouched. It happens when `ConfigResolved` or `StoreReady` is not `True`, or when an object the runtime needs is not the operator's (`NameConflict`). `Blocked` wins over `Suspended`.
+`Blocked` means the operator did **not** apply the desired state and left what runs untouched, unless `spec.suspend` is `true`. It happens when `ConfigResolved` or `StoreReady` is not `True`, or when an object the runtime needs is not the operator's (`NameConflict`). `Blocked` wins over `Suspended`.
+
+**Suspend still stops a blocked agent.** With `spec.suspend: true`, the operator scales every workload of the agent to zero.
+That includes each revision's, draining ones too. It applies, creates and deletes nothing else. The state stays `Blocked`,
+and `RuntimeReady` says `Suspended`. Turning `suspend` off does not start it again: fix the settings first.
 
 ::: in-depth Symptom, reason, what to check
 
