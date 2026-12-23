@@ -193,6 +193,12 @@ pub(super) fn check_a2a(v: &mut Issues, cfg: &AgentConfig, a2a: &aap_api::A2a) {
             "an a2a image has no work volume: the platform mounts none",
         );
     }
+    if !cfg.spec.environment.audience_tokens.is_empty() {
+        v.add(
+            format!("{me} spec.environment.audienceTokens"),
+            "an a2a image gets no audience token: the platform mounts none",
+        );
+    }
     if cfg.spec.tools != Tools::default() {
         v.add(
             format!("{me} spec.tools"),

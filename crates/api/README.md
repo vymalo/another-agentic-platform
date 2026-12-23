@@ -73,9 +73,9 @@ deployment's (the operator chart's `runPods`), so that a person who may edit an 
 | `…a2a.healthPath` | A path, `/healthz` by default: the startup and readiness probes' path |
 | `…a2a.env` | At most 64 entries (`MAX_A2A_ENV`), each `{ name, value }` or `{ name, secretKeyRef }`, exactly one (CEL) |
 
-`model`, `environment.image`, `environment.cache`, `environment.volumes`, `tools`, `extraEnv` and `scaling.topology: split` are refused
-for an `a2a` harness by `aap-domain` (an image that serves A2A itself brings its own model, cache, volumes, tools and variables, and is one
-server). [`examples/a2a.yaml`](../../examples/a2a.yaml). The dashboard's forms are the adam-rs harness's: an `a2a` config is YAML only
+`model`, `environment.image`, `environment.cache`, `environment.volumes`, `environment.audienceTokens`, `tools`, `extraEnv` and
+`scaling.topology: split` are refused for an `a2a` harness by `aap-domain`. An image that serves A2A itself brings its own model, cache,
+volumes, tools and variables, gets no audience token, and is one server. [`examples/a2a.yaml`](../../examples/a2a.yaml). The dashboard's forms are the adam-rs harness's: an `a2a` config is YAML only
 (`aap-forms` says why).
 
 ## Release channels (R1, AD-059)

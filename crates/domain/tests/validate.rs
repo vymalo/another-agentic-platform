@@ -1367,6 +1367,17 @@ fn an_a2a_config_refuses_the_adam_fields_it_cannot_use() {
             "no work volume",
         ),
         (
+            |_, c| {
+                set(
+                    c,
+                    "/spec/environment/audienceTokens",
+                    json!([{"name": "issuer", "audience": "pki.example", "expirationSeconds": 3600, "mountPath": "/var/run/pki"}]),
+                )
+            },
+            "spec.environment.audienceTokens",
+            "no audience token",
+        ),
+        (
             |_, c| set(c, "/spec/tools/githubMcp", json!({"sidecar": true})),
             "spec.tools",
             "gets no tools from the platform",

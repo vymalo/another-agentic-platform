@@ -150,3 +150,36 @@ fn an_issue_about_the_referenced_fields_names_the_shared_object() {
         "{issues:?}"
     );
 }
+
+fn token() -> Value {
+    json!([{"name": "issuer", "audience": "pki.example", "expirationSeconds": 3600, "mountPath": "/var/run/pki"}])
+}
+
+#[test]
+fn an_a2a_image_takes_a_plain_shared_environment_and_refuses_one_with_audience_tokens() {
+    let plain = json!({ "resources": { "requests": { "cpu": "100m" } } });
+    let externals = operator().with_environment(object("shared", NS, &plain));
+    must_resolve_with("a2a", &externals, |_, c| use_environment(c, "shared"));
+
+    let mut with_tokens = plain;
+    set(&mut with_tokens, "/audienceTokens", token());
+    let externals = operator().with_environment(object("shared", NS, &with_tokens));
+    let issues = issues_with("a2a", &externals, |_, c| use_environment(c, "shared"));
+    assert_issue(
+        &issues,
+        "AgentEnvironment shared spec.audienceTokens",
+        "no audience token",
+    );
+}
+
+#[test]
+fn an_adam_agent_keeps_the_audience_tokens_of_its_environment() {
+    must_resolve_with("chat", &operator(), |_, c| {
+        set(c, "/spec/environment/audienceTokens", token());
+    });
+    let (_, config) = example("chat");
+    let mut spec = config["spec"]["environment"].clone();
+    set(&mut spec, "/audienceTokens", token());
+    let externals = operator().with_environment(object("shared", NS, &spec));
+    must_resolve_with("chat", &externals, |_, c| use_environment(c, "shared"));
+}
