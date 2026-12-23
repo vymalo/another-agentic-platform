@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.21.0](https://github.com/vymalo/another-agentic-platform/compare/v0.20.0...v0.21.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **domain:** an A2A agent that has environment.audienceTokens now reports ConfigResolved=False (ConfigInvalid) and its changes are not applied until the tokens are removed. A release channel pinned to a revision that recorded them stops resolving.
+
+### Features
+
+* **domain:** refuse audience tokens for an A2A image ([#421](https://github.com/vymalo/another-agentic-platform/issues/421)) ([36f6f40](https://github.com/vymalo/another-agentic-platform/commit/36f6f4039df10af86b450ebea7fab95c9da367cd))
+
+
+### Bug Fixes
+
+* **api:** describe every member and status the Platform API answers ([#419](https://github.com/vymalo/another-agentic-platform/issues/419)) ([9299838](https://github.com/vymalo/another-agentic-platform/commit/9299838b0e9238bc3e3466fc40ae8c65cb0e0700))
+* **platform-api:** accept application/yaml on the YAML export ([#415](https://github.com/vymalo/another-agentic-platform/issues/415)) ([a204071](https://github.com/vymalo/another-agentic-platform/commit/a2040710bbe063c75d9a6a88c1beb4e871805c10))
+* **platform-api:** show blocked, not saving, for a refused config edit ([#423](https://github.com/vymalo/another-agentic-platform/issues/423)) ([c343141](https://github.com/vymalo/another-agentic-platform/commit/c343141d34aa8f85e32039f58d4935e5791d6edd))
+* suspend stops an agent even when its settings are refused ([#422](https://github.com/vymalo/another-agentic-platform/issues/422)) ([37985ac](https://github.com/vymalo/another-agentic-platform/commit/37985ac97f9f9f0dcc53701a790d0de50563a3f0))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-36f6f40 ([228eb4b](https://github.com/vymalo/another-agentic-platform/commit/228eb4be6085ed3a95765f9e35e0dcd58869dbc6))
+* **deploy:** bump operator and api to sha-fbeef55 ([2389a98](https://github.com/vymalo/another-agentic-platform/commit/2389a98e8e02c3dac1edff4ebdb393f611eeebd3))
+
 ## [0.20.0](https://github.com/vymalo/another-agentic-platform/compare/v0.19.0...v0.20.0) (2026-12-23)
 
 
