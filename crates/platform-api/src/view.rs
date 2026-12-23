@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use aap_api::{AgentServiceStatus, ServiceState, SharedStatus};
+use aap_api::{AgentConfigStatus, AgentServiceStatus, ServiceState, SharedStatus};
 use aap_forms::{AgentKind, AgentView, Loaded, Representation, load_agent};
 use aap_ports::{Agent, ObjectsError, Owner, SharedKind, Stored};
 use serde::Serialize;
@@ -17,7 +17,8 @@ use serde_json::Value;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentState {
-    /// A change is saved and the operator has not seen it yet: the generation is ahead of `observedGeneration`.
+    /// A change is saved and the operator has not seen it yet: the generation is ahead of `observedGeneration`. An agent
+    /// that is already blocked can read `Blocked` before the service pass has seen its newest config edit ([`state_of`]).
     Saving,
     /// The operator did not apply the desired state (a referent is missing, the config is invalid).
     Blocked,
@@ -38,7 +39,21 @@ fn status_of(stored: &Stored) -> Option<AgentServiceStatus> {
         .and_then(|s| serde_json::from_value(s.clone()).ok())
 }
 
+/// Whether the config controller has judged the config as it is now (`AgentConfig.status.observedGeneration`).
+fn judged(config: &Stored) -> bool {
+    config
+        .status
+        .as_ref()
+        .and_then(|s| serde_json::from_value::<AgentConfigStatus>(s.clone()).ok())
+        .and_then(|s| s.observed_generation)
+        .is_some_and(|seen| seen >= config.generation)
+}
+
 /// The state of an agent, from its two objects.
+///
+/// A blocked pass does not move `status.config`, which names the generation that was resolved. So for a `Blocked` service
+/// the config also counts as seen once the config controller has judged it. That controller is not the service's pass: an
+/// agent that is already blocked can read `Blocked` again before the service pass has looked at the newest edit.
 pub fn state_of(agent: &Agent) -> AgentState {
     if agent.deleting() {
         return AgentState::Deleting;
@@ -52,7 +67,10 @@ pub fn state_of(agent: &Agent) -> AgentState {
         &agent.config,
         status.config.as_ref().and_then(|c| c.observed_generation),
     ) {
-        (Some(config), Some(seen)) => seen >= config.generation,
+        (Some(config), Some(seen)) => {
+            seen >= config.generation
+                || (status.state == Some(ServiceState::Blocked) && judged(config))
+        }
         _ => true,
     };
     if !(service_seen && config_seen) {

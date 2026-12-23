@@ -1635,6 +1635,58 @@ async fn an_api_server_that_fails_is_a_failed_pass_with_a_class() {
 
 // ------------------------------------------------------------------- configs
 
+/// What the Platform API reads to tell `blocked` from `saving`: a blocked pass keeps `status.config` at the generation
+/// that was resolved, and the config's own controller says it has seen the newest one, valid or not.
+#[tokio::test]
+async fn a_blocked_service_and_the_config_controller_leave_what_the_row_state_reads() {
+    let store = MemoryStore::new();
+    let w = World::with("chat", MemoryRuntime::new(), store.clone());
+    w.edit_service(|s| {
+        s["spec"]["store"] =
+            json!({"postgres": {"cnpg": {"instances": 1, "storage": {"size": "5Gi"}}}});
+    });
+    w.settle().await;
+    let ctx = Arc::new(
+        aap_controller::ConfigContext::new(w.fake.client(), Arc::new(Metrics::new()))
+            .with_clock(clock()),
+    );
+    let config = || w.fake.get(CONFIGS, NS, "chat").unwrap();
+    let judge = || async {
+        let c: AgentConfig = serde_json::from_value(config()).unwrap();
+        reconcile_config(Arc::new(c), ctx.clone()).await.unwrap();
+    };
+    let holds = |resolved: i64| {
+        let status = w.status();
+        assert_eq!(status["state"], "Blocked", "{status}");
+        assert_eq!(
+            status["observedGeneration"],
+            w.service()["metadata"]["generation"]
+        );
+        assert_eq!(status["config"]["observedGeneration"], resolved);
+        assert_eq!(
+            config()["status"]["observedGeneration"],
+            config()["metadata"]["generation"]
+        );
+    };
+    let files = |files: Value| {
+        w.edit_config(|c| c["spec"]["harness"]["adam"]["agent"]["folder"]["files"] = files);
+    };
+
+    // A good edit while the store is not ready.
+    store.set_cluster_ready(false);
+    files(json!({"instructions.md": "---\nname: chat\n---\nNew."}));
+    judge().await;
+    w.pass().await.unwrap();
+    holds(1);
+
+    // An edit the operator refuses.
+    files(json!({"README.md": "no instructions"}));
+    judge().await;
+    w.pass().await.unwrap();
+    holds(1);
+    is(&config()["status"], "Valid", "False", "ConfigInvalid");
+}
+
 #[tokio::test]
 async fn an_agentconfig_gets_its_valid_condition() {
     let (_, config) = example("chat");

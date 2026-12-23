@@ -477,3 +477,65 @@ async fn the_conditions_are_in_the_order_the_operator_wrote_them() {
         "the first false one is the reason to show"
     );
 }
+
+// ------------------------------------------------ a blocked service and the config controller's status
+
+/// An agent whose service says `state` and was resolved from a config one generation old, and whose config status says it
+/// was judged at `judged`.
+async fn agent_with_config_judged(state: &str, service: i64, judged: Option<i64>) -> String {
+    let (api, token) = Api::seeded().await;
+    create(&api, &token, &folder_body("chat")).await;
+    api.objects.set_status(
+        Kind::AgentService,
+        "chat",
+        status(Some(state), Some(service), Some(0)),
+    );
+    if let Some(generation) = judged {
+        api.objects.set_status(
+            Kind::AgentConfig,
+            "chat",
+            json!({ "observedGeneration": generation }),
+        );
+    }
+    state_of(&api, &token, "chat").await
+}
+
+#[tokio::test]
+async fn a_blocked_service_whose_config_was_judged_at_its_newest_generation_is_blocked() {
+    // The operator refused the newest config, or looked at it while something else blocks: `status.config` stays at the
+    // generation that was resolved, and the config's own status says the newest one was seen.
+    assert_eq!(
+        agent_with_config_judged("Blocked", 1, Some(1)).await,
+        "blocked"
+    );
+}
+
+#[tokio::test]
+async fn a_blocked_service_is_saving_while_the_config_has_not_been_judged() {
+    for judged in [Some(0), None] {
+        assert_eq!(
+            agent_with_config_judged("Blocked", 1, judged).await,
+            "saving",
+            "{judged:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_judged_config_does_not_hide_an_edit_of_a_blocked_service() {
+    assert_eq!(
+        agent_with_config_judged("Blocked", 0, Some(1)).await,
+        "saving"
+    );
+}
+
+#[tokio::test]
+async fn a_judged_config_does_not_change_any_other_state() {
+    for state in ["Ready", "Degraded", "Suspended"] {
+        assert_eq!(
+            agent_with_config_judged(state, 1, Some(1)).await,
+            "saving",
+            "{state}"
+        );
+    }
+}
