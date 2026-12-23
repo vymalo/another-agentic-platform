@@ -62,7 +62,7 @@ fn object(properties: Value, optional: &[&str]) -> Value {
 /// Every problem the API answers: `type` slug, HTTP status, what it means. **The one table**: the `type` enum of `Problem`, the
 /// `x-problem-types` of each response, and the table in the document's description are made from it, and a test holds every
 /// real answer to it.
-const PROBLEMS: [(&str, u16, &str); 24] = [
+const PROBLEMS: [(&str, u16, &str); 25] = [
     (
         "invalid-request",
         400,
@@ -98,6 +98,11 @@ const PROBLEMS: [(&str, u16, &str); 24] = [
         "method-not-allowed",
         405,
         "The path exists and not for this method; the `Allow` header lists the methods. Answered before a token is asked for.",
+    ),
+    (
+        "not-acceptable",
+        406,
+        "`Accept` lists media types and none is one the route can be asked in. Answered before a token is asked for.",
     ),
     (
         "already-exists",
@@ -142,7 +147,7 @@ const PROBLEMS: [(&str, u16, &str); 24] = [
     (
         "stale",
         412,
-        "The If-Match tag is not the object's: somebody saved first, or the operator wrote its status. Read again.",
+        "The If-Match tag is not the object's: somebody saved first, or, for an agent, the operator wrote its status. Read again.",
     ),
     (
         "payload-too-large",
@@ -189,6 +194,33 @@ fn representation(form: &str, yaml_only: &str) -> Value {
             object(json!({ yaml_only: { "type": "array", "minItems": 1, "items": schema("Unrepresentable") } }), &[]),
         ],
     })
+}
+
+/// The pod's security numbers, of the deployment's defaults and of an agent's part: each absent when unset, never null.
+fn security_numbers() -> Value {
+    object(
+        json!({
+            "runAsUser": { "type": ["integer", "null"] },
+            "runAsGroup": { "type": ["integer", "null"] },
+            "fsGroup": { "type": ["integer", "null"] },
+            "fsGroupChangePolicy": { "type": "string", "enum": ["OnRootMismatch", "Always"],
+                                     "description": "When the volumes are made to match `fsGroup`. Absent when unset." },
+        }),
+        &["runAsUser", "runAsGroup", "fsGroup", "fsGroupChangePolicy"],
+    )
+}
+
+/// The variables read from a Secret key: the reference only, never the value.
+fn secret_env(description: &str) -> Value {
+    let reference = object(
+        json!({ "name": { "type": "string" }, "key": { "type": "string" } }),
+        &[],
+    );
+    let item = object(
+        json!({ "name": { "type": "string" }, "secretRef": reference }),
+        &[],
+    );
+    json!({ "type": "array", "items": item, "description": description })
 }
 
 fn summary_properties() -> Map<String, Value> {
@@ -301,11 +333,11 @@ fn schemas() -> Value {
                 "errors": { "type": "array", "items": schema("FormError"),
                             "description": "422 validation: every mistake with its form field. 409 breaks-agents: for a caller that holds platform:agents.read." },
                 "permission": { "type": "string", "description": "403 forbidden: the one permission the request lacked." },
-                "agentCount": { "type": "integer", "minimum": 0, "description": "409 referenced and breaks-agents: how many agents name the object." },
+                "agentCount": { "type": "integer", "minimum": 0, "description": "409 referenced and breaks-agents: how many agents name the object. 409 owner-limit: how many agents the owner has." },
                 "agents": { "type": "array", "items": { "type": "string" },
                             "description": "The same, only for a caller that holds platform:agents.read: the agents that name the object, in byte order." },
                 "reasons": { "type": "array", "items": schema("Unrepresentable"), "description": "409 yaml-only: what a form cannot say." },
-                "limit": { "type": "integer", "description": "413 payload-too-large: the most a body may hold, in bytes." }
+                "limit": { "type": "integer", "description": "413 payload-too-large: the most a body may hold, in bytes. 409 owner-limit: the most agents the owner may have." }
             },
             "allOf": [
                 { "if": { "required": ["status"], "properties": { "status": { "const": 422 } } }, "then": { "required": ["errors"] } },
@@ -346,6 +378,9 @@ fn schemas() -> Value {
                 "runtime": { "type": "object", "description": "The runtime as the provider reports it: provider, phase, replicas." },
                 "endpoints": { "type": "object", "description": "Where the agent can be reached: a2a, agentCard." },
                 "sleep": { "type": "object", "description": "Present only while the agent is asleep or waking: since, nextDueAt, wakeAtSeen, waking{since,cause} (AD-058)." },
+                "revisions": { "type": "array", "items": { "type": "object" }, "description": "The revisions of the service: name, digest, epochs, phase (Current, Draining or Retired), readyReplicas, openRuns." },
+                "channels": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Channel name to revision name." },
+                "routes": { "type": "array", "items": { "type": "string" }, "description": "The AgentRoutes that name the agent." },
                 "conditions": { "type": "array", "items": schema("Condition") }
             }
         },
@@ -380,7 +415,7 @@ fn schemas() -> Value {
             "store": { "type": "object", "description": "Exactly one of `cnpg` (a CloudNativePG cluster per agent: instances, storage), `secretRef` (a Secret name pattern), `sharedPostgres` (a database of its own on the operator's one shared cluster, `{}`) and `cnpgRef` (a database on a CloudNativePG Cluster someone else made: `cluster`, and `database` with `secretRef`, each with `{name}`); their members are the operator's CRD members, not repeated here." },
             "a2aBearer": object(json!({ "name": { "type": "string" }, "key": { "type": "string" } }), &[]),
             "allowFrom": { "type": "array", "items": { "type": "object" }, "description": "Kubernetes NetworkPolicy peers, as in the CRD." },
-            "security": object(json!({ "runAsUser": { "type": ["integer", "null"] }, "runAsGroup": { "type": ["integer", "null"] }, "fsGroup": { "type": ["integer", "null"] } }), &["runAsUser", "runAsGroup", "fsGroup"]),
+            "security": security_numbers(),
             "coder": object(json!({
                 "gitAuthor": { "type": ["object", "null"], "description": "name and email of the commits." },
                 "allowedRepoHosts": { "type": "array", "items": { "type": "string" } },
@@ -392,15 +427,17 @@ fn schemas() -> Value {
             "folder": object(json!({
                 "resources": { "type": ["object", "null"], "description": "Kubernetes resource requirements." },
                 "extraEnv": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Literal variables every folder agent gets; never a secret." },
-                "secretEnv": { "type": "array", "items": object(json!({ "name": { "type": "string" }, "secretRef": object(json!({ "name": { "type": "string" }, "key": { "type": "string" } }), &[]) }), &[]), "description": "Variables every folder agent reads from a Secret key: the reference only." },
+                "secretEnv": secret_env("Variables every folder agent reads from a Secret key: the reference only."),
                 "files": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Files added at the top of every folder agent's folder, each named `.…`; public material only." },
             }), &["resources", "extraEnv", "secretEnv", "files"]),
             "a2a": object(json!({ "resources": { "type": ["object", "null"], "description": "Kubernetes resource requirements of an image that serves A2A itself (K11b)." } }), &["resources"]),
             "allowedImageRegistries": { "type": ["array", "null"], "items": { "type": "string" },
-                                        "description": "The registries an agent's own image may come from (an image needs a tag or digest and one of these); null: none is configured, and a form that names an image is refused." },
+                                        "description": "The registries an agent's own image may come from (an image needs a tag or digest and one of these). null: any registry, with a tag or digest. An empty list: none, so no agent may name its own image." },
             "runPodSizeClasses": { "type": "array", "items": { "type": "string" } },
             "maxAccessTier": { "type": "string", "enum": ["plan", "edits", "auto", "bypass"], "description": "The ceiling of the access tier a coder form may set." },
-        }), &[]),
+            "maxAgentsPerOwner": { "type": "integer", "minimum": 1,
+                                   "description": "The most agents one owner may have; agents being deleted are not counted. Absent: no limit. The request header `Owner-Agent-Limit` may lower it, never raise it." },
+        }), &["maxAgentsPerOwner"]),
         "OfferedSecret": object(json!({
             "secret": { "type": "string" },
             "key": { "type": ["string", "null"], "description": "null: the Secret is made with `dataFrom`, and any key of valid syntax is accepted." },
@@ -440,10 +477,10 @@ fn schemas() -> Value {
             "properties": { "conditions": { "type": "array", "items": schema("Condition") } }
         },
         "Deployment": object(json!({
-            "store": { "type": "object", "description": "AgentService.spec.store: `cnpg`, `secretRef` or `shared`, as the CRD says." },
+            "store": { "type": "object", "description": "AgentService.spec.store: a `postgres` member that holds exactly one of `cnpg`, `secretRef`, `shared` and `cnpgRef`, as the CRD says." },
             "a2aBearer": { "type": ["object", "null"], "description": "The Secret key that holds the A2A bearer tokens: name, key." },
             "allowFrom": { "type": "array", "items": { "type": "object" }, "description": "NetworkPolicy peers." },
-            "security": object(json!({ "runAsUser": { "type": ["integer", "null"] }, "runAsGroup": { "type": ["integer", "null"] }, "fsGroup": { "type": ["integer", "null"] } }), &["runAsUser", "runAsGroup", "fsGroup"]),
+            "security": security_numbers(),
             "resources": { "type": ["object", "null"], "description": "Kubernetes resource requirements." },
             "volumes": { "type": "array", "items": { "type": "object" }, "description": "Kubernetes volumes as the CRD says them." },
             "githubMcp": { "type": ["object", "null"] },
@@ -452,7 +489,12 @@ fn schemas() -> Value {
                 "allowedRepoHosts": { "type": "array", "items": { "type": "string" } },
                 "githubApiUrl": { "type": ["string", "null"] },
             }), &["gitAuthor", "allowedRepoHosts", "githubApiUrl"]),
-        }), &[]),
+            "extraEnv": { "type": "object", "additionalProperties": { "type": "string" },
+                          "description": "Literal variables of a folder agent, from the deployment's defaults. Absent when there are none." },
+            "secretEnv": secret_env("Variables a folder agent reads from a Secret key: the reference only. Absent when there are none."),
+            "folderFiles": { "type": "object", "additionalProperties": { "type": "string" },
+                             "description": "The files of a folder agent's folder that are the deployment's, at its top, each named `.…`. Absent when there are none." },
+        }), &["extraEnv", "secretEnv", "folderFiles"]),
         "AgentView": object(json!({
             "form": schema("AgentForm"),
             "deployment": schema("Deployment"),
@@ -828,6 +870,13 @@ fn problem_responses_raw() -> Value {
             "There is no such object.",
             none.clone(),
             json!({ "not-found": problem(404, "not-found", "Not found", "there is no agent named x", &none) })),
+        // Not `entry`: the layer that refuses writes this problem before it has a media type to encode it in, so it is never
+        // CBOR.
+        "Problem406": {
+            "description": "`Accept` lists media types and none is one the route can be asked in: `application/json`, `application/problem+json`, `application/*`, `*/*` or `application/cbor`, and `application/yaml` where the success is YAML. An entry with `q=0` does not count; no `Accept` is JSON. Answered before a token is asked for. The problem is always `application/problem+json`.",
+            "content": { PROBLEM_JSON: { "schema": schema("Problem"), "examples": {
+                "not-acceptable": problem(406, "not-acceptable", "Not acceptable", "the answer is application/json or application/cbor", &none) } } },
+        },
         "Problem409": entry(
             "The object is there and the request cannot be applied to it: it exists (a create), the owner has as many agents as the limit, it is GitOps's, it is being deleted, agents still name it, another manager owns a field, a form would lose fields it cannot say, or the change would break the agents that name it. Read again; the slug says which.",
             none.clone(),
@@ -839,15 +888,15 @@ fn problem_responses_raw() -> Value {
                                      &json!({ "reasons": [{ "object": "AgentConfig", "path": "spec.model.extraBody", "reason": "a form cannot say it" }] })),
             })),
         "Problem412": entry(
-            "The `If-Match` token is not the object's: somebody saved first, or the operator wrote its status. Read it again.",
+            "The `If-Match` token is not the object's: somebody saved first, or, for an agent, the operator wrote its status. Read it again.",
             none.clone(),
-            json!({ "stale": problem(412, "stale", "The object changed", "the object changed since you read it (somebody saved first, or the operator wrote its status): read it again", &none) })),
+            json!({ "stale": problem(412, "stale", "The object changed", "the object changed since you read it (somebody saved first, or, for an agent, the operator wrote its status): read it again", &none) })),
         "Problem413": entry(
-            "The body is larger than `limit` bytes (2 MiB). Answered from Content-Length before a byte is read, and from the bytes read for a body with no length.",
+            "The body is larger than `limit` bytes (2 MiB). Answered from Content-Length before a byte is read, and from the bytes read for a body with no length. An `application/cbor` body is read on every operation, one that takes no body included, and is refused so before a token is asked for.",
             none.clone(),
             json!({ "payload-too-large": problem(413, "payload-too-large", "The body is too large", "a body is at most 2097152 bytes", &json!({ "limit": 2_097_152 })) })),
         "Problem415": entry(
-            "The body is not `application/json` (charset utf-8 or none).",
+            "The body is declared neither `application/json` (charset utf-8 or none) nor `application/cbor`.",
             none.clone(),
             json!({ "unsupported-media-type": problem(415, "unsupported-media-type", "Unsupported media type", "send the form as application/json", &none) })),
         "Problem422": entry(
@@ -954,7 +1003,7 @@ fn example_agent_detail() -> Value {
         d.insert(
             "representation".into(),
             json!({ "form": { "form": form, "deployment": {
-            "store": { "cnpg": { "instances": 1, "storage": { "size": "5Gi" } } },
+            "store": { "postgres": { "cnpg": { "instances": 1, "storage": { "size": "5Gi" } } } },
             "a2aBearer": { "name": "agent-a2a", "key": "AGENT_TOKEN" }, "allowFrom": [],
             "security": { "runAsUser": 10001, "runAsGroup": 10001, "fsGroup": 10001 },
             "resources": null, "volumes": [], "githubMcp": null,
@@ -1884,7 +1933,7 @@ fn describe(id: RouteId) -> Op {
     }
 }
 
-/// A body in its JSON media type and, with the same schema and example, `application/cbor` (AD-061).
+/// A body in its JSON media type and, with the same schema and example, `application/cbor` (AD-062).
 fn both_media(json_type: &str, entry: Value) -> Value {
     let mut content = serde_json::Map::new();
     content.insert(json_type.to_owned(), entry.clone());
@@ -1931,7 +1980,7 @@ fn success_response(s: &Success) -> Value {
     match &s.content {
         Content::Json(name, example) => {
             let entry = json!({ "schema": schema(name), "example": example });
-            // The document itself stays JSON (AD-061).
+            // The document itself stays JSON (AD-062).
             response["content"] = if *name == "OpenApiDocument" {
                 json!({ "application/json": entry })
             } else {
@@ -1972,7 +2021,9 @@ fn operation(route: &Route) -> Value {
     for s in &op.ok {
         responses.insert(s.status.to_string(), success_response(s));
     }
-    for status in op.errors {
+    // Every route is behind the layer of `negotiate`, which reads `Accept` and a CBOR body whatever the method, so 406 and
+    // 413 are not a route's own to list.
+    for status in op.errors.iter().chain(&[406, 413]) {
         responses.insert(
             status.to_string(),
             json!({ "$ref": format!("#/components/responses/Problem{status}") }),

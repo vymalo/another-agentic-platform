@@ -9,13 +9,15 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
 mod common;
+#[path = "openapi/members.rs"]
+mod members;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use aap_api::permission;
 use aap_forms::{AgentForm, ModelEndpointForm, ToolServerForm};
 use aap_platform_api::openapi;
-use aap_platform_api::{Needs, ROUTES, Verb};
+use aap_platform_api::{MAX_BODY_BYTES, Needs, ROUTES, Verb};
 use aap_ports::Kind;
 use aap_ports::testkit::{EventSeed, Foreign, sample_revision};
 use common::*;
@@ -1276,6 +1278,31 @@ async fn session() -> Vec<Seen> {
         .await;
     rec.add("DELETE", "/v1/routes/{name}", r);
 
+    // ---- an `Accept` that names nothing the API writes (406), in front of every route.
+    for route in &ROUTES {
+        let verb = route.verb.as_str();
+        let r = api
+            .request(method(verb), &at(route.path, "chat"))
+            .token(&admin)
+            .header("accept", "text/html")
+            .send()
+            .await;
+        rec.add(verb, route.path, r);
+    }
+
+    // ---- a CBOR body that is too big (413), which is read whatever the method. The writes are above.
+    let big = vec![0; MAX_BODY_BYTES + 1];
+    for route in ROUTES.iter().filter(|r| r.verb != Verb::Put) {
+        let verb = route.verb.as_str();
+        let r = api
+            .request(method(verb), &at(route.path, "chat"))
+            .token(&admin)
+            .raw(&big, Some("application/cbor"))
+            .send()
+            .await;
+        rec.add(verb, route.path, r);
+    }
+
     // ---- the cluster is out (503).
     api.objects.set_unavailable(true);
     for route in &ROUTES {
@@ -1425,6 +1452,64 @@ async fn every_documented_status_is_answered() {
             "{verb} {path} documents {missing:?} and no test of this file answers it"
         );
     }
+}
+
+/// The layer that reads `Accept` answers `406` in front of every route, before a token is asked for. The table is the document,
+/// so an operation that is added without its `406` fails here.
+#[tokio::test]
+async fn every_operation_documents_406_and_answers_it() {
+    let doc = checked_in();
+    let api = Api::new();
+    let ops = operations(&doc);
+    assert!(!ops.is_empty());
+    let mut undocumented = Vec::new();
+    for ((verb, template), op) in &ops {
+        let label = format!("{verb} {template}");
+        let r = api
+            .request(method(verb), &at(template, "x"))
+            .header("accept", "text/html")
+            .send()
+            .await;
+        assert_eq!(r.code(), 406, "{label}: {}", r.text());
+        assert!(r.is_problem("not-acceptable"), "{label}: {}", r.text());
+        let Some(response) = response_of(&doc, op, 406) else {
+            undocumented.push(label);
+            continue;
+        };
+        // The refusal is never turned into CBOR: the caller's `Accept` named nothing to write it in.
+        let media: Vec<&String> = response["content"].as_object().unwrap().keys().collect();
+        assert_eq!(media, ["application/problem+json"], "{label}");
+    }
+    assert!(
+        undocumented.is_empty(),
+        "these operations answer 406 and do not document it: {undocumented:?}"
+    );
+}
+
+/// The same layer reads a CBOR body before the route, whatever the method, so every operation can answer `413`.
+#[tokio::test]
+async fn every_operation_documents_413_and_answers_it_to_a_cbor_body_that_is_too_big() {
+    let doc = checked_in();
+    let api = Api::new();
+    let big = vec![0; MAX_BODY_BYTES + 1];
+    let mut undocumented = Vec::new();
+    for ((verb, template), op) in &operations(&doc) {
+        let label = format!("{verb} {template}");
+        let r = api
+            .request(method(verb), &at(template, "x"))
+            .raw(&big, Some("application/cbor"))
+            .send()
+            .await;
+        assert_eq!(r.code(), 413, "{label}: {}", r.text());
+        assert!(r.is_problem("payload-too-large"), "{label}: {}", r.text());
+        if response_of(&doc, op, 413).is_none() {
+            undocumented.push(label);
+        }
+    }
+    assert!(
+        undocumented.is_empty(),
+        "these operations answer 413 and do not document it: {undocumented:?}"
+    );
 }
 
 #[tokio::test]
@@ -1661,6 +1746,8 @@ const MAY_BE_ABSENT: &[&str] = &[
     "Defaults/security/runAsUser",
     "Defaults/security/runAsGroup",
     "Defaults/security/fsGroup",
+    "Defaults/security/fsGroupChangePolicy",
+    "Defaults/maxAgentsPerOwner",
     "Defaults/coder/gitAuthor",
     "Defaults/coder/allowedRepoHosts",
     "Defaults/coder/githubApiUrl",
@@ -1675,6 +1762,11 @@ const MAY_BE_ABSENT: &[&str] = &[
     "Deployment/security/runAsUser",
     "Deployment/security/runAsGroup",
     "Deployment/security/fsGroup",
+    "Deployment/security/fsGroupChangePolicy",
+    // A folder agent's part of the deployment's defaults, written only when it holds something.
+    "Deployment/extraEnv",
+    "Deployment/secretEnv",
+    "Deployment/folderFiles",
     "Deployment/coder/gitAuthor",
     "Deployment/coder/allowedRepoHosts",
     "Deployment/coder/githubApiUrl",
@@ -1821,6 +1913,45 @@ async fn a_hundred_and_one_events_are_a_hundred_newest_first_and_equal_times_bre
         .await
         .json();
     assert_eq!(again, body, "the same answer twice");
+}
+
+/// Only an agent's tag moves when the operator writes a status (a shared object's is its uid, generation and owner), so
+/// every text of a `412` that names that cause says it is an agent's: the answer of a shared kind and the three of the
+/// document.
+#[tokio::test]
+async fn a_412_blames_a_status_write_for_an_agent_only() {
+    let (api, admin) = Api::seeded().await;
+    let r = api
+        .put("/v1/models/gateway")
+        .token(&admin)
+        .replace("\"stale\"")
+        .json(&model_body("gateway"))
+        .send()
+        .await;
+    assert_eq!(r.code(), 412, "{}", r.text());
+    let answered = r.json()["detail"].clone();
+
+    let doc = checked_in();
+    let response = &doc["components"]["responses"]["Problem412"];
+    let example =
+        &response["content"]["application/problem+json"]["examples"]["stale"]["value"]["detail"];
+    assert_eq!(
+        *example, answered,
+        "the example is not what the API answers"
+    );
+    let meaning = doc["info"]["x-problem-table"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["status"] == 412)
+        .unwrap();
+    for text in [&answered, &response["description"], &meaning["meaning"]] {
+        let text = text.as_str().unwrap();
+        assert!(
+            text.contains("or, for an agent, the operator wrote its status"),
+            "{text}"
+        );
+    }
 }
 
 #[tokio::test]

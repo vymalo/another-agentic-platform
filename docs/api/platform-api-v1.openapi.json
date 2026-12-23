@@ -339,6 +339,29 @@
           "method-not-allowed"
         ]
       },
+      "Problem406": {
+        "content": {
+          "application/problem+json": {
+            "examples": {
+              "not-acceptable": {
+                "value": {
+                  "detail": "the answer is application/json or application/cbor",
+                  "status": 406,
+                  "title": "Not acceptable",
+                  "type": "urn:vymalo:agents:problem:not-acceptable"
+                }
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "`Accept` lists media types and none is one the route can be asked in: `application/json`, `application/problem+json`, `application/*`, `*/*` or `application/cbor`, and `application/yaml` where the success is YAML. An entry with `q=0` does not count; no `Accept` is JSON. Answered before a token is asked for. The problem is always `application/problem+json`.",
+        "x-problem-types": [
+          "not-acceptable"
+        ]
+      },
       "Problem409": {
         "content": {
           "application/cbor": {
@@ -467,7 +490,7 @@
             "examples": {
               "stale": {
                 "value": {
-                  "detail": "the object changed since you read it (somebody saved first, or the operator wrote its status): read it again",
+                  "detail": "the object changed since you read it (somebody saved first, or, for an agent, the operator wrote its status): read it again",
                   "status": 412,
                   "title": "The object changed",
                   "type": "urn:vymalo:agents:problem:stale"
@@ -482,7 +505,7 @@
             "examples": {
               "stale": {
                 "value": {
-                  "detail": "the object changed since you read it (somebody saved first, or the operator wrote its status): read it again",
+                  "detail": "the object changed since you read it (somebody saved first, or, for an agent, the operator wrote its status): read it again",
                   "status": 412,
                   "title": "The object changed",
                   "type": "urn:vymalo:agents:problem:stale"
@@ -494,7 +517,7 @@
             }
           }
         },
-        "description": "The `If-Match` token is not the object's: somebody saved first, or the operator wrote its status. Read it again.",
+        "description": "The `If-Match` token is not the object's: somebody saved first, or, for an agent, the operator wrote its status. Read it again.",
         "headers": {},
         "x-problem-types": [
           "stale"
@@ -535,7 +558,7 @@
             }
           }
         },
-        "description": "The body is larger than `limit` bytes (2 MiB). Answered from Content-Length before a byte is read, and from the bytes read for a body with no length.",
+        "description": "The body is larger than `limit` bytes (2 MiB). Answered from Content-Length before a byte is read, and from the bytes read for a body with no length. An `application/cbor` body is read on every operation, one that takes no body included, and is refused so before a token is asked for.",
         "headers": {},
         "x-problem-types": [
           "payload-too-large"
@@ -574,7 +597,7 @@
             }
           }
         },
-        "description": "The body is not `application/json` (charset utf-8 or none).",
+        "description": "The body is declared neither `application/json` (charset utf-8 or none) nor `application/cbor`.",
         "headers": {},
         "x-problem-types": [
           "unsupported-media-type"
@@ -1651,7 +1674,7 @@
             "type": "array"
           },
           "allowedImageRegistries": {
-            "description": "The registries an agent's own image may come from (an image needs a tag or digest and one of these); null: none is configured, and a form that names an image is refused.",
+            "description": "The registries an agent's own image may come from (an image needs a tag or digest and one of these). null: any registry, with a tag or digest. An empty list: none, so no agent may name its own image.",
             "items": {
               "type": "string"
             },
@@ -1777,6 +1800,11 @@
             ],
             "type": "string"
           },
+          "maxAgentsPerOwner": {
+            "description": "The most agents one owner may have; agents being deleted are not counted. Absent: no limit. The request header `Owner-Agent-Limit` may lower it, never raise it.",
+            "minimum": 1,
+            "type": "integer"
+          },
           "namespace": {
             "type": "string"
           },
@@ -1797,6 +1825,14 @@
                   "integer",
                   "null"
                 ]
+              },
+              "fsGroupChangePolicy": {
+                "description": "When the volumes are made to match `fsGroup`. Absent when unset.",
+                "enum": [
+                  "OnRootMismatch",
+                  "Always"
+                ],
+                "type": "string"
               },
               "runAsGroup": {
                 "type": [
@@ -1877,6 +1913,20 @@
             "required": [],
             "type": "object"
           },
+          "extraEnv": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Literal variables of a folder agent, from the deployment's defaults. Absent when there are none.",
+            "type": "object"
+          },
+          "folderFiles": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The files of a folder agent's folder that are the deployment's, at its top, each named `.…`. Absent when there are none.",
+            "type": "object"
+          },
           "githubMcp": {
             "type": [
               "object",
@@ -1890,6 +1940,39 @@
               "null"
             ]
           },
+          "secretEnv": {
+            "description": "Variables a folder agent reads from a Secret key: the reference only. Absent when there are none.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "secretRef": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "name"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "name",
+                "secretRef"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "security": {
             "additionalProperties": false,
             "properties": {
@@ -1898,6 +1981,14 @@
                   "integer",
                   "null"
                 ]
+              },
+              "fsGroupChangePolicy": {
+                "description": "When the volumes are made to match `fsGroup`. Absent when unset.",
+                "enum": [
+                  "OnRootMismatch",
+                  "Always"
+                ],
+                "type": "string"
               },
               "runAsGroup": {
                 "type": [
@@ -1916,7 +2007,7 @@
             "type": "object"
           },
           "store": {
-            "description": "AgentService.spec.store: `cnpg`, `secretRef` or `shared`, as the CRD says.",
+            "description": "AgentService.spec.store: a `postgres` member that holds exactly one of `cnpg`, `secretRef`, `shared` and `cnpgRef`, as the CRD says.",
             "type": "object"
           },
           "volumes": {
@@ -2951,7 +3042,7 @@
         "description": "An error, as RFC 9457 problem details (media type application/problem+json). `type` is a URN, not an address to fetch. No problem holds a token, a secret value or a quotation of the body.",
         "properties": {
           "agentCount": {
-            "description": "409 referenced and breaks-agents: how many agents name the object.",
+            "description": "409 referenced and breaks-agents: how many agents name the object. 409 owner-limit: how many agents the owner has.",
             "minimum": 0,
             "type": "integer"
           },
@@ -2974,7 +3065,7 @@
             "type": "array"
           },
           "limit": {
-            "description": "413 payload-too-large: the most a body may hold, in bytes.",
+            "description": "413 payload-too-large: the most a body may hold, in bytes. 409 owner-limit: the most agents the owner may have.",
             "type": "integer"
           },
           "permission": {
@@ -3006,6 +3097,7 @@
               "urn:vymalo:agents:problem:not-found",
               "urn:vymalo:agents:problem:no-such-route",
               "urn:vymalo:agents:problem:method-not-allowed",
+              "urn:vymalo:agents:problem:not-acceptable",
               "urn:vymalo:agents:problem:already-exists",
               "urn:vymalo:agents:problem:owner-limit",
               "urn:vymalo:agents:problem:managed-by-gitops",
@@ -3733,6 +3825,13 @@
       "ServiceStatus": {
         "description": "`AgentService.status` as the operator wrote it, passed through: these members, each present only when the operator wrote it. Open on purpose: it is the custom resource's own status.",
         "properties": {
+          "channels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Channel name to revision name.",
+            "type": "object"
+          },
           "conditions": {
             "items": {
               "$ref": "#/components/schemas/Condition"
@@ -3749,6 +3848,20 @@
           },
           "observedGeneration": {
             "type": "integer"
+          },
+          "revisions": {
+            "description": "The revisions of the service: name, digest, epochs, phase (Current, Draining or Retired), readyReplicas, openRuns.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "routes": {
+            "description": "The AgentRoutes that name the agent.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "runtime": {
             "description": "The runtime as the provider reports it: provider, phase, replicas.",
@@ -4317,6 +4430,11 @@
         "type": "urn:vymalo:agents:problem:method-not-allowed"
       },
       {
+        "meaning": "`Accept` lists media types and none is one the route can be asked in. Answered before a token is asked for.",
+        "status": 406,
+        "type": "urn:vymalo:agents:problem:not-acceptable"
+      },
+      {
         "meaning": "A create (`If-None-Match: *`) of a name that exists.",
         "status": 409,
         "type": "urn:vymalo:agents:problem:already-exists"
@@ -4357,7 +4475,7 @@
         "type": "urn:vymalo:agents:problem:breaks-agents"
       },
       {
-        "meaning": "The If-Match tag is not the object's: somebody saved first, or the operator wrote its status. Read again.",
+        "meaning": "The If-Match tag is not the object's: somebody saved first, or, for an agent, the operator wrote its status. Read again.",
         "status": 412,
         "type": "urn:vymalo:agents:problem:stale"
       },
@@ -4490,6 +4608,12 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -4612,11 +4736,17 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
           "412": {
             "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "428": {
             "$ref": "#/components/responses/Problem428"
@@ -4697,10 +4827,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -4801,10 +4933,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -4880,6 +5014,12 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -5018,10 +5158,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -5122,10 +5264,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -5236,10 +5380,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -5340,10 +5486,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -5422,6 +5570,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "409": {
             "$ref": "#/components/responses/Problem409"
@@ -5563,6 +5714,12 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -5665,6 +5822,12 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -5856,6 +6019,12 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -5915,6 +6084,12 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -6068,6 +6243,12 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -6118,11 +6299,17 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
           "412": {
             "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "428": {
             "$ref": "#/components/responses/Problem428"
@@ -6280,6 +6467,12 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -6609,6 +6802,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -6801,6 +6997,12 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
           "503": {
             "$ref": "#/components/responses/Problem503"
           }
@@ -6858,6 +7060,12 @@
           },
           "401": {
             "$ref": "#/components/responses/Problem401"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "503": {
             "$ref": "#/components/responses/Problem503"
@@ -7000,6 +7208,12 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -7050,11 +7264,17 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
           "412": {
             "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "428": {
             "$ref": "#/components/responses/Problem428"
@@ -7204,6 +7424,12 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -7509,6 +7735,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -7582,6 +7811,12 @@
           },
           "403": {
             "$ref": "#/components/responses/Problem403"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "503": {
             "$ref": "#/components/responses/Problem503"
@@ -7695,6 +7930,12 @@
           },
           "403": {
             "$ref": "#/components/responses/Problem403"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -7821,11 +8062,17 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
           "412": {
             "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "428": {
             "$ref": "#/components/responses/Problem428"
@@ -7909,10 +8156,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -8013,10 +8262,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -8092,6 +8343,12 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -8233,10 +8490,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -8337,10 +8596,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -8451,10 +8712,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -8555,10 +8818,12 @@
                           "runAsUser": 10001
                         },
                         "store": {
-                          "cnpg": {
-                            "instances": 1,
-                            "storage": {
-                              "size": "5Gi"
+                          "postgres": {
+                            "cnpg": {
+                              "instances": 1,
+                              "storage": {
+                                "size": "5Gi"
+                              }
                             }
                           }
                         },
@@ -8637,6 +8902,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "409": {
             "$ref": "#/components/responses/Problem409"
@@ -8787,6 +9055,12 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -8837,11 +9111,17 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
           "412": {
             "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "428": {
             "$ref": "#/components/responses/Problem428"
@@ -8977,6 +9257,12 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -9240,6 +9526,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -9398,6 +9687,12 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -9448,11 +9743,17 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
           "412": {
             "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "428": {
             "$ref": "#/components/responses/Problem428"
@@ -9598,6 +9899,12 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -9885,6 +10192,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -9974,6 +10284,12 @@
           },
           "403": {
             "$ref": "#/components/responses/Problem403"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -10109,6 +10425,12 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -10159,11 +10481,17 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
           "412": {
             "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "428": {
             "$ref": "#/components/responses/Problem428"
@@ -10303,6 +10631,12 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -10578,6 +10912,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -10742,6 +11079,12 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -10792,11 +11135,17 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
           "412": {
             "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "428": {
             "$ref": "#/components/responses/Problem428"
@@ -10948,6 +11297,12 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -11259,6 +11614,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -11424,6 +11782,12 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -11474,11 +11838,17 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
           "412": {
             "$ref": "#/components/responses/Problem412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "428": {
             "$ref": "#/components/responses/Problem428"
@@ -11630,6 +12000,12 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
+          "413": {
+            "$ref": "#/components/responses/Problem413"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -11940,6 +12316,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "409": {
             "$ref": "#/components/responses/Problem409"

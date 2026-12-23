@@ -1,4 +1,4 @@
-//! CBOR as the second media type (AD-061): the same request in either encoding answers equal values and the same `ETag`.
+//! CBOR as the second media type (AD-062): the same request in either encoding answers equal values and the same `ETag`.
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
 mod common;
