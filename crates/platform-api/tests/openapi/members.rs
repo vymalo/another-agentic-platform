@@ -7,12 +7,10 @@
 //!
 //! An object schema with no `properties` is open on purpose (the custom resources' own members): the walk stops there.
 //!
-//! The answers built from private view types (`AgentSummary`, `AgentDetail`, the lists and their rows), and `Me`,
+//! The answers built from private view types (`AgentSummary`, `AgentDetail`, `RevisionDetail`, the lists and their rows), and `Me`,
 //! `SecretKeys`, `AgentEvent` and `Problem`, cannot be filled with a literal from here. They are real answers of a router
 //! whose store is seeded so that every member is there: a new member that is always serialised shows up in one of them. A
 //! member that is skipped when empty, and that no sample here fills, is only seen once the schema names it.
-//!
-//! **Not covered**: `RevisionDetail`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -829,6 +827,9 @@ const PROVEN: &[&str] = &[
     "ModelEndpointForm",
     "OfferedSecret",
     "PolicyForm",
+    "RevisionResolved",
+    "RevisionSource",
+    "RevisionStatus",
     "SecurityProfileForm",
     "ServiceStatus",
     "SharedStatus",
@@ -956,6 +957,11 @@ async fn every_member_of_an_answer_built_from_a_view_is_described_and_serialised
         "RevisionList",
         &[read(&api, &admin, "/v1/agents/chat/revisions").await],
         &[],
+    );
+    hold(
+        "RevisionDetail",
+        &[read(&api, &admin, "/v1/agents/chat/revisions/chat-r1").await],
+        &[read(&api, &admin, "/v1/agents/chat/revisions/chat-r2").await],
     );
 
     // ---- each shared collection: an object with a status, and one with none that no form says.

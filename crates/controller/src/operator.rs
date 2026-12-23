@@ -1460,7 +1460,18 @@ where
     }
 }
 
-/// The services of a namespace that run `config`.
+/// Whether `service` runs the config `name`: as its `spec.configRef`, or because a release channel points at it (AD-059).
+fn runs_config(service: &AgentService, name: &str) -> bool {
+    service.spec.config_ref.name == name
+        || service.spec.release.as_ref().is_some_and(|release| {
+            release
+                .channels
+                .values()
+                .any(|c| c.config_ref.as_ref().is_some_and(|r| r.name == name))
+        })
+}
+
+/// The services of a namespace that run `config`, in any of their release channels.
 fn services_of(
     services: &Store<AgentService>,
     config: &AgentConfig,
@@ -1471,7 +1482,7 @@ fn services_of(
     services
         .state()
         .iter()
-        .filter(|s| s.namespace().as_deref() == Some(ns.as_str()) && s.spec.config_ref.name == name)
+        .filter(|s| s.namespace().as_deref() == Some(ns.as_str()) && runs_config(s, &name))
         .map(|s| ObjectRef::from_obj(&**s))
         .collect()
 }
@@ -1519,6 +1530,75 @@ mod tests {
         }
         fn enter(&self, _: &Id) {}
         fn exit(&self, _: &Id) {}
+    }
+
+    #[test]
+    fn a_config_maps_to_the_services_that_run_it_and_to_the_ones_a_release_channel_points_at_it() {
+        let service = |ns: &str, name: &str, config: &str, channels: serde_json::Value| {
+            let mut spec = serde_json::json!({ "configRef": { "name": config },
+                "store": { "postgres": { "shared": {} } } });
+            if !channels.is_null() {
+                spec["release"] =
+                    serde_json::json!({ "defaultChannel": "production", "channels": channels });
+            }
+            serde_json::from_value::<AgentService>(serde_json::json!({
+                "apiVersion": "agents.vymalo.com/v1alpha1", "kind": "AgentService",
+                "metadata": { "name": name, "namespace": ns }, "spec": spec,
+            }))
+            .unwrap()
+        };
+        let to = |config: &str| serde_json::json!({ "configRef": { "name": config } });
+        let (services, mut writer) = reflector::store::<AgentService>();
+        writer.apply_watcher_event(&watcher::Event::Init);
+        for s in [
+            service("a", "plain", "next", serde_json::Value::Null),
+            service(
+                "a",
+                "released",
+                "stable",
+                serde_json::json!({ "production": to("stable"), "staging": to("next") }),
+            ),
+            // Every place that names it is one service, once.
+            service(
+                "a",
+                "twice",
+                "next",
+                serde_json::json!({ "production": to("next"), "staging": to("next") }),
+            ),
+            // A revision is not a config, whatever its name.
+            service(
+                "a",
+                "pinned",
+                "stable",
+                serde_json::json!({ "production": { "revisionRef": { "name": "next" } } }),
+            ),
+            service("b", "elsewhere", "next", serde_json::Value::Null),
+        ] {
+            writer.apply_watcher_event(&watcher::Event::InitApply(s));
+        }
+        writer.apply_watcher_event(&watcher::Event::InitDone);
+
+        let config = |name: &str| {
+            serde_json::from_value::<AgentConfig>(serde_json::json!({
+                "apiVersion": "agents.vymalo.com/v1alpha1", "kind": "AgentConfig",
+                "metadata": { "name": name, "namespace": "a" },
+                "spec": { "harness": { "type": "adam-rs", "adam": { "binary": "adam-agent",
+                                       "agent": { "folder": { "files": {} } } } },
+                          "model": { "model": "m" } },
+            }))
+            .unwrap()
+        };
+        let names = |config: &AgentConfig| {
+            let mut names: Vec<String> = services_of(&services, config)
+                .into_iter()
+                .map(|r| r.name)
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(&config("next")), ["plain", "released", "twice"]);
+        assert_eq!(names(&config("stable")), ["pinned", "released"]);
+        assert!(names(&config("unused")).is_empty());
     }
 
     #[tokio::test(start_paused = true)]
