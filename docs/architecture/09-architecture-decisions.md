@@ -4,8 +4,8 @@ The platform records each decision as an `AD-NNN` entry. The decisions, the prop
 are kept in the private context repository, in `adr/another-agentic-platform/`, with the long form of the
 architecture. This page is the public index of their titles.
 
-91 decisions, read from the decisions file at commit `cb0a61f` on 2026-12-03. AD-086 was added on 2026-12-07, AD-087 on
-2026-12-09 and AD-088 to AD-091 on 2026-12-19. The private context repository also holds 42 proposals and the open
+92 decisions, read from the decisions file at commit `cb0a61f` on 2026-12-03. AD-086 was added on 2026-12-07, AD-087 on
+2026-12-09 and AD-088 to AD-092 on 2026-12-19. The private context repository also holds 42 proposals and the open
 questions.
 
 | Decision | Title |
@@ -33,7 +33,7 @@ questions.
 | AD-021 | The fleet's agents are listed as a linkset of agent cards |
 | AD-022 | The harness is adam-rs |
 | AD-023 | The first operator runs adam-rs agents from AgentService + AgentConfig |
-| AD-024 | Secrets are references (amendment **Accepted** 2026-12-19: an operator may create and delete one Secret for each agent that asks for a shared-Postgres store; see below. Proposed: `cnpgRef`, a database on a CloudNativePG cluster that the operator makes) |
+| AD-024 | Secrets are references (amendment **Accepted** 2026-12-19: an operator may create and delete one Secret for each agent that asks for a shared-Postgres store; see below. **Accepted** 2026-12-23: `cnpgRef`, a database on a CloudNativePG cluster that the operator makes) |
 | AD-025 | Agents are configured from a dashboard over a Platform API |
 | AD-026 | The dashboard is an `/admin` area of the system's chat web |
 | AD-027 | The Platform API is its own binary |
@@ -101,6 +101,7 @@ questions.
 | AD-089 | A tool universe composes by `extends`, a security profile only tightens, and a tool provider has a type |
 | AD-090 | A route names its agent, and a RouteProvider of the operator's file makes it real |
 | AD-091 | An AccessPolicy is an audience that several agents share |
+| AD-092 | The operator may make an agent's database on a CloudNativePG cluster that someone else runs |
 
 ## Amendment to AD-024: the operator may create and delete a Secret for a shared-Postgres store
 
@@ -148,6 +149,6 @@ collector deletes the Secret with its `AgentService`, which needs no right of th
 - A `get` on Secrets for the operator. It would read every value in its namespaces.
 - One CloudNativePG cluster for each agent. It works, and costs a cluster for each.
 
-## Proposed amendment to AD-024: `store.postgres.cnpgRef`
+## Amendment to AD-024: `store.postgres.cnpgRef` (AD-092)
 
-**Status: Proposed.** A database on a CloudNativePG cluster that the operator makes for an agent. The draft is [09a](09a-cnpg-ref.md).
+**Status: Accepted** (2026-12-23, owner decision). The operator makes a database for an agent on a CloudNativePG cluster. The text is in [09a](09a-cnpg-ref.md).

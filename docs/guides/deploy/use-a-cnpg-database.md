@@ -1,6 +1,6 @@
 # Use a CloudNativePG cluster for an agent's database
 
-An agent can use a CloudNativePG `Cluster` that you made in its namespace. This is a proposal under AD-024 (see [the draft](../../architecture/09a-cnpg-ref.md)).
+An agent can use a CloudNativePG `Cluster` that you made in its namespace. AD-092 decides it (see [the amendment to AD-024](../../architecture/09a-cnpg-ref.md)).
 
 ## Let the operator make the database
 

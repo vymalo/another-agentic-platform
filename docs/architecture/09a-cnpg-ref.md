@@ -1,8 +1,8 @@
-# 09a. Proposed amendment to AD-024: `store.postgres.cnpgRef`
+# 09a. Amendment to AD-024: `store.postgres.cnpgRef`
 
 Part of [decisions](09-architecture-decisions.md).
 
-**Status: Proposed.** This is a draft for the owner, under the accepted AD-024. It adds a field to `AgentService`, so it is an API change.
+**Status: Accepted** (2026-12-23, owner decision), as AD-092. It amends AD-024 and adds a field to `AgentService`, so it is an API change.
 
 ### Context
 
