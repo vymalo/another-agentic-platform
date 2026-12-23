@@ -124,10 +124,11 @@ replicas); a `split` one has the workers (`<svc>`, role `Worker`) and the front 
 
 The store is provisioned exactly as for any agent (`ResolvedAgent.store`), and the container knows nothing of
 it unless its own `env` names a secret. `Network::card_path` is the harness's `cardPath` (absent for adam, so
-no adam digest moves); a provider answers the agent card at it, and the registry's `href` is
-`http://<svc>.<ns>.svc:<port><cardPath>`. `validate` refuses, naming the field, the adam-only fields an A2A
-image cannot use: `environment.image` (the harness names the image), `environment.cache`,
-`environment.volumes`, `tools`, `extraEnv`, `model`, and a `split` topology.
+no adam digest moves). A provider answers the agent card at it, and the registry's `href` is
+`http://<svc>.<ns>.svc:<port><cardPath>`. `validate` refuses the adam-only fields an A2A image
+cannot use, naming each: `environment.image` (the harness names the image), `environment.cache`,
+`environment.volumes` and `environment.audienceTokens`, inline or shared. Also `tools`, `extraEnv`, `model` and a
+`split` topology. [Upgrading](../../docs/guides/operate/upgrade.md) covers tokens accepted before.
 
 ## Kept in the context repository
 

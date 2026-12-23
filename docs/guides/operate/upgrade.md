@@ -99,6 +99,11 @@ A template error fails before any new revision exists, so there is nothing to ro
 
 6. **Check.** `kubectl -n aap-system get pod`, and `kubectl get agentservice -A`. Every agent that was `Ready` should be. If one is not, read [Find why an agent is not Ready](not-ready.md).
 
+**An A2A agent with audience tokens** (`environment.audienceTokens`, inline or shared) is now refused. Before, it was
+accepted and no token was mounted. It reports `ConfigResolved=False` (`ConfigInvalid`), and its changes are not applied.
+Remove the tokens, or give the agent an `AgentEnvironment` without them. A release channel pinned to a revision that
+recorded them stops resolving: point it at another.
+
 ::: in-depth If it goes wrong
 
 A `--wait` that times out leaves the release `failed`, and the old pods may still be serving. Read, in this order:
