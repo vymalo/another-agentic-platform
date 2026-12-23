@@ -138,6 +138,46 @@ fn openapi_permission_matches_the_table() {
     }
 }
 
+/// The layer that reads `Accept` and the document are written apart: every media type a `GET` declares for its `200` is
+/// accepted on it, and `application/yaml` on no other operation.
+#[tokio::test]
+async fn openapi_media_types_are_the_ones_accept_takes() {
+    let doc = checked_in();
+    let api = Api::new();
+    let mut yaml = 0;
+    for ((method, template), op) in operations(&doc) {
+        let path = template
+            .replace("{name}", "x")
+            .replace("{owner}", "x")
+            .replace("{revision}", "x");
+        assert!(!path.contains('{'), "{template}");
+        let declared: Vec<&str> = op["responses"]["200"]["content"]
+            .as_object()
+            .map(|c| c.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        // No token: what is accepted is decided before it is asked for.
+        let status = async |accept: &str| {
+            api.request(method.parse().unwrap(), &path)
+                .header("accept", accept)
+                .send()
+                .await
+                .code()
+        };
+        if method == "GET" {
+            assert!(!declared.is_empty(), "{template}");
+            for media_type in &declared {
+                assert_eq!(status(media_type).await, 401, "{template}: {media_type}");
+            }
+        }
+        if declared.contains(&"application/yaml") {
+            yaml += 1;
+        } else {
+            assert_eq!(status("application/yaml").await, 406, "{method} {template}");
+        }
+    }
+    assert_eq!(yaml, 1, "the YAML export");
+}
+
 #[test]
 fn the_document_says_what_is_deliberately_absent_and_every_reference_resolves() {
     let doc = checked_in();

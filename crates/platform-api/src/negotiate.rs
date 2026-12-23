@@ -7,9 +7,13 @@
 //! `Accept` names `application/json` (or `application/problem+json`, `*/*`, `application/*`) or `application/cbor`; the first
 //! supported entry wins and an entry with `q=0` is skipped. A header that lists types and none of them is supported is `406`.
 //! A problem in CBOR is `application/cbor` with the same members. `GET /v1/openapi.json` stays JSON.
+//!
+//! A route whose answer is YAML (`GET /v1/agents/{name}/yaml`, and its `HEAD`) also takes `application/yaml`; no other does,
+//! and neither does a path that is no route. There the header never changes the answer: it is YAML for `application/json` and
+//! `application/cbor` too. `Accept` chooses only the encoding of a problem, which is JSON for `application/yaml`.
 
 use axum::body::{Body, to_bytes};
-use axum::extract::Request;
+use axum::extract::{MatchedPath, Request};
 use axum::http::header::{ACCEPT, CONTENT_LENGTH, CONTENT_TYPE, VARY};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::Next;
@@ -17,6 +21,9 @@ use axum::response::{IntoResponse, Response};
 
 use crate::body::MAX_BODY_BYTES;
 use crate::problem::Problem;
+use crate::routes;
+
+const YAML: &str = "application/yaml";
 
 /// The media type of a CBOR body or answer.
 pub const CBOR: &str = "application/cbor";
@@ -42,8 +49,18 @@ fn essence(value: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// What the caller asked to be answered in, or `None` for `406`.
-fn accepted(headers: &HeaderMap) -> Option<Wire> {
+/// Whether the route that matched is one whose answer is YAML.
+fn yaml_route(request: &Request) -> bool {
+    request
+        .extensions()
+        .get::<MatchedPath>()
+        .and_then(|template| routes::lookup(request.method(), template.as_str()))
+        .is_some_and(routes::answers_yaml)
+}
+
+/// The encoding of the answers the layer may encode (a form, a problem), or `None` for `406`. `yaml`: the route answers
+/// YAML, which the layer leaves as it is.
+fn accepted(headers: &HeaderMap, yaml: bool) -> Option<Wire> {
     let mut any = false;
     for value in headers.get_all(ACCEPT) {
         let Ok(text) = value.to_str() else { continue };
@@ -64,6 +81,7 @@ fn accepted(headers: &HeaderMap) -> Option<Wire> {
             }
             match essence(entry).as_str() {
                 CBOR => return Some(Wire::Cbor),
+                YAML if yaml => return Some(Wire::Json),
                 "application/json" | "application/problem+json" | "application/*" | "*/*" => {
                     return Some(Wire::Json);
                 }
@@ -117,7 +135,7 @@ fn vary(response: &mut Response) {
 
 /// The layer.
 pub(crate) async fn layer(mut request: Request, next: Next) -> Response {
-    let Some(wire) = accepted(request.headers()) else {
+    let Some(wire) = accepted(request.headers(), yaml_route(&request)) else {
         let mut response = Problem::not_acceptable().into_response();
         vary(&mut response);
         return response;
@@ -209,12 +227,19 @@ mod tests {
 
     #[test]
     fn accept_rules() {
-        assert!(accepted(&h(None)) == Some(Wire::Json));
-        assert!(accepted(&h(Some("*/*"))) == Some(Wire::Json));
-        assert!(accepted(&h(Some("application/cbor"))) == Some(Wire::Cbor));
-        assert!(accepted(&h(Some("text/html, application/cbor;q=0.5"))) == Some(Wire::Cbor));
-        assert!(accepted(&h(Some("application/cbor;q=0, application/json"))) == Some(Wire::Json));
-        assert!(accepted(&h(Some("text/html"))).is_none());
-        assert!(accepted(&h(Some("application/xml"))).is_none());
+        assert!(accepted(&h(None), false) == Some(Wire::Json));
+        assert!(accepted(&h(Some("*/*")), false) == Some(Wire::Json));
+        assert!(accepted(&h(Some("application/cbor")), false) == Some(Wire::Cbor));
+        assert!(accepted(&h(Some("text/html, application/cbor;q=0.5")), false) == Some(Wire::Cbor));
+        assert!(
+            accepted(&h(Some("application/cbor;q=0, application/json")), false) == Some(Wire::Json)
+        );
+        assert!(accepted(&h(Some("text/html")), false).is_none());
+        assert!(accepted(&h(Some("application/xml")), false).is_none());
+        assert!(accepted(&h(Some("application/yaml")), false).is_none());
+        assert!(accepted(&h(Some("application/yaml")), true) == Some(Wire::Json));
+        assert!(accepted(&h(Some("application/yaml;q=0")), true).is_none());
+        let first = accepted(&h(Some("application/cbor, application/yaml")), true);
+        assert!(first == Some(Wire::Cbor));
     }
 }
