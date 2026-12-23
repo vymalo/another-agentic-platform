@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.20.0](https://github.com/vymalo/another-agentic-platform/compare/v0.19.0...v0.20.0) (2026-12-23)
+
+
+### Features
+
+* **forms:** an agent form names shared environments, security profiles, tool universes and policies ([#407](https://github.com/vymalo/another-agentic-platform/issues/407)) ([def669a](https://github.com/vymalo/another-agentic-platform/commit/def669a313b5616fde7b3993426ed14fc00b3e9c))
+* **platform-api:** verify DPoP proofs for sender-constrained tokens ([#408](https://github.com/vymalo/another-agentic-platform/issues/408)) ([2d0d095](https://github.com/vymalo/another-agentic-platform/commit/2d0d0958b5efe70686efb800e537fbbd460b3d62))
+
+
+### Bug Fixes
+
+* **operator:** refuse a port after the brackets of sharedPostgres.host ([#412](https://github.com/vymalo/another-agentic-platform/issues/412)) ([81cad07](https://github.com/vymalo/another-agentic-platform/commit/81cad077e4b1df9fc80ab20a42fa77695b607b91))
+* **release:** wait for the registry before a pushed chart is tagged ([#409](https://github.com/vymalo/another-agentic-platform/issues/409)) ([f050152](https://github.com/vymalo/another-agentic-platform/commit/f0501525b6dadee654a5159f49ca74e6cfbd87ed))
+
+
+### Tests
+
+* **operator:** accept a release tag in the coder pin, with the digest still required ([#414](https://github.com/vymalo/another-agentic-platform/issues/414)) ([33b0851](https://github.com/vymalo/another-agentic-platform/commit/33b08516f679a019dd65a0b0fda5ad0d4ab4807f))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-383e42d ([fd7f14b](https://github.com/vymalo/another-agentic-platform/commit/fd7f14b860a069721f53a90a3224e0bc1e508906))
+* **deploy:** bump operator and api to sha-81cad07 ([d45d408](https://github.com/vymalo/another-agentic-platform/commit/d45d408b86f818857b2f4221fbef8fdc2450ab8e))
+* **deploy:** bump operator and api to sha-def669a ([16f0f6f](https://github.com/vymalo/another-agentic-platform/commit/16f0f6f2f9b35532934624ea2ad61891e027aa2c))
+* **deploy:** bump operator and api to sha-f050152 ([386b5d6](https://github.com/vymalo/another-agentic-platform/commit/386b5d6ad4fb7414f777268388f7da504e5253ae))
+* **deps:** move the coder image and the adam pin to 0.41.0 ([#410](https://github.com/vymalo/another-agentic-platform/issues/410)) ([544af6e](https://github.com/vymalo/another-agentic-platform/commit/544af6e15a8fec9b344e22689eaa1843c3d55611))
+* **skills:** update aa-hexagonal and aa-madr to fix two script crashes ([#413](https://github.com/vymalo/another-agentic-platform/issues/413)) ([840110d](https://github.com/vymalo/another-agentic-platform/commit/840110d88c30cac77c8ba807885507d129ef7eb0))
+
 ## [0.19.0](https://github.com/vymalo/another-agentic-platform/compare/v0.18.0...v0.19.0) (2026-12-21)
 
 
