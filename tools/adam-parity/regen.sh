@@ -14,7 +14,7 @@
 # (`defaultAgentImage`): `UPDATE_GOLDEN=1 sh deploy/operator/tests/render-check.sh` rewrites them, and `sh deploy/operator/tests/render-check.sh` fails when one is stale.
 set -eu
 
-# adam-rs b6ff2ba (2026-12-16; the CPU guard of run pods, #990: `runPods.cpuGuard`, off by default, so no golden gains a variable; the run pod's workspace image 1.100.0-ff349ed → ad9df5b). Before it, abdbd67 (v0.37.0, 2026-12-14; PLAT-3, the pin slice): the `coder` profile of `adam-agent`, settings in `adam.yaml` (ADR 0099, which
+# adam-rs aa03090 (v0.41.0, 2026-12-22; the run pod's workspace image 1.100.0-ad9df5b → e0ada7d). Before it, b6ff2ba (2026-12-16; the CPU guard of run pods, #990: `runPods.cpuGuard`, off by default, so no golden gains a variable; the run pod's workspace image 1.100.0-ff349ed → ad9df5b). Before it, abdbd67 (v0.37.0, 2026-12-14; PLAT-3, the pin slice): the `coder` profile of `adam-agent`, settings in `adam.yaml` (ADR 0099, which
 # extract.py turns back into variables), run pods labelled `managed-by: adam-agent`, no cache mount. Before it the goldens were at b5d1c7e (2026-11-27: ADR 0038's run pod — `OPENCODE_MODEL` gone everywhere, `MODEL_API_KEY` out of
 # the run pod, the admission rule refuses a `secretKeyRef`, an `imagePullSecrets` rule, the workspace pin e6a528f → 8c297d3,
 # no `opencode` copied, `RUN_POD_WAIT_SECS` 600 → 1020, #474's activity listener; the newest image that has #474 but not
@@ -23,7 +23,7 @@ set -eu
 # open decision 6; `deploy/coder` did not change after it; 7598255 was D15c's: run pods reach the internet only through the egress
 # proxy, #134 and #135, ADR 0042; 3f714d0 was D15a's, the coder refuses a GitHub App key file beside local commands, #131; §59a cites
 # 0391809, the revision of the goldens before). Full hash read from git.
-ADAM_RS_REV="b6ff2ba6d7e65e8050f7430ff7342ca66744962e"
+ADAM_RS_REV="aa03090746b593a212cf79ceed5b325458417d7e"
 NAMESPACE="another-agentic-system"
 
 here=$(cd "$(dirname "$0")" && pwd)

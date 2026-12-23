@@ -4,7 +4,7 @@
 # (aap-e2e-sleep), every object carries the label aap-e2e/made-by=sleep-e2e, the only objects the script applies over or deletes.
 #
 # The pin of the coder is HERE, in `ref:` (run-pods.yaml is its twin, ANR-1200). The script asserts the image of the operator's file
-# and of the StatefulSet's pod template are this one. `sha-b6ff2ba` is the build of adam-rs `b6ff2ba` (2026-12-16); it carries #474's
+# and of the StatefulSet's pod template are this one. `0.41.0` is the adam-rs release `v0.41.0` (commit `aa03090`); it carries #474's
 # activity listener (`ACTIVITY_LISTEN_ADDR` and the bearer it accepts).
 #
 # No value here is a secret: every Secret is a reference to a key the script makes, with a random or dummy value. The model is
@@ -57,7 +57,7 @@ spec:
     mcpServers: {}
   environment:
     image:
-      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-b6ff2ba@sha256:40455550ae416be0a36057a583a6a310ec3e012395bd58e1a4116c6bf418d55f
+      ref: ghcr.io/vymalo/another-adam-rs/coder:0.41.0@sha256:5761383bc1f6f616ee32536821f8448aab89d35e924f728b425b77471be17263
     resources: # a runner, not netcup
       requests:
         cpu: 100m
