@@ -473,8 +473,7 @@ where
         match step(Step::ConfigRead, fetch_and_resolve(svc, ctx), class_of).await? {
             Resolution::Blocked(outcome) => {
                 obs.config = outcome;
-                obs.runtime = Some(status_of(ctx, &serving).await?);
-                return finish(svc, ctx, &previous, obs).await;
+                return finish_blocked(svc, ctx, &serving, &previous, obs).await;
             }
             Resolution::Resolved { agent, config } => (agent, config),
         };
@@ -489,8 +488,7 @@ where
     {
         Release::Blocked(outcome) => {
             obs.config = outcome;
-            obs.runtime = Some(status_of(ctx, &serving).await?);
-            return finish(svc, ctx, &previous, obs).await;
+            return finish_blocked(svc, ctx, &serving, &previous, obs).await;
         }
         other => other,
     };
@@ -535,8 +533,7 @@ where
         )
     );
     if !store_ready || obs.config != ConfigOutcome::Resolved {
-        obs.runtime = Some(status_of(ctx, &serving).await?);
-        return finish(svc, ctx, &previous, obs).await;
+        return finish_blocked(svc, ctx, &serving, &previous, obs).await;
     }
 
     // 4. The runtime. A sleeping agent is held at zero by `status.sleep`, which this pass reads back: an operator
@@ -755,6 +752,19 @@ where
         obs.channels.clear();
     }
 
+    // The provider refused a spec, or a name is held by an object that is not ours: that workload was not applied, so a
+    // person's `suspend` did not reach it either.
+    let blocked = obs.config != ConfigOutcome::Resolved
+        || obs
+            .runtime
+            .as_ref()
+            .is_some_and(aap_ports::RuntimeStatus::is_name_conflict);
+    let not_stopped = if blocked && svc.spec.suspend {
+        stop(svc, ctx, &serving, &previous, &mut obs).await.err()
+    } else {
+        None
+    };
+
     // Where it is reached, once there is something to reach (and nothing blocks it).
     if let Some(rt) = &obs.runtime
         && rt.phase != Phase::Absent
@@ -762,7 +772,111 @@ where
     {
         obs.endpoints = Some(step(Step::RuntimeEndpoints, endpoints(ctx, &id), class_of).await?);
     }
-    finish(svc, ctx, &previous, obs).await
+    let action = finish(svc, ctx, &previous, obs).await?;
+    not_stopped.map_or(Ok(action), Err)
+}
+
+/// End a pass that is blocked before it applied anything. A person's `suspend` still stops the agent ([`stop`]); without
+/// it nothing is touched. A workload that could not be stopped fails the pass **after** the status is written.
+async fn finish_blocked<R, S>(
+    svc: &AgentService,
+    ctx: &Context<R, S>,
+    serving: &RuntimeId,
+    previous: &AgentServiceStatus,
+    mut obs: Observed,
+) -> Result<Action, Error>
+where
+    R: RuntimeProvider,
+{
+    let not_stopped = if svc.spec.suspend {
+        stop(svc, ctx, serving, previous, &mut obs).await.err()
+    } else {
+        obs.runtime = Some(status_of(ctx, serving).await?);
+        None
+    };
+    let action = finish(svc, ctx, previous, obs).await?;
+    not_stopped.map_or(Ok(action), Err)
+}
+
+/// A person's `suspend` for an agent whose settings are not applied: scale every workload of the service to zero with
+/// [`RuntimeProvider::suspend`], which needs no spec. The service's own workload and every revision's, draining ones
+/// included. Nothing is applied, created or deleted, and nothing resumes it: turning `suspend` off takes settings the
+/// operator accepts. A workload that is absent or at zero already is not written to.
+///
+/// `obs.runtime` is read again, keeping a name conflict the pass found, and a revision at zero says it has no ready pod.
+///
+/// # Errors
+///
+/// The first workload that could not be stopped, after every one was tried.
+async fn stop<R, S>(
+    svc: &AgentService,
+    ctx: &Context<R, S>,
+    serving: &RuntimeId,
+    previous: &AgentServiceStatus,
+    obs: &mut Observed,
+) -> Result<(), Error>
+where
+    R: RuntimeProvider,
+{
+    let ns = serving.scope();
+    let own = RuntimeId::new(ns, svc.name_any());
+    // A person's suspend ends a sleep, as in a pass that is not blocked.
+    ctx.sleepers.forget(&own);
+    obs.sleep = None;
+
+    let mut failed = None;
+    // What the provider holds, beside what the status numbered: a status that was lost must not leave pods running.
+    let held = match revisions::held_by_this_service(svc, ctx, ns).await {
+        Ok(held) => held,
+        Err(e) => {
+            failed = Some(e);
+            Vec::new()
+        }
+    };
+    let mut ids = revisions::ids_to_remove(ns, &previous.revisions, None, &held);
+    ids.push(own);
+    for id in &ids {
+        match stop_one(ctx, id).await {
+            Ok(()) => {
+                if let Some(r) = obs.revisions.iter_mut().find(|r| r.name == id.name()) {
+                    r.ready_replicas = 0;
+                }
+            }
+            Err(e) => {
+                tracing::error!(workload = %id.name(), "suspend: could not scale to zero: {e}");
+                failed.get_or_insert(e.into());
+            }
+        }
+    }
+
+    let mut now = status_of(ctx, serving).await?;
+    let conflicts: Vec<_> = obs
+        .runtime
+        .take()
+        .into_iter()
+        .flat_map(|r| r.issues)
+        .filter(|i| i.reason == aap_ports::IssueReason::NameConflict && !now.issues.contains(i))
+        .collect();
+    now.issues.extend(conflicts);
+    obs.runtime = Some(now);
+    failed.map_or(Ok(()), Err)
+}
+
+/// Scale one workload to zero, unless there is none or it is there already.
+async fn stop_one<R: RuntimeProvider, S>(
+    ctx: &Context<R, S>,
+    id: &RuntimeId,
+) -> Result<(), RuntimeError> {
+    if matches!(
+        status_of(ctx, id).await?.phase,
+        Phase::Absent | Phase::Suspended
+    ) {
+        return Ok(());
+    }
+    match step(Step::RuntimeEnsure, ctx.runtime.suspend(id), class_of).await {
+        Ok(_) | Err(RuntimeError::NotFound(_)) => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// What one pass ensures: the service's own workload, or, for a released service, a workload per live revision, the default

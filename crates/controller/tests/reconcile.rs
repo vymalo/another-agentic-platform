@@ -1130,6 +1130,197 @@ async fn a_provider_without_suspend_blocks_a_suspended_service() {
     assert!(message.contains("suspend"), "{message}");
 }
 
+// ------------------------------------------------ suspend stops a blocked agent
+
+/// A config that the reconciler refuses: a folder with no instructions.
+fn break_config(w: &World) {
+    w.edit_config(|c| {
+        c["spec"]["harness"]["adam"]["agent"]["folder"]["files"] =
+            json!({"README.md": "no instructions"});
+    });
+}
+
+fn set_suspend(w: &World, on: bool) {
+    w.edit_service(|s| s["spec"]["suspend"] = json!(on));
+}
+
+/// What the provider reports for a runtime.
+async fn phase_at(w: &World, id: &RuntimeId) -> aap_ports::Phase {
+    w.runtime.status(id).await.unwrap().phase
+}
+
+/// The status says Blocked, for the same reason, and that nothing runs.
+fn is_blocked_and_stopped(status: &Value, reason: &str) {
+    assert_eq!(status["state"], "Blocked", "{status}");
+    is(status, "Ready", "False", reason);
+    is(status, "RuntimeReady", "False", "Suspended");
+    assert_eq!(status["runtime"]["phase"], "Suspended");
+    assert_eq!(status["runtime"]["replicas"], 0);
+}
+
+#[tokio::test]
+async fn suspend_stops_a_blocked_agent_and_changes_nothing_else() {
+    let w = World::new("chat");
+    w.settle().await;
+    let running = w.runtime.spec(&w.id()).unwrap();
+
+    break_config(&w);
+    set_suspend(&w, true);
+    w.pass().await.unwrap();
+
+    assert_eq!(phase_at(&w, &w.id()).await, aap_ports::Phase::Suspended);
+    assert_eq!(
+        w.runtime.spec(&w.id()).unwrap(),
+        running,
+        "nothing was applied"
+    );
+    assert_eq!(sorted(w.runtime.ids()), ["chat"], "nothing made or removed");
+    let status = w.status();
+    is_blocked_and_stopped(&status, "ConfigInvalid");
+    is(&status, "ConfigResolved", "False", "ConfigInvalid");
+}
+
+#[tokio::test]
+async fn suspend_stops_an_agent_whose_store_is_not_ready() {
+    let store = MemoryStore::new();
+    let w = World::with("chat", MemoryRuntime::new(), store.clone());
+    w.edit_service(|s| {
+        s["spec"]["store"] =
+            json!({"postgres": {"cnpg": {"instances": 1, "storage": {"size": "5Gi"}}}});
+    });
+    w.settle().await;
+    store.set_cluster_ready(false);
+    set_suspend(&w, true);
+    w.pass().await.unwrap();
+    assert_eq!(phase_at(&w, &w.id()).await, aap_ports::Phase::Suspended);
+    is_blocked_and_stopped(&w.status(), "ClusterNotReady");
+}
+
+#[tokio::test]
+async fn suspend_stops_an_agent_whose_spec_the_provider_refuses() {
+    let runtime = Scripted::new();
+    let w = World::with_runtime("chat", runtime.clone());
+    w.settle().await;
+    runtime.refuse("a StatefulSet's volumeClaimTemplates cannot change");
+    set_suspend(&w, true);
+    w.pass().await.unwrap();
+    assert_eq!(phase_at(&w, &w.id()).await, aap_ports::Phase::Suspended);
+    is_blocked_and_stopped(&w.status(), "ConfigInvalid");
+}
+
+#[tokio::test]
+async fn suspend_stops_what_is_ours_when_a_name_is_held_by_another_object() {
+    let w = World::new("chat");
+    w.settle().await;
+    w.runtime.set_foreign(&w.id(), true);
+    set_suspend(&w, true);
+    w.pass().await.unwrap();
+    assert_eq!(phase_at(&w, &w.id()).await, aap_ports::Phase::Suspended);
+    let status = w.status();
+    assert_eq!(status["state"], "Blocked");
+    is(&status, "RuntimeReady", "False", "NameConflict");
+    assert_eq!(status["runtime"]["phase"], "Suspended");
+}
+
+#[tokio::test]
+async fn suspend_stops_every_revision_of_a_blocked_release_draining_ones_included() {
+    let w = release_world();
+    w.settle().await;
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["production"]["configRef"]["name"] = json!("chat-r51");
+    });
+    w.pass().await.unwrap();
+    assert_eq!(phase_of(&w, "chat-r1"), "Draining");
+
+    w.edit_service(|s| {
+        s["spec"]["release"]["channels"]["staging"]["configRef"]["name"] = json!("not-there");
+    });
+    set_suspend(&w, true);
+    w.pass().await.unwrap();
+
+    for n in [1, 2] {
+        assert_eq!(
+            phase_at(&w, &revision_id(n)).await,
+            aap_ports::Phase::Suspended,
+            "chat-r{n}"
+        );
+    }
+    assert_eq!(sorted(w.runtime.ids()), ["chat-r1", "chat-r2"]);
+    let status = w.status();
+    is_blocked_and_stopped(&status, "ConfigReferentMissing");
+    for r in status["revisions"].as_array().unwrap() {
+        assert_eq!(r["readyReplicas"].as_i64().unwrap_or(0), 0, "{r}");
+    }
+}
+
+#[tokio::test]
+async fn a_blocked_agent_that_is_not_suspended_is_left_running() {
+    let runtime = Scripted::new();
+    let w = World::with_runtime("chat", runtime.clone());
+    w.settle().await;
+    break_config(&w);
+    w.pass().await.unwrap();
+    assert_eq!(phase_at(&w, &w.id()).await, aap_ports::Phase::Ready);
+    assert_eq!(runtime.suspends(), 0);
+}
+
+#[tokio::test]
+async fn a_second_pass_over_a_stopped_blocked_agent_writes_nothing() {
+    let runtime = Scripted::new();
+    let w = World::with_runtime("chat", runtime.clone());
+    w.settle().await;
+    break_config(&w);
+    set_suspend(&w, true);
+    w.pass().await.unwrap();
+    assert_eq!(runtime.suspends(), 1);
+
+    w.fake.clear_calls();
+    w.pass().await.unwrap();
+    assert_eq!(runtime.suspends(), 1, "already at zero");
+    assert!(w.fake.writes().is_empty(), "{:?}", w.fake.writes());
+}
+
+#[tokio::test]
+async fn turning_suspend_off_does_not_resume_a_blocked_agent() {
+    let w = World::new("chat");
+    w.settle().await;
+    break_config(&w);
+    set_suspend(&w, true);
+    w.pass().await.unwrap();
+
+    set_suspend(&w, false);
+    w.pass().await.unwrap();
+    assert_eq!(phase_at(&w, &w.id()).await, aap_ports::Phase::Suspended);
+    let status = w.status();
+    assert_eq!(status["state"], "Blocked");
+    is(&status, "RuntimeReady", "False", "Suspended");
+    let message = status["conditions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["type"] == "RuntimeReady")
+        .and_then(|c| c["message"].as_str())
+        .unwrap();
+    assert!(!message.contains("spec.suspend"), "{message}");
+}
+
+#[tokio::test]
+async fn a_provider_that_cannot_suspend_is_reported_and_the_status_is_still_written() {
+    let w = World::with(
+        "chat",
+        MemoryRuntime::new().without_suspend(),
+        MemoryStore::new(),
+    );
+    w.settle().await;
+    break_config(&w);
+    set_suspend(&w, true);
+    let error = w.pass().await.unwrap_err();
+    assert!(error.to_string().contains("suspend"), "{error}");
+    let status = w.status();
+    assert_eq!(status["state"], "Blocked");
+    assert_eq!(status["runtime"]["phase"], "Ready", "it still runs");
+}
+
 #[tokio::test]
 async fn a_spec_the_provider_refuses_is_a_blocked_condition_with_its_words() {
     let runtime = Scripted::new();

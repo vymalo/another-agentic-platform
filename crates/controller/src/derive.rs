@@ -101,7 +101,7 @@ pub struct Observed {
 pub fn derive(obs: &Observed, previous: &[Condition], now: &Time) -> AgentServiceStatus {
     let config = config_condition(&obs.config);
     let store = store_condition(&obs.store);
-    let runtime = runtime_condition(obs.runtime.as_ref(), obs.view());
+    let runtime = runtime_condition(obs.runtime.as_ref(), obs.view(), obs.suspend);
 
     let state = state(obs, &config, &store, &runtime);
     let listed = listed_condition(obs, state);
@@ -302,7 +302,7 @@ fn issue_reason(reason: &IssueReason) -> &'static str {
     }
 }
 
-fn runtime_condition(runtime: Option<&RuntimeStatus>, view: SleepView) -> Draft {
+fn runtime_condition(runtime: Option<&RuntimeStatus>, view: SleepView, suspend: bool) -> Draft {
     let Some(rt) = runtime else {
         return Draft::new(
             Truth::Unknown,
@@ -344,10 +344,16 @@ fn runtime_condition(runtime: Option<&RuntimeStatus>, view: SleepView) -> Draft 
             reason::SLEEPING,
             "scaled to zero because the agent reported no work (scaling.idleTimeout)",
         ),
-        Phase::Suspended => Draft::new(
+        Phase::Suspended if suspend => Draft::new(
             Truth::False,
             reason::SUSPENDED,
             "scaled to zero on purpose (spec.suspend)",
+        ),
+        // `suspend` was turned off while the operator was blocked: it does not resume what it cannot apply.
+        Phase::Suspended => Draft::new(
+            Truth::False,
+            reason::SUSPENDED,
+            "scaled to zero, and it stays there until the operator can apply its settings",
         ),
         Phase::Provisioning => Draft::new(
             Truth::False,

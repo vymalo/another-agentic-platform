@@ -43,6 +43,7 @@ sequenceDiagram
     H->>H: media type 415, precondition headers 428 or 400, body 413 or 400
     H->>H: the form names a secret key: the Caller holds platform:secrets.pick, else 403
     H->>O: a replace reads the agent: owner, stale tag, the part of it no form edits
+    Note over H,F: a save that only turns suspend on skips the next three steps
     H->>O: list_shared and offered_secrets
     H->>F: validate_agent(form, deployment, referents, offered, image policy)
     F-->>H: the draft, or every error with its form field (422)
@@ -56,6 +57,10 @@ GitOps included (a create is not asked: the port answers `already-exists` if the
 `409 breaks-agents`, listing every agent it breaks to a caller who may read agents, and nothing is written. A replace of an agent starts from the agent that was
 read, so the answers come in the order a person can act on: *not yours* (`managed-by-gitops`), *being deleted*, *stale* (`412`), *YAML only*,
 and only then the form's own errors (`422`).
+
+**Suspend is not validated.** A replace whose form equals the stored one but for `suspend: false` to `true` writes the stored
+`spec`s with `spec.suspend` set. An agent with refused settings can then be stopped. Permissions, the precondition and the
+refusals before validation hold as for any replace.
 
 **The owner's limit.** Some agent writes give an owner (`spec.owner`) an agent it did not have: a create, or a replace that
 changes `owner`, on either route. Such a write first counts that owner's agents, not those being deleted. At the limit it is

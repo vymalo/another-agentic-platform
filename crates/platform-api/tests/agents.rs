@@ -1304,3 +1304,86 @@ async fn a_save_never_moves_what_the_person_did_not_edit() {
     );
     assert_eq!(deployment["coder"]["gitAuthor"]["name"], "other");
 }
+
+// ------------------------------------------------ suspend stops an agent whose settings are refused
+
+/// A created agent whose model endpoint is gone since, so a save of its settings is refused. Returns its stored form and tag.
+async fn refused_agent(api: &Api, token: &str) -> (serde_json::Value, String) {
+    create(api, token, &folder_body("chat")).await;
+    api.objects.remove(Kind::ModelEndpoint, "gateway");
+    let got = api.get("/v1/agents/chat").token(token).send().await;
+    assert_eq!(got.code(), 200, "{}", got.text());
+    let form = got.json()["representation"]["form"]["form"].clone();
+    (form, got.etag())
+}
+
+async fn save(api: &Api, token: &str, etag: &str, form: &serde_json::Value) -> Reply {
+    api.put("/v1/agents/chat")
+        .token(token)
+        .replace(etag)
+        .json(form)
+        .send()
+        .await
+}
+
+fn suspended(form: &serde_json::Value, on: bool) -> serde_json::Value {
+    let mut form = form.clone();
+    form["suspend"] = json!(on);
+    form
+}
+
+#[tokio::test]
+async fn a_save_that_only_turns_suspend_on_is_accepted_for_a_refused_agent() {
+    let (api, token) = Api::seeded().await;
+    let (form, etag) = refused_agent(&api, &token).await;
+    let before = api.objects.get_agent("chat").await.unwrap().unwrap();
+
+    let r = save(&api, &token, &etag, &suspended(&form, true)).await;
+    assert_eq!(r.code(), 200, "{}", r.text());
+    assert_ne!(r.etag(), etag);
+    assert_eq!(r.json()["representation"]["form"]["form"]["suspend"], true);
+
+    let after = api.objects.get_agent("chat").await.unwrap().unwrap();
+    let mut expected = before.service.spec.clone();
+    expected["suspend"] = json!(true);
+    assert_eq!(after.service.spec, expected, "only `suspend` changed");
+    assert_eq!(after.config.unwrap().spec, before.config.unwrap().spec);
+}
+
+#[tokio::test]
+async fn anything_more_in_the_same_save_is_validated_as_ever() {
+    let (api, token) = Api::seeded().await;
+    let (form, etag) = refused_agent(&api, &token).await;
+
+    let mut more = suspended(&form, true);
+    more["title"] = json!("Chat, renamed");
+    let r = save(&api, &token, &etag, &more).await;
+    assert_eq!(r.code(), 422, "{}", r.text());
+
+    // Nor does a save that changes nothing get through.
+    let r = save(&api, &token, &etag, &form).await;
+    assert_eq!(r.code(), 422, "{}", r.text());
+}
+
+#[tokio::test]
+async fn resuming_a_refused_agent_is_422() {
+    let (api, token) = Api::seeded().await;
+    let (form, etag) = refused_agent(&api, &token).await;
+    let stopped = save(&api, &token, &etag, &suspended(&form, true)).await;
+    assert_eq!(stopped.code(), 200, "{}", stopped.text());
+
+    let r = save(&api, &token, &stopped.etag(), &form).await;
+    assert_eq!(r.code(), 422, "{}", r.text());
+}
+
+#[tokio::test]
+async fn a_stale_suspend_is_412() {
+    let (api, token) = Api::seeded().await;
+    let (form, etag) = refused_agent(&api, &token).await;
+    let on = suspended(&form, true);
+    assert_eq!(save(&api, &token, &etag, &on).await.code(), 200);
+
+    let r = save(&api, &token, &etag, &on).await;
+    assert_eq!(r.code(), 412, "{}", r.text());
+    assert!(r.is_problem("stale"));
+}

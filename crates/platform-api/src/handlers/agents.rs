@@ -4,7 +4,7 @@ use aap_forms::{
     AgentForm, FormError, FormTarget, Representation, check_replace, export_agent, load_agent,
     validate_agent,
 };
-use aap_ports::{AgentObjects, Authenticator, ObjectsError};
+use aap_ports::{Agent, AgentDraft, AgentObjects, Authenticator, ObjectsError};
 use axum::Extension;
 use axum::extract::Request;
 use axum::http::header::CONTENT_TYPE;
@@ -388,6 +388,25 @@ where
     Ok(())
 }
 
+/// The write of a save that does nothing but turn `suspend` on: the two stored `spec`s, with `spec.suspend` set.
+/// `None` for any other save.
+fn suspend_only(agent: &Agent, stored: &AgentForm, sent: &AgentForm) -> Option<AgentDraft> {
+    let mut stopped = stored.clone();
+    stopped.suspend = true;
+    if stored.suspend || *sent != stopped {
+        return None;
+    }
+    let mut service = agent.service.spec.clone();
+    service
+        .as_object_mut()?
+        .insert("suspend".to_owned(), true.into());
+    Some(AgentDraft {
+        name: agent.service.name.clone(),
+        service,
+        config: agent.config.as_ref()?.spec.clone(),
+    })
+}
+
 async fn put_inner<O, A>(
     state: Arc<ApiState<O, A>>,
     caller: Caller,
@@ -452,9 +471,11 @@ where
     if scope.is_some() {
         apply_owner_reference_rule(&mut form, current.as_ref())?;
     }
+    let mut stop = None;
     let deployment = match &current {
         Some(agent) => match load_agent(agent).representation {
             Representation::Form(view) => {
+                stop = suspend_only(agent, &view.form, &form);
                 let errors = check_replace(&view.form, &form);
                 if !errors.is_empty() {
                     return Err(Problem::validation(&errors));
@@ -468,21 +489,28 @@ where
         None => state.defaults.deployment_for(form.kind(), &form.name),
     };
 
-    let around = Surroundings::read(&state).await?;
-    let referents = around
-        .referents_of(&state, &form)
-        .await
-        .map_err(|e| read_failed(&e))?;
-    let draft = validate_agent(
-        &form,
-        &deployment,
-        state.namespace(),
-        &referents,
-        &around.offered,
-        &state.images,
-    )
-    .map_err(|errors| Problem::validation(&errors))?
-    .draft();
+    let draft = match stop {
+        // Stopping an agent must not wait for its settings: nothing but `suspend` is written, so there is nothing to
+        // validate. Turning it off, or changing anything else, is validated below.
+        Some(draft) => draft,
+        None => {
+            let around = Surroundings::read(&state).await?;
+            let referents = around
+                .referents_of(&state, &form)
+                .await
+                .map_err(|e| read_failed(&e))?;
+            validate_agent(
+                &form,
+                &deployment,
+                state.namespace(),
+                &referents,
+                &around.offered,
+                &state.images,
+            )
+            .map_err(|errors| Problem::validation(&errors))?
+            .draft()
+        }
+    };
 
     // The owner's limit, only when this save gives the owner an agent it did not have: a create, or a replace that changes
     // `owner`. A replace of an agent the owner has already is never refused for it.
