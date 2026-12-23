@@ -481,6 +481,12 @@ pub const ROUTES: [Route; 44] = [
     ),
 ];
 
+/// Whether the route's `200` is YAML and not a form in JSON or CBOR: `Accept` may then name `application/yaml`
+/// ([`negotiate`](crate::negotiate)). A test holds this to what the OpenAPI document declares.
+pub(crate) fn answers_yaml(route: &Route) -> bool {
+    route.id == RouteId::AgentYaml
+}
+
 /// The route of a request, by the template that matched and the method. `HEAD` is `GET`: the same permission, and the
 /// router strips the body.
 pub fn lookup(method: &Method, template: &str) -> Option<&'static Route> {
