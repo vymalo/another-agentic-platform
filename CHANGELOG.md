@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.21.1](https://github.com/vymalo/another-agentic-platform/compare/v0.21.0...v0.21.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **controller:** act at once on an edit of a release channel's config ([#425](https://github.com/vymalo/another-agentic-platform/issues/425)) ([3aeb74e](https://github.com/vymalo/another-agentic-platform/commit/3aeb74e8d9fefc2daf80bb82a30be72add988a50))
+* **forms:** accept a model endpoint with no API key ([#426](https://github.com/vymalo/another-agentic-platform/issues/426)) ([515fae9](https://github.com/vymalo/another-agentic-platform/commit/515fae90bd872b54856d68afd6b626d8d8fbd147))
+
+
+### Documentation
+
+* **architecture:** list AD-091 and correct the count of decisions ([#424](https://github.com/vymalo/another-agentic-platform/issues/424)) ([8b5fcbc](https://github.com/vymalo/another-agentic-platform/commit/8b5fcbc9270440e9d9a2dc3b9b7456d1b9176dee))
+* **architecture:** mark AD-092, a database on a CloudNativePG cluster, accepted ([#428](https://github.com/vymalo/another-agentic-platform/issues/428)) ([c5ad95f](https://github.com/vymalo/another-agentic-platform/commit/c5ad95f7ff3ea40b277cf3e7248fc99358d26e0e))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-3aeb74e ([b7461aa](https://github.com/vymalo/another-agentic-platform/commit/b7461aae7706da5ac16e834ca402d496d9b20b4e))
+* **deploy:** bump operator and api to sha-515fae9 ([78f74e5](https://github.com/vymalo/another-agentic-platform/commit/78f74e57647218b04403a096b7edb9a45f2d4645))
+* **deploy:** bump operator and api to sha-87d6ac5 ([a6ef29c](https://github.com/vymalo/another-agentic-platform/commit/a6ef29cd33ffd3a067c98f79e4025523a869bd06))
+
 ## [0.21.0](https://github.com/vymalo/another-agentic-platform/compare/v0.20.0...v0.21.0) (2026-12-23)
 
 
