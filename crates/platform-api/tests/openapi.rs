@@ -1915,6 +1915,45 @@ async fn a_hundred_and_one_events_are_a_hundred_newest_first_and_equal_times_bre
     assert_eq!(again, body, "the same answer twice");
 }
 
+/// Only an agent's tag moves when the operator writes a status (a shared object's is its uid, generation and owner), so
+/// every text of a `412` that names that cause says it is an agent's: the answer of a shared kind and the three of the
+/// document.
+#[tokio::test]
+async fn a_412_blames_a_status_write_for_an_agent_only() {
+    let (api, admin) = Api::seeded().await;
+    let r = api
+        .put("/v1/models/gateway")
+        .token(&admin)
+        .replace("\"stale\"")
+        .json(&model_body("gateway"))
+        .send()
+        .await;
+    assert_eq!(r.code(), 412, "{}", r.text());
+    let answered = r.json()["detail"].clone();
+
+    let doc = checked_in();
+    let response = &doc["components"]["responses"]["Problem412"];
+    let example =
+        &response["content"]["application/problem+json"]["examples"]["stale"]["value"]["detail"];
+    assert_eq!(
+        *example, answered,
+        "the example is not what the API answers"
+    );
+    let meaning = doc["info"]["x-problem-table"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["status"] == 412)
+        .unwrap();
+    for text in [&answered, &response["description"], &meaning["meaning"]] {
+        let text = text.as_str().unwrap();
+        assert!(
+            text.contains("or, for an agent, the operator wrote its status"),
+            "{text}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn the_events_of_a_missing_agent_are_the_same_problem_as_its_detail() {
     let (api, admin) = Api::seeded().await;

@@ -66,9 +66,12 @@ same instant can both pass.
 
 ## Preconditions
 
-The token of an agent is `Agent::etag()`: the kind, name and `resourceVersion` of both objects. On the wire it is a **strong** entity-tag, the
-token in double quotes (a byte an entity-tag may not hold is written `%XX`, which no adapter of this workspace needs). A weak tag never matches
-(RFC 9110 §13.1.1). The operator writing a status moves the token, so a save may be `412` and the client reads again.
+The token of an agent is `Agent::etag()`: the kind, name and `resourceVersion` of both objects. On the wire it is a **strong**
+entity-tag: the token in double quotes. A byte an entity-tag may not hold is written `%XX`; no adapter here needs that. A weak
+tag never matches (RFC 9110 §13.1.1).
+
+The operator writing a status moves an agent's token, so a save may be `412` and the client reads again. A shared object's
+token is its kind, name, `uid`, `generation` and owner. A status write does not move it.
 
 ```mermaid
 stateDiagram-v2
