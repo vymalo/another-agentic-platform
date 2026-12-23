@@ -7,6 +7,7 @@ use aap_platform_api::CorsOrigins;
 use aap_ports::memory::{MemoryAuthenticator, MemoryObjects};
 use aap_ports::testkit::Foreign;
 use aap_ports::{AgentObjects, Kind};
+use axum::http::Method;
 use common::*;
 use serde_json::{Value, json};
 
@@ -85,6 +86,73 @@ async fn a_folder_agent_is_created_read_listed_and_exported() {
         "{text}"
     );
     assert!(text.contains("\n---\n"), "two documents: {text}");
+}
+
+#[tokio::test]
+async fn the_yaml_export_is_asked_for_by_its_own_media_type() {
+    // The route and the OpenAPI document say `application/yaml` (AD-062 is the negotiation).
+    let (api, token) = Api::seeded().await;
+    create(&api, &token, &folder_body("chat")).await;
+    let ask = async |method: Method, path: &str, token: Option<&str>, accept: &str| {
+        let mut call = api.request(method, path).header("accept", accept);
+        if let Some(token) = token {
+            call = call.token(token);
+        }
+        call.send().await
+    };
+    let path = "/v1/agents/chat/yaml";
+    let plain = api.get(path).token(&token).send().await;
+
+    // The export is YAML whichever of these is asked for.
+    for accept in [
+        "application/yaml",
+        "Application/YAML; charset=utf-8",
+        "text/html, application/yaml;q=0.5",
+        "application/json",
+        "application/cbor",
+    ] {
+        let r = ask(Method::GET, path, Some(&token), accept).await;
+        assert_eq!(r.code(), 200, "{accept}: {}", r.text());
+        assert_eq!(
+            r.header("content-type"),
+            Some("application/yaml"),
+            "{accept}"
+        );
+        assert_eq!(r.header("vary"), Some("Accept"), "{accept}");
+        assert_eq!(r.body, plain.body, "{accept}");
+    }
+    let head = ask(Method::HEAD, path, Some(&token), "application/yaml").await;
+    assert_eq!(head.code(), 200);
+    for accept in ["text/html", "application/yaml;q=0"] {
+        let r = ask(Method::GET, path, Some(&token), accept).await;
+        assert_eq!(r.code(), 406, "{accept}");
+        assert!(r.is_problem("not-acceptable"), "{accept}: {}", r.text());
+    }
+
+    // A problem on the route is a problem in JSON, never YAML.
+    let nobody = api.token("nobody", &[]);
+    for (path, token, code, slug) in [
+        ("/v1/agents/nobody/yaml", Some(&token), 404, "not-found"),
+        (path, None, 401, "missing-token"),
+        (path, Some(&nobody), 403, "forbidden"),
+    ] {
+        let token = token.map(String::as_str);
+        let r = ask(Method::GET, path, token, "application/yaml").await;
+        assert_eq!(r.code(), code, "{}", r.text());
+        assert!(r.is_problem(slug), "{r:?}");
+    }
+
+    // Nowhere else: not another route, not another method of this one, not a path that is no route.
+    for (method, path) in [
+        (Method::GET, "/v1/agents/chat"),
+        (Method::PUT, "/v1/agents/chat/yaml"),
+        (Method::GET, "/v1/agents/chat/yaml/more"),
+        (Method::GET, "/v1/nothing"),
+    ] {
+        let r = ask(method.clone(), path, None, "application/yaml").await;
+        assert_eq!(r.code(), 406, "{method} {path}: {}", r.text());
+        assert!(r.is_problem("not-acceptable"), "{method} {path}");
+    }
 }
 
 #[tokio::test]
