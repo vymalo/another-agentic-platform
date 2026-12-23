@@ -1119,6 +1119,20 @@ fn a_reasoning_level_the_endpoint_declares_is_accepted_and_one_it_does_not_is_re
     assert_eq!(fields(check(&folder)), ["model.reasoningEffort"]);
 }
 
+/// AD-084: an endpoint that only agents with `model.auth: injector` or `device` use holds no key.
+#[test]
+fn a_model_with_no_key_is_saved_and_its_address_is_still_checked() {
+    let mut form = model_form("gateway");
+    form.api_key = None;
+    let object = validate_model(&form, NS, &offered()).unwrap();
+    assert_eq!(object.spec.api_key_secret_ref, None);
+
+    form.base_url = BaseUrlForm::Value("https://u:p@x.invalid/v1".into());
+    let errors = validate_model(&form, NS, &offered()).unwrap_err();
+    let fields: Vec<&str> = errors.iter().map(|e| e.field.as_str()).collect();
+    assert_eq!(fields, ["baseUrl.value"]);
+}
+
 #[test]
 fn an_error_never_quotes_the_address_it_refuses() {
     for url in [
