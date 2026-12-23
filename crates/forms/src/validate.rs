@@ -1237,7 +1237,11 @@ pub fn validate_model(
     }
 
     let object = form.to_resource(namespace);
-    let (service, config) = probe(namespace, &form.name, None);
+    let (service, mut config) = probe(namespace, &form.name, None);
+    // No key: the endpoint is for agents that hold none (AD-084), so the agent that asks is one of them.
+    if let (None, Some(model)) = (&form.api_key, &mut config.spec.model) {
+        model.auth = Some(aap_api::ModelAuth::Injector);
+    }
     let externals = Externals::default()
         .with_default_image(DEFAULT_IMAGE_STANDIN)
         .with_model_endpoint(object.clone());
