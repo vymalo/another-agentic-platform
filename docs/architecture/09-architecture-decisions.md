@@ -4,7 +4,8 @@ The platform records each decision as an `AD-NNN` entry. The decisions, the prop
 are kept in the private context repository, in `adr/another-agentic-platform/`, with the long form of the
 architecture. This page is the public index of their titles.
 
-88 decisions, read from the decisions file at commit `cb0a61f` on 2026-12-03, with AD-086 added on 2026-12-07, AD-087 on 2026-12-09 and AD-088 on 2026-12-19. The private context repository also holds 42 proposals and the open
+91 decisions, read from the decisions file at commit `cb0a61f` on 2026-12-03. AD-086 was added on 2026-12-07, AD-087 on
+2026-12-09 and AD-088 to AD-091 on 2026-12-19. The private context repository also holds 42 proposals and the open
 questions.
 
 | Decision | Title |
@@ -99,6 +100,7 @@ questions.
 | AD-088 | An AgentRevision is a snapshot the operator writes, and a channel may pin one |
 | AD-089 | A tool universe composes by `extends`, a security profile only tightens, and a tool provider has a type |
 | AD-090 | A route names its agent, and a RouteProvider of the operator's file makes it real |
+| AD-091 | An AccessPolicy is an audience that several agents share |
 
 ## Amendment to AD-024: the operator may create and delete a Secret for a shared-Postgres store
 
