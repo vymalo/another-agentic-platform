@@ -461,7 +461,7 @@ impl Problem {
                 format!("{kind} is not served yet by this platform"),
             ),
             ObjectsError::PreconditionFailed => Self::stale(
-                "the object changed since you read it (somebody saved first, or the operator wrote its status): read it again",
+                "the object changed since you read it (somebody saved first, or, for an agent, the operator wrote its status): read it again",
             ),
             ObjectsError::NotOwned { kind, name } => Self::new(
                 StatusCode::CONFLICT,

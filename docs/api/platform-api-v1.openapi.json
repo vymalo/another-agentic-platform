@@ -490,7 +490,7 @@
             "examples": {
               "stale": {
                 "value": {
-                  "detail": "the object changed since you read it (somebody saved first, or the operator wrote its status): read it again",
+                  "detail": "the object changed since you read it (somebody saved first, or, for an agent, the operator wrote its status): read it again",
                   "status": 412,
                   "title": "The object changed",
                   "type": "urn:vymalo:agents:problem:stale"
@@ -505,7 +505,7 @@
             "examples": {
               "stale": {
                 "value": {
-                  "detail": "the object changed since you read it (somebody saved first, or the operator wrote its status): read it again",
+                  "detail": "the object changed since you read it (somebody saved first, or, for an agent, the operator wrote its status): read it again",
                   "status": 412,
                   "title": "The object changed",
                   "type": "urn:vymalo:agents:problem:stale"
@@ -517,7 +517,7 @@
             }
           }
         },
-        "description": "The `If-Match` token is not the object's: somebody saved first, or the operator wrote its status. Read it again.",
+        "description": "The `If-Match` token is not the object's: somebody saved first, or, for an agent, the operator wrote its status. Read it again.",
         "headers": {},
         "x-problem-types": [
           "stale"
@@ -4475,7 +4475,7 @@
         "type": "urn:vymalo:agents:problem:breaks-agents"
       },
       {
-        "meaning": "The If-Match tag is not the object's: somebody saved first, or the operator wrote its status. Read again.",
+        "meaning": "The If-Match tag is not the object's: somebody saved first, or, for an agent, the operator wrote its status. Read again.",
         "status": 412,
         "type": "urn:vymalo:agents:problem:stale"
       },

@@ -147,7 +147,7 @@ const PROBLEMS: [(&str, u16, &str); 25] = [
     (
         "stale",
         412,
-        "The If-Match tag is not the object's: somebody saved first, or the operator wrote its status. Read again.",
+        "The If-Match tag is not the object's: somebody saved first, or, for an agent, the operator wrote its status. Read again.",
     ),
     (
         "payload-too-large",
@@ -888,9 +888,9 @@ fn problem_responses_raw() -> Value {
                                      &json!({ "reasons": [{ "object": "AgentConfig", "path": "spec.model.extraBody", "reason": "a form cannot say it" }] })),
             })),
         "Problem412": entry(
-            "The `If-Match` token is not the object's: somebody saved first, or the operator wrote its status. Read it again.",
+            "The `If-Match` token is not the object's: somebody saved first, or, for an agent, the operator wrote its status. Read it again.",
             none.clone(),
-            json!({ "stale": problem(412, "stale", "The object changed", "the object changed since you read it (somebody saved first, or the operator wrote its status): read it again", &none) })),
+            json!({ "stale": problem(412, "stale", "The object changed", "the object changed since you read it (somebody saved first, or, for an agent, the operator wrote its status): read it again", &none) })),
         "Problem413": entry(
             "The body is larger than `limit` bytes (2 MiB). Answered from Content-Length before a byte is read, and from the bytes read for a body with no length. An `application/cbor` body is read on every operation, one that takes no body included, and is refused so before a token is asked for.",
             none.clone(),

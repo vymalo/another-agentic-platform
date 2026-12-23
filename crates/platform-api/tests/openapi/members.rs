@@ -7,9 +7,12 @@
 //!
 //! An object schema with no `properties` is open on purpose (the custom resources' own members): the walk stops there.
 //!
-//! **Not covered**: the answers built from private view types (`AgentSummary`, `AgentDetail`, the lists, `RevisionSummary`,
-//! `RevisionDetail`, the `*Detail` of a shared object), and `Me`, `SecretKeys`, `AgentEvent` and `Problem`. The parent file
-//! checks those on real answers, which does not show a member no answer of its session holds.
+//! The answers built from private view types (`AgentSummary`, `AgentDetail`, the lists and their rows), and `Me`,
+//! `SecretKeys`, `AgentEvent` and `Problem`, cannot be filled with a literal from here. They are real answers of a router
+//! whose store is seeded so that every member is there: a new member that is always serialised shows up in one of them. A
+//! member that is skipped when empty, and that no sample here fills, is only seen once the schema names it.
+//!
+//! **Not covered**: `RevisionDetail`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,14 +33,29 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use aap_platform_api::MAX_BODY_BYTES;
+use aap_ports::testkit::{Foreign, event_seed, sample_revision};
+use aap_ports::{AgentObjects, Kind};
+
 use super::{checked_in, mistakes, schema_named};
 use crate::common::*;
 
-/// The walk of one schema beside every value that stands where it does.
-fn walk(doc: &Value, schema: &Value, values: &[&Value], at: &str, errors: &mut BTreeSet<String>) {
+/// The walk of one schema beside every value that stands where it does. It does not enter a `$ref` to a schema of
+/// `proven`: another test walks that one whole, from its type.
+fn walk(
+    doc: &Value,
+    proven: &[&str],
+    schema: &Value,
+    values: &[&Value],
+    at: &str,
+    errors: &mut BTreeSet<String>,
+) {
     if let Some(r) = schema.get("$ref").and_then(Value::as_str) {
+        if proven.contains(&r.rsplit('/').next().unwrap()) {
+            return;
+        }
         let target = doc.pointer(r.strip_prefix('#').unwrap()).unwrap();
-        return walk(doc, target, values, at, errors);
+        return walk(doc, proven, target, values, at, errors);
     }
     let values: Vec<&Value> = values.iter().copied().filter(|v| !v.is_null()).collect();
     let properties = schema.get("properties").and_then(Value::as_object);
@@ -58,11 +76,11 @@ fn walk(doc: &Value, schema: &Value, values: &[&Value], at: &str, errors: &mut B
     }
     if let Some(all) = all.and_then(Value::as_array) {
         for s in all {
-            walk(doc, s, &values, at, errors);
+            walk(doc, proven, s, &values, at, errors);
         }
     }
     if let Some(branches) = branches.and_then(Value::as_array) {
-        walk_branches(doc, branches, &values, at, errors);
+        walk_branches(doc, proven, branches, &values, at, errors);
     }
     if let Some(properties) = properties {
         let serialised: BTreeSet<&String> = values
@@ -78,7 +96,7 @@ fn walk(doc: &Value, schema: &Value, values: &[&Value], at: &str, errors: &mut B
         for (key, sub) in properties {
             if serialised.contains(key) {
                 let held: Vec<&Value> = values.iter().filter_map(|v| v.get(key)).collect();
-                walk(doc, sub, &held, &format!("{at}.{key}"), errors);
+                walk(doc, proven, sub, &held, &format!("{at}.{key}"), errors);
             } else {
                 errors.insert(format!(
                     "{at}.{key}: in the schema, no sample serialises it"
@@ -92,7 +110,7 @@ fn walk(doc: &Value, schema: &Value, values: &[&Value], at: &str, errors: &mut B
             .filter_map(|v| v.as_array())
             .flatten()
             .collect();
-        walk(doc, items, &held, &format!("{at}[]"), errors);
+        walk(doc, proven, items, &held, &format!("{at}[]"), errors);
     }
     if let Some(others) = others {
         let held: Vec<&Value> = values
@@ -100,26 +118,28 @@ fn walk(doc: &Value, schema: &Value, values: &[&Value], at: &str, errors: &mut B
             .filter_map(|v| v.as_object())
             .flat_map(serde_json::Map::values)
             .collect();
-        walk(doc, others, &held, &format!("{at}.*"), errors);
+        walk(doc, proven, others, &held, &format!("{at}.*"), errors);
     }
 }
 
 /// Each value goes to the branch its constants allow and that knows most of its members. A branch with none is an error.
 fn walk_branches(
     doc: &Value,
+    proven: &[&str],
     branches: &[Value],
     values: &[&Value],
     at: &str,
     errors: &mut BTreeSet<String>,
 ) {
-    let resolved: Vec<&Value> = branches
+    // Each branch as written and as resolved: the walk goes on as written, so that a `proven` one is not entered.
+    let (written, resolved): (Vec<&Value>, Vec<&Value>) = branches
         .iter()
         .map(|b| match b.get("$ref").and_then(Value::as_str) {
-            Some(r) => doc.pointer(r.strip_prefix('#').unwrap()).unwrap(),
-            None => b,
+            Some(r) => (b, doc.pointer(r.strip_prefix('#').unwrap()).unwrap()),
+            None => (b, b),
         })
-        .filter(|b| b.get("type") != Some(&json!("null")))
-        .collect();
+        .filter(|(_, b)| b.get("type") != Some(&json!("null")))
+        .unzip();
     let mut taken: Vec<Vec<&Value>> = vec![Vec::new(); resolved.len()];
     for value in values {
         let score = |branch: &Value| -> Option<usize> {
@@ -138,18 +158,29 @@ fn walk_branches(
             }
         }
     }
-    for (i, (branch, held)) in resolved.iter().zip(&taken).enumerate() {
-        walk(doc, branch, held, &format!("{at}<{i}>"), errors);
+    for (i, (branch, held)) in written.iter().zip(&taken).enumerate() {
+        walk(doc, proven, branch, held, &format!("{at}<{i}>"), errors);
     }
 }
 
 /// The differences between `name`'s schema and these values: members (the `full` ones), then types and required members
 /// (all of them).
 fn differences(doc: &Value, name: &str, full: &[Value], bare: &[Value]) -> BTreeSet<String> {
+    differences_but(doc, &[], name, full, bare)
+}
+
+/// [`differences`], not entering the schemas of `proven`.
+fn differences_but(
+    doc: &Value,
+    proven: &[&str],
+    name: &str,
+    full: &[Value],
+    bare: &[Value],
+) -> BTreeSet<String> {
     let schema = schema_named(name);
     let mut errors = BTreeSet::new();
     let held: Vec<&Value> = full.iter().collect();
-    walk(doc, &schema, &held, name, &mut errors);
+    walk(doc, proven, &schema, &held, name, &mut errors);
     for value in full.iter().chain(bare) {
         for mistake in mistakes(doc, &schema, value) {
             errors.insert(format!("{name} {mistake}"));
@@ -785,6 +816,271 @@ async fn every_member_serialised_is_described_and_every_member_described_is_seri
     assert!(
         found.is_empty(),
         "the document and the types differ: {found:#?}"
+    );
+}
+
+/// The schemas the test above walks whole, each from its Rust type.
+const PROVEN: &[&str] = &[
+    "AgentView",
+    "AgentRouteForm",
+    "ConfigStatus",
+    "EnvironmentForm",
+    "FormError",
+    "ModelEndpointForm",
+    "OfferedSecret",
+    "PolicyForm",
+    "SecurityProfileForm",
+    "ServiceStatus",
+    "SharedStatus",
+    "ToolServerForm",
+    "ToolUniverseForm",
+    "Unrepresentable",
+];
+
+/// The body of a `200`.
+async fn read(api: &Api, token: &str, path: &str) -> Value {
+    let r = api.get(path).token(token).send().await;
+    assert_eq!(r.code(), 200, "{path}: {}", r.text());
+    r.json()
+}
+
+/// `answers`, and the items of the list `member` of each.
+fn rows(answers: &[Value], member: &str) -> Vec<Value> {
+    answers
+        .iter()
+        .flat_map(|a| a[member].as_array().unwrap().clone())
+        .collect()
+}
+
+/// The seven shared collections: the path, the list's schema, its member, and the kind of its objects.
+const SHARED_LISTS: [(&str, &str, &str, Kind); 7] = [
+    ("/v1/models", "ModelList", "models", Kind::ModelEndpoint),
+    (
+        "/v1/tool-servers",
+        "ToolServerList",
+        "toolServers",
+        Kind::ToolProvider,
+    ),
+    (
+        "/v1/environments",
+        "EnvironmentList",
+        "environments",
+        Kind::AgentEnvironment,
+    ),
+    (
+        "/v1/security-profiles",
+        "SecurityProfileList",
+        "securityProfiles",
+        Kind::SecurityProfile,
+    ),
+    (
+        "/v1/tool-universes",
+        "ToolUniverseList",
+        "toolUniverses",
+        Kind::ToolUniverse,
+    ),
+    ("/v1/policies", "PolicyList", "policies", Kind::AccessPolicy),
+    ("/v1/routes", "RouteList", "routes", Kind::AgentRoute),
+];
+
+#[tokio::test]
+async fn every_member_of_an_answer_built_from_a_view_is_described_and_serialised() {
+    let doc = checked_in();
+    let mut found = BTreeSet::new();
+    let mut hold = |name: &str, full: &[Value], bare: &[Value]| {
+        found.extend(differences_but(&doc, PROVEN, name, full, bare));
+    };
+    let (api, admin) = Api::seeded().await;
+    let empty = Api::new();
+    let nobody = empty.token("nobody", &[]);
+
+    // ---- an agent with everything its row can hold, and one with no config, which no form says.
+    let mut chat = folder_body("chat");
+    chat["description"] = json!("Talks");
+    let r = api
+        .put("/v1/agents/chat")
+        .token(&admin)
+        .create()
+        .json(&chat)
+        .send()
+        .await;
+    assert_eq!(r.code(), 201, "{}", r.text());
+    api.objects.set_status(
+        Kind::AgentService,
+        "chat",
+        json!({ "observedGeneration": 1, "state": "Ready", "config": { "name": "chat", "digest": "sha256:00" },
+                "conditions": [condition()] }),
+    );
+    api.objects.set_status(
+        Kind::AgentConfig,
+        "chat",
+        json!({ "observedGeneration": 1, "conditions": [condition()] }),
+    );
+    api.objects.seed_foreign(
+        Kind::AgentService,
+        "lost",
+        json!({ "configRef": { "name": "lost" } }),
+        Foreign::Unlabelled,
+    );
+    let list = read(&api, &admin, "/v1/agents").await;
+    let full_detail = read(&api, &admin, "/v1/agents/chat").await;
+    let lost_detail = read(&api, &admin, "/v1/agents/lost").await;
+    let summaries = rows(std::slice::from_ref(&list), "agents");
+    hold(
+        "AgentList",
+        &[list],
+        &[read(&empty, &empty.admin(), "/v1/agents").await],
+    );
+    hold("AgentSummary", &summaries, &[]);
+    hold("AgentDetail", &[full_detail, lost_detail], &[]);
+
+    // ---- revisions: one the operator judged, and one that says no more than which it is.
+    api.objects.seed_foreign(
+        Kind::AgentRevision,
+        "chat-r1",
+        sample_revision("chat", 1),
+        Foreign::Unlabelled,
+    );
+    api.objects.set_status(
+        Kind::AgentRevision,
+        "chat-r1",
+        json!({ "conditions": [condition()] }),
+    );
+    api.objects.seed_foreign(
+        Kind::AgentRevision,
+        "chat-r2",
+        json!({ "serviceRef": { "name": "chat" }, "number": 2 }),
+        Foreign::Unlabelled,
+    );
+    hold(
+        "RevisionList",
+        &[read(&api, &admin, "/v1/agents/chat/revisions").await],
+        &[],
+    );
+
+    // ---- each shared collection: an object with a status, and one with none that no form says.
+    for (path, name, member, kind) in SHARED_LISTS {
+        let first = read(&api, &admin, path).await[member][0]["name"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        api.objects.set_status(
+            kind,
+            &first,
+            json!({ "usedBy": ["chat"], "conditions": [condition()] }),
+        );
+        api.objects
+            .seed_foreign(kind, "odd", json!({ "odd": true }), Foreign::Unlabelled);
+        let bare = read(&empty, &empty.admin(), path).await;
+        hold(name, &[read(&api, &admin, path).await], &[bare]);
+    }
+
+    // ---- who asks, the keys, and the events.
+    hold(
+        "Me",
+        &[read(&api, &admin, "/v1/me").await],
+        &[read(&empty, &nobody, "/v1/me").await],
+    );
+    api.objects.offer_any_key("everything", "everything-es");
+    hold(
+        "SecretKeys",
+        &[read(&api, &admin, "/v1/secret-keys").await],
+        &[read(&empty, &empty.admin(), "/v1/secret-keys").await],
+    );
+    let quiet = read(&api, &admin, "/v1/agents/chat/events").await;
+    api.objects
+        .seed_event("chat", &event_seed("Deployment", "chat", 1));
+    let events = read(&api, &admin, "/v1/agents/chat/events").await;
+    let each = rows(std::slice::from_ref(&events), "events");
+    hold("AgentEvents", &[events], &[quiet]);
+    hold("AgentEvent", &each, &[]);
+
+    // ---- a problem with each of the members a problem can have, and one with none.
+    let mut untitled = folder_body("chat");
+    untitled["title"] = json!("");
+    let invalid = api
+        .put("/v1/agents/new")
+        .token(&admin)
+        .create()
+        .json(&untitled)
+        .send()
+        .await;
+    let forbidden = api
+        .get("/v1/agents")
+        .token(&api.token("none", &[]))
+        .send()
+        .await;
+    let too_large = api
+        .get("/v1/agents")
+        .token(&admin)
+        .raw(&vec![0; MAX_BODY_BYTES + 1], Some("application/cbor"))
+        .send()
+        .await;
+    let tag = api
+        .get("/v1/models/gateway")
+        .token(&admin)
+        .send()
+        .await
+        .etag();
+    let referenced = api
+        .delete("/v1/models/gateway")
+        .token(&admin)
+        .replace(&tag)
+        .send()
+        .await;
+    // A tunable of the coder that no form carries: saving a form over it would lose it.
+    let r = api
+        .put("/v1/agents/coder")
+        .token(&admin)
+        .create()
+        .json(&coder_body("coder"))
+        .send()
+        .await;
+    assert_eq!(r.code(), 201, "{}", r.text());
+    let mut config = api
+        .objects
+        .get_agent("coder")
+        .await
+        .unwrap()
+        .unwrap()
+        .config
+        .unwrap()
+        .spec;
+    config["harness"]["adam"]["coder"]["maxCheckCycles"] = json!(7);
+    api.objects.seed_orphan_config("coder", &config);
+    let tag = api
+        .get("/v1/agents/coder")
+        .token(&admin)
+        .send()
+        .await
+        .etag();
+    let yaml_only = api
+        .put("/v1/agents/coder")
+        .token(&admin)
+        .replace(&tag)
+        .json(&coder_body("coder"))
+        .send()
+        .await;
+    let missing = api.get("/v1/agents/nope").token(&admin).send().await;
+    let problem = |status: u16, r: crate::common::Reply| {
+        assert_eq!(r.code(), status, "{}", r.text());
+        r.json()
+    };
+    hold(
+        "Problem",
+        &[
+            problem(422, invalid),
+            problem(403, forbidden),
+            problem(413, too_large),
+            problem(409, referenced),
+            problem(409, yaml_only),
+        ],
+        &[problem(404, missing)],
+    );
+
+    assert!(
+        found.is_empty(),
+        "the document and the answers differ: {found:#?}"
     );
 }
 
