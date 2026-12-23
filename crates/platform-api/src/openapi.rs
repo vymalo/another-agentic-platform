@@ -855,11 +855,11 @@ fn problem_responses_raw() -> Value {
             none.clone(),
             json!({ "stale": problem(412, "stale", "The object changed", "the object changed since you read it (somebody saved first, or the operator wrote its status): read it again", &none) })),
         "Problem413": entry(
-            "The body is larger than `limit` bytes (2 MiB). Answered from Content-Length before a byte is read, and from the bytes read for a body with no length.",
+            "The body is larger than `limit` bytes (2 MiB). Answered from Content-Length before a byte is read, and from the bytes read for a body with no length. An `application/cbor` body is read on every operation, one that takes no body included, and is refused so before a token is asked for.",
             none.clone(),
             json!({ "payload-too-large": problem(413, "payload-too-large", "The body is too large", "a body is at most 2097152 bytes", &json!({ "limit": 2_097_152 })) })),
         "Problem415": entry(
-            "The body is not `application/json` (charset utf-8 or none).",
+            "The body is declared neither `application/json` (charset utf-8 or none) nor `application/cbor`.",
             none.clone(),
             json!({ "unsupported-media-type": problem(415, "unsupported-media-type", "Unsupported media type", "send the form as application/json", &none) })),
         "Problem422": entry(
@@ -1984,8 +1984,9 @@ fn operation(route: &Route) -> Value {
     for s in &op.ok {
         responses.insert(s.status.to_string(), success_response(s));
     }
-    // Every route is behind the layer that reads `Accept` (`negotiate`), so 406 is not a route's own to list.
-    for status in op.errors.iter().chain(&[406]) {
+    // Every route is behind the layer of `negotiate`, which reads `Accept` and a CBOR body whatever the method, so 406 and
+    // 413 are not a route's own to list.
+    for status in op.errors.iter().chain(&[406, 413]) {
         responses.insert(
             status.to_string(),
             json!({ "$ref": format!("#/components/responses/Problem{status}") }),

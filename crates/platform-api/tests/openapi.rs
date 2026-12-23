@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use aap_api::permission;
 use aap_forms::{AgentForm, ModelEndpointForm, ToolServerForm};
 use aap_platform_api::openapi;
-use aap_platform_api::{Needs, ROUTES, Verb};
+use aap_platform_api::{MAX_BODY_BYTES, Needs, ROUTES, Verb};
 use aap_ports::Kind;
 use aap_ports::testkit::{EventSeed, Foreign, sample_revision};
 use common::*;
@@ -1248,6 +1248,19 @@ async fn session() -> Vec<Seen> {
         rec.add(verb, route.path, r);
     }
 
+    // ---- a CBOR body that is too big (413), which is read whatever the method. The writes are above.
+    let big = vec![0; MAX_BODY_BYTES + 1];
+    for route in ROUTES.iter().filter(|r| r.verb != Verb::Put) {
+        let verb = route.verb.as_str();
+        let r = api
+            .request(method(verb), &at(route.path, "chat"))
+            .token(&admin)
+            .raw(&big, Some("application/cbor"))
+            .send()
+            .await;
+        rec.add(verb, route.path, r);
+    }
+
     // ---- the cluster is out (503).
     api.objects.set_unavailable(true);
     for route in &ROUTES {
@@ -1428,6 +1441,32 @@ async fn every_operation_documents_406_and_answers_it() {
     assert!(
         undocumented.is_empty(),
         "these operations answer 406 and do not document it: {undocumented:?}"
+    );
+}
+
+/// The same layer reads a CBOR body before the route, whatever the method, so every operation can answer `413`.
+#[tokio::test]
+async fn every_operation_documents_413_and_answers_it_to_a_cbor_body_that_is_too_big() {
+    let doc = checked_in();
+    let api = Api::new();
+    let big = vec![0; MAX_BODY_BYTES + 1];
+    let mut undocumented = Vec::new();
+    for ((verb, template), op) in &operations(&doc) {
+        let label = format!("{verb} {template}");
+        let r = api
+            .request(method(verb), &at(template, "x"))
+            .raw(&big, Some("application/cbor"))
+            .send()
+            .await;
+        assert_eq!(r.code(), 413, "{label}: {}", r.text());
+        assert!(r.is_problem("payload-too-large"), "{label}: {}", r.text());
+        if response_of(&doc, op, 413).is_none() {
+            undocumented.push(label);
+        }
+    }
+    assert!(
+        undocumented.is_empty(),
+        "these operations answer 413 and do not document it: {undocumented:?}"
     );
 }
 
