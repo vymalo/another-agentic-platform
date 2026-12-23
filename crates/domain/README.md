@@ -8,14 +8,14 @@ The pure core of the v0 operator ([§59a](../../docs/architecture/README.md)):
 * **`resolve(&AgentService, &AgentConfig, &Externals, OwnerHandle) -> Result<ResolvedAgent, Vec<ConfigIssue>>`**: the
   `RuntimeSpec` of the agent, the `StoreSpec` of its ledger and the sha256 **digest** the pods are
   stamped with. The referenced objects and the operator's default image come in `Externals` and are read into the
-  config before anything else (slice D2 of the admin dashboard, AD-029, [§60a](../../docs/architecture/README.md)).
+  config first (AD-029, [§60a](../../docs/architecture/README.md)).
 * **The env contract** of `adam-agent`: every variable, default and rule of
   §59a's table is in this crate and only here ([`src/contract.rs`](src/contract.rs),
   [`src/resolve.rs`](src/resolve.rs)).
 
-It is **pure**: no async, no I/O, no Kubernetes client, no clock, no randomness, no environment
-variable, and nothing is fetched: a composition root reads the objects a config names (it finds the names with
-`references`) and hands them in. The inputs are `aap-api`'s objects; the outputs are `aap-ports`' neutral types; no
+It is **pure**: no async, I/O, Kubernetes client, clock, randomness or environment
+variable. Nothing is fetched: a composition root reads the objects a config names (it finds the names with
+`references`) and hands them in. The inputs are `aap-api`'s objects. The outputs are `aap-ports`' neutral types. No
 `k8s-openapi` type is in a public signature (the crate names a few internally, in
 [`src/convert.rs`](src/convert.rs), to read the selectors and quantities `aap-api` embeds). The same input always gives the
 same output, the digest included.
