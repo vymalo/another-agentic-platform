@@ -101,6 +101,7 @@ A template error fails before any new revision exists, so there is nothing to ro
 
 **An A2A agent with audience tokens** (`environment.audienceTokens`, inline or shared) is now refused. Before, it was
 accepted and no token was mounted. It reports `ConfigResolved=False` (`ConfigInvalid`), and its changes are not applied.
+What runs keeps running: until you fix it, the agent cannot be suspended, resumed or saved in the dashboard.
 Remove the tokens, or give the agent an `AgentEnvironment` without them. A release channel pinned to a revision that
 recorded them stops resolving: point it at another.
 
