@@ -1,4 +1,4 @@
-//! CBOR as the second media type (AD-061): one layer, outside the guard, so that no handler knows it.
+//! CBOR as the second media type (AD-062): one layer, outside the guard, so that no handler knows it.
 //!
 //! A request with `Content-Type: application/cbor` is turned into the JSON the handlers read; an answer is turned into CBOR
 //! when `Accept` asks for it. Both go through `serde_json::Value`, so the same request in either encoding gives the same

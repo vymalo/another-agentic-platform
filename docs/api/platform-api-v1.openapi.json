@@ -339,6 +339,29 @@
           "method-not-allowed"
         ]
       },
+      "Problem406": {
+        "content": {
+          "application/problem+json": {
+            "examples": {
+              "not-acceptable": {
+                "value": {
+                  "detail": "the answer is application/json or application/cbor",
+                  "status": 406,
+                  "title": "Not acceptable",
+                  "type": "urn:vymalo:agents:problem:not-acceptable"
+                }
+              }
+            },
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "`Accept` lists media types and none is one the route can be asked in: `application/json`, `application/problem+json`, `application/*`, `*/*` or `application/cbor`, and `application/yaml` where the success is YAML. An entry with `q=0` does not count; no `Accept` is JSON. Answered before a token is asked for. The problem is always `application/problem+json`.",
+        "x-problem-types": [
+          "not-acceptable"
+        ]
+      },
       "Problem409": {
         "content": {
           "application/cbor": {
@@ -3006,6 +3029,7 @@
               "urn:vymalo:agents:problem:not-found",
               "urn:vymalo:agents:problem:no-such-route",
               "urn:vymalo:agents:problem:method-not-allowed",
+              "urn:vymalo:agents:problem:not-acceptable",
               "urn:vymalo:agents:problem:already-exists",
               "urn:vymalo:agents:problem:owner-limit",
               "urn:vymalo:agents:problem:managed-by-gitops",
@@ -4317,6 +4341,11 @@
         "type": "urn:vymalo:agents:problem:method-not-allowed"
       },
       {
+        "meaning": "`Accept` lists media types and none is one the route can be asked in. Answered before a token is asked for.",
+        "status": 406,
+        "type": "urn:vymalo:agents:problem:not-acceptable"
+      },
+      {
         "meaning": "A create (`If-None-Match: *`) of a name that exists.",
         "status": 409,
         "type": "urn:vymalo:agents:problem:already-exists"
@@ -4490,6 +4519,9 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -4611,6 +4643,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "409": {
             "$ref": "#/components/responses/Problem409"
@@ -4880,6 +4915,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -5423,6 +5461,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -5563,6 +5604,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -5665,6 +5709,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -5856,6 +5903,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -5915,6 +5965,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -6068,6 +6121,9 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -6117,6 +6173,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "409": {
             "$ref": "#/components/responses/Problem409"
@@ -6280,6 +6339,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -6609,6 +6671,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -6801,6 +6866,9 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "503": {
             "$ref": "#/components/responses/Problem503"
           }
@@ -6858,6 +6926,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Problem401"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "503": {
             "$ref": "#/components/responses/Problem503"
@@ -7000,6 +7071,9 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -7049,6 +7123,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "409": {
             "$ref": "#/components/responses/Problem409"
@@ -7204,6 +7281,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -7509,6 +7589,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -7582,6 +7665,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Problem403"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "503": {
             "$ref": "#/components/responses/Problem503"
@@ -7695,6 +7781,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Problem403"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -7820,6 +7909,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "409": {
             "$ref": "#/components/responses/Problem409"
@@ -8092,6 +8184,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -8638,6 +8733,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -8787,6 +8885,9 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -8836,6 +8937,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "409": {
             "$ref": "#/components/responses/Problem409"
@@ -8977,6 +9081,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -9240,6 +9347,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -9398,6 +9508,9 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -9447,6 +9560,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "409": {
             "$ref": "#/components/responses/Problem409"
@@ -9598,6 +9714,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -9885,6 +10004,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -9974,6 +10096,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Problem403"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -10109,6 +10234,9 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -10158,6 +10286,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "409": {
             "$ref": "#/components/responses/Problem409"
@@ -10303,6 +10434,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -10578,6 +10712,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -10742,6 +10879,9 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -10791,6 +10931,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "409": {
             "$ref": "#/components/responses/Problem409"
@@ -10948,6 +11091,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -11259,6 +11405,9 @@
           "404": {
             "$ref": "#/components/responses/Problem404"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "409": {
             "$ref": "#/components/responses/Problem409"
           },
@@ -11424,6 +11573,9 @@
           "403": {
             "$ref": "#/components/responses/Problem403"
           },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
+          },
           "500": {
             "$ref": "#/components/responses/Problem500"
           },
@@ -11473,6 +11625,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "409": {
             "$ref": "#/components/responses/Problem409"
@@ -11630,6 +11785,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "500": {
             "$ref": "#/components/responses/Problem500"
@@ -11940,6 +12098,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Problem404"
+          },
+          "406": {
+            "$ref": "#/components/responses/Problem406"
           },
           "409": {
             "$ref": "#/components/responses/Problem409"

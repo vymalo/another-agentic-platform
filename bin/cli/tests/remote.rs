@@ -477,7 +477,7 @@ fn apply_creates_a_route_then_unchanged_and_get_and_delete_know_it() {
 
 #[test]
 fn apply_in_cbor_creates_then_writes_nothing_and_reads_the_same_values() {
-    // AD-061: `--encoding cbor` is the same exchange on another media type.
+    // AD-062: `--encoding cbor` is the same exchange on another media type.
     let api = Api::start("apply-cbor");
     let mut docs = agent_docs("chat", "Chat");
     docs.push(model_doc("gateway"));

@@ -1236,6 +1236,18 @@ async fn session() -> Vec<Seen> {
         .await;
     rec.add("DELETE", "/v1/routes/{name}", r);
 
+    // ---- an `Accept` that names nothing the API writes (406), in front of every route.
+    for route in &ROUTES {
+        let verb = route.verb.as_str();
+        let r = api
+            .request(method(verb), &at(route.path, "chat"))
+            .token(&admin)
+            .header("accept", "text/html")
+            .send()
+            .await;
+        rec.add(verb, route.path, r);
+    }
+
     // ---- the cluster is out (503).
     api.objects.set_unavailable(true);
     for route in &ROUTES {
@@ -1385,6 +1397,38 @@ async fn every_documented_status_is_answered() {
             "{verb} {path} documents {missing:?} and no test of this file answers it"
         );
     }
+}
+
+/// The layer that reads `Accept` answers `406` in front of every route, before a token is asked for. The table is the document,
+/// so an operation that is added without its `406` fails here.
+#[tokio::test]
+async fn every_operation_documents_406_and_answers_it() {
+    let doc = checked_in();
+    let api = Api::new();
+    let ops = operations(&doc);
+    assert!(!ops.is_empty());
+    let mut undocumented = Vec::new();
+    for ((verb, template), op) in &ops {
+        let label = format!("{verb} {template}");
+        let r = api
+            .request(method(verb), &at(template, "x"))
+            .header("accept", "text/html")
+            .send()
+            .await;
+        assert_eq!(r.code(), 406, "{label}: {}", r.text());
+        assert!(r.is_problem("not-acceptable"), "{label}: {}", r.text());
+        let Some(response) = response_of(&doc, op, 406) else {
+            undocumented.push(label);
+            continue;
+        };
+        // The refusal is never turned into CBOR: the caller's `Accept` named nothing to write it in.
+        let media: Vec<&String> = response["content"].as_object().unwrap().keys().collect();
+        assert_eq!(media, ["application/problem+json"], "{label}");
+    }
+    assert!(
+        undocumented.is_empty(),
+        "these operations answer 406 and do not document it: {undocumented:?}"
+    );
 }
 
 #[tokio::test]

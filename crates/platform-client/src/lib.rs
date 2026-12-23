@@ -104,7 +104,7 @@ impl Reply {
     }
 }
 
-/// The media type the client writes and asks for (AD-061). The answers it hands on are JSON bytes either way.
+/// The media type the client writes and asks for (AD-062). The answers it hands on are JSON bytes either way.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Encoding {
     /// `application/json`, the default.

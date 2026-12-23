@@ -62,7 +62,7 @@ fn object(properties: Value, optional: &[&str]) -> Value {
 /// Every problem the API answers: `type` slug, HTTP status, what it means. **The one table**: the `type` enum of `Problem`, the
 /// `x-problem-types` of each response, and the table in the document's description are made from it, and a test holds every
 /// real answer to it.
-const PROBLEMS: [(&str, u16, &str); 24] = [
+const PROBLEMS: [(&str, u16, &str); 25] = [
     (
         "invalid-request",
         400,
@@ -98,6 +98,11 @@ const PROBLEMS: [(&str, u16, &str); 24] = [
         "method-not-allowed",
         405,
         "The path exists and not for this method; the `Allow` header lists the methods. Answered before a token is asked for.",
+    ),
+    (
+        "not-acceptable",
+        406,
+        "`Accept` lists media types and none is one the route can be asked in. Answered before a token is asked for.",
     ),
     (
         "already-exists",
@@ -828,6 +833,13 @@ fn problem_responses_raw() -> Value {
             "There is no such object.",
             none.clone(),
             json!({ "not-found": problem(404, "not-found", "Not found", "there is no agent named x", &none) })),
+        // Not `entry`: the layer that refuses writes this problem before it has a media type to encode it in, so it is never
+        // CBOR.
+        "Problem406": {
+            "description": "`Accept` lists media types and none is one the route can be asked in: `application/json`, `application/problem+json`, `application/*`, `*/*` or `application/cbor`, and `application/yaml` where the success is YAML. An entry with `q=0` does not count; no `Accept` is JSON. Answered before a token is asked for. The problem is always `application/problem+json`.",
+            "content": { PROBLEM_JSON: { "schema": schema("Problem"), "examples": {
+                "not-acceptable": problem(406, "not-acceptable", "Not acceptable", "the answer is application/json or application/cbor", &none) } } },
+        },
         "Problem409": entry(
             "The object is there and the request cannot be applied to it: it exists (a create), the owner has as many agents as the limit, it is GitOps's, it is being deleted, agents still name it, another manager owns a field, a form would lose fields it cannot say, or the change would break the agents that name it. Read again; the slug says which.",
             none.clone(),
@@ -1884,7 +1896,7 @@ fn describe(id: RouteId) -> Op {
     }
 }
 
-/// A body in its JSON media type and, with the same schema and example, `application/cbor` (AD-061).
+/// A body in its JSON media type and, with the same schema and example, `application/cbor` (AD-062).
 fn both_media(json_type: &str, entry: Value) -> Value {
     let mut content = serde_json::Map::new();
     content.insert(json_type.to_owned(), entry.clone());
@@ -1931,7 +1943,7 @@ fn success_response(s: &Success) -> Value {
     match &s.content {
         Content::Json(name, example) => {
             let entry = json!({ "schema": schema(name), "example": example });
-            // The document itself stays JSON (AD-061).
+            // The document itself stays JSON (AD-062).
             response["content"] = if *name == "OpenApiDocument" {
                 json!({ "application/json": entry })
             } else {
@@ -1972,7 +1984,8 @@ fn operation(route: &Route) -> Value {
     for s in &op.ok {
         responses.insert(s.status.to_string(), success_response(s));
     }
-    for status in op.errors {
+    // Every route is behind the layer that reads `Accept` (`negotiate`), so 406 is not a route's own to list.
+    for status in op.errors.iter().chain(&[406]) {
         responses.insert(
             status.to_string(),
             json!({ "$ref": format!("#/components/responses/Problem{status}") }),
