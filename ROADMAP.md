@@ -63,7 +63,7 @@ repository image prefixes and `ADAM_REFERENCES_FILE`
 [#76](https://github.com/vymalo/another-agentic-platform/issues/76), closed by
 [#284](https://github.com/vymalo/another-agentic-platform/pull/284)). Each building
 block has its own page in [section 5](docs/architecture/05-building-block-view.md). Since 2026-12-14 every TLS stack uses aws-lc-rs with the hybrid key exchange X25519MLKEM768 and `deny.toml` bans `ring`, proven by `bin/api/tests/pq_tls.rs` ([#339](https://github.com/vymalo/another-agentic-platform/pull/339)). The Platform API verifies DPoP proofs when `auth.dpop` is set ([#408](https://github.com/vymalo/another-agentic-platform/pull/408)). It refuses a token with a `cnf` claim that comes as a bearer ([#343](https://github.com/vymalo/another-agentic-platform/pull/343)). Both are proven by its tests. `chain-e2e` runs weekly with an alert. reqwest is 0.13 ([#348](https://github.com/vymalo/another-agentic-platform/pull/348)).
-An agent can ask for its own database and role on one shared PostgreSQL cluster (`spec.store.postgres.shared`, [#350](https://github.com/vymalo/another-agentic-platform/pull/350)). Proof: the store's 14 flow cases and the CRD rule test. No real cluster has run it.
+An agent can ask for its own database and role on one shared PostgreSQL cluster (`spec.store.postgres.shared`, [#350](https://github.com/vymalo/another-agentic-platform/pull/350)). Proof: the store's 14 flow cases, the CRD rule test and `shared-postgres-e2e` on kind. No production cluster has run it.
 
 **Added 2026-12-18 to 2026-12-23**, proven on fake API servers or kind, never on a real cluster:
 

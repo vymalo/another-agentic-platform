@@ -110,6 +110,12 @@ name: Operator and API images
 #              service without touching what runs, and made again unblocking it; an AgentRoute making an Ingress, which its deletion removes. It pulls nothing outside
 #              this repository. It runs in parallel with the others and **does not gate the push** (a new job: making it gate is the owner's decision, add it to the
 #              `needs` of `push`); a red run is the pull request's `gate`. deploy/operator/tests/e2e/README.md says what it proves and what it does not.
+# shared-postgres-e2e (AD-024 amended, ANR-1762): a kind cluster of its own. The operator's chart installed with THAT image and `sharedPostgres` on, a PostgreSQL server
+#              whose administrator is not a superuser, and the stand-in for the adam image as the agents' image: two agents with `store.postgres.shared` Ready, each with a
+#              database, a role and a Secret of its own; each reads its own database and is refused the other's by the server, with a control that shows the refusal is
+#              the operator's REVOKE; the operator's account may create and delete Secrets and not read one; one agent deleted leaves nothing and the other keeps its data.
+#              It pulls the PostgreSQL image operator-coder-e2e pulls. It runs in parallel with the others and **does not gate the push** (a new job: making it gate is
+#              the owner's decision, add it to the `needs` of `push`); a red run is the pull request's `gate`.
 # leader-e2e (K7b): a kind cluster of its own. The operator's chart installed with THAT image and `replicas: 2`, the stand-in for the adam
 #              image (bin/operator/tests/stub) as the agents' image: the shape of the two replicas (a rolling update, the PodDisruptionBudget,
 #              the `leaderElection` keys of its file, the pass cap), the Lease held by one of the two pods, the `leases` rule asked of the real API
@@ -1173,6 +1179,46 @@ jobs:
           AGENT_IMAGE: aap-stub:ci
         run: sh deploy/operator/tests/e2e/shared-kinds-e2e.sh
 
+  shared-postgres-e2e:
+    # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
+    name: shared-postgres-e2e
+    needs: [changes, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Create a kind cluster
+        uses: helm/kind-action@v1
+        with:
+          version: v0.33.0
+          # The same node image as the other jobs: Kubernetes v1.37.0, the digest of the index of the tag.
+          node_image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+          kubectl_version: v1.37.2
+          cluster_name: aap-shared-postgres
+          wait: 120s
+      # The image that passed the smoke test, loaded into the cluster: the chart runs it with pullPolicy Never. The agent's image is the
+      # stand-in of operator.yml's operator-e2e (busybox pinned by digest that answers /healthz on 8080 as adam-agent would).
+      - uses: actions/download-artifact@v8
+        with:
+          name: operator-image
+          path: ${{ runner.temp }}
+      - name: Load the images into kind
+        run: |
+          docker load -i "$RUNNER_TEMP/operator.tar"
+          docker build -t aap-stub:ci bin/operator/tests/stub
+          kind load docker-image operator:smoke aap-stub:ci --name aap-shared-postgres
+      - name: Two agents on one PostgreSQL server, and neither reads the other
+        env:
+          OPERATOR_IMAGE_REPOSITORY: operator
+          OPERATOR_IMAGE_TAG: smoke
+          OPERATOR_PULL_POLICY: Never
+          AGENT_IMAGE: aap-stub:ci
+        run: sh deploy/operator/tests/e2e/shared-postgres-e2e.sh
+
   leader-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.e2e == 'true' }}
@@ -1364,7 +1410,7 @@ jobs:
     # ANR-1684: a job skipped by `changes` reports success, so a red step hidden behind a skip would go unnoticed. This job always
     # runs, fails the workflow when a job that did run failed or was cancelled, and is the one check to require in a branch rule.
     if: always()
-    needs: [changes, chart, dockerfile, dockerfile-api, scripts, bump-dry-run, image, api-image, operator-coder-e2e, api-e2e, chain-e2e, run-pods-e2e, meter-e2e, cpuguard-e2e, cpuguard-coder-e2e, sleep-e2e, k10-e2e, namespaces-e2e, shared-kinds-e2e, leader-e2e, push, bump]
+    needs: [changes, chart, dockerfile, dockerfile-api, scripts, bump-dry-run, image, api-image, operator-coder-e2e, api-e2e, chain-e2e, run-pods-e2e, meter-e2e, cpuguard-e2e, cpuguard-coder-e2e, sleep-e2e, k10-e2e, namespaces-e2e, shared-kinds-e2e, shared-postgres-e2e, leader-e2e, push, bump]
     runs-on: ubuntu-latest
     steps:
       - name: no job that ran failed

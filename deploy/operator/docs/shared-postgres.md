@@ -17,8 +17,16 @@ certificate the **agent's** pod can read (`agentSslRootCert`, a path in the pod,
 A service whose store is `shared` while the section is off is `StoreReady: False`, reason `CNPGNotInstalled`, with the message that this operator
 cannot make it.
 
-
 The values are in [`values.yaml`](../values.yaml) under `sharedPostgres`. The crate is [`aap-store-postgres`](../../../crates/store-postgres/README.md).
+
+## What keeps two agents apart
+
+Each agent logs in with a role of its own, and only that role and the administrator may connect to its database. The job `shared-postgres-e2e`
+([`shared-postgres-e2e.sh`](../tests/e2e/shared-postgres-e2e.sh)) shows it in kind, with an administrator that is not a superuser.
+The server refuses each of two agents the other's database, login and role.
+
+An agent can still see the **names** of the other databases and roles, because PostgreSQL shows `pg_database` and `pg_roles` to every login.
+So put nothing private in the name of a service.
 
 ## Making it the default store of the Platform API
 
