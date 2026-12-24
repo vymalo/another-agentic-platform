@@ -1,0 +1,36 @@
+name: Xtask
+
+# The repository's own checks and tools (tools/xtask) are formatted, lint-clean and tested, and the two rules that any pull request
+# can break hold: no new shell script, and the exact release-PR skip guard. Every pull request runs it, the release one included:
+# it is one short job. The other xtask jobs run in the workflows whose files they check.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xtask-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  xtask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
+      - name: xtask is formatted, lint-clean and tested
+        run: |
+          rustup component add rustfmt clippy
+          cargo fmt --manifest-path tools/xtask/Cargo.toml --check
+          cargo clippy --manifest-path tools/xtask/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path tools/xtask/Cargo.toml --locked
+      - name: no new shell script (tools/xtask/shell.allow only shrinks)
+        run: cargo xtask check no-shell
+      # ANR-1323: the release-PR skip guards are copies (a job-level `if:` cannot read `env`); this fails when one drifts.
+      - name: the release-PR skip guards are the exact guard
+        run: cargo xtask check release-skip

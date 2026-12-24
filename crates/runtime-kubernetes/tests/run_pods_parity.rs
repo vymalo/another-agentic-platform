@@ -1,4 +1,4 @@
-//! What the coder's chart renders for run pods (adam-rs `deploy/coder` at the revision of `tools/adam-parity/regen.sh`, checked in
+//! What the coder's chart renders for run pods (adam-rs `deploy/coder` at the revision of `cargo xtask golden adam-parity`, checked in
 //! as `crates/domain/tests/golden/coder-run-pods.json`) against what the operator and its chart make for the same agent: the
 //! names and the guarantees. The template the run pods are made from is `crates/domain/tests/parity.rs`'s; this file is the
 //! rest: the quota, the network policy, the account and its binding, the Role, the PriorityClass, and the admission policy,

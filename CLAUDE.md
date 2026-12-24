@@ -19,7 +19,7 @@ Rules of this repository that override the skills:
 
 - Decisions are `AD-NNN` entries, written with `edit-architecture`, not MADR files (overrides `aa-madr`). They and the long form of the architecture (fixed `§N` numbers, never renumbered) are kept in the private context repository, `adr/another-agentic-platform/` and `projects/another-agentic-platform/architecture/`.
 - `docs/architecture/` is a small public arc42 (`aa-arc42`); section 9 lists the decision titles. `10-control-plane-and-crds.md` keeps its name: `crates/api/tests/permission.rs` reads it.
-- No Markdown page is over 2,400 words (`tools/docs-check/guardrails.sh`).
+- No Markdown page is over 2,400 words (`cargo xtask check docs-guardrails`).
 
 ## Rules for editing the architecture (the long form)
 
@@ -37,7 +37,7 @@ Full text: [architecture-rules.md](.agents/docs/reference/architecture-rules.md)
 
 ## Commands
 
-All of them: [commands.md](.agents/docs/reference/commands.md).
+All of them: [commands.md](.agents/docs/reference/commands.md). A new check or tool is a `cargo xtask <group> <job>` (`tools/xtask`), never a shell script.
 
 ```sh
 cargo fmt --all --check
@@ -49,7 +49,7 @@ node tools/docs-check/check-docs.mjs
 
 ## Commits and pull requests
 
-Conventional Commits, enforced by `tools/commit-lint.sh`. The pull request body
+Conventional Commits, enforced by `cargo xtask check commit-lint`. The pull request body
 follows `.github/PULL_REQUEST_TEMPLATE.md`. Details and related repositories:
 [workflow.md](.agents/docs/reference/workflow.md).
 

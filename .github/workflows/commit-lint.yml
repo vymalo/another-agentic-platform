@@ -10,7 +10,7 @@ name: Commit Lint
 # We validate both. Non-merge commits + the PR title must all conform, or the
 # check fails and the PR can't merge (once this is a required status check).
 #
-# Zero third-party actions / no npm — it calls the same tools/commit-lint.sh the
+# Zero third-party actions / no npm — it calls the same `cargo xtask check commit-lint` the
 # local hook uses, so the rule lives in exactly one place.
 
 on:
@@ -33,6 +33,8 @@ jobs:
         with:
           fetch-depth: 0
 
+      - uses: ./.github/actions/xtask
+
       - name: Validate PR title + every commit
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -43,13 +45,13 @@ jobs:
           flag=$(mktemp)   # marker file: the commit loop runs in a pipe subshell
 
           echo "── PR title ──"
-          ./tools/commit-lint.sh --message "$PR_TITLE" || echo bad >> "$flag"
+          cargo xtask check commit-lint --message "$PR_TITLE" || echo bad >> "$flag"
 
           echo "── commits in ${BASE_SHA}..${HEAD_SHA} (merge commits skipped) ──"
           # %h<TAB>%p<TAB>%s : the parents column (%p) lets us skip merge commits (2+ parents).
           git log --format='%h%x09%p%x09%s' "${BASE_SHA}..${HEAD_SHA}" | while IFS="$(printf '\t')" read -r sha parents subject; do
             case "$parents" in *" "*) echo "  ↷ $sha  (merge, skipped)"; continue ;; esac
-            if ./tools/commit-lint.sh --message "$subject" >/dev/null 2>&1; then
+            if cargo xtask check commit-lint --message "$subject" >/dev/null 2>&1; then
               echo "  ✓ $sha  $subject"
             else
               echo "  ✗ $sha  $subject"

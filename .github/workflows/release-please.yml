@@ -13,7 +13,7 @@ name: release-please
 #   deploy/operator/Chart.yaml       version and appVersion
 #   deploy/operator-crds/Chart.yaml  version and appVersion
 #
-# and `.release-please-manifest.json` and CHANGELOG.md. tools/check-release-version.sh (operator-image.yml, job `scripts`, on the
+# and `.release-please-manifest.json` and CHANGELOG.md. `cargo xtask check release-version` (operator-image.yml, job `scripts`, on the
 # release pull request too) fails when a marker is gone or the versions differ. The internal dependencies are path-only, so no pin
 # moves with them. NOT bumped, on purpose: `image.tag` and `api.image.tag` in deploy/operator/values.yaml. They stay `sha-<7>` in
 # git, written by deploy/operator/bump-tag.sh only (operator-image.yml, job `bump`, unchanged); a release pins `X.Y.Z` and the
@@ -95,11 +95,15 @@ jobs:
       # `prs_created` is true for an UPDATED release pull request as well as a new one, which matters: release-please force-pushes
       # that branch on every run and drops the lock-file commit of the run before.
       # ANR-1326: the guard below must run from THIS checkout, never from the release branch's tree — a writer's commit could otherwise
-      # replace the script with `exit 0`. This checkout is the event's commit (main for a push); the release branch goes into `release/`,
+      # replace the check with one that always passes. This checkout is the event's commit (main for a push); the release branch goes into `release/`,
       # and every step that touches it works there.
       - name: Check out this workflow's own tree
         if: steps.release.outputs.prs_created == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Built from this checkout, for the same reason, and with no cache (see the lock file's step).
+      - if: steps.release.outputs.prs_created == 'true'
+        uses: ./.github/actions/xtask
 
       - name: Check out the release branch
         if: steps.release.outputs.prs_created == 'true'
@@ -126,7 +130,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sh tools/check-release-branch-author.sh release
+          cargo xtask check release-branch-author release
           sha=$(git -C release rev-parse HEAD)
           verified=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}" --jq '.commit.verification.verified')
           author=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}" --jq '.author.login // ""')
@@ -149,7 +153,8 @@ jobs:
           # Every changed line of the lock file is a `version = ` line: a dependency that moved would be a bug of this step.
           moved=$(git diff -U0 -- Cargo.lock | grep -E '^[-+][^-+]' | grep -Ev '^[-+]version = "' || true)
           if [ -n "$moved" ]; then echo "::error::the lock file changed beyond the workspace's versions:"; echo "$moved"; exit 1; fi
-          sh tools/check-release-version.sh
+          # This workflow's own xtask, on the release branch's files.
+          cargo run --quiet --locked --manifest-path "$GITHUB_WORKSPACE/tools/xtask/Cargo.toml" -- check release-version --root .
 
       - name: Commit the lock file, if the version bump moved it
         if: steps.release.outputs.prs_created == 'true'

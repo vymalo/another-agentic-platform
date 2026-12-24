@@ -93,9 +93,9 @@ cosign verify ghcr.io/vymalo/another-agentic-platform/charts/aap-operator:X.Y.Z 
 ```
 
 A values file for a release must not set `image.tag`, `image.digest`, `api.image.tag` or `api.image.digest`: the package's are the release. **In git the
-tags stay `sha-<7>`**, written by `bump-tag.sh` only, so this directory at a release tag names the `sha-<7>` of the commit before it; the version of
-`Chart.yaml` is release-please's (marked `# x-release-please-version`, held to the workspace's by `tools/check-release-version.sh`), and the goldens are
-rendered at 0.1.0 whatever it says. The package leaves out `tests/` and the two scripts ([`.helmignore`](../.helmignore)). The first time, each chart package
+tags stay `sha-<7>`**, written by `bump-tag.sh` only. So this directory at a release tag names the `sha-<7>` of the commit before it. The version of
+`Chart.yaml` is release-please's, marked `# x-release-please-version`. `cargo xtask check release-version` holds it to the workspace's. The goldens show
+0.1.0 whatever it says. The package leaves out `tests/` and the two scripts ([`.helmignore`](../.helmignore)). The first time, each chart package
 is private until made public, as the images were (above). *Unverified* until the first tag has run it.
 
 ## The configuration file

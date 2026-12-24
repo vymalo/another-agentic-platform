@@ -1,0 +1,4 @@
+# `cargo xtask <group> <job>` is the one entry point for the repository's own checks and tools. This file holds the alias and
+# nothing else, so it changes no build of the workspace.
+[alias]
+xtask = "run --quiet --locked --manifest-path tools/xtask/Cargo.toml --"

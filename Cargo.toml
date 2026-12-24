@@ -110,7 +110,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 rustls-pki-types = "1"
 rustls-webpki = { version = "0.103", default-features = false, features = ["std", "aws-lc-rs"] }
 x509-parser = { version = "0.18", features = ["verify-aws"] }
-# The workload listener (ANR-1011): rustls with aws-lc-rs, as everywhere in the lock (gate 1 of tools/check-dependencies.sh), and a PKI minted by
+# The workload listener (ANR-1011): rustls with aws-lc-rs, as everywhere in the lock (gate 1 of `cargo xtask check dependencies`), and a PKI minted by
 # the tests of the crate that has one (never in a binary). Neither adds a TLS stack; rcgen is a dev-only, aws-lc-rs-backed generator.
 # rustls 0.23.48 and later list the hybrid X25519MLKEM768 group first in the aws-lc-rs provider, so `prefer-post-quantum` (obsolete) stays off.
 rustls = { version = "0.23.48", default-features = false, features = ["logging", "aws_lc_rs", "std", "tls12"] }

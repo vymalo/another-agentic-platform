@@ -13,13 +13,13 @@ renders, projected onto the shape `tests/parity.rs` reads, so that `aap-domain` 
 | `coder-run-pods-shared.json` | `coder-affinity-token` with run pods on: two `affinity` workers on one shared ReadWriteMany volume (a run pod mounts the shared claim and may go anywhere), a GitHub token, a GitHub Enterprise sidecar host, a literal gateway URL, `extraEnv` | `cases/coder-run-pods-shared.yaml` (the egress proxy at **one replica**: no PodDisruptionBudget) |
 | `coder-run-pods-split.json` | `coder-split` with run pods on and the workers on one shared ReadWriteMany volume (the chart refuses run pods with several workers on per-replica volumes): the front makes no run pod and holds no token; the two workers do | `cases/coder-run-pods-split.yaml` |
 | `coder-run-pods-tuned.json` | run pods with every setting moved off its default (image, quota, times, node selector, tolerations, affinity, the network policy's ranges and an extra rule, a second class, and the egress proxy: three replicas, two ports, more hosts (one written in upper case and one already on the list), names that bypass it, other resources, and, D15d, a git sandbox with other resources, a larger `/tmp` and fewer commands at once) | `cases/coder-run-pods-tuned.yaml` |
-| `coder-run-pods-repository-images.json` | **#74:** `coder-run-pods` with `runPods.repositoryImages.allowedPrefixes` (two prefixes): `RUN_POD_REPOSITORY_IMAGES` after `RUN_POD_WAIT_SECS`, and the admission policy's images rule with the run container's alternative. **Written by editing `coder-run-pods.json` by hand from the chart's templates (`_runpods.tpl`, `run-pods-admission.yaml`, `statefulset.yaml` at the pinned revision), not rendered: no helm was at hand. Run `regen.sh --check` where helm 4 is, and `regen.sh` if it differs** | `cases/coder-run-pods-repository-images.yaml` |
+| `coder-run-pods-repository-images.json` | **#74:** `coder-run-pods` with `runPods.repositoryImages.allowedPrefixes` (two prefixes): `RUN_POD_REPOSITORY_IMAGES` after `RUN_POD_WAIT_SECS`, and the admission policy's images rule with the run container's alternative. **Written by editing `coder-run-pods.json` by hand from the chart's templates (`_runpods.tpl`, `run-pods-admission.yaml`, `statefulset.yaml` at the pinned revision), not rendered: no helm was at hand. Run `cargo xtask golden adam-parity --check` where helm 4 is, and without `--check` if it differs** | `cases/coder-run-pods-repository-images.yaml` |
 | `coder-cache.json` | **K1:** `coder` with `cache.existingClaim: package-cache`: the claim mounted at `/cache` of the pod that runs workers | `cases/coder-cache.yaml` |
 | `coder-tiers.json` | **K1:** `coder` with `accessTiers.max: edits`, `modelExtraBody`, `modelEchoReasoning` and `modelContextWindow` | `cases/coder-tiers.yaml` |
-| `coder-worker-settings.json` | **#72:** `coder` with `maxParallelToolCalls`, `sessions` (`SESSION_*`), `modelPromptCacheKey`, `modelInputModalities` and `languageServers`. **Derived by hand from `coder.json` and the chart's templates at the revision below, not rendered (no helm 4 was at hand): run `regen.sh --check` and read the diff.** The chart at this revision does not render `MAX_PARALLEL_TOOL_CALLS` in the front of `split` and adam-rs `main` does: the operator follows `main`, so this case is combined | `cases/coder-worker-settings.yaml` |
-| `coder-run-pods-cpuguard.json` | **Q179:** `coder-run-pods` with `runPods.cpuGuard` on (every number off its default, `action: flag`): the nine `RUN_POD_CPU_GUARD*` variables on the workers, and the `metrics.k8s.io` rule of the Role. Rendered by `regen.sh` | `cases/coder-run-pods-cpuguard.yaml` |
-| `coder-a2a.json` | **#75:** `coder` with `a2a.push` (two entries, both timings) and `a2a.cardSigning` (a Secret, `kid`, `jku`): the six `A2A_*` variables, and the read-only `card-signing` volume and mount. **Derived by hand from `coder.json` and the chart's `_helpers.tpl` and `statefulset.yaml`, not rendered (no helm 4 at hand): run `regen.sh --check`** | `cases/coder-a2a.yaml` |
-| `coder-uploads.json` | **adam-rs#274:** `coder` with `uploads.inlineMaxBytes: 1048576`: `UPLOADS_INLINE_MAX_BYTES`, on the one pod. **Derived by hand from `coder.json` and the chart's `statefulset.yaml` and `_helpers.tpl`, not rendered (no helm 4 was at hand): run `regen.sh --check`.** | `cases/coder-uploads.yaml` |
+| `coder-worker-settings.json` | **#72:** `coder` with `maxParallelToolCalls`, `sessions` (`SESSION_*`), `modelPromptCacheKey`, `modelInputModalities` and `languageServers`. **Derived by hand from `coder.json` and the chart's templates at the revision below, not rendered (no helm 4 was at hand): run `cargo xtask golden adam-parity --check` and read the diff.** The chart at this revision does not render `MAX_PARALLEL_TOOL_CALLS` in the front of `split` and adam-rs `main` does: the operator follows `main`, so this case is combined | `cases/coder-worker-settings.yaml` |
+| `coder-run-pods-cpuguard.json` | **Q179:** `coder-run-pods` with `runPods.cpuGuard` on (every number off its default, `action: flag`): the nine `RUN_POD_CPU_GUARD*` variables on the workers, and the `metrics.k8s.io` rule of the Role. Rendered by `cargo xtask golden adam-parity` | `cases/coder-run-pods-cpuguard.yaml` |
+| `coder-a2a.json` | **#75:** `coder` with `a2a.push` (two entries, both timings) and `a2a.cardSigning` (a Secret, `kid`, `jku`): the six `A2A_*` variables, and the read-only `card-signing` volume and mount. **Derived by hand from `coder.json` and the chart's `_helpers.tpl` and `statefulset.yaml`, not rendered (no helm 4 at hand): run `cargo xtask golden adam-parity --check`** | `cases/coder-a2a.yaml` |
+| `coder-uploads.json` | **adam-rs#274:** `coder` with `uploads.inlineMaxBytes: 1048576`: `UPLOADS_INLINE_MAX_BYTES`, on the one pod. **Derived by hand from `coder.json` and the chart's `statefulset.yaml` and `_helpers.tpl`, not rendered (no helm 4 was at hand): run `cargo xtask golden adam-parity --check`.** | `cases/coder-uploads.yaml` |
 | `coder-run-pods-cache.json` | **K1:** `coder-run-pods` with the cache: the run pod template mounts it and the admission policy admits its claim as the second one | `cases/coder-run-pods-cache.yaml` |
 | `chat-env.json` | `adam-agent` for `examples/chat.yaml`. **Written by hand, not rendered**: the chart renders `adam-coder` only. Derived from `bin/adam-agent/README.md` and `docker/coder/Dockerfile`; *verified 2026-10-05 by reading them, not by running the binary* | |
 
@@ -27,7 +27,7 @@ Each rendered file records where it came from (`source`: repository, full revisi
 helm version). Revision: `aa03090746b593a212cf79ceed5b325458417d7e` (`aa03090`, the adam-rs release `v0.41.0`, 2026-12-22). The coder is the
 `coder` profile of `adam-agent` (ADR 0109), so the chart writes `ADAM_PROFILE=coder` and the coder's environment has it. A run pod carries the label
 `app.kubernetes.io/managed-by: adam-agent` (adam-rs#967). The chart renders no `TURN_SIGNING_*` or `RUN_CERT_*` for the coder (ADR 0104): the coder exits 78 on them.
-*Verified 2026-12-22*: `regen.sh` wrote all the goldens from the chart at this revision, the cases the table calls derived by hand included. They differ from the ones at `b6ff2ba` in two ways.
+*Verified 2026-12-22*: the script that is now `cargo xtask golden adam-parity` wrote all the goldens from the chart at this revision. That includes the cases the table calls derived by hand. They differ from the ones at `b6ff2ba` in two ways.
 One is the revision. The other is the run pod's workspace image (`1.100.0-ad9df5b` became `1.100.0-e0ada7d`, in the pod template and in the admission policy's image rule).
 *Verified 2026-12-16*: the goldens were at `b6ff2ba`, adam-rs `main` after v0.38.1. It has the CPU guard of run pods (#990) and `schedules/v1` pause and resume (#991).
 They differed from the ones at `abdbd67` (adam-rs v0.37.0) in two ways. One is the revision. The other is the run pod's workspace image: `1.100.0-ff349ed` became `1.100.0-ad9df5b`, in the pod template and in the admission policy's image rule. The CPU guard (`runPods.cpuGuard`, adam-rs#990) is off in every case but `coder-run-pods-cpuguard`. So the chart renders none of its variables or its `metrics.k8s.io` rule elsewhere, and no other golden changed for it.
@@ -96,18 +96,17 @@ By hand; they need `helm` 4 (AD-067), `python3` with PyYAML and a clone of adam-
 cluster, and no network when the clone is there:
 
 ```sh
-ADAM_RS_DIR=~/src/another-adam-rs sh tools/adam-parity/regen.sh          # rewrite the goldens
-ADAM_RS_DIR=~/src/another-adam-rs sh tools/adam-parity/regen.sh --check  # fail if the checked-in ones are stale
+ADAM_RS_DIR=~/src/another-adam-rs cargo xtask golden adam-parity          # rewrite the goldens
+ADAM_RS_DIR=~/src/another-adam-rs cargo xtask golden adam-parity --check  # fail if the checked-in ones are stale
 ```
 
-[`tools/adam-parity/regen.sh`](../../../../tools/adam-parity/regen.sh) renders the chart at the pinned
-revision (`git archive`, so the clone's checkout does not matter) for each file in
-[`tools/adam-parity/cases`](../../../../tools/adam-parity/cases), and
-[`extract.py`](../../../../tools/adam-parity/extract.py) keeps only what the operator promises (pods,
-env, mounts, probes, resources, volumes, claims, the MCP file, budgets, the Service selector).
+[`cargo xtask golden adam-parity`](../../../../tools/xtask/src/golden/adam_parity.rs) renders the chart at the pinned
+revision for each file in [`tools/adam-parity/cases`](../../../../tools/adam-parity/cases). It reads the revision with
+`git archive`, so the clone's checkout does not matter. [`extract.py`](../../../../tools/adam-parity/extract.py) keeps only what
+the operator promises (pods, env, mounts, probes, resources, volumes, claims, the MCP file, budgets, the Service selector).
 **CI does not run it**: the chart lives in another repository and it needs helm. CI runs the tests against
-the checked-in files, which need nothing from the network. To move the pin, change `ADAM_RS_REV` in the
-script and the revision in `tests/parity.rs` (`the_goldens_say_where_they_came_from`), regenerate, and read the
+the checked-in files, which need nothing from the network. To move the pin, change `ADAM_RS_REV` in
+`adam_parity.rs` and the revision in `tests/parity.rs` (`the_goldens_say_where_they_came_from`). Then regenerate and read the
 diff: **that diff is the change of the env contract**. Then fix `aap-domain` until `cargo test -p aap-domain`
 passes, and say in the commit what changed.
 

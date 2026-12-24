@@ -61,11 +61,13 @@ by tag and digest (`x-swagger-ui-image`): move it by reading the new tag and dig
 [The commands page](.agents/docs/reference/commands.md) lists the rest, and `deploy/operator/tests/e2e/README.md` the kind end-to-end scripts. CI is the
 reference: [`operator.yml`](.github/workflows/operator.yml) and [`operator-image.yml`](.github/workflows/operator-image.yml).
 
-To spare the shared runner queue, the release-please pull request (head branch `release-please--*`) skips every job of `operator.yml`, `operator-image.yml` and `gvisor-k3d.yml` except the `scripts` job, which holds `tools/check-release-version.sh` and a `cargo metadata --locked` check of the lock file (the skip applies only to a pull request the release App, `vaam-apps[bot]`, opened from a branch of this repository **and to a run that App itself triggered**: never a fork's, never a person's branch that only borrows the name, and never a person's push to the App's own branch, which runs every job): it only moves versions and main's push run already tested the code. `governance.yml` cancels its older run for the same pull request.
+To spare the shared runner queue, the release-please pull request (head branch `release-please--*`) skips every job of `operator.yml`, `operator-image.yml` and `gvisor-k3d.yml` except the `scripts` job. That job holds `cargo xtask check release-version` and a `cargo metadata --locked` check of the lock file. The pull request only moves versions, and main's push run already tested the code.
+
+The skip applies only to a pull request that the release App, `vaam-apps[bot]`, opened from a branch of this repository. **That App must also have triggered the run.** A fork's pull request runs every job. So does a person's branch that only borrows the name, and a person's push to the App's own branch. `governance.yml` cancels its older run for the same pull request.
 
 ## Conventions
 
-- **Conventional Commits**, enforced by `tools/commit-lint.sh` in the local hook and in CI. Shape:
+- **Conventional Commits**, enforced by `cargo xtask check commit-lint` in the local hook and in CI. Shape:
   `<type>[(scope)][!]: <description>`. Types: `feat fix docs style refactor perf test build ci chore revert`. The pull
   request title is validated too.
 - **Never renumber sections** of the architecture; cross-references use `§N`. A new section gets a letter suffix after
@@ -91,7 +93,7 @@ To spare the shared runner queue, the release-please pull request (head branch `
    (with a link to the source of truth, such as the issue), Intent, Scope, Verification (the commands you ran and their
    results), Screenshots or evidence, Risk, AI Usage Declaration and Reviewer Focus. The `AI Governance` check fails if
    the body is missing them.
-4. These checks must pass: `AI Governance`, `Commit Lint` and `Docs`, and the workflows for the paths you changed
+4. These checks must pass: `AI Governance`, `Commit Lint`, `Docs` and `Xtask`, and the workflows for the paths you changed
    (`Operator`, `Operator and API images`).
 5. A maintainer merges the pull request when CI is green.
 
@@ -102,7 +104,7 @@ request once and decides which of the others run. You do not configure it; it re
 
 | Area | What it turns on | What puts it on |
 |---|---|---|
-| `rust` | `fmt`, `clippy`, `test`, `dependencies`, `deny`, `crds-drift` | `crates/`, `bin/`, `Cargo.toml`, `Cargo.lock`, the CRDs, `examples/`, `deny.toml`, the toolchain, `tools/check-dependencies.sh`, `docs/extensions/` |
+| `rust` | `fmt`, `clippy`, `test`, `dependencies`, `deny`, `crds-drift` | `crates/`, `bin/`, `Cargo.toml`, `Cargo.lock`, the CRDs, `examples/`, `deny.toml`, the toolchain, `tools/xtask/src/check/dependencies.rs`, `docs/extensions/` |
 | `chart` | `helm lint`, the render checks, `kubeconform` | `deploy/operator/`, `deploy/operator-crds/`, `deploy/crds/`, `examples/`, `tools/dashboards/` |
 | `image` | both image builds | `docker/`, the Rust workspace |
 | `e2e` | the kind end-to-ends | anything the suites install or run: the workspace, the chart, the CRDs, `docker/`, `deploy/operator/tests/e2e/` |

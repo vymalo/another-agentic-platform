@@ -1,0 +1,19 @@
+name: the pinned Rust toolchain and xtask
+description: >-
+  Gives a job what `cargo xtask` needs, then builds xtask. The toolchain is the `rust` pin of mise.toml, which the `scripts`
+  job of operator-image.yml holds equal to RUST_TOOLCHAIN of every workflow. It becomes the default, so later steps get the
+  same one. GitHub's runners have rustup and a C linker already.
+runs:
+  using: composite
+  steps:
+    - name: the pinned Rust toolchain
+      shell: bash
+      run: |
+        set -euo pipefail
+        channel=$(sed -nE 's/^rust = \{ version = "([0-9.]+)".*$/\1/p' mise.toml)
+        [ -n "$channel" ] || { echo "::error file=mise.toml::no rust version" >&2; exit 1; }
+        rustup toolchain install "$channel" --profile minimal --no-self-update
+        rustup default "$channel"
+    - name: build xtask
+      shell: bash
+      run: cargo build --locked --manifest-path tools/xtask/Cargo.toml

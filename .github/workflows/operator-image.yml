@@ -12,7 +12,7 @@ name: Operator and API images
 #              deploy/crds, the API's Role against the objects crate's rbac.yaml), and kubeconform in strict mode over the renders,
 #              the Platform API's included.
 # scripts:     shellcheck, and bump-tag.sh is idempotent and edits only the tag it was asked for (image.tag, or api.image.tag); release-pin.sh
-#              pins only a copy (AD-070), and tools/check-release-version.sh holds one version for the workspace and both charts.
+#              pins only a copy (AD-070), and `cargo xtask check release-version` holds one version for the workspace and both charts.
 #              Releases (`v*` tags, X.Y.Z images and charts) are release.yml's, which copies by digest the images THIS workflow pushed as
 #              sha-<7> for the tag's commit; the release commit's run has a concurrency group of its own, a dispatch on a release tag pushes `sha-<7>`
 #              too (ANR-1196), and the bump below still writes sha-<7> only.
@@ -137,7 +137,7 @@ name: Operator and API images
 #              tag back when a newer commit has moved main (jobs can finish out of order).
 #
 # The governance and commit-lint workflows run on pull requests only (governance.yml, commit-lint.yml: `on: pull_request`),
-# so a push to main, the bump included, is checked by neither; the subject of the bump passes tools/commit-lint.sh anyway.
+# so a push to main, the bump included, is checked by neither; the subject of the bump passes `cargo xtask check commit-lint` anyway.
 # Whether main accepts a push from github-actions is *unverified* for this repository (no branch protection could be read, and the
 # repository has no ruleset: `gh api repos/vymalo/another-agentic-platform/rulesets` answered []): the first bump says. Pull requests
 # get a dry run that shows the edit the bump would make.
@@ -159,7 +159,7 @@ on:
       # One version for the workspace and both charts (AD-070): a pull request that moves a marker or the manifest is checked here.
       - "release-please-config.json"
       - ".release-please-manifest.json"
-      - "tools/check-release-version.sh"
+      - "tools/xtask/src/check/release_version.rs"
       # The aapctl release's tap tooling (AD-071): its `scripts` job checks it, and nothing of it is in an image, so a push to
       # main does not need to rebuild them for it.
       - "tools/release/**"
@@ -348,7 +348,7 @@ jobs:
           dockerfile: docker/api/Dockerfile
 
   scripts:
-    # ANR-1206: kept on the release pull request: it holds the release version check (tools/check-release-version.sh), which is what that pull request needs.
+    # ANR-1206: kept on the release pull request: it holds the release version check (`cargo xtask check release-version`), which is what that pull request needs.
     needs: changes
     # ANR-1684: it shellchecks the chart's scripts and the end-to-end scripts as well as the release tooling, so it runs for any of the
     # three areas (a release-please pull request moves the chart and the manifests, which turns chart and release on).
@@ -358,14 +358,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: shellcheck
-        run: shellcheck deploy/operator/bump-tag.sh deploy/operator/release-pin.sh tools/check-release-version.sh tools/check-release-branch-author.sh tools/check-release-branch-author-test.sh tools/check-release-skip.sh tools/check-release-skip-test.sh deploy/operator/tests/*.sh deploy/operator/tests/e2e/*.sh tools/release/homebrew-smoke.sh
-      # ANR-1323: the release-PR skip guards are copies (a job-level `if:` cannot read `env`); this fails when one drifts — a clause
-      # outside the !( ), `||` for `&&`, a missing author or actor check, a lost ANR-1206 comment, a split guard, or no guard at all.
-      - name: the release-PR skip guards are the exact guard
-        run: |
-          sh tools/check-release-skip.sh
-          sh tools/check-release-skip-test.sh
-      # The release's tap tooling (AD-071): two Node programs and a shell script that CI never runs against a release, so its
+        run: shellcheck deploy/operator/bump-tag.sh deploy/operator/release-pin.sh deploy/operator/tests/*.sh deploy/operator/tests/e2e/*.sh
+      - uses: ./.github/actions/xtask
+      # The release's tap tooling (AD-071): two Node programs that CI never runs against a release, so its
       # syntax and its own tests are what is checked here; `render-check.sh` and the release workflow do the rest.
       - name: the tap tooling parses, and its tests pass
         run: |
@@ -375,8 +370,6 @@ jobs:
       # release.yml's chart push (the test runs that step's own `run:` block): only the "stored but not yet taggable" failure of the registry is retried (stub helm).
       - name: the chart push retries the registry's lag and nothing else
         run: node --test tools/release/push-chart.test.mjs
-      # ANR-1326: release-please.yml refuses a release branch whose top commit is not release-please's before it adds the lock commit.
-      # This proves the guard accepts the two identities release-please uses and refuses a person's commit.
       # mise.toml is the local toolchain (`mise install`). Each version it names must be the one the workflows install, so a pin
       # moves in both places in one change. cargo-deny is not compared: the `deny` job takes it from cargo-deny-action's v2 tag,
       # which the repository does not pin (mise.toml says which version that tag installs).
@@ -405,8 +398,6 @@ jobs:
           same kubectl "$(sed -nE 's/^ *(kubectl_version|KUBECTL_VERSION): *"?v([0-9.]+)"?$/\2/p' .github/workflows/*.yml)"
           same node "$(sed -nE 's/^ *node-version: *"?([0-9]+)"?$/\1/p' .github/workflows/*.yml)"
           exit "$fail"
-      - name: the release branch guard accepts release-please and refuses a person
-        run: sh tools/check-release-branch-author-test.sh
       # The scripted model of the run pods end-to-end (a Node script the coder's image runs in the cluster): its turns, its probe (valid shell, run for real), and its two
       # shapes of answer, with no cluster and no coder. Node 18 or later (the runner's) for fetch and node:test.
       - name: the scripted model of the run pods end-to-end
@@ -425,7 +416,7 @@ jobs:
       # AD-070: release-please moves one version (the manifest, Cargo.toml, both Chart.yaml); a lost marker or a version that differs fails here,
       # on the release pull request too.
       - name: one version for the workspace and both charts
-        run: sh tools/check-release-version.sh
+        run: cargo xtask check release-version
       # ANR-1206: operator.yml (built with --locked) is skipped on the release pull request, so this is where a stale Cargo.lock
       # after a version bump fails before the merge. `cargo metadata` resolves the lock file and builds nothing.
       - name: the lock file matches the workspace (cargo metadata --locked)
