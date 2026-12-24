@@ -64,7 +64,7 @@ repository image prefixes and `ADAM_REFERENCES_FILE`
 [#284](https://github.com/vymalo/another-agentic-platform/pull/284)). Both pull requests merged on 2026-12-05. Since
 2026-12-10 the pod-minute meter is its own crate, `aap-meter`, and the operator's tests run under nextest. Each building
 block has its own page in [section 5](docs/architecture/05-building-block-view.md). None of this changes behaviour. Since 2026-12-14 every TLS stack uses aws-lc-rs with the hybrid key exchange X25519MLKEM768 and `deny.toml` bans `ring`, proven by `bin/api/tests/pq_tls.rs` ([#339](https://github.com/vymalo/another-agentic-platform/pull/339)). The Platform API refuses a token with a `cnf` claim ([#343](https://github.com/vymalo/another-agentic-platform/pull/343)), proven by its authenticator tests. `chain-e2e` runs weekly with an alert. reqwest is 0.13 ([#348](https://github.com/vymalo/another-agentic-platform/pull/348)).
-An agent can ask for its own database and role on one shared PostgreSQL cluster (`spec.store.postgres.shared`, [#350](https://github.com/vymalo/another-agentic-platform/pull/350)). Proof: the store's 14 flow cases and the CRD rule test. No real cluster has run it.
+An agent can ask for its own database and role on one shared PostgreSQL cluster (`spec.store.postgres.shared`, [#350](https://github.com/vymalo/another-agentic-platform/pull/350)). Proof: the store's 14 flow cases and the CRD rule test. The job `shared-postgres-e2e` runs two agents on one server in kind, and neither can read the other's database. No production cluster has run it.
 
 | Missing: not started | What it is | Card |
 |---|---|---|

@@ -60,6 +60,7 @@ would race. It starts with `changes` and ends with `gate`, as above.
 | `k10-e2e` | A catalogue tool called by an agent. It does not gate the push |
 | `namespaces-e2e` | Two watched namespaces, each with its own `Role`, and a third that is not watched |
 | `shared-kinds-e2e` | The shared kinds, their references, a deleted profile that blocks the service, and a route's `Ingress`. It does not gate the push |
+| `shared-postgres-e2e` | Two agents on one PostgreSQL server: each has its own database, role and Secret, and the server refuses each the other's. It does not gate the push |
 | `leader-e2e` | Two replicas, one `Lease`, a killed holder replaced and a stopped one released at once |
 | `push` | On `main`, pushes both images as `sha-<7>` and `latest`, after `chart`, both Dockerfile jobs, `scripts`, both image jobs, `operator-coder-e2e`, `api-e2e`, `namespaces-e2e` and `leader-e2e` |
 | `bump` | On a push to `main`, one commit sets both tags in `deploy/operator/values.yaml` |

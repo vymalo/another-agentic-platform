@@ -1,0 +1,24 @@
+# The values the kind end-to-end of the shared PostgreSQL cluster (shared-postgres-e2e.sh) installs the operator chart with. The image and
+# the namespace of the server are the script's own (it writes a second values file for them). The release's namespace is the only
+# watched one: the operator, the server and the agents all live there.
+#
+# The administrator is a login role with CREATEDB and CREATEROLE that is NOT a superuser, as a deployment should have it
+# (deploy/operator/docs/shared-postgres.md); the script makes the role and the Secret. There is no TLS: the server has no certificate.
+#
+# Nothing here is a secret. The cluster is a throwaway one; no value below is advice for a deployment.
+
+tuning:
+  # A pending service is looked at again every 5 s instead of 15: the job waits for pods, not for a timer.
+  resyncPendingSecs: 5
+
+sharedPostgres:
+  enabled: true
+  adminSecret:
+    name: shared-pg-admin
+    key: uri
+  port: 5432
+  agentSslMode: disable
+  to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: shared-pg
