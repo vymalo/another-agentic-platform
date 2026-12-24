@@ -56,7 +56,7 @@ helm upgrade --install aap-operator deploy/operator --namespace another-agentic-
 
 On netcup an Argo CD Application does this (`helm.valuesObject`, the contents of
 [`examples/netcup.values.yaml`](examples/netcup.values.yaml)), and CI bumps `image.tag` ([below](docs/leader-election-and-releases.md#the-image)). The chart's
-`image.tag` is a real pin, written by `bump-tag.sh` on every green build of `main`; a deployment that follows this chart keeps it,
+`image.tag` is a real pin, written by `cargo xtask chart bump-tag` on every green build of `main`. A deployment that follows this chart keeps it,
 and one that pins a release sets `image.tag` and `image.digest` itself. New to the platform? [Get started](../../docs/get-started.md)
 walks a cluster from nothing, and [Install the CRDs and the operator](../../docs/guides/deploy/install.md) explains the values.
 

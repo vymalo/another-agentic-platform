@@ -77,9 +77,9 @@ file and holds no key.
 `cargo test -p aap-auth-workload` runs both conformance suites:
 
 - `aap_ports::client_authenticator_conformance!` against a **checked-in test CA** and its leaves
-  (`tests/fixtures/`, generated once by `tests/fixtures/generate.sh`): a valid leaf, one mapped to no
-  permissions, an unknown identity, a leaf with **no** extended key usage, one with a DNS SAN and no URI
-  SAN, one with two URI SANs, another CA, a server-authentication leaf and an expired one. Each refusal has
+  (`tests/fixtures/`, generated once by `cargo xtask golden auth-fixtures`). One leaf is valid. One is mapped to
+  no permissions, and one has an unknown identity. One has **no** extended key usage. One has a DNS SAN and no
+  URI SAN, and one has two URI SANs. The last three are from another CA, for server authentication, and expired. Each refusal has
   a single cause, and the suite checks that no error carries the certificate or its identity.
 - `aap_ports::workload_identity_conformance!` against `DnsSanIdentity` (mode 1, AD-077, ANR-1482):
   the DNS SAN `<sa>.<ns>.svc` names the workload, the CN alone is refused (AD-077 decision 3), a wrong-shape

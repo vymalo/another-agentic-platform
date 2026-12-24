@@ -18,9 +18,9 @@ git checkout <the hash of one of those commits>
 
 A commit between a source change and its bump has a newer chart than its image. The chart and the image are meant to move together. With run pods on, the README says to upgrade the chart and the operator's image in one release, because the new admission policy reads a parameter that the new operator writes ([the chart's README](../../../deploy/operator/README.md#upgrading)).
 
-### What `bump-tag.sh` is
+### What `bump-tag` is
 
-`deploy/operator/bump-tag.sh` is **CI's tool, not yours**. The `bump` job of [`operator-image.yml`](../../../.github/workflows/operator-image.yml) runs it on `main`, and a dry run shows its edit on pull requests. It rewrites one `tag:` key in `values.yaml` and refuses a tag that is not `sha-` and seven hex digits. The chart's `values.yaml` calls the tag "a plain key, written by that script only", and the chart's README says "written by CI only, never by hand". Do not run it, and do not edit `image.tag` in a checkout.
+`cargo xtask chart bump-tag` is **CI's tool, not yours**. The `bump` job of [`operator-image.yml`](../../../.github/workflows/operator-image.yml) runs it on `main`, and a dry run shows its edit on pull requests. It rewrites one `tag:` key in `values.yaml` and refuses a tag that is not `sha-` and seven hex digits. The chart's `values.yaml` calls the tag "a plain key, written by that script only", and the chart's README says "written by CI only, never by hand". Do not run it, and do not edit `image.tag` in a checkout.
 
 What you do instead is pick a revision, as above. If you must run an image that no revision of the chart names, set the tag in **your own** values file, never in the repository's:
 
@@ -167,7 +167,7 @@ So read it this way. A change today is meant to be additive: a new optional fiel
 | `kind` | [`operator.yml`](../../../.github/workflows/operator.yml) | The previous CRDs and two stored agents; the new CRDs applied over them; the stored objects still accepted and updated |
 | `crds-drift` | `operator.yml` | The CRDs chart holds the same file as `deploy/crds`, and `crdgen` produces it |
 | `chart` | `operator-image.yml` | `render-check.sh`: the strategy, the budget, the refusals of `latest` and a bad digest, each broken on purpose |
-| `bump` | `operator-image.yml` | `bump-tag.sh` on `main`. Its dry run on pull requests is `bump-dry-run`, and `bump-tag-test.sh`, in the shell scripts job, holds that it edits only the key it is asked to |
+| `bump` | `operator-image.yml` | `cargo xtask chart bump-tag` on `main`. Its dry run on pull requests is `bump-dry-run`, and the tests of `tools/xtask`, in the Xtask workflow, hold that it edits only the key it is asked to |
 | `leader-e2e` | `operator-image.yml` | Two replicas and a handover, as above |
 
 *The run this page was checked against, with its ids, is recorded in [the agent page](../../../.agents/docs/guides/operate/upgrade.md).*

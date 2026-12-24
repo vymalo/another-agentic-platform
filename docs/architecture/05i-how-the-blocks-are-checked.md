@@ -46,7 +46,7 @@ would race. It starts with `changes` and ends with `gate`, as above.
 |---|---|
 | `chart` | `helm lint` of both charts, the render checks of `deploy/operator` (goldens, RBAC, refusals, the CRDs chart against `deploy/crds`, the API's `Role` against the objects crate's `rbac.yaml`) and `kubeconform` in strict mode |
 | `dockerfile`, `dockerfile-api` | `hadolint` of the operator's and the API's Dockerfiles |
-| `scripts` | `shellcheck`, and that `bump-tag.sh` edits only the tag it was asked for |
+| `scripts` | `shellcheck`, the release tooling, and the versions `mise.toml` pins |
 | `bump-dry-run` | Shows the edit the tag bump would make |
 | `image` | Builds the operator image and smoke-tests it: the user, the binary starts, `crdgen` prints the checked-in CRDs, and there is no shell. The image is kept as an artifact for the jobs after it |
 | `api-image` | The same for the Platform API image, plus `api --check` on the configuration the chart renders for each tested shape of values |

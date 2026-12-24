@@ -28,15 +28,23 @@ could serve).
 
 Two images, one workflow, one commit. [`operator-image.yml`](../../../.github/workflows/operator-image.yml) builds both from the same commit:
 `ghcr.io/vymalo/another-agentic-platform/operator` from [`docker/operator/Dockerfile`](../../../docker/operator/Dockerfile) and
-`ghcr.io/vymalo/another-agentic-platform/api` (the Platform API) from [`docker/api/Dockerfile`](../../../docker/api/Dockerfile). On a pull request it builds
-and smoke-tests each (the API's also runs `api --check` on the configuration this chart renders) and runs the kind end-to-ends of the coder, of the API, of several watched namespaces and of the leader election
-(`api-e2e`, D7b2: this chart with the API on, a folder agent made through it), of the whole chain (`chain-e2e`, D13: the API makes a coder with an
-audience, this chart's registry lists it, and a pinned orchestrator of the system lists it by audience; it is **not** among the jobs `push` waits for) and of several watched namespaces (K6b, `namespaces-e2e`, which **is** among them); on `main`,
-after all of those pass, it pushes the images **that passed** as `sha-<7>` (the same tag for both), and as `latest` unless main has moved on to a newer
-build (image jobs can finish out of order), and a last job runs `bump-tag.sh` for each (`image.tag`, then `api.image.tag`) and pushes **one** commit,
-`chore(deploy): bump operator and api to sha-<7>`, to `main` as `github-actions[bot]` (§93 allows it). There is one bump job so that two pushes to `main`
-cannot race: the cost is that the API's image waits for the operator's end-to-end, and that both move together even when a change touches one
-(the workspace is one build, so a change in a shared crate touches both anyway). A deployment pins `sha-<7>`, never `latest`.
+`ghcr.io/vymalo/another-agentic-platform/api` (the Platform API) from [`docker/api/Dockerfile`](../../../docker/api/Dockerfile).
+
+On a pull request it builds and smoke-tests each. The API's smoke test also runs `api --check` on the configuration this chart renders.
+It also runs the kind end-to-ends, among them:
+
+- of the coder and of the leader election;
+- of the API (`api-e2e`, D7b2): this chart with the API on, and a folder agent made through it;
+- of several watched namespaces (K6b, `namespaces-e2e`), which **is** among the jobs `push` waits for;
+- of the whole chain (`chain-e2e`, D13), which is **not** among them. The API makes a coder with an audience. This chart's registry lists it, and a
+  pinned orchestrator of the system lists it by audience.
+
+On `main`, after all of those pass, it pushes the images **that passed** as `sha-<7>`, the same tag for both. It pushes them as `latest` too,
+unless main has moved on to a newer build (image jobs can finish out of order). A last job runs `cargo xtask chart bump-tag` for each
+(`image.tag`, then `api.image.tag`). It pushes **one** commit, `chore(deploy): bump operator and api to sha-<7>`, to `main` as
+`github-actions[bot]` (§93 allows it). There is one bump job so that two pushes to `main` cannot race. The cost is that the API's image waits
+for the operator's end-to-end. Both also move together when a change touches one. The workspace is one build, so a change in a shared crate
+touches both anyway. A deployment pins `sha-<7>`, never `latest`.
 
 **An API failure blocks the operator's release too, and the other way round.** `push` needs every job. That includes `dockerfile-api` and `api-image`, as well as
 `image`, `operator-coder-e2e`, `api-e2e`, `namespaces-e2e` and `leader-e2e`. So a red Dockerfile lint, smoke test, `--check` or end-to-end of the API's image on `main` means *no* image is pushed.
@@ -45,7 +53,7 @@ flakiest job) is red. `api-e2e` is in this workflow, and not in `operator.yml`, 
 
 The owner confirmed on 2026-12-14 (§60a D7b1) that this stays: one workflow and one commit. Revisit it when the coder end-to-end holds back the API's image twice in a month.
 
-The alternative is two pushes, each after its own jobs. A bump would move each tag only when its own image passed (`bump-tag.sh <file> <tag> operator|api` already moves one key
+The alternative is two pushes, each after its own jobs. A bump would move each tag only when its own image passed (`cargo xtask chart bump-tag <file> <tag> operator|api` already moves one key
 alone). An API change would then never hold back the operator. The price is a bump that has to decide, for each tag, whether its image
 passed. It also brings back the race that one commit avoids. Two bumps would be pushed to `main`, one by each run, and the "has main moved on?" test would count the other's.
 
@@ -77,9 +85,9 @@ Production deploys a **release**, never a `sha-<7>` of `main` ([AD-070](../../..
 
 - the images `operator:X.Y.Z` and `api:X.Y.Z` (and `:X.Y`, the highest patch; never `latest`): the `sha-<7>` digests `operator-image.yml` pushed for that
   commit after its end-to-ends, copied by digest, each signed (cosign, keyless) and attested (an SPDX SBOM and a provenance);
-- this chart at `oci://ghcr.io/vymalo/another-agentic-platform/charts/aap-operator`, version `X.Y.Z`, whose packaged `values.yaml` sets `image.tag` and
-  `api.image.tag` to `X.Y.Z` and `image.digest` and `api.image.digest` to those digests ([`release-pin.sh`](../release-pin.sh), on a copy: it refuses the file
-  git tracks), and the CRDs chart at `.../charts/aap-operator-crds`, both signed;
+- this chart at `oci://ghcr.io/vymalo/another-agentic-platform/charts/aap-operator`, version `X.Y.Z`. Its packaged `values.yaml` sets both tags to `X.Y.Z` and
+  both digests to those above. [`cargo xtask chart release-pin`](../../../tools/xtask/src/chart/release_pin.rs) writes them in a copy: it refuses the file
+  git tracks. The CRDs chart is at `.../charts/aap-operator-crds`, and both are signed;
 - the command line `aapctl`, built here for linux x86_64/aarch64 (static, musl) and darwin x86_64/arm64: the four tarballs and a `SHA256SUMS` on the
   release, each with a cosign `.bundle` and a provenance attestation, and a Homebrew formula proposed in `vymalo/homebrew-tap`
   ([install](../../../docs/guides/install-aapctl.md), [AD-071](../../../docs/architecture/09-architecture-decisions.md)).
@@ -93,7 +101,7 @@ cosign verify ghcr.io/vymalo/another-agentic-platform/charts/aap-operator:X.Y.Z 
 ```
 
 A values file for a release must not set `image.tag`, `image.digest`, `api.image.tag` or `api.image.digest`: the package's are the release. **In git the
-tags stay `sha-<7>`**, written by `bump-tag.sh` only. So this directory at a release tag names the `sha-<7>` of the commit before it. The version of
+tags stay `sha-<7>`**, written by `cargo xtask chart bump-tag` only. So this directory at a release tag names the `sha-<7>` of the commit before it. The version of
 `Chart.yaml` is release-please's, marked `# x-release-please-version`. `cargo xtask check release-version` holds it to the workspace's. The goldens show
 0.1.0 whatever it says. The package leaves out `tests/` and the two scripts ([`.helmignore`](../.helmignore)). The first time, each chart package
 is private until made public, as the images were (above). *Unverified* until the first tag has run it.
@@ -119,10 +127,10 @@ not have, or a value it refuses, fails there.
 
 An `AgentConfig` that names no `environment.image` runs the operator's default, the coder image (AD-029, [§60a](../../../docs/architecture/README.md),
 *Deployment defaults*). The chart sets it with `defaultAgentImage`, which becomes `defaults.agentImage`. It is **a pin of its own**:
-`bump-tag.sh` moves the operator's `image.tag` and nothing else (`tests/bump-tag-test.sh` holds that, with a `defaultAgentImage` line next to
-it), because the operator's image and the coder's are two images with two release trains (this repository's and adam-rs's). §60a says "a
-value of its chart that CI bumps by GitOps": the value is the GitOps repository's to set (`helm.valuesObject` in the Application, see
-[`examples/netcup.values.yaml`](../examples/netcup.values.yaml)) and to move, and this chart ships a pin that works.
+`cargo xtask chart bump-tag` moves the operator's `image.tag` and nothing else. Its tests hold that, with a `defaultAgentImage` line in the file.
+The operator's image and the coder's have two release trains, this repository's and adam-rs's. §60a says "a
+value of its chart that CI bumps by GitOps". The GitOps repository sets and moves that value (`helm.valuesObject` in the Application, see
+[`examples/netcup.values.yaml`](../examples/netcup.values.yaml)), and this chart ships a pin that works.
 
 * **What a change does.** A new value is a new digest for exactly the agents that name no image, and so a rollout of them; an agent that
   pins its own image is not touched. Changing it is how a new coder is rolled out to every agent made from the dashboard.

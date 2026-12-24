@@ -25,11 +25,22 @@ costs nothing: [§48a](../../../docs/architecture/README.md), [`aap-trace`](../.
 wants protobuf or gRPC does that), a proxy is not used (`HTTPS_PROXY` is not read: the collector is in the cluster), a redirect is not followed. The chart also sets `POD_NAMESPACE` from the downward API
 (and `POD_NAME`, which the operator already had) for `k8s.namespace.name`, `k8s.pod.name` and `service.instance.id`, and nothing else. The operator's `Role` is what it was: the kubelet resolves the Secret and the ConfigMap.
 
-Refused, by name: a block that is not a map or has a key that is not a setting (`dns` is the operator's); on with no usable endpoint; no `to` while the policy is on; a `to` that is every address; no or bad ports; a bad
-sampler or ratio; a `headersSecret` with a plain `http` endpoint; a resource attribute outside the list; half of `headersSecret` or `certificate`; and, in `api.extraEnv`, any `OTEL_*` or `AAP_OTEL_*` name (and `POD_NAME`, `POD_NAMESPACE` while `api.otel` is on), a volume
-named `otel-headers` or `otel-ca` and a mount under `/etc/aap/otel` or `/var/run/secrets/aap/otel`. With `api.enabled` off, `api.otel` is neither rendered nor checked. `tests/otel.values.yaml` sets every
-value, a different one for each block, and renders to `tests/golden/otel.yaml`; CI validates it with kubeconform, runs `api --check` on the `telemetry.otlp` section it renders for the API (`tests/api-shapes.sh`, the `otel` and `otel-ratio` shapes) and proves that a reference the pod does not have stops nothing,
-`api --check`, which must accept it (and a `traceidratio` shape with its ratio rendered as a number); neither binary reads an `OTEL_*` variable, so BuildKit's and `grpc` change nothing; a `telemetry.otlp` section the binary cannot use is refused at load.
+The chart refuses these, by name:
+
+- a block that is not a map, or has a key that is not a setting (`dns` is the operator's);
+- tracing on with no usable endpoint, or with a bad sampler or ratio;
+- no `to` while the policy is on, a `to` that is every address, and no or bad ports;
+- a `headersSecret` with a plain `http` endpoint, and half of `headersSecret` or `certificate`;
+- a resource attribute outside the list;
+- in `api.extraEnv`, any `OTEL_*` or `AAP_OTEL_*` name, and `POD_NAME` and `POD_NAMESPACE` while `api.otel` is on;
+- a volume named `otel-headers` or `otel-ca`, and a mount under `/etc/aap/otel` or `/var/run/secrets/aap/otel`.
+
+With `api.enabled` off, `api.otel` is neither rendered nor checked.
+
+`tests/otel.values.yaml` sets every value, a different one for each block, and renders to `tests/golden/otel.yaml`. CI validates it with kubeconform.
+CI also runs `api --check` on the `telemetry.otlp` section of the shapes `otel` and `otel-ratio` (`cargo xtask chart api-shapes`). The second one has its ratio rendered as a number.
+CI then proves that a reference the pod does not have stops nothing. Neither binary reads an `OTEL_*` variable, so BuildKit's and `grpc` change nothing.
+The binary refuses a `telemetry.otlp` section it cannot use when it loads the file.
 
 The API's spans are made before the guard, so a request that is refused for want of a token is a root span too: a flood of them can push good spans out of the 2048-span queue (bounded, and counted under `queue_full`). **For an API that faces the internet set `api.otel.sampler: traceidratio` with a small `samplerRatio`.** Step 6b of `chain-e2e.sh` passed in CI (run 43732918179, job `chain-e2e` 132871058839, at `cd225d2`, *verified 2026-11-15* in the job's log): a pinned OpenTelemetry Collector, started by a kind kubelet with this configuration, received the spans of the operator and of the Platform API through the egress rule of each policy, and the `debug` exporter's layout read as far as the greps read it; the `DELETE /v1/agents/{name}` span it now requires and the check that no subject is in the collector's log were added after that run; the pull request's own CI is their first run. The operator of a test build overflowed its stack on its first apply against a real API server (job `operator-e2e`, run 43729018894, at `e1311b7`), fixed by boxing the traced futures (`cf3c794`), and `operator-e2e` passed at `cd225d2` (run 43732918096, job 132869222804, *verified 2026-11-15*). *Unverified*: a backend other than the OpenTelemetry Collector, a private CA (TLS to the collector).
 

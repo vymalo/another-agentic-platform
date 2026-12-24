@@ -1,6 +1,6 @@
 # K4: the operator's and the Platform API's ServiceMonitors on, with every metrics value set (a port other than the default, an
 # interval, labels, the Prometheus pods as the peer that may scrape). Rendered by kubeconform against the vendored ServiceMonitor
-# schema (operator-image.yml) and read by `api --check` as the shape `metrics` (api-shapes.sh): the file carries `metricsListen`.
+# schema (operator-image.yml) and read by `api --check` as the shape `metrics` (cargo xtask chart api-shapes): the file carries `metricsListen`.
 watchNamespace: agents
 networkPolicy:
   metrics:

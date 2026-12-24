@@ -53,13 +53,43 @@ mode; its render is the golden [`tests/golden/workload.yaml`](../tests/golden/wo
 [`tests/workload-dnssan.values.yaml`](../tests/workload-dnssan.values.yaml) is the same shape in
 `dnsSan` mode.
 
-It adds a container port `workload`, a Service `<fullname>-api-workload` (the person's Service and the Ingress never name it), a NetworkPolicy ingress rule from `from` on the TLS port, the Secret
-mounted read-only at `/etc/aap-api-workload/tls` (mode 0440; the pod's `fsGroup` lets the non-root user read it) and the CA key as `/etc/aap-api-workload/ca/ca.crt`, and `workloadListener` and
-`workloadClients` in the configuration file. `handshakeTimeoutSecs`, `maxHandshakesPerIp` and `maxConnections` bound the listener (a peer behind a NAT or a proxy that hides addresses shares one per-address allowance: raise it). A **PKI with an intermediate** works with the root alone in the CA ConfigMap: the client sends its leaf and its intermediates. **A client certificate is always required**: a peer with none does not complete the handshake (there is no `clientAuth` value any more: the owner removed it on 2026-11-27, and a values file that still says it is refused). **The server certificate and the CA bundle are both re-read when they change (within about a minute): a renewal or a CA rotation needs no restart.** The next handshake and the next request take the new bundle together, a connection already open is not cut (its next request is judged by the new bundle), and a bundle that cannot be read or holds no usable CA keeps the old one and the API warns once. **The revocation list (ANR-1373)** is `crlUrl` (with `crlRefreshSecs` and `crlMaxAgeSecs`): the API fetches it, checks every certificate's chain against it (a listed leaf **or intermediate** is refused), and fails closed — a list never read or older than `crlMaxAgeSecs` (2 h by default) refuses every certificate as `503`, never `401`. A fetch that fails keeps the list in use, and its age decides; `crlTo` narrows the NetworkPolicy egress rule (its port comes from the URL). **Off, a revoked certificate is refused only when it expires: keep the leaf short.** The chart refuses a missing client, Secret or ConfigMap, a SPIFFE id that is not `spiffe://<domain>/<path>`, an identity
-twice, a permission outside the two workload ones, a port that clashes with `api.port`, `api.healthPort` or `api.metrics.port`, an empty `from` while the policy is on, a `from` ipBlock that is every address (as `api.networkPolicy.from`'s is too, since ANR-1339), an unknown key, a `crlUrl` that is not `http(s)://`, a CRL bound out of range, a refresh that leaves less than two attempts before the bound, CRL bounds without a URL, and an
-`extraVolumes` or `extraVolumeMounts` that takes `workload-tls`, `workload-ca` or `/etc/aap-api-workload`. [`tests/workload.values.yaml`](../tests/workload.values.yaml) sets every value (the CRL is the one block it leaves off, so its golden is unmoved); its render is
-`tests/golden/workload.yaml`, `api --check` reads its file (`tests/api-shapes.sh`, which also has the CRL shape), and `render-check.sh` holds the guarantees. *Unverified until a cluster has run it:* a kubelet mounting the Secret, a
-client reaching the port through the NetworkPolicy, a leaf of a real PKI, and a real OpenBao CRL endpoint.
+The listener adds these to the render:
+
+- a container port `workload`, and a Service `<fullname>-api-workload` that the person's Service and the Ingress never name;
+- a NetworkPolicy ingress rule from `from` on the TLS port;
+- the Secret, mounted read-only at `/etc/aap-api-workload/tls` (mode 0440; the pod's `fsGroup` lets the non-root user read it);
+- the CA key as `/etc/aap-api-workload/ca/ca.crt`;
+- `workloadListener` and `workloadClients` in the configuration file.
+
+`handshakeTimeoutSecs`, `maxHandshakesPerIp` and `maxConnections` bound the listener. Peers behind a NAT or a proxy that hides addresses share one
+per-address allowance: raise it for them. A **PKI with an intermediate** works with the root alone in the CA ConfigMap: the client sends its leaf and its intermediates.
+
+**A client certificate is always required.** A peer with none does not complete the handshake. There is no `clientAuth` value any more: the owner
+removed it on 2026-11-27, and the chart refuses a values file that still says it.
+
+**A renewal or a CA rotation needs no restart.** The API reads the server certificate and the CA bundle again when they change, within about a minute.
+The next handshake and the next request take the new bundle together. A connection already open is not cut, and the new bundle judges its next request.
+When a bundle cannot be read or holds no usable CA, the API keeps the old one and warns once.
+
+**The revocation list (ANR-1373)** is `crlUrl`, with `crlRefreshSecs` and `crlMaxAgeSecs`. The API fetches it and checks every certificate's chain
+against it: a listed leaf **or intermediate** is refused. It fails closed. A list never read, or older than `crlMaxAgeSecs` (2 h by default), refuses
+every certificate as `503`, never `401`. A fetch that fails keeps the list in use, and its age decides. `crlTo` narrows the NetworkPolicy egress rule,
+whose port comes from the URL. **Off, a revoked certificate is refused only when it expires: keep the leaf short.**
+
+The chart refuses:
+
+- a missing client, Secret or ConfigMap, and an unknown key;
+- a SPIFFE id that is not `spiffe://<domain>/<path>`, an identity twice, and a permission outside the two workload ones;
+- a port that clashes with `api.port`, `api.healthPort` or `api.metrics.port`;
+- an empty `from` while the policy is on, and a `from` ipBlock that is every address (`api.networkPolicy.from` too, since ANR-1339);
+- a `crlUrl` that is not `http(s)://`, a CRL bound out of range, and CRL bounds without a URL;
+- a refresh that leaves less than two attempts before the bound;
+- an `extraVolumes` or `extraVolumeMounts` that takes `workload-tls`, `workload-ca` or `/etc/aap-api-workload`.
+
+[`tests/workload.values.yaml`](../tests/workload.values.yaml) sets every value but the CRL's. Its render is `tests/golden/workload.yaml`.
+`api --check` reads its file and the one with the CRL (`cargo xtask chart api-shapes`), and `render-check.sh` holds the guarantees.
+Four things are *unverified until a cluster has run them*. They are a kubelet mounting the Secret and a client reaching the port through the
+NetworkPolicy. The others are a leaf of a real PKI and a real OpenBao CRL endpoint.
 
 ### The tool probe (K3a, K3b)
 
@@ -114,4 +144,4 @@ and run its conformance suite under: `render-check.sh` reads that file and compa
 
 ## The usage ingest is removed (AD-069)
 
-The chart had a `usageIngest` component (AD-060). It is gone, with `bin/usage-ingest`, its image and its CI jobs: the platform provides OpenTelemetry only, and the OpenTelemetry Collector routes, enriches and dedupes. **The chart refuses a values file that still sets `usageIngest`** ("usageIngest was removed (AD-069) ... delete the key"), so an old file fails at render and does not silently deploy nothing. The image already pushed to ghcr stays where it is, and `bump-tag.sh` no longer knows the component (`usage-ingest` is refused, exit 2).
+The chart had a `usageIngest` component (AD-060). It is gone, with `bin/usage-ingest`, its image and its CI jobs: the platform provides OpenTelemetry only, and the OpenTelemetry Collector routes, enriches and dedupes. **The chart refuses a values file that still sets `usageIngest`** ("usageIngest was removed (AD-069) ... delete the key"), so an old file fails at render and does not silently deploy nothing. The image already pushed to ghcr stays where it is, and `cargo xtask chart bump-tag` no longer knows the component (`usage-ingest` is refused, exit 2).

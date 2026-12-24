@@ -1008,7 +1008,7 @@ the registries an agent may pin an image from, the keys of `defaults`, the one s
 binary accepts what is rendered: the types below `defaults` (coder, folder, security) are the CRDs' own and are checked by the binary
 alone, and a URL or a size has more rules than the regular expressions here. What is left, the binary refuses at start (a pod that
 exits and never becomes ready; with maxUnavailable 0 the old pods go on serving), and CI runs `api --check` on the file this renders
-for each tested shape (tests/api-shapes.sh) to find such a value before it is deployed.
+for each tested shape (cargo xtask chart api-shapes) to find such a value before it is deployed.
 */}}
 {{- define "aap.api.validate" -}}
 {{- $api := .Values.api -}}
