@@ -1,6 +1,6 @@
 # The kind end-to-ends of the operator: the coder (S9), the Platform API (D7b2), the whole chain (D13), run pods (D15b), the tool catalogue (K10), several watched namespaces (K6b), leader election (K7b) and the pod-minute meter (ANR-1447)
 
-Nine scripts, nine jobs of [`operator-image.yml`](../../../../.github/workflows/operator-image.yml), one kind cluster each.
+Ten scripts, ten jobs of [`operator-image.yml`](../../../../.github/workflows/operator-image.yml), one kind cluster each.
 First, [`coder-e2e.sh`](coder-e2e.sh)
 (the operator runs the real coder, [below](#the-kind-end-to-end-of-the-coder-s9)), [`api-e2e.sh`](api-e2e.sh) (the Platform API creates an agent the
 operator makes Ready, [further down](README.md)). Then [`chain-e2e.sh`](chain-e2e.sh) (the API makes a coder with an
@@ -18,6 +18,9 @@ releases it at once. The survivor serves the registry throughout ([at the end](R
 The ninth, [`shared-kinds-e2e.sh`](shared-kinds-e2e.sh), checks the shared kinds. An agent that names an `AgentEnvironment`,
 a `SecurityProfile`, a `ToolUniverse` and an `AccessPolicy` runs what they say. A deleted profile blocks the service but leaves its pod.
 An `AgentRoute` makes an `Ingress`. The script's header lists each step and what it does not prove.
+
+The tenth, [`shared-postgres-e2e.sh`](shared-postgres-e2e.sh), checks the shared PostgreSQL cluster. Two agents each get a database, a role
+and a Secret of their own on one server, from an administrator that is not a superuser. The server refuses each agent the other's database.
 
 The four jobs that pull the coder image (the coder, run pods, sleep and the tool catalogue) start with the action
 [`free-disk-space`](../../../../.github/actions/free-disk-space/action.yml). It deletes preinstalled toolchains only when the runner has

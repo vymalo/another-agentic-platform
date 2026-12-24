@@ -969,7 +969,7 @@ check "an empty allowedImageRegistries is refused" refused_api 'allowedImageRegi
 check "an allowedImageRegistries entry that is not a registry host is refused" refused_api 'is not a registry host' --set-json 'api.config.defaults.allowedImageRegistries=["ghcr.io/vymalo"]'
 check "a store with both cnpg and secretRef is refused" refused_api 'exactly one of cnpg, secretRef, sharedPostgres and cnpgRef' --set api.config.defaults.store.secretRef.name=x --set api.config.defaults.store.secretRef.key=k
 check "a store with neither is refused" refused_api 'exactly one of cnpg, secretRef, sharedPostgres and cnpgRef' --set api.config.defaults.store.cnpg=null
-# `store.cnpgRef` (AD-024, proposed): a Cluster someone else made. Without `database` the operator makes each agent's database, which needs
+# `store.cnpgRef` (AD-092): a Cluster someone else made. Without `database` the operator makes each agent's database, which needs
 # `storeCnpgDatabases`; with it, the Database and the Secret key of its connection string are both named, each with {name}.
 cnpg_ref_store() { printf '%s' "{\"cnpg\":null,\"cnpgRef\":$1}"; }
 check "a cnpgRef store that makes the database renders with storeCnpgDatabases" renders_ok -f "$here/api.values.yaml" --set storeCnpgDatabases=true --set-json "api.config.defaults.store=$(cnpg_ref_store '{"cluster":"pg"}')"

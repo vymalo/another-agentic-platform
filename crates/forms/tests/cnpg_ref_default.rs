@@ -1,4 +1,4 @@
-//! `defaults.store.cnpgRef` (AD-024, proposed): a new agent gets a database on a CloudNativePG `Cluster` that someone else made.
+//! `defaults.store.cnpgRef` (AD-092): a new agent gets a database on a CloudNativePG `Cluster` that someone else made.
 //! Without `database` the operator makes the agent's database, role and Secret. With it, a `Database` named for the agent is
 //! used, and the Secret key that holds its connection string is named too. The rules are the CRD's.
 

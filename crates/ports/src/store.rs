@@ -88,7 +88,7 @@ pub enum StoreKind {
     /// The operator makes them and the Secret that holds the connection string (AD-024, amended).
     SharedPostgres(SharedPostgresSpec),
     /// A CloudNativePG `Cluster` that someone else made. With a `database` the provisioner only reads that `Database`. Without
-    /// one it makes the `Database`, its role and its Secret on the Cluster (AD-024, proposed amendment).
+    /// one it makes the `Database`, its role and its Secret on the Cluster (AD-092).
     CnpgRef(CnpgRefSpec),
 }
 

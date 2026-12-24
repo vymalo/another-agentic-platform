@@ -113,7 +113,7 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "[has(self.secretRef), has(self.cnpg), has(self.shared), has(self.cnpgRef)].filter(x, x).size() == 1",
         "exactly one of store.postgres.secretRef, store.postgres.cnpg, store.postgres.shared and store.postgres.cnpgRef",
     ),
-    // a cnpgRef names a Database and a secretRef together, or neither (AD-024, proposed)
+    // a cnpgRef names a Database and a secretRef together, or neither (AD-092)
     (
         "has(self.database) == has(self.secretRef)",
         "secretRef is required with database, and only then",

@@ -1246,7 +1246,7 @@ for each tested shape (tests/api-shapes.sh) to find such a value before it is de
 {{- fail "api.config.defaults.store.sharedPostgres needs sharedPostgres.enabled: true (otherwise every agent the API makes has no store)" -}}
 {{- end -}}
 {{- end -}}
-{{- /* A Cluster someone else made (AD-024, cnpgRef, proposed). Without `database` the operator makes each agent's database, role and Secret, and needs the rights `storeCnpgDatabases` gives; with it, a Database named for the agent is read, and the Secret key of its connection string is named too. The CRD's rule: both or neither. */ -}}
+{{- /* A Cluster someone else made (AD-092, cnpgRef). Without `database` the operator makes each agent's database, role and Secret, and needs the rights `storeCnpgDatabases` gives; with it, a Database named for the agent is read, and the Secret key of its connection string is named too. The CRD's rule: both or neither. */ -}}
 {{- if hasKey $store "cnpgRef" -}}
 {{- $r := $store.cnpgRef -}}
 {{- if not (and (kindIs "map" $r) (kindIs "string" $r.cluster) $r.cluster) -}}

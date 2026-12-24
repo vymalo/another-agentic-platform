@@ -70,7 +70,7 @@ serviceAccount:
 # and `false` is for a cluster that has no CloudNativePG at all.
 storeCnpg: true
 
-# AD-024, cnpgRef (proposed): lets a service with `store.postgres.cnpgRef: {cluster}` get a database the operator makes on a CloudNativePG
+# AD-092, cnpgRef: lets a service with `store.postgres.cnpgRef: {cluster}` get a database the operator makes on a CloudNativePG
 # Cluster of the namespace that someone else made. Off by default, and then no right is added. On, the Role gains `list`, `create`,
 # `patch` and `delete` on `databases` of `postgresql.cnpg.io`, and `create` and `delete` on Secrets (never `get`, `list` or `watch`). Needs
 # `storeCnpg`.
