@@ -22,3 +22,21 @@ node --test tools/release/release.test.mjs # the aapctl release's tap tooling (a
 docker compose --profile api-docs up -d swagger-ui   # Swagger UI over docs/api/*.openapi.json on http://127.0.0.1:8104 (CONTRIBUTING.md)
 git config core.hooksPath .githooks       # once per clone: local Conventional Commits hook
 ```
+
+## cargo xtask
+
+`cargo xtask <group> <job>` runs the repository's own checks and tools (`tools/xtask`). A new one goes there, never into a shell script: `check no-shell` fails on a `.sh` file that `tools/xtask/shell.allow` does not list. Add `--help` for the arguments.
+
+```sh
+cargo xtask check no-shell                 # no new shell script; the list only shrinks
+cargo xtask check commit-lint --message "feat: x"   # the commit-msg hook and the Commit Lint workflow
+cargo xtask check dependencies             # rustls on aws-lc-rs, no ring, one reqwest; CARGO_FLAGS=--offline works
+cargo xtask check docs-checker             # the diagram and link checker judges three known pages right
+cargo xtask check docs-guardrails          # the agent guide's budget, long pages, the prose of changed pages
+cargo xtask check release-version          # one version for the workspace and both charts
+cargo xtask check release-skip             # every release-PR skip is the exact guard
+cargo xtask check release-branch-author DIR   # the top commit of DIR is release-please's own
+cargo xtask golden adam-parity --check     # the parity goldens; needs ADAM_RS_DIR, helm 4, python3 with PyYAML
+cargo xtask release homebrew-smoke         # installs a published aapctl through Homebrew (release.yml)
+cargo test --manifest-path tools/xtask/Cargo.toml --locked
+```

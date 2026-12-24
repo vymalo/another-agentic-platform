@@ -113,7 +113,7 @@ jobs:
           # The Rust workspace and everything a `cargo` job reads: the crates, the binaries, the CRDs the tests compare, the
           # examples they resolve, the dependency policy, the gate script itself, and the registry contract a test parses
           # (`crates/registry/tests` reads the first JSON block of `docs/extensions/agent-registry-v1.md`).
-          if match '^(crates/|bin/|Cargo\.(toml|lock)$|rust-toolchain|deny\.toml$|examples/|deploy/crds/|deploy/operator-crds/|tools/check-dependencies\.sh$|docs/extensions/)'; then rust=1; fi
+          if match '^(crates/|bin/|Cargo\.(toml|lock)$|rust-toolchain|deny\.toml$|examples/|deploy/crds/|deploy/operator-crds/|tools/xtask/src/check/dependencies\.rs$|docs/extensions/)'; then rust=1; fi
           # What a Helm render reads, and mise.toml, whose Helm and kubeconform pins (with the others) the `scripts` job compares.
           if match '^(deploy/operator/|deploy/operator-crds/|deploy/crds/|examples/|tools/dashboards/|mise\.toml$)'; then chart=1; fi
           # A page for people, a README, or an agent page.
@@ -128,7 +128,7 @@ jobs:
           # therefore builds the images it needs, even when nothing in the image itself changed.
           if [ "$e2e" -eq 1 ]; then image=1; fi
           # The release markers and the tooling that reads them.
-          if match '^(release-please-config\.json$|\.release-please-manifest\.json$|tools/check-release-version\.sh$|tools/release/)'; then release=1; fi
+          if match '^(release-please-config\.json$|\.release-please-manifest\.json$|tools/xtask/src/check/release_version\.rs$|tools/release/)'; then release=1; fi
 
           # `needs.changes.outputs.<area>` is compared with `'true'` in every consumer, so the outputs are `true`/`false`, never
           # `1`/`0`: a `1` would make every gated job skip, and the `gate` would call that success (the review of #261, P1).

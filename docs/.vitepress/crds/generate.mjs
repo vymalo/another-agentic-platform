@@ -168,7 +168,7 @@ export function page(kind, crd) {
   ].join("\n");
 }
 
-/** The longest page a reader gets (the docs' 10-minute rule, tools/docs-check/guardrails.sh), counted as `wc -w` counts. */
+/** The longest page a reader gets (the docs' 10-minute rule, `cargo xtask check docs-guardrails`), counted as `wc -w` counts. */
 export const PAGE_WORDS = 2400;
 /** What a part's table may hold: the limit less its heading, its line back and room to spare. */
 const PART_WORDS = PAGE_WORDS - 200;

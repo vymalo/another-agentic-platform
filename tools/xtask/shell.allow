@@ -1,0 +1,40 @@
+# The shell scripts that still exist. The list only shrinks: `cargo xtask check no-shell` fails on a .sh file that is not listed
+# here, and on a line whose file is gone. Port a script to a `cargo xtask` job, delete the script and delete its line here, in the
+# same commit. A script that is kept for good has its reason in the heading above it.
+
+# Kept: vendored third-party skills. They are never edited by hand.
+.agents/skills/docker-build-strategies/scripts/verify-build.sh
+.agents/skills/docker-compose-patterns/scripts/verify-compose.sh
+.agents/skills/docker-project-foundations/scripts/verify-setup.sh
+.agents/skills/idea-refine/scripts/idea-refine.sh
+.agents/skills/rust-skills/checks/check.sh
+
+# Kept: vendored byte for byte from adam-rs, and run inside a run pod, which has a shell and no cargo.
+deploy/operator/tests/e2e/git-sandbox-vector.sh
+
+# To port: the scripts CI and people run on a machine that has cargo.
+crates/auth-workload/tests/fixtures/generate.sh
+deploy/operator/bump-tag.sh
+deploy/operator/release-pin.sh
+deploy/operator/tests/api-config.sh
+deploy/operator/tests/api-shapes.sh
+deploy/operator/tests/bump-tag-test.sh
+deploy/operator/tests/coder-pin.sh
+deploy/operator/tests/e2e/api-e2e.sh
+deploy/operator/tests/e2e/chain-e2e.sh
+deploy/operator/tests/e2e/coder-e2e.sh
+deploy/operator/tests/e2e/cpuguard-coder-e2e.sh
+deploy/operator/tests/e2e/cpuguard-e2e.sh
+deploy/operator/tests/e2e/gvisor-k3d.sh
+deploy/operator/tests/e2e/k10-e2e.sh
+deploy/operator/tests/e2e/leader-e2e.sh
+deploy/operator/tests/e2e/meter-e2e.sh
+deploy/operator/tests/e2e/namespaces-e2e.sh
+deploy/operator/tests/e2e/run-pods-e2e.sh
+deploy/operator/tests/e2e/shared-kinds-e2e.sh
+deploy/operator/tests/e2e/shared-postgres-e2e.sh
+deploy/operator/tests/e2e/sleep-e2e.sh
+deploy/operator/tests/limits-canary.sh
+deploy/operator/tests/release-pin-test.sh
+deploy/operator/tests/render-check.sh
+deploy/operator/tests/run-pods-admission.sh

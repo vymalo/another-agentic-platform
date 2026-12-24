@@ -1,2 +1,2 @@
-# Pages over 2,400 words that the docs revamp of 2026-12-03 has not split yet (tools/docs-check/guardrails.sh).
+# Pages over 2,400 words that the docs revamp of 2026-12-03 has not split yet (`cargo xtask check docs-guardrails`).
 # Each one is split in a later pull request, and its line goes with it. Never add a line: split the page instead.

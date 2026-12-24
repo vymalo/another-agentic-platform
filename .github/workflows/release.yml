@@ -82,7 +82,8 @@ on:
       - "deploy/operator/**"
       - "deploy/operator-crds/**"
       - "deploy/crds/**"
-      - "tools/check-release-version.sh"
+      - "tools/xtask/src/check/release_version.rs"
+      - "tools/xtask/src/release/**"
       - "tools/release/**"
       - "bin/cli/**"
       # The dry run builds the CLI and judges examples/coder.yaml, so it also reads the lock file, the crates it depends on and
@@ -131,6 +132,9 @@ jobs:
       - name: the chart push retries the registry's lag and nothing else
         if: github.event_name == 'pull_request'
         run: node --test tools/release/push-chart.test.mjs
+      # A tag up to v0.21.1 has no xtask and still has the shell scripts; a run for one of them (`workflow_dispatch`) uses those.
+      - if: hashFiles('tools/xtask/Cargo.toml') != ''
+        uses: ./.github/actions/xtask
       - id: v
         name: read the tag and refuse what contradicts it
         env:
@@ -142,7 +146,7 @@ jobs:
           set -euo pipefail
           if [ "$EVENT" = pull_request ]; then
             # A dry run: the version the manifest holds, and every manifest must hold it too.
-            sh tools/check-release-version.sh
+            cargo xtask check release-version
             version=$(sed -n 's/^ *"\." *: *"\([^"]*\)".*$/\1/p' .release-please-manifest.json)
             {
               echo "tag=v$version"; echo "version=$version"; echo "minor=${version%.*}"; echo "sha=$GITHUB_SHA"
@@ -162,7 +166,11 @@ jobs:
           sha=$(git rev-parse "refs/tags/$tag^{commit}") || { echo "::error::no tag $tag"; exit 1; }
           git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$tag ($sha) is not on main: nothing is released from another branch"; exit 1; }
           # The tag, the manifest, Cargo.toml and both charts say one version (release-please wrote them all in the release commit).
-          sh tools/check-release-version.sh "$version"
+          if [ -f tools/xtask/Cargo.toml ]; then
+            cargo xtask check release-version "$version"
+          else
+            sh tools/check-release-version.sh "$version"
+          fi
           minor=${version%.*}
           highest=$(git tag -l "v$minor.*" | grep -Ex "v$minor\.[0-9]+" | sort -V | tail -1)
           move_minor=false
@@ -881,6 +889,9 @@ jobs:
         with:
           ref: ${{ needs.version.outputs.sha }}
           persist-credentials: false
+      # As in `version`: a tag without xtask still has the script.
+      - if: hashFiles('tools/xtask/Cargo.toml') != ''
+        uses: ./.github/actions/xtask
       - name: install it through Homebrew and run it
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -888,7 +899,8 @@ jobs:
           LINUX_AARCH64_SHA: ${{ needs.aapctl-release.outputs.linux_aarch64_sha }}
           DARWIN_X86_64_SHA: ${{ needs.aapctl-release.outputs.darwin_x86_64_sha }}
           DARWIN_ARM64_SHA: ${{ needs.aapctl-release.outputs.darwin_arm64_sha }}
-        run: bash tools/release/homebrew-smoke.sh
+        run: |
+          if [ -f tools/xtask/Cargo.toml ]; then cargo xtask release homebrew-smoke; else bash tools/release/homebrew-smoke.sh; fi
 
   # The formula is the tap's. One bot branch and one open pull request, a version that only moves forward, and a lease on the
   # branch, as the system's tap workflow does.

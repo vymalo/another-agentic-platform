@@ -2,7 +2,7 @@
 //! renders for the same inputs (§59a, "Testing").
 //!
 //! The goldens in `tests/golden/*.json` are projections of `helm template` (see
-//! `tools/adam-parity/regen.sh` and `tests/golden/README.md`). Here `RuntimeSpec` is projected the
+//! `cargo xtask golden adam-parity` and `tests/golden/README.md`). Here `RuntimeSpec` is projected the
 //! way a Kubernetes provider would make the pods, onto the same shape, and the two are compared
 //! section by section: the environment of the agent container (names and where each value comes
 //! from), its command, mounts, probes and resources, the native sidecars, the volumes and claims, the

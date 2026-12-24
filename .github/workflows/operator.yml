@@ -40,7 +40,7 @@ on:
       - "examples/**"
       - "docs/extensions/agent-registry-v1.md"
       - ".github/workflows/operator.yml"
-      - "tools/check-dependencies.sh"
+      - "tools/xtask/src/check/dependencies.rs"
       - "deny.toml"
   push:
     branches: [main]
@@ -53,7 +53,7 @@ on:
       - "examples/**"
       - "docs/extensions/agent-registry-v1.md"
       - ".github/workflows/operator.yml"
-      - "tools/check-dependencies.sh"
+      - "tools/xtask/src/check/dependencies.rs"
       - "deny.toml"
 
 permissions:
@@ -124,8 +124,8 @@ jobs:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
     needs: changes
     if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'vaam-apps[bot]' && github.actor == 'vaam-apps[bot]') && needs.changes.outputs.rust == 'true' }}
-    # K5: TLS is rustls on aws-lc-rs, no ring, and no second TLS stack or HTTP client enters the lock file (tools/check-dependencies.sh, gates 1 to 4).
-    # There is no gate on the packages a pull request adds: that is review's, and the script's opt-in gate 5 is for local use.
+    # K5: TLS is rustls on aws-lc-rs, no ring, and no second TLS stack or HTTP client enters the lock file (`cargo xtask check dependencies`, gates 1 to 4).
+    # There is no gate on the packages a pull request adds: that is review's, and the check's opt-in gate 5 is for local use.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -135,7 +135,7 @@ jobs:
         run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update && rustup default "$RUST_TOOLCHAIN"
       - uses: Swatinem/rust-cache@v2
       - name: the dependency gates
-        run: sh tools/check-dependencies.sh
+        run: cargo xtask check dependencies
 
   deny:
     # ANR-1601: licences, advisories, banned crates and unknown sources, as deny.toml says (the owner's Rust house rules, 2026-11-29).

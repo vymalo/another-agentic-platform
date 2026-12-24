@@ -1,6 +1,6 @@
 // Write Formula/aapctl.rb, and the README section that names it, into a Homebrew tap checkout.
 //
-// Called by tools/release/update-homebrew-tap.mjs (the tap pull request) and by tools/release/homebrew-smoke.sh (a throwaway
+// Called by tools/release/update-homebrew-tap.mjs (the tap pull request) and by `cargo xtask release homebrew-smoke` (a throwaway
 // tap on a runner, which proves the four downloads install before the pull request is opened). The version and the four
 // SHA-256 values are the release's; nothing here reads a network.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

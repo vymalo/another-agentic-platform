@@ -7,4 +7,4 @@
 #
 # Bypass a single commit (rarely needed):  git commit --no-verify
 # Full spec: CLAUDE.md (section "Commits")
-exec "$(git rev-parse --show-toplevel)/tools/commit-lint.sh" --file "$1"
+cd "$(git rev-parse --show-toplevel)" && exec cargo xtask check commit-lint --file "$1"

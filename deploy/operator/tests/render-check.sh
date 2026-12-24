@@ -133,7 +133,7 @@ shared_status_is_patched_only() {
 # The same holds for the chart's own version (AD-070): release-please moves `version` and `appVersion` of Chart.yaml on every release,
 # and both are in every object's labels (`helm.sh/chart`, `app.kubernetes.io/version`), so the goldens are rendered from a copy of the
 # chart whose Chart.yaml says 0.1.0, the version they were written at, whatever the real one says. Nothing else of the copy differs
-# (checked below), and that the real Chart.yaml carries one version, the workspace's, is tools/check-release-version.sh's.
+# (checked below), and that the real Chart.yaml carries one version, the workspace's, is `cargo xtask check release-version`'s.
 golden_chart=$(mktemp -d)
 trap 'rm -rf "$out" "$err" "$notes_chart" "$golden_chart"' EXIT
 cp -r "$chart/." "$golden_chart/"
@@ -1996,7 +1996,7 @@ rp_vector() {
   want=$(sed -n '4s/^# Everything below this block is the upstream file from its second line on, byte for byte; its sha256 is \([0-9a-f]\{64\}\) .*/\1/p' "$vector")
   [ -n "$rev" ] && [ -n "$want" ] || return 1
   [ "$(tail -n +5 "$vector" | sha256sum | cut -d' ' -f1)" = "$want" ] || return 1
-  grep -q "^ADAM_RS_REV=\"$rev\"\$" "$chart/../../tools/adam-parity/regen.sh" && sh -n "$vector" && head -n 1 "$vector" | grep -qx '#!/bin/sh'
+  grep -q "^const ADAM_RS_REV: &str = \"$rev\";\$" "$chart/../../tools/xtask/src/golden/adam_parity.rs" && sh -n "$vector" && head -n 1 "$vector" | grep -qx '#!/bin/sh'
 }
 check "run pods e2e: the vector script is the one of adam-rs at the revision of the parity goldens, vendored byte for byte (its header says where from and the hash of the rest)" rp_vector
 rp_sandbox_step() {

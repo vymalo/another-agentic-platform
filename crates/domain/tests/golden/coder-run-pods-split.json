@@ -726,7 +726,7 @@
   },
   "source": {
     "chart": "deploy/coder",
-    "generatedBy": "tools/adam-parity/regen.sh",
+    "generatedBy": "cargo xtask golden adam-parity",
     "helm": "v4.3.2+g8346aaa",
     "namespace": "another-agentic-system",
     "release": "coder",
