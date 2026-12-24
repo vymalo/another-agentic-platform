@@ -8,7 +8,8 @@ use crate::contract::env;
 use crate::plan;
 use crate::refs::Origins;
 use crate::syntax::{
-    is_adam_group_name, is_adam_server_name, is_adam_tool_name, is_env_name, is_plain_http_remote,
+    is_adam_group_name, is_adam_server_name, is_adam_tool_name, is_approval_entry, is_env_name,
+    is_plain_http_remote,
 };
 
 pub(super) fn check_tools(v: &mut Issues, cfg: &AgentConfig, origins: &Origins) {
@@ -105,6 +106,14 @@ pub(super) fn check_tools_at(v: &mut Issues, base: &str, tools: &Tools, origins:
         }
         for (name, header) in &server.headers {
             check_header(v, &format!("{content}.headers[{name}]"), name, header);
+        }
+        for entry in &server.require_approval {
+            if !is_approval_entry(id, entry) {
+                v.add(
+                    format!("{at}.requireApproval"),
+                    format!("{entry:?} is neither a tool's name nor its start and a final `*`: adam-rs would refuse {id}__{entry} at every start"),
+                );
+            }
         }
         // The allow-list of a provider (`mcp.tools`) becomes the server's `tools` in the file, and adam
         // refuses a file with an entry it cannot name for the model (exit 78): so is the entry.

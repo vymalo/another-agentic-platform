@@ -920,6 +920,15 @@ pub struct McpServer {
     /// `providerRef` the provider has a `files` of its own, and the files are shared when either says so.
     #[serde(default)]
     pub files: bool,
+
+    /// The tools of the server that wait for the person's yes before each call (`APPROVAL_TOOLS` of adam-rs,
+    /// `approvals/v1`), at most 32: a tool's own name (`send`), or its start and a `*` (`send_*`, or `*` for
+    /// every tool). Beside a `providerRef` the provider has a list of its own and both hold: an agent adds to it
+    /// and never takes from it. Not for the coder, which never asks. The agent's image must read
+    /// `APPROVAL_TOOLS`: an older one asks about nothing. Empty: only the provider's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 32), inner(length(min = 1, max = 64)))]
+    pub require_approval: Vec<String>,
 }
 
 /// When an MCP server's tools are loaded (`when` of adam-rs `mcp.json`): the words of a task that load them.

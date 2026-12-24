@@ -1212,7 +1212,9 @@ fn every_variable_of_the_contract_is_covered_by_a_golden_or_a_test() {
             &"MODEL_ALIASES_FILE",
             &"GITHUB_APP_INSTALLATION_ID",
             &"ACTIVITY_LISTEN_ADDR",
-            &"ACTIVITY_BEARER_TOKENS"
+            &"ACTIVITY_BEARER_TOKENS",
+            // The tools that wait for a yes are newer than the pin too: tests/require_approval.rs sets them.
+            &"APPROVAL_TOOLS",
         ],
         "the contract names a variable no golden sets: cover it in tests/examples.rs"
     );

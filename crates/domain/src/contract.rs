@@ -169,6 +169,9 @@ pub mod env {
     /// agent less safe than the fields of its config say.
     pub const NEVER: &[&str] = &[A2A_PUSH_ALLOW_PRIVATE];
 
+    /// The tools that wait for the person's yes (`requireApproval` of the MCP servers), comma-joined. Folder agents alone.
+    pub const APPROVAL_TOOLS: &str = "APPROVAL_TOOLS";
+
     /// Every variable the operator can set on an agent container. `extraEnv` may name none of them,
     /// whether or not the operator sets it for this agent.
     pub const OPERATOR_SET: &[&str] = &[
@@ -227,6 +230,7 @@ pub mod env {
         A2A_CARD_SIGNING_KEY_FILE,
         A2A_CARD_SIGNING_KEY_ID,
         A2A_CARD_SIGNING_JKU,
+        APPROVAL_TOOLS,
     ];
 }
 

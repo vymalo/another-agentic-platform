@@ -1,0 +1,65 @@
+# Refused: requireApproval names 33 tools; at most 32 (a bound of the schema, not a CEL rule).
+# expect: Too many: 33: must have at most 32 items
+apiVersion: agents.vymalo.com/v1alpha1
+kind: AgentConfig
+metadata:
+  name: invalid-mcp-server-require-approval-too-many
+  namespace: another-agentic-system
+spec:
+  harness:
+    type: adam-rs
+    adam:
+      binary: adam-agent
+      agent:
+        folder:
+          files:
+            instructions.md: |
+              Hello.
+  model:
+    model: m
+    baseUrl:
+      value: https://gateway.example.invalid/v1
+    apiKeySecretRef:
+      name: s
+      key: MODEL_API_KEY
+  tools:
+    mcpServers:
+      web_search:
+        url: https://search.example.invalid/mcp
+        requireApproval:
+          - tool_1
+          - tool_2
+          - tool_3
+          - tool_4
+          - tool_5
+          - tool_6
+          - tool_7
+          - tool_8
+          - tool_9
+          - tool_10
+          - tool_11
+          - tool_12
+          - tool_13
+          - tool_14
+          - tool_15
+          - tool_16
+          - tool_17
+          - tool_18
+          - tool_19
+          - tool_20
+          - tool_21
+          - tool_22
+          - tool_23
+          - tool_24
+          - tool_25
+          - tool_26
+          - tool_27
+          - tool_28
+          - tool_29
+          - tool_30
+          - tool_31
+          - tool_32
+          - tool_33
+  environment:
+    image:
+      ref: ghcr.io/vymalo/another-adam-rs/coder:sha-0391809

@@ -284,6 +284,25 @@ pub fn is_adam_tool_name(server: &str, tool: &str) -> bool {
         && server.len() + 2 + tool.len() <= MODEL_NAME_MAX
 }
 
+/// What an entry of a server's `requireApproval` holds back: one tool, or every tool that starts with the text before a
+/// final `*`.
+#[must_use]
+pub fn approval_covers(entry: &str, tool: &str) -> bool {
+    entry
+        .strip_suffix('*')
+        .map_or(entry == tool, |start| tool.starts_with(start))
+}
+
+/// Whether adam-rs can read `<server>__<entry>` in `APPROVAL_TOOLS`: a tool's name, or its start and one final `*`.
+#[must_use]
+pub fn is_approval_entry(server: &str, entry: &str) -> bool {
+    match entry.strip_suffix('*') {
+        Some("") => true,
+        Some(start) => is_adam_tool_name(server, start),
+        None => is_adam_tool_name(server, entry),
+    }
+}
+
 /// The most characters a group's name may hold (adam-rs `MAX_GROUP_NAME_CHARS`, ADR 0066).
 pub const MAX_GROUP_NAME_CHARS: usize = 40;
 

@@ -1700,6 +1700,7 @@ const MAY_BE_ABSENT: &[&str] = &[
     "UniverseServerForm/files",
     "UniverseServerForm/include",
     "UniverseServerForm/optional",
+    "UniverseServerForm/requireApproval",
     "UniverseServerForm/provider",
     "UniverseServerForm/url",
     "UniverseServerForm/when",
@@ -1742,6 +1743,7 @@ const MAY_BE_ABSENT: &[&str] = &[
     "ToolServerForm/optional",
     "ToolServerForm/when",
     "ToolServerForm/files",
+    "ToolServerForm/requireApproval",
     // The deployment's own sections: a member with no value is `null` or may be left out by the configuration file.
     "Defaults/security/runAsUser",
     "Defaults/security/runAsGroup",

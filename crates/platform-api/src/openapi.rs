@@ -678,7 +678,9 @@ fn schemas() -> Value {
             "when": { "oneOf": [schema("WhenForm"), { "type": "null" }],
                       "description": "Load the server on demand (adam-rs ADR 0066): its tools are offered only to a run whose task mentions a keyword, and the model loads them otherwise. The name is then the tools' group name: lower-case letters and digits with single `_`, at most 40 characters (422 on `name` otherwise). null: loaded for every run." },
             "files": { "type": "boolean", "description": "Share the images, audio clips and blobs its tools return with the person as files of the run, instead of describing them to the model." },
-        }), &["headers", "tools", "optional", "when", "files"]),
+            "requireApproval": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+                                 "description": "The tools that wait for the person's yes before each call: a tool's name, or its start and a `*` (`*` for every tool). An agent can add to it and not take from it. The coder refuses a server that has any." },
+        }), &["headers", "tools", "optional", "when", "files", "requireApproval"]),
         "WhenForm": object(json!({
             "keywords": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 64 },
                           "description": "Any one of these words in the task (ignoring case) loads the server's tools. Each is trimmed and holds no control character." },
@@ -725,7 +727,9 @@ fn schemas() -> Value {
             "files": { "type": "boolean" },
             "include": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 64 },
                          "description": "The tools of the provider to keep. Needs `provider`." },
-        }), &["provider", "url", "optional", "when", "files", "include"]),
+            "requireApproval": { "type": "array", "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+                                 "description": "The tools that wait for the person's yes before each call: a tool's name, or its start and a `*` (`*` for every tool). Added to the provider's own list." },
+        }), &["provider", "url", "optional", "when", "files", "include", "requireApproval"]),
         "ToolUniverseForm": object(json!({
             "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$", "description": "Fixed after the create." },
             "extends": { "type": "array", "maxItems": 8, "items": { "type": "string" },

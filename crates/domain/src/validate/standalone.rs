@@ -8,8 +8,8 @@ use super::{ConfigIssue, Issues, name_issue, secret_ref};
 use crate::contract::env;
 use crate::refs::Origins;
 use crate::syntax::{
-    MAX_WHEN_KEYWORDS, is_adam_tool_name, is_config_key, is_env_name, is_http_token,
-    parse_http_url, shown_url, when_keyword_issue,
+    MAX_WHEN_KEYWORDS, approval_covers, is_adam_tool_name, is_approval_entry, is_config_key,
+    is_env_name, is_http_token, parse_http_url, shown_url, when_keyword_issue,
 };
 
 /// Check an `AgentConfig` by itself: the rules of [`validate`] that need no `AgentService` and no
@@ -326,6 +326,20 @@ pub fn validate_provider(provider: &aap_api::ToolProvider) -> Result<(), Vec<Con
             v.add(
                 format!("{at}.mcp.tools[{i}]"),
                 format!("{tool:?} cannot be named <server>__{tool} for the model: adam-rs takes letters, digits, `-` and `_`, not starting with `_`, and at most 64 characters with the server's name and `__`"),
+            );
+        }
+    }
+    for (i, entry) in mcp.require_approval.iter().enumerate() {
+        let entry_at = format!("{at}.mcp.requireApproval[{i}]");
+        if !is_approval_entry(name, entry) {
+            v.add(
+                entry_at,
+                format!("{entry:?} is neither a tool's name nor its start and a final `*`"),
+            );
+        } else if !mcp.tools.is_empty() && !mcp.tools.iter().any(|t| approval_covers(entry, t)) {
+            v.add(
+                entry_at,
+                format!("{entry:?} is none of the provider's tools (spec.mcp.tools), so nothing would wait for a yes"),
             );
         }
     }

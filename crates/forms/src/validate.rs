@@ -928,6 +928,9 @@ fn tool_field(path: &str) -> String {
     if let Some(rest) = under(path, "spec.mcp.tools") {
         return format!("tools{}", index(rest));
     }
+    if let Some(rest) = under(path, "spec.mcp.requireApproval") {
+        return format!("requireApproval{}", index(rest));
+    }
     if let Some(rest) = under(path, "spec.mcp.when.keywords") {
         return format!("when.keywords{}", index(rest));
     }

@@ -545,6 +545,49 @@ fn collect_messages(v: &Value, out: &mut Vec<String>) {
 /// `(kind, path, keyword, example)`. The path starts at the object: `[]` is an item of a list and
 /// `{}` the value of a map. The example is a file of `examples/invalid`, without `.yaml`.
 const BOUND_EXAMPLES: &[(&str, &str, &str, &str)] = &[
+    // the tools that wait for a yes (K12)
+    (
+        "AgentConfig",
+        "spec.tools.mcpServers{}.requireApproval",
+        "maxItems",
+        "mcp-server-require-approval-too-many",
+    ),
+    (
+        "AgentConfig",
+        "spec.tools.mcpServers{}.requireApproval[]",
+        "maxLength",
+        "mcp-server-require-approval-name-too-long",
+    ),
+    (
+        "ToolProvider",
+        "spec.mcp.requireApproval",
+        "maxItems",
+        "tool-provider-require-approval-too-many",
+    ),
+    (
+        "ToolProvider",
+        "spec.mcp.requireApproval[]",
+        "maxLength",
+        "tool-provider-require-approval-name-too-long",
+    ),
+    (
+        "ToolUniverse",
+        "spec.mcpServers{}.requireApproval",
+        "maxItems",
+        "tool-universe-require-approval-too-many",
+    ),
+    (
+        "ToolUniverse",
+        "spec.mcpServers{}.requireApproval[]",
+        "maxLength",
+        "tool-universe-require-approval-name-too-long",
+    ),
+    (
+        "ToolProvider",
+        "spec.mcp.requireApproval[]",
+        "minLength",
+        "tool-provider-require-approval-name-empty",
+    ),
     // audienceTokens: the bounds the platform's validator already enforces
     (
         "AgentConfig",

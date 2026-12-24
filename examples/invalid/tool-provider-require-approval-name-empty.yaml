@@ -1,0 +1,13 @@
+# Refused: requireApproval has an empty name (a bound of the schema, not a CEL rule).
+# expect: spec.mcp.requireApproval[0] in body should be at least 1 chars long
+apiVersion: agents.vymalo.com/v1alpha1
+kind: ToolProvider
+metadata:
+  name: invalid-tool-provider-require-approval-name-empty
+  namespace: another-agentic-system
+spec:
+  title: Search
+  mcp:
+    url: https://search.example.invalid/mcp
+    requireApproval:
+      - ""

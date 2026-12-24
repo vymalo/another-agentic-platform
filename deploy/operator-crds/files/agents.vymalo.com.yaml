@@ -1060,6 +1060,19 @@ spec:
                           required:
                           - name
                           type: object
+                        requireApproval:
+                          description: |-
+                            The tools of the server that wait for the person's yes before each call (`APPROVAL_TOOLS` of adam-rs,
+                            `approvals/v1`), at most 32: a tool's own name (`send`), or its start and a `*` (`send_*`, or `*` for
+                            every tool). Beside a `providerRef` the provider has a list of its own and both hold: an agent adds to it
+                            and never takes from it. Not for the coder, which never asks. The agent's image must read
+                            `APPROVAL_TOOLS`: an older one asks about nothing. Empty: only the provider's.
+                          items:
+                            maxLength: 64
+                            minLength: 1
+                            type: string
+                          maxItems: 32
+                          type: array
                         url:
                           description: |-
                             Its `http` or `https` URL, with no user name, password or `${…}` in it (checked by the
@@ -2499,6 +2512,18 @@ spec:
                     default: false
                     description: The agent starts without it when it is unreachable.
                     type: boolean
+                  requireApproval:
+                    description: |-
+                      The tools that wait for the person's yes before each call, in every agent that uses the provider, at most
+                      32: a tool's own name (`send`), or its start and a `*` (`send_*`, or `*` for every tool). An agent's
+                      `requireApproval` adds to it and cannot take from it. The coder never asks, so it refuses a provider that
+                      has one. The agent's image must read `APPROVAL_TOOLS`: an older one asks about nothing.
+                    items:
+                      maxLength: 64
+                      minLength: 1
+                      type: string
+                    maxItems: 32
+                    type: array
                   tools:
                     default: []
                     description: |-
@@ -2981,6 +3006,14 @@ spec:
                       required:
                       - name
                       type: object
+                    requireApproval:
+                      description: The tools that wait for the person's yes, as an inline server's `requireApproval`.
+                      items:
+                        maxLength: 64
+                        minLength: 1
+                        type: string
+                      maxItems: 32
+                      type: array
                     url:
                       description: Its `http` or `https` URL, as an inline server's. Required unless `providerRef` is set.
                       nullable: true

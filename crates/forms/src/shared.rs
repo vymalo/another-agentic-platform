@@ -272,6 +272,10 @@ pub struct ToolServerForm {
     /// describing them to the model (`mcp.files`).
     #[serde(default)]
     pub files: bool,
+    /// The tools that wait for the person's yes before each call (`mcp.requireApproval`), at most 32: a tool's name, or
+    /// its start and a `*`. An agent can add to it and not take from it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub require_approval: Vec<String>,
 }
 
 /// When a tool server's tools are loaded: the words of a task that load them.
@@ -293,6 +297,7 @@ impl fmt::Debug for ToolServerForm {
             .field("optional", &self.optional)
             .field("when", &self.when)
             .field("files", &self.files)
+            .field("require_approval", &self.require_approval)
             .finish()
     }
 }
@@ -333,6 +338,7 @@ impl ToolServerForm {
                     keywords: w.keywords.clone(),
                 }),
                 files: self.files,
+                require_approval: self.require_approval.clone(),
             },
         }
     }
@@ -393,6 +399,7 @@ impl ToolServerForm {
                 keywords: w.keywords.clone(),
             }),
             files: spec.mcp.files,
+            require_approval: spec.mcp.require_approval.clone(),
         };
         differences(
             Kind::ToolProvider,

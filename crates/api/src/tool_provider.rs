@@ -131,4 +131,12 @@ pub struct ProviderMcp {
     /// describing them to the model. Shared when this or the agent's own `files` says so.
     #[serde(default)]
     pub files: bool,
+
+    /// The tools that wait for the person's yes before each call, in every agent that uses the provider, at most
+    /// 32: a tool's own name (`send`), or its start and a `*` (`send_*`, or `*` for every tool). An agent's
+    /// `requireApproval` adds to it and cannot take from it. The coder never asks, so it refuses a provider that
+    /// has one. The agent's image must read `APPROVAL_TOOLS`: an older one asks about nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 32), inner(length(min = 1, max = 64)))]
+    pub require_approval: Vec<String>,
 }
