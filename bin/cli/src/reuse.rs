@@ -174,6 +174,11 @@ pub fn check(objects: &[Object], allow_missing: bool, out: &mut Outcome) {
                             "{at}.include: at most {MAX_UNIVERSE_SERVERS} tools, each 1 to 64 characters"
                         ));
                     }
+                    found.extend(
+                        aap_domain::approval_list_issues(name, &s.require_approval)
+                            .into_iter()
+                            .map(|message| format!("{at}.requireApproval: {message}")),
+                    );
                     if let Some(when) = &s.when
                         && (when.keywords.is_empty()
                             || when.keywords.len() > 16
