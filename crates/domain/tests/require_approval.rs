@@ -181,3 +181,27 @@ fn extra_env_cannot_replace_the_list() {
     });
     assert_issue(&refused.unwrap_err(), "extraEnv", "");
 }
+
+/// Each list holds 32 at most; the two together may hold more.
+#[test]
+fn a_list_is_bounded_and_the_two_together_are_not() {
+    let names = |from: usize, n: usize| -> Value {
+        (from..from + n)
+            .map(|i| json!(format!("tool_{i}")))
+            .collect()
+    };
+    let crm = |n| with(provider(&json!([]), &names(0, n)));
+    let both = asks(&crm(32), chat(names(100, 32))).unwrap();
+    assert_eq!(both.split(',').count(), 64);
+    assert_issue(
+        &issues_with("chat", &crm(32), chat(names(100, 33))),
+        "mcpServers[crm].requireApproval",
+        "at most 32",
+    );
+    assert_issue(
+        &issues_with("chat", &crm(33), chat(json!([]))),
+        "ToolProvider crm spec.mcp.requireApproval",
+        "at most 32",
+    );
+    assert!(validate_provider(&provider(&json!([]), &names(0, 33))).is_err());
+}

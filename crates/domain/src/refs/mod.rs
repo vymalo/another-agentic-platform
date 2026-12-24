@@ -22,7 +22,7 @@ use aap_api::{AgentConfig, Image};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 
 use crate::externals::Externals;
-use crate::syntax::{approval_covers, is_dns_subdomain};
+use crate::syntax::{approval_covers, approval_list_issues, is_dns_subdomain};
 use crate::tool_universe::narrow;
 use crate::validate::ConfigIssue;
 
@@ -203,6 +203,14 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
                         &server.require_approval,
                     ),
                 ] {
+                    issues.extend(
+                        approval_list_issues(id, entries)
+                            .into_iter()
+                            .map(|message| ConfigIssue {
+                                field: field.clone(),
+                                message,
+                            }),
+                    );
                     issues.extend(unheld(&mcp.tools, entries).map(|entry| ConfigIssue {
                         message: format!("{entry:?} is no tool ToolProvider {} offers (spec.mcp.tools), so nothing would wait for a yes", r.name),
                         field: field.clone(),
