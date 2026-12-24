@@ -1,4 +1,4 @@
-//! A database the operator makes on a CloudNativePG `Cluster` that someone else made (AD-024, proposed amendment).
+//! A database the operator makes on a CloudNativePG `Cluster` that someone else made (AD-092).
 //!
 //! For `cnpgRef: {cluster}` the operator makes, for the service `<name>`:
 //!

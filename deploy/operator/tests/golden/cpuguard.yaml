@@ -278,7 +278,7 @@ rules:
   - apiGroups: [postgresql.cnpg.io]
     resources: [clusters]
     verbs: [get, list, patch, create, delete]
-  # AD-024, cnpgRef (proposed): a Cluster or Database someone else made is only read. `databases` has `get` alone; no right on Secrets.
+  # AD-092, cnpgRef: a Cluster or Database someone else made is only read. `databases` has `get` alone; no right on Secrets.
   - apiGroups: [postgresql.cnpg.io]
     resources: [databases]
     verbs: [get]
