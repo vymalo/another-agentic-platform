@@ -103,7 +103,7 @@ fn default_offer_label() -> String {
 /// Where a new agent's ledger lives: exactly one of an operator-owned CloudNativePG cluster per agent
 /// (`cnpg`: instances and size), a Secret key per agent named by a pattern (`secretRef`), a database of its own on
 /// the one shared PostgreSQL cluster the operator is configured with (`sharedPostgres: {}`), and a database on a CloudNativePG
-/// `Cluster` that someone else made (`cnpgRef`, AD-024, proposed). In the
+/// `Cluster` that someone else made (`cnpgRef`, AD-092). In the
 /// configuration file it is the map the CRD has (`store: { cnpg: { … } }`); a file that says both or neither is
 /// refused with that sentence.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

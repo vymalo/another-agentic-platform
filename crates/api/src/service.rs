@@ -457,7 +457,7 @@ pub struct PostgresStore {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared: Option<SharedPostgres>,
 
-    /// A CloudNativePG `Cluster` that someone else made in this namespace (AD-024, proposed). With only `cluster`, the operator makes
+    /// A CloudNativePG `Cluster` that someone else made in this namespace (AD-092). With only `cluster`, the operator makes
     /// a `Database` named for the service, its role and a Secret `<name>-db` (key `uri`) with a password it generates, and the pod
     /// reads that Secret. With `database` and `secretRef` it uses a `Database` someone else made, and only reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
