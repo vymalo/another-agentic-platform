@@ -9,7 +9,7 @@ Start with [Get started](../get-started.md) if you have not made a cluster with 
 
 ::: in-depth Where it comes from
 
-The commands are adapted from [`k10-e2e.sh`](../../deploy/operator/tests/e2e/k10-e2e.sh), steps 1 to 4, and use its own files:
+The commands come from the script that is now [`cargo xtask cluster k10-e2e`](../../tools/xtask/src/cluster/e2e/k10.rs), steps 1 to 4. They use its own files:
 [`k10-support.yaml`](../../deploy/operator/tests/e2e/k10-support.yaml), [`k10-model.js`](../../deploy/operator/tests/e2e/k10-model.js),
 [`k10.values.yaml`](../../deploy/operator/tests/e2e/k10.values.yaml) and [`k10.yaml`](../../deploy/operator/tests/e2e/k10.yaml). The tool
 server is [`examples/toolproviders/kubernetes.yaml`](../../examples/toolproviders/kubernetes.yaml), applied as it stands but for the
@@ -238,11 +238,16 @@ so it is not removed with the namespace; deleting the cluster would remove it an
 
 ## Run status
 
-**Not run end to end.** The machine this page was written on had Docker but no `kind`, `kubectl` or `helm`, and under 2 GB of free
-disk, so no cluster was made and no image was pulled. The commands are copied from
-[`k10-e2e.sh`](../../deploy/operator/tests/e2e/k10-e2e.sh) at `275a01c`, and its files are used unchanged. The script's job (`k10-e2e`
-of `operator-image.yml`) has passed on `main`; the run, the job and the commit are in [the agent page](../../.agents/docs/get-started/tool-server.md). What this page changes (the namespace `aap`, the
-unlabelled objects, the `kubectl` reads in place of the script's polling and checks, the loop that waits for the task) was not run.
+**Not run end to end.** The machine this page was written on had Docker and under 2 GB of free disk. It had no `kind`, `kubectl` or
+`helm`, so no cluster was made and no image was pulled. The commands are copies of the script that is now
+[`cargo xtask cluster k10-e2e`](../../tools/xtask/src/cluster/e2e/k10.rs) at `275a01c`, and its files are used unchanged. The script's job (`k10-e2e`
+of `operator-image.yml`) has passed on `main`; the run, the job and the commit are in [the agent page](../../.agents/docs/get-started/tool-server.md).
+
+What this page changes was not run:
+
+- the namespace `aap` and the unlabelled objects;
+- the `kubectl` reads in place of the script's polling and checks;
+- the loop that waits for the task.
 
 ## Next
 

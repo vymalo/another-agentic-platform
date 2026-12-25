@@ -261,15 +261,6 @@ fn catalogue(helm: &Helm, t: &mut Report) -> Result<()> {
                     "^      to:",
                 ])),
     );
-    let script = text(helm, "k10-e2e.sh")?;
-    t.check(
-        "k10: the script's namespace and label are the ones the values name, and it renders the catalogue's example (its namespace and the binding's name)",
-        script.lines(&["ns=${AAP_E2E_NAMESPACE:-aap-e2e-k10}", "made_by=k10-e2e"])
-            && script.says(&[
-                "examples/toolproviders/kubernetes.yaml",
-                "s#name: kubernetes-mcp-view#name: $crb#",
-            ]),
-    );
     Ok(())
 }
 

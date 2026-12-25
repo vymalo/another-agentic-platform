@@ -1,4 +1,4 @@
-# The agent of the kind end-to-end of the tool catalogue (K10, k10-e2e.sh): a folder agent served by `adam-agent`, on the model endpoint the script
+# The agent of the kind end-to-end of the tool catalogue (K10, k10-e2e): a folder agent served by `adam-agent`, on the model endpoint the script
 # runs (k10-model.js), whose one tool server is the catalogue's Kubernetes example (`examples/toolproviders/kubernetes.yaml`, which the script renders
 # into its own namespace). The manifest carries no namespace: the script applies it in its own (aap-e2e-k10), and every object carries the label
 # aap-e2e/made-by=k10-e2e.

@@ -1,7 +1,7 @@
 //! The fixtures of the kind end-to-end of the coder (`deploy/operator/tests/e2e/`, S9) are valid and resolve, with no cluster,
 //! so a broken fixture is not found by CI minutes into a job that pulls a 3 GB image: the AgentConfig and AgentService of
 //! `coder.yaml` pass `aap_domain::resolve`, run the pinned real image on the token variant with the GitHub MCP sidecar, and
-//! reference only the Secrets the script `coder-e2e.sh` makes.
+//! reference only the Secrets that `cargo xtask cluster coder-e2e` makes.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
 
@@ -88,25 +88,10 @@ fn the_coder_fixture_resolves_to_the_real_image_with_its_sidecar() {
     );
 }
 
+/// (That the fixture names the Secrets and the Postgres that the test makes is a test of tools/xtask/src/cluster/e2e/coder.rs.)
 #[test]
-fn the_fixture_names_the_secrets_the_script_makes_and_the_postgres_it_runs() {
-    let script = read("coder-e2e.sh");
-    let (service, config) = coder();
-    let yaml = serde_yaml::to_string(&(&service, &config)).unwrap();
-    for name in ["coder-secrets", "coder-db-uri"] {
-        assert!(
-            script.contains(&format!("secret {name}")),
-            "the script makes no Secret {name}"
-        );
-        assert!(yaml.contains(name), "the fixture does not use {name}");
-    }
-    // The URI of the script points at the Service of postgres.yaml.
-    let postgres = read("postgres.yaml");
-    assert!(postgres.contains("name: coder-postgres"));
-    assert!(script.contains("coder-postgres.$ns.svc:5432/coder"));
-    assert!(postgres.contains("POSTGRES_DB") && postgres.contains("value: coder"));
-    // Every image the fixtures run is pinned by digest.
-    for text in [&postgres, &read("coder.yaml")] {
+fn every_image_the_fixtures_run_is_pinned_by_digest() {
+    for text in [read("postgres.yaml"), read("coder.yaml")] {
         let named = text.lines().filter(|l| {
             let l = l.trim_start();
             (l.starts_with("image:") || l.starts_with("ref:")) && !l.trim_end().ends_with(':')
@@ -115,10 +100,6 @@ fn the_fixture_names_the_secrets_the_script_makes_and_the_postgres_it_runs() {
             assert!(line.contains("@sha256:"), "not pinned by digest: {line}");
         }
     }
-    assert!(
-        script.contains("@sha256:"),
-        "the curl image is pinned by digest"
-    );
 }
 
 /// The default agent image the chart ships (AD-029) is the image this end-to-end runs the coder in: the pin is proven to start

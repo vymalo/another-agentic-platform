@@ -8,10 +8,10 @@ differs.
 
 ::: in-depth Where it comes from
 
-The commands are adapted from [`k10-e2e.sh`](../../deploy/operator/tests/e2e/k10-e2e.sh) (steps 1, 3 and 4), with its
+The commands come from the script that is now [`cargo xtask cluster k10-e2e`](../../tools/xtask/src/cluster/e2e/k10.rs) (steps 1, 3 and 4). They use its
 [`k10-support.yaml`](../../deploy/operator/tests/e2e/k10-support.yaml) (a throwaway Postgres and the scripted model) and
 [`k10-model.js`](../../deploy/operator/tests/e2e/k10-model.js) (the model). The agent is adapted from
-[`examples/chat.yaml`](../../examples/chat.yaml). They differ from the script and the example in these ways:
+[`examples/chat.yaml`](../../examples/chat.yaml). The page differs from the script and the example in these ways:
 
 - the page installs the published operator image with the chart's defaults, and CI loads its own build;
 - it uses the namespace `aap`, one cluster per page, and no `aap-e2e/made-by` labels;
@@ -254,12 +254,16 @@ The agent goes first so that the operator, which is still running, completes its
 
 ## Run status
 
-**Not run end to end.** The machine this page was written on had Docker but no `kind`, `kubectl` or `helm`, and under 2 GB of free
-disk, so no cluster was made and no image was pulled. The commands are copied from
-[`k10-e2e.sh`](../../deploy/operator/tests/e2e/k10-e2e.sh) at `275a01c`. That script's job (`k10-e2e` of `operator-image.yml`) has passed on `main`; the run and the commit are in
+**Not run end to end.** The machine this page was written on had Docker and under 2 GB of free disk. It had no `kind`, `kubectl` or
+`helm`, so no cluster was made and no image was pulled. The commands are copies of the script that is now
+[`cargo xtask cluster k10-e2e`](../../tools/xtask/src/cluster/e2e/k10.rs) at `275a01c`. That script's job (`k10-e2e` of `operator-image.yml`) has passed on `main`; the run and the commit are in
 [the agent page](../../.agents/docs/get-started/folder-agent.md). The script exercises the same objects, the same
-Secret keys and the same two A2A calls, with a tool in the way. What this page adds to the script (the `ModelEndpoint` in a
-namespace of its own, the unlabelled objects, the polling loop and the plain-path message) was not run.
+Secret keys and the same two A2A calls, with a tool in the way.
+
+What this page adds to the script was not run:
+
+- the `ModelEndpoint` in a namespace of its own and the unlabelled objects;
+- the polling loop and the plain-path message.
 
 ## Next
 

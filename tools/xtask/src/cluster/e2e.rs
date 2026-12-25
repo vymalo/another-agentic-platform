@@ -13,10 +13,13 @@
 //!
 //! Every wait is bounded. On a failure the cluster's state is printed, without the secret values of the run.
 
+mod adam;
 pub mod api;
 pub mod chain;
 mod client;
+pub mod coder;
 pub mod cpu_guard;
+pub mod k10;
 pub mod leader;
 pub mod meter;
 pub mod metrics_server;
@@ -24,6 +27,7 @@ pub mod namespaces;
 mod platform_api;
 pub mod shared_kinds;
 pub mod shared_postgres;
+pub mod sleep;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -205,6 +209,23 @@ fn plain(text: &str) -> String {
         rest = code[end..].strip_prefix('m').unwrap_or(&code[end..]);
     }
     out + rest
+}
+
+/// The log of a Deployment that has one pod. One without a line that only its component writes would pass any scan, and one with a panic
+/// is an error. (The panic's own message, not the word: a harmless sentence may hold it.)
+fn log_of(run: &Run, deployment: &str, own: &str) -> Result<String> {
+    let name = format!("deployment/{deployment}");
+    let log = plain(&run.home().kubectl(&["logs", &name, "--tail=-1"])?);
+    ensure!(
+        log.contains(own),
+        "the log of {deployment} does not hold '{own}', so it is not the log of that component, or it did not start: {}",
+        head(&log, 600)
+    );
+    ensure!(
+        !log.contains("panicked at"),
+        "the log of {deployment} holds a panic ('panicked at')"
+    );
+    Ok(log)
 }
 
 /// The status and the body of a GET or a POST from this machine. No answer at all is an error.
@@ -414,6 +435,29 @@ impl Run {
         )?
     }
 
+    /// Applies an object of the cluster, which has no namespace. The cleanup knows cluster role bindings.
+    fn apply_to_cluster(&self, object: Value) -> Result<()> {
+        self.put(object, &[])
+    }
+
+    /// Applies an object with this test's label, unless one is there that the test did not make.
+    fn put(&self, mut object: Value, place: &[&str]) -> Result<()> {
+        let kind = object["kind"].as_str().unwrap_or_default().to_lowercase();
+        let name = object["metadata"]["name"].as_str().unwrap_or_default();
+        let resource = format!("{kind}/{name}");
+        if let Some(found) = find(&[place, &[&resource]].concat())? {
+            ensure!(
+                self.is_ours(&found),
+                "{resource} exists and this test did not make it (no label {}): it is not overwritten",
+                self.label()
+            );
+        }
+        object["metadata"]["labels"][MADE_BY] = json!(self.test);
+        checked(&kubectl(&["apply", "-f", "-"]), Some(&object.to_string()))
+            .with_context(|| format!("apply {resource}"))?;
+        Ok(())
+    }
+
     /// Puts the admitted node type on every node, with this test's label beside it for the cleanup. A node that has a type which this
     /// test did not give it is somebody's.
     fn label_nodes(&self) -> Result<()> {
@@ -605,12 +649,26 @@ impl Run {
 
     /// The same from another pod. A pod that could not be asked is an error, and not "no answer".
     fn ask_from(&self, pod: &str, url: &str, headers: &[&str]) -> Result<Option<(u16, String)>> {
-        let mut args = vec!["exec", pod, "--", "curl", "-s", "-m", "10", "-w", STATUS];
-        for header in headers {
-            args.extend(["-H", header]);
-        }
-        args.push(url);
-        let (_, out, err) = kubectl(&[&["-n", self.namespace], &args[..]].concat()).capture()?;
+        let headers = headers.iter().flat_map(|header| ["-H", header]);
+        self.curl_from(pod, &headers.chain([url]).collect::<Vec<_>>())
+    }
+
+    /// The same with any arguments of curl.
+    fn curl_from(&self, pod: &str, args: &[&str]) -> Result<Option<(u16, String)>> {
+        let curl = [
+            "-n",
+            self.namespace,
+            "exec",
+            pod,
+            "--",
+            "curl",
+            "-s",
+            "-m",
+            "10",
+            "-w",
+            STATUS,
+        ];
+        let (_, out, err) = kubectl(&[&curl, args].concat()).capture()?;
         ensure!(
             out.contains('\n'),
             "the pod {pod} could not be asked: {}",
@@ -788,22 +846,8 @@ impl Place<'_> {
 
     /// Applies an object with this test's label, unless one is there that the test did not make.
     fn apply(&self, mut object: Value) -> Result<()> {
-        let kind = object["kind"].as_str().unwrap_or_default().to_lowercase();
-        let name = object["metadata"]["name"].as_str().unwrap_or_default();
-        let resource = format!("{kind}/{name}");
-        if let Some(found) = self.find(&resource)? {
-            ensure!(
-                self.run.is_ours(&found),
-                "{resource} exists in {} and this test did not make it (no label {}): it is not overwritten",
-                self.name,
-                self.run.label()
-            );
-        }
         object["metadata"]["namespace"] = json!(self.name);
-        object["metadata"]["labels"][MADE_BY] = json!(self.run.test);
-        checked(&kubectl(&["apply", "-f", "-"]), Some(&object.to_string()))
-            .with_context(|| format!("apply {resource}"))?;
-        Ok(())
+        self.run.put(object, &["-n", self.name])
     }
 
     /// Makes a Secret and reads it back: a scan for a value that no Secret holds would prove nothing.
@@ -829,8 +873,11 @@ impl Place<'_> {
     /// Waits until the AgentService is Ready with its four conditions True and its pod is Ready, or is in a state that waiting does not
     /// improve. Says how long it took.
     fn await_ready(&self, name: &str) -> Result<Duration> {
+        self.await_ready_in(name, ready_timeout("300"))
+    }
+
+    fn await_ready_in(&self, name: &str, limit: Duration) -> Result<Duration> {
         let start = Instant::now();
-        let limit = ready_timeout();
         let resource = format!("agentservice/{name}");
         let selector = format!("app.kubernetes.io/instance={name}");
         let mut blocked = 0;
@@ -990,9 +1037,13 @@ fn items(document: &Value) -> impl Iterator<Item = &Value> {
         .flatten()
 }
 
-/// How long an agent, or the operator's replicas, may take to be Ready.
-fn ready_timeout() -> Duration {
-    secs(setting("READY_TIMEOUT_SECS", "300").parse().unwrap_or(300))
+/// How long an agent, or the operator's replicas, may take to be Ready: what the environment says, or these seconds.
+fn ready_timeout(default: &str) -> Duration {
+    secs(
+        setting("READY_TIMEOUT_SECS", default)
+            .parse()
+            .unwrap_or(300),
+    )
 }
 
 /// Undoes what a run made, in the order that lets the operator, which is still there, run the finalizers of the agents.
@@ -1043,6 +1094,9 @@ fn clean_up(label: &str, release_namespace: &str) {
             "--timeout",
             "120s",
         ]));
+    }
+    for binding in names(&["get", "clusterrolebinding"]) {
+        undo(&kubectl(&["delete", &binding, "--ignore-not-found"]));
     }
     if !names(&["get", "apiservice"]).is_empty() {
         metrics_server::remove(label);

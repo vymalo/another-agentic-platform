@@ -1,4 +1,4 @@
-# What the kind end-to-end of the sleep and wake path (ANR-763, P4a, sleep-e2e.sh) runs beside the operator and the coder: a throwaway
+# What the kind end-to-end of the sleep and wake path (ANR-763, P4a, sleep-e2e) runs beside the operator and the coder: a throwaway
 # Postgres for its run store (one database, `sleep`) and the scripted model it talks to (run-pods-model.js, the same one the run-pods
 # end-to-end uses: any scripted model that speaks OpenAI-compatible chat completions works, and this one already supports the `[run:...]`
 # and `[hold:...]` markers the script needs to park a task). The manifest carries no namespace: the script applies it in its own

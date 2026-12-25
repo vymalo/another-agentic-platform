@@ -12,12 +12,13 @@ differs.
 
 The objects are adapted from [`examples/coder.yaml`](../../examples/coder.yaml), whose model is inline, and
 [`examples/coder-me.yaml`](../../examples/coder-me.yaml), which names a shared `ModelEndpoint` (`endpointRef`). The token variant of the
-GitHub settings, the dummy Secrets and the checks come from [`coder-e2e.sh`](../../deploy/operator/tests/e2e/coder-e2e.sh) with its
-[`coder.yaml`](../../deploy/operator/tests/e2e/coder.yaml), and the stand-in coder (`"githubMcp": {"sidecar": false}`, a 1 GiB claim per
-replica, the stand-in image) from the `coder` fixture of [`bin/operator/tests/cluster.rs`](../../bin/operator/tests/cluster.rs). They
+GitHub settings, the dummy Secrets and the checks come from
+[`cargo xtask cluster coder-e2e`](../../tools/xtask/src/cluster/e2e/coder.rs) with its
+[`coder.yaml`](../../deploy/operator/tests/e2e/coder.yaml). The stand-in coder (`"githubMcp": {"sidecar": false}`, a 1 GiB claim per
+replica, the stand-in image) comes from the `coder` fixture of [`bin/operator/tests/cluster.rs`](../../bin/operator/tests/cluster.rs). They
 differ from those in these ways:
 
-- the image is the stand-in `aap-stub:ci` (a few lines of BusyBox that answer `/healthz`), where `coder-e2e.sh` runs the real image;
+- the image is the stand-in `aap-stub:ci` (a few lines of BusyBox that answer `/healthz`), where `cargo xtask cluster coder-e2e` runs the real image;
 - the GitHub side is a token with a dummy value, not the GitHub App of `examples/coder.yaml` (an App key file with no run pods makes a
   current coder image exit 78, see the comment at the end of that example), and the GitHub MCP sidecar is off;
 - the model is a `ModelEndpoint` by reference, as in `coder-me.yaml`, whose base URL points nowhere (`model.invalid`): nothing calls it;
@@ -263,7 +264,7 @@ rm -f coder.yaml gateway.yaml
 ## What this does not cover
 
 - The real coder image, a real model, GitHub and a pull request. Nothing speaks A2A to the stand-in, and the coder never opens its
-  model. Running the real image is `coder-e2e.sh`, which pulls 2.9 GB; `run-pods-e2e.sh` runs it with run pods.
+  model. Running the real image is `cargo xtask cluster coder-e2e`, which pulls 2.9 GB; `run-pods-e2e.sh` runs it with run pods.
 - A GitHub App (`github.app`). It needs a real key file and, on a current coder image, run pods or an explicit risk acceptance.
 - Run pods, the egress proxy and the git sandbox: see [Run pods](../guides/deploy/run-pods.md).
 - An audience and the registry: the registry needs its own token, see [Get started](../get-started.md#6-read-the-registry) and
@@ -274,11 +275,14 @@ rm -f coder.yaml gateway.yaml
 ## Run status
 
 **Not run end to end.** The machine this page was written on had Docker but no `kind`, `kubectl` or `helm`, and under 2 GB of free
-disk. The objects are the ones of [`coder-e2e.sh`](../../deploy/operator/tests/e2e/coder-e2e.sh) at `275a01c` (the real image) and of the
-stand-in `coder` fixture of `bin/operator/tests/cluster.rs` (the stand-in), joined by hand. The first passed in CI as the job
+disk. The objects join two sources by hand. The first is the script that is now
+[`cargo xtask cluster coder-e2e`](../../tools/xtask/src/cluster/e2e/coder.rs), at `275a01c` (the real image). The second is the
+`coder` fixture of `bin/operator/tests/cluster.rs` (the stand-in). The first passed in CI as the job
 `operator-coder-e2e`, which is older than Helm 4 and Kubernetes 1.37 (AD-067).
-The second is covered by the `kind` job of `operator.yml`, which has passed on `main`; the runs, the jobs
-and the commit are in [the agent page](../../.agents/docs/get-started/coder.md). Whether this exact join, with a `ModelEndpoint` applied after the config, becomes `Ready`, and what the `Blocked`
+The `kind` job of `operator.yml` covers the second, and has passed on `main`. The runs, the jobs
+and the commit are in [the agent page](../../.agents/docs/get-started/coder.md).
+
+Whether this exact join, with a `ModelEndpoint` applied after the config, becomes `Ready`, and what the `Blocked`
 state says, was not run.
 
 ## Next

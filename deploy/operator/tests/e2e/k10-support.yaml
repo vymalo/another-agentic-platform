@@ -1,4 +1,4 @@
-# What the kind end-to-end of the tool catalogue (K10, k10-e2e.sh) runs beside the operator and the agent: a throwaway Postgres for the agent's run
+# What the kind end-to-end of the tool catalogue (K10, k10-e2e) runs beside the operator and the agent: a throwaway Postgres for the agent's run
 # store and the scripted model it talks to (k10-model.js). The manifest carries no namespace: the script applies it in its own (aap-e2e-k10), and
 # every object carries the label aap-e2e/made-by=k10-e2e, the only objects the script applies over.
 #

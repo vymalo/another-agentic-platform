@@ -35,6 +35,13 @@ pub enum Cmd {
     ApiE2e,
     /// The whole chain in a throwaway kind cluster: a coder made through the Platform API, the registry, a pinned orchestrator, and traces
     ChainE2e,
+    /// The real coder image in a throwaway kind cluster: Ready, its card, the registry, and a deletion that keeps its claim (3 GB to pull)
+    CoderE2e,
+    /// The real coder with an idle timeout in a throwaway kind cluster: it goes to sleep, and the annotation wakes it (3 GB to pull)
+    SleepE2e,
+    /// A folder agent calls the tool catalogue's Kubernetes server in a throwaway kind cluster, through a ToolProvider (3 GB to pull)
+    #[command(name = "k10-e2e")]
+    K10E2e,
     /// The pod-minute meter of the operator in a throwaway kind cluster: the minutes of a run pod reach a stub collector
     MeterE2e,
     /// One agent in a throwaway kind cluster that reads an AgentEnvironment, a SecurityProfile, a ToolUniverse and an AccessPolicy, and an AgentRoute
@@ -56,6 +63,9 @@ pub fn run(cmd: Cmd) -> Result<()> {
         Cmd::NamespacesE2e => e2e::namespaces::run(),
         Cmd::ApiE2e => e2e::api::run(),
         Cmd::ChainE2e => e2e::chain::run(),
+        Cmd::CoderE2e => e2e::coder::run(),
+        Cmd::SleepE2e => e2e::sleep::run(),
+        Cmd::K10E2e => e2e::k10::run(),
         Cmd::MeterE2e => e2e::meter::run(),
         Cmd::SharedKindsE2e => e2e::shared_kinds::run(),
         Cmd::CpuguardE2e => e2e::cpu_guard::run(),

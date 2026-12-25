@@ -652,6 +652,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       # The coder image is 2.9 GB compressed and a good 8 GB on disk once kind has it: make room first (the action frees disk only when the runner is short of it).
       - uses: ./.github/actions/free-disk-space
       - uses: azure/setup-helm@v5
@@ -680,7 +681,7 @@ jobs:
           OPERATOR_IMAGE_REPOSITORY: operator
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
-        run: sh deploy/operator/tests/e2e/coder-e2e.sh
+        run: cargo xtask cluster coder-e2e
 
   api-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
@@ -1003,6 +1004,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       # The coder image is 3 GB compressed and a good 8 GB on disk once kind has it: make room first (the action frees disk only when the runner is short of it).
       - uses: ./.github/actions/free-disk-space
       - uses: azure/setup-helm@v5
@@ -1034,7 +1036,7 @@ jobs:
           OPERATOR_IMAGE_REPOSITORY: operator
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
-        run: sh deploy/operator/tests/e2e/sleep-e2e.sh
+        run: cargo xtask cluster sleep-e2e
 
 
   k10-e2e:
@@ -1046,6 +1048,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       # The coder image is 3 GB compressed and a good 8 GB on disk once kind has it (the agent and the scripted model both run it): make room first (the action frees disk only when the runner is short of it).
       - uses: ./.github/actions/free-disk-space
       - uses: azure/setup-helm@v5
@@ -1079,7 +1082,7 @@ jobs:
           OPERATOR_IMAGE_REPOSITORY: operator
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
-        run: sh deploy/operator/tests/e2e/k10-e2e.sh
+        run: cargo xtask cluster k10-e2e
 
   namespaces-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).

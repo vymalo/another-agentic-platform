@@ -13,7 +13,9 @@ AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-runtime-kubernetes --te
 docker build -t aap-stub:ci bin/operator/tests/stub && kind load docker-image aap-stub:ci --name aap   # the stand-in image
 AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-operator --test cluster   # the operator binary against that cluster
 AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-store-cnpg --test cluster   # a cluster with CloudNativePG installed (see operator.yml, job store-cnpg)
-sh deploy/operator/tests/e2e/coder-e2e.sh # in a kind cluster that has the operator image loaded (README in that directory): the real coder, 2.9 GB
+cargo xtask cluster coder-e2e               # the real coder image (2.9 GB) in a kind cluster that has the operator image loaded
+cargo xtask cluster sleep-e2e               # the same image goes to sleep and is woken by the annotation
+cargo xtask cluster k10-e2e                 # a folder agent calls the tool catalogue's Kubernetes server
 npm --prefix tools/docs-check ci          # once per clone
 node tools/docs-check/check-docs.mjs      # every diagram parses, every relative link resolves
 node --test tools/release/release.test.mjs # the aapctl release's tap tooling (also the `scripts` job of operator-image.yml)

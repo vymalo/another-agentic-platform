@@ -310,11 +310,16 @@ fn crash(run: &Run, pod: &str) -> Result<()> {
 }
 
 fn two_ready(run: &Run) -> Result<()> {
-    until(ready_timeout(), POLL, "two Ready replicas again", || {
-        let pods = run.ready_pods()?;
-        ensure!(pods.len() == 2, "want two Ready pods, got {pods:?}");
-        Ok(())
-    })
+    until(
+        ready_timeout("300"),
+        POLL,
+        "two Ready replicas again",
+        || {
+            let pods = run.ready_pods()?;
+            ensure!(pods.len() == 2, "want two Ready pods, got {pods:?}");
+            Ok(())
+        },
+    )
 }
 
 fn killed(run: &Run) -> Result<()> {

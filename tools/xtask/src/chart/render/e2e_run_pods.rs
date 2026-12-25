@@ -225,11 +225,9 @@ fn pin_forms(helm: &Helm, t: &mut Report) -> Result<()> {
             wrong.push(bad);
         }
     }
-    for script in ["run-pods", "sleep", "k10"] {
-        let script = format!("{script}-e2e.sh");
-        if !text(helm, &script)?.says(&[r#"coder_pin_ok "$coder_image""#]) {
-            wrong.push(script);
-        }
+    let script = "run-pods-e2e.sh";
+    if !text(helm, script)?.says(&[r#"coder_pin_ok "$coder_image""#]) {
+        wrong.push(script.into());
     }
     t.check_or(
         "a coder pin is a sha-<7 hex> or an X.Y.Z tag and a sha256 digest, nothing else, and the end-to-ends hold it so",
