@@ -87,7 +87,7 @@ The chart refuses:
 - an `extraVolumes` or `extraVolumeMounts` that takes `workload-tls`, `workload-ca` or `/etc/aap-api-workload`.
 
 [`tests/workload.values.yaml`](../tests/workload.values.yaml) sets every value but the CRL's. Its render is `tests/golden/workload.yaml`.
-`api --check` reads its file and the one with the CRL (`cargo xtask chart api-shapes`), and `render-check.sh` holds the guarantees.
+`api --check` reads its file and the one with the CRL (`cargo xtask chart api-shapes`), and `cargo xtask chart render-checks` holds the guarantees.
 Four things are *unverified until a cluster has run them*. They are a kubelet mounting the Secret and a client reaching the port through the
 NetworkPolicy. The others are a leaf of a real PKI and a real OpenBao CRL endpoint.
 
@@ -113,21 +113,32 @@ in a deployment that probes https servers; the chart cannot know the addresses.
 | `toolProbe.timeoutSecs` | `5` | How long one probe may take, 1 to 60 s. A server that does not answer by then is `Reachable: False`, reason `Timeout`; the operator cuts it to five seconds under the pass's own deadline, so the pass is never dropped with no status |
 | `toolProbe.dns.to`, `dns.ports` | kube-dns, `[53]` | The operator's policy has no DNS rule, so with a probe it gets one. `dns.to` is required while `to` is set and `networkPolicy.enabled`; the same `ipBlock` rule applies |
 
-The status is the K2 `SharedStatus` with `probe.tools` (at most 64 names, sorted, each once, `toolsMore` for the rest, and `incomplete` when the server still named a cursor after five pages) and the
-`Reachable` condition (`Probed`, `NeedsHeader`, `Invalid`, `Unreachable`, `NotMcp` or `Timeout`; its message holds no URL and no header
-name or value). `render-check.sh` holds that the default render has one egress rule, no port 80 and no probe key, that the probe render
-has DNS and exactly the listed peers and ports, the two keys of the operator's file (`toolProbe.enabled` and `toolProbe.timeoutSecs`), the `Role` unmoved, that traces and the probe stack (five rules), and
-every refusal by name; `api-e2e.sh` step 6a makes a provider through the deployed API, probes a stub MCP server on the runner through this
-egress, and reads `Reachable: True` and the tools back; a second provider that names a header is `Unknown`, `NeedsHeader`. `k10-e2e.sh`
-probes the catalogue's Kubernetes server through it (the example's pods as the peers, `tests/e2e/k10.values.yaml`) and then has a folder agent
-call its `pods_list_in_namespace` through a `ToolProvider` (K10, *verified 2026-11-21* on a throwaway kind cluster; the job `k10-e2e` is
-*unverified* until CI has run it).
+The status is the K2 `SharedStatus` with `probe.tools` and the `Reachable` condition. `probe.tools` holds at most 64 names, sorted, each
+once, with `toolsMore` for the rest. `incomplete` says that the server still named a cursor after five pages. The condition's reason is
+`Probed`, `NeedsHeader`, `Invalid`, `Unreachable`, `NotMcp` or `Timeout`. Its message holds no URL and no header name or value.
+
+`cargo xtask chart render-checks` holds these guarantees:
+
+- The default render has one egress rule, no port 80 and no probe key.
+- The probe render has DNS and exactly the listed peers and ports.
+- The operator's file has the two keys `toolProbe.enabled` and `toolProbe.timeoutSecs`, and the `Role` does not move.
+- Traces and the probe stack: five rules.
+- Every refusal names its value.
+
+`api-e2e.sh` step 6a makes a provider through the deployed API and probes a stub MCP server on the runner through this egress. It reads
+`Reachable: True` and the tools back. A second provider that names a header is `Unknown`, `NeedsHeader`.
+
+`k10-e2e.sh` probes the catalogue's Kubernetes server through it, with the example's pods as the peers (`tests/e2e/k10.values.yaml`).
+A folder agent then calls its `pods_list_in_namespace` through a `ToolProvider`. This was *verified 2026-11-21* on a throwaway kind
+cluster (K10); the job `k10-e2e` is *unverified* until CI has run it.
 
 ### The rights
 
-The `Role` `aap-operator-api` (in the primary namespace, the first of `watchNamespaces`; its `RoleBinding` is to the API's own service account) is **exactly** the one
-[`crates/objects-kubernetes/tests/rbac.yaml`](../../../crates/objects-kubernetes/tests/rbac.yaml) holds, which that crate's tests hold equal to the calls it makes
-and run its conformance suite under: `render-check.sh` reads that file and compares it with the rendered `Role`, so the two cannot drift.
+The `Role` `aap-operator-api` is in the primary namespace, the first of `watchNamespaces`. Its `RoleBinding` is to the API's own service account.
+
+It is **exactly** the `Role` of [`crates/objects-kubernetes/tests/rbac.yaml`](../../../crates/objects-kubernetes/tests/rbac.yaml).
+That crate's tests hold the file equal to the calls the crate makes, and run its conformance suite under it.
+`cargo xtask chart render-checks` compares the file with the rendered `Role`, so the two cannot drift.
 
 | Resources | Verbs |
 |---|---|
@@ -140,7 +151,35 @@ and run its conformance suite under: `render-check.sh` reads that file and compa
 
 ## The pod-minute meter (ANR-1103, AD-069)
 
-`metering` is **off by default**, and then not a trace of it is in any render (every golden but `tests/golden/metering.yaml` is unmoved). On, the chart renders the file's `metering` section, mounts the broker's bearer (`metering.broker.tokenSecret`) as the file `/var/run/secrets/aap/metering/broker-token`, and adds to the operator's NetworkPolicy DNS and exactly the peers of `metering.broker.to` and `metering.collector.to`, each on its own port. With `metering.collector.caFile` set (ANR-1194, an `https` endpoint only, a ConfigMap reference: `configMap` and `key` together, both names, mirroring `otel.certificate`), the chart mounts that key read-only at `/etc/aap/metering/ca/ca.pem` (the volume names the item `ca.pem`, so the path is fixed whatever the ConfigMap key is) and the file's `metering.collector.caFile` becomes that path. Empty: the platform roots apply. It refuses at render time what the binary would refuse at start: no run pods, a `runPods.nodeType` that does not admit exactly one value, a peer list that is empty or is every address, a URL with credentials or a query, a missing Secret, bounds out of range, a `caFile` with one of `configMap` or `key`, a `caFile` with an `http` endpoint, a `caFile` whose names are not names. Operator, collector and broker are described in [Turn on the pod-minute meter](../../../docs/guides/deploy/metering.md). **It may be enabled once the OpenTelemetry Collector's dedupe on `event_id` spans at least 24 h (ANR-1101).** Since ANR-1198 the facts of a pod that vanished with minutes not acknowledged are kept in `ConfigMap`s `aap-meter-tombstones-<namespace>` in the operator's own namespace, which the Role's existing `configmaps` verbs `get list patch create delete` there already allow (no verb was added); they have no owner, so `kubectl -n <operator namespace> delete configmap -l app.kubernetes.io/component=meter-tombstones` removes them on uninstall. **Since ANR-1327 an agent pod is attributed by its owner chain**, so the meter reads the `ReplicaSet`, `Deployment`, `StatefulSet` and `Job` of a pod with a `get` by name (the Role's rows above), never by parsing a name; a chain that ends nowhere bills nothing (`no-identity`). The sink's counters and gauges (ANR-1194) appear on `/metrics` only when the meter is on: `aap_meter_sink_queued_total`, `aap_meter_sink_sent_total`, `aap_meter_sink_dropped_queue_full_total`, `aap_meter_sink_refused_total`, `aap_meter_sink_retries_total`, `aap_meter_sink_unsent_at_shutdown_total`, `aap_meter_sink_outcomes_dropped_total`, `aap_meter_sink_queue_depth` and `aap_meter_sink_retrying_secs` (alert on a rise of the last). `tests/metering.values.yaml` is its golden render, and `render-check.sh` holds each guarantee (each broken once on purpose). Not proven: a kind cluster with a real broker and collector.
+`metering` is **off by default**, and then not a trace of it is in any render: every golden but `tests/golden/metering.yaml` is unmoved. On, the chart renders three things:
+
+- the file's `metering` section;
+- the broker's bearer (`metering.broker.tokenSecret`), mounted as the file `/var/run/secrets/aap/metering/broker-token`;
+- in the operator's NetworkPolicy, DNS and exactly the peers of `metering.broker.to` and `metering.collector.to`, each on its own port.
+
+`metering.collector.caFile` (ANR-1194) is a ConfigMap reference that mirrors `otel.certificate`: `configMap` and `key` together, both names, for an `https` endpoint only. The chart mounts that key read-only at `/etc/aap/metering/ca/ca.pem`, and the file's `metering.collector.caFile` becomes that path. The volume names the item `ca.pem`, so the path is fixed whatever the ConfigMap key is. Empty: the platform roots apply.
+
+The chart refuses at render time what the binary would refuse at start:
+
+- no run pods, or a `runPods.nodeType` that does not admit exactly one value;
+- a peer list that is empty or is every address;
+- a URL with credentials or a query;
+- a missing Secret, or bounds out of range;
+- a `caFile` with one of `configMap` or `key`, with an `http` endpoint, or whose names are not names.
+
+[Turn on the pod-minute meter](../../../docs/guides/deploy/metering.md) describes the operator, the collector and the broker. **It may be enabled once the OpenTelemetry Collector's dedupe on `event_id` spans at least 24 h (ANR-1101).**
+
+Since ANR-1198 the operator keeps the facts of a pod that vanished with minutes not acknowledged. They are in `ConfigMap`s `aap-meter-tombstones-<namespace>` in the operator's own namespace. The Role's existing `configmaps` verbs `get list patch create delete` there already allow it: no verb was added. The `ConfigMap`s have no owner, so on uninstall `kubectl -n <operator namespace> delete configmap -l app.kubernetes.io/component=meter-tombstones` removes them.
+
+**Since ANR-1327 the meter attributes an agent pod by its owner chain**, never by parsing a name. It reads the `ReplicaSet`, `Deployment`, `StatefulSet` and `Job` of a pod with a `get` by name (the Role's rows above). A chain that ends nowhere bills nothing (`no-identity`).
+
+The sink's counters and gauges (ANR-1194) appear on `/metrics` only when the meter is on:
+
+- `aap_meter_sink_queued_total`, `aap_meter_sink_sent_total`, `aap_meter_sink_dropped_queue_full_total`, `aap_meter_sink_refused_total`
+- `aap_meter_sink_retries_total`, `aap_meter_sink_unsent_at_shutdown_total`, `aap_meter_sink_outcomes_dropped_total`
+- `aap_meter_sink_queue_depth` and `aap_meter_sink_retrying_secs` (alert on a rise of the last)
+
+`tests/metering.values.yaml` is its golden render, and `cargo xtask chart render-checks` holds each guarantee, each broken once on purpose. Not proven: a kind cluster with a real broker and collector.
 
 ## The usage ingest is removed (AD-069)
 

@@ -14,7 +14,7 @@ fn operator() -> Command {
 }
 
 /// `deploy/operator-crds` reads its own copy (a Helm chart reads only its directory); it is the checked-in file, byte for byte
-/// (render-check.sh checks it too, with helm).
+/// (`cargo xtask chart render-checks` checks it too, with helm).
 #[test]
 fn the_crds_chart_holds_the_checked_in_crds() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

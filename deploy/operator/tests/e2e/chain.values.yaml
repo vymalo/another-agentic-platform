@@ -1,6 +1,6 @@
 # What the kind end-to-end of the whole chain (D13, chain-e2e.sh) adds to api.values.yaml: the operator's registry on (the orchestrator of
 # the system reads it) and the one thing the coder form needs of the deployment. It is laid over api.values.yaml (which stays what the
-# end-to-end of the Platform API installs: render-check.sh holds that one to having no registry), and what the script knows only when it runs
+# end-to-end of the Platform API installs: `cargo xtask chart render-checks` holds that one to having no registry), and what the script knows only when it runs
 # (the images, the issuer and its egress rule, the namespace, the Secret of the A2A bearer) goes in a third file, as api-e2e.sh does.
 #
 # Nothing here is a secret. The cluster is a throwaway one; no value below is advice for a deployment (deploy/operator/README.md is).

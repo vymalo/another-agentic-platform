@@ -27,7 +27,7 @@
 #
 # What it does NOT prove: a real agent (the pods are the stand-in: it reads nothing, so the logins are the client pod's, with the agents' own
 # strings); TLS to the server; CloudNativePG as the server; `Retain` and the purge (crates/store-postgres/tests/postgres.rs); the
-# Platform API making this store its default (render-check.sh); two watched namespaces on one server (tests/flow.rs). It also does not claim that an agent cannot
+# Platform API making this store its default (`cargo xtask chart render-checks`); two watched namespaces on one server (tests/flow.rs). It also does not claim that an agent cannot
 # see the NAMES of the other databases and roles: PostgreSQL shows `pg_database` and `pg_roles` to every login.
 #
 # Safety. As shared-kinds-e2e.sh: this script installs and uninstalls a Helm release, applies CRDs, makes Secrets and deletes a

@@ -44,7 +44,7 @@ Two things stay for a node you control. They need a cluster, so they are open un
 | `run-pods-e2e` | [`operator-image.yml`](../../../../.github/workflows/operator-image.yml) | Installs the chart in kind twice, without run pods and then with them. Runs the real coder, pinned by tag and digest. Shows the run pod, the quota, the network policy, the proxy, the git sandbox, `run-pods-admission.sh` in the cluster, and a deleted service leaving nothing. `push` does **not** need it |
 | `gvisor-k3d` | [`gvisor-k3d.yml`](../../../../.github/workflows/gvisor-k3d.yml) | A run pod of the operator's template under `runsc` in a k3d cluster, the admission cases, and the limits measure. A workflow of its own, **not** a required check, and `push` does not need it. It runs on a pull request only when its files or the chart templates change, and on demand |
 
-Where the chart is concerned, `render-check.sh` holds the objects, the operator's `Role` rule by rule, and every refusal above, each broken on purpose.
+Where the chart is concerned, `cargo xtask chart render-checks` holds the objects, the operator's `Role` rule by rule, and every refusal above, each broken on purpose.
 
 *The run this page was checked against, with its ids, is recorded in [the agent page](../../../../.agents/docs/guides/deploy/run-pods.md).*
 

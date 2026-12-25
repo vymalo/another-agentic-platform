@@ -118,8 +118,8 @@ in [`bin/operator/README.md`](../../../bin/operator/README.md) and
 `POD_NAMESPACE` with traces on) from the downward API and nothing else.
 
 **There is no secret in it**: `registry.token` names the mounted Secret file, and each trace header names one. An unknown key
-is refused at every level and `version` must be `1`, so a misspelt value is a pod that does not start rather than one that runs
-on a default; `operator run --check` says whether the file is one the binary accepts, and `render-check.sh` runs it on every
+is refused at every level and `version` must be `1`. So a misspelt value is a pod that does not start rather than one that runs
+on a default. `operator run --check` says whether the file is one the binary accepts. `cargo xtask chart render-checks` runs it on every
 golden render (`AAP_OPERATOR_BIN` names the binary; the `chart` job builds it). A chart change that renders a key the binary does
 not have, or a value it refuses, fails there.
 
@@ -136,7 +136,7 @@ value of its chart that CI bumps by GitOps". The GitOps repository sets and move
   pins its own image is not touched. Changing it is how a new coder is rolled out to every agent made from the dashboard.
 * **The pin the chart ships** is `0.41.0` of `ghcr.io/vymalo/another-adam-rs/coder`, the image `tests/e2e/coder.yaml` runs under the
   operator in kind. The real coder runs up to its startup checks ([`tests/e2e/README.md`](../tests/e2e/README.md)). Its digest was read from
-  ghcr.io on 2026-12-16, anonymously: HTTP 200, `sha256:40455550…d55f`. **Two tests hold the two together**: `render-check.sh` and
+  ghcr.io on 2026-12-16, anonymously: HTTP 200, `sha256:40455550…d55f`. **Two tests hold the two together**: `cargo xtask chart render-checks` and
   `cargo test -p aap-operator --test e2e_fixture` fail when the chart's value and the image of `coder.yaml` differ. A pin that has not been
   through the end-to-end is a pin nobody has seen start.
 * **To move it** (by hand or from the GitOps repository's values; there is no automation):

@@ -130,7 +130,7 @@ run_role=$op-run-pods                # the Role of run pods (the chart's)
 sa_op="system:serviceaccount:$ns:$op"
 sa_coder="system:serviceaccount:$ns:$coder"
 steps_ext=https://agents.vymalo.com/a2a/extensions/steps/v1
-# ANR-660 (AD-066): the node type run pods are pinned to (run-pods.values.yaml `runPods.nodeType`, held equal by render-check.sh). The nodes of the
+# ANR-660 (AD-066): the node type run pods are pinned to (run-pods.values.yaml `runPods.nodeType`, held equal by `cargo xtask chart render-checks`). The nodes of the
 # throwaway cluster are labelled with it before the upgrade, because the policy only proves a pod is PINNED to the admitted types, and the scheduler
 # then needs a node that has the label.
 node_type_key=aap-e2e/node-type

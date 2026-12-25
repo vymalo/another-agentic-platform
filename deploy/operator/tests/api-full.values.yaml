@@ -1,5 +1,5 @@
 # The third shape of the Platform API: EVERY value of `api` the chart exposes, none of them left to its default, so that what the
-# chart renders for each one is read by `api --check` (cargo xtask chart api-shapes, CI) and asserted by render-check.sh. Not a golden, and not a
+# chart renders for each one is read by `api --check` (cargo xtask chart api-shapes, CI) and asserted by `chart render-checks`. Not a golden, and not a
 # deployment to copy: the addresses, the names and the sizes are made up to differ from the defaults. The other shapes are
 # tests/api.values.yaml (the golden) and tests/api-secretref.values.yaml (a Secret per agent).
 watchNamespace: agents

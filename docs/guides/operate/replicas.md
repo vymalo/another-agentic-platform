@@ -148,7 +148,7 @@ One `helm upgrade` that changed `logLevel` on two replicas, read on the walk: it
 |---|---|---|
 | `leader-e2e` | [`operator-image.yml`](../../../.github/workflows/operator-image.yml) | Two replicas in kind. A killed holder is replaced only after the lease and never before 10 s. The survivor writes nothing meanwhile and serves the registry every second. A parked agent is reconciled by the new holder. A stopped holder releases the `Lease`. The `leases` rule is asked of the real API server (`resourceNames` narrows `get` and `update`, and no `delete`). No secret is in any log. `push` needs it |
 | `operator-e2e` | [`operator.yml`](../../../.github/workflows/operator.yml) | The election's own cases against a real API server: a `409` on a stale `resourceVersion`, a killed holder replaced |
-| `render-check.sh` | the `chart` job | The rolling update, the budget, the election keys and the refusals, each broken on purpose |
+| `cargo xtask chart render-checks` | the `chart` job | The rolling update, the budget, the election keys and the refusals, each broken on purpose |
 
 *The run this page was checked against, with its ids, is recorded in [the agent page](../../../.agents/docs/guides/operate/replicas.md).*
 

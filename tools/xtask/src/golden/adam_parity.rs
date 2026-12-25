@@ -13,7 +13,7 @@
 //! To move the pin: change `ADAM_RS_REV` here and in crates/domain/tests/golden/README.md, run it, read the diff of the goldens
 //! (that diff is the change of the env contract), and fix `aap-domain`. The operator's chart goldens carry the pin too
 //! (`defaultAgentImage`): `cargo xtask chart render-checks --update` rewrites them, and without the flag it fails
-//! when one is stale. `deploy/operator/tests/render-check.sh` reads the constant below, so keep it on one line.
+//! when one is stale. `cargo xtask chart render-checks` reads the constant below, so keep it on one line.
 
 use std::path::{Path, PathBuf};
 

@@ -7,7 +7,7 @@
 # bump is a deliberate change of this line, with the digest read again from ghcr.io, and the job that runs it (chain-e2e) does not gate the
 # push (the workflow says why). `sha-8df44c6` is the system's main at its slice D8 (ADR 0045 there: the orchestrator enforces the registry
 # item's `audience`), PR #263. *Verified 2026-10-17* by an anonymous request to ghcr.io: the manifest of the tag is an OCI index (its digest is
-# in the `image:` line of the orchestrator below, and in no other line of this file: render-check.sh counts it) with one linux/amd64 image (the
+# in the `image:` line of the orchestrator below, and in no other line of this file: `cargo xtask chart render-checks` counts it) with one linux/amd64 image (the
 # image is amd64 only: kind on the runners is amd64) and an attestation; its config says `org.opencontainers.image.revision`
 # 8df44c6f88f0d9eb47aa7c9f5874a914765c8376, user 65532:65532, entrypoint `/orchestrator`, `LISTEN_ADDR=0.0.0.0:8080`. The package is public, so
 # the kubelet pulls it with no credential (*verified 2026-10-17* by the first run of the job: it pulled the image by that digest). The tag is

@@ -1,7 +1,7 @@
 #!/bin/sh
 # VENDORED from vymalo/another-adam-rs, deploy/coder/tests/git-sandbox-vector.sh at aa03090746b593a212cf79ceed5b325458417d7e (re-vendor it, do not edit it):
 #   https://github.com/vymalo/another-adam-rs/blob/aa03090746b593a212cf79ceed5b325458417d7e/deploy/coder/tests/git-sandbox-vector.sh
-# Everything below this block is the upstream file from its second line on, byte for byte; its sha256 is 07bc8372c7b236c853d019c11f9ee9ef93bcfcc8a5e54f8aebe5b18a3a514408 (render-check.sh holds it).
+# Everything below this block is the upstream file from its second line on, byte for byte; its sha256 is 07bc8372c7b236c853d019c11f9ee9ef93bcfcc8a5e54f8aebe5b18a3a514408 (`cargo xtask chart render-checks` holds it).
 # A scratch project whose own configuration runs a program, the vector the git sandbox exists for (ADR 0041, open decision 6;
 # issue vymalo/another-adam-rs#118). tests/kind-run-pods.sh feeds this to `sh -s` in the coder container of a pod shaped like the
 # chart's coder pod, then lets git add the project's files twice: through the git sandbox (adam-git) and as the coder's own git

@@ -9,7 +9,7 @@ metadata:
 data:
   config.yaml: |
     # The configuration of `operator run` (ANR-962, AD-064), rendered by the chart from its values. A typo is refused by the
-    # binary at start, and `render-check.sh` runs `operator run --check` on every golden render. THERE IS NO SECRET IN IT: the
+    # binary at start, and `cargo xtask chart render-checks` runs `operator run --check` on every golden render. THERE IS NO SECRET IN IT: the
     # registry's token and the traces' headers are mounted files this file names, and an agent's secret is a reference.
     version: 1
     listen:

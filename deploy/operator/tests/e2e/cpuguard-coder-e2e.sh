@@ -8,7 +8,7 @@
 #   sh deploy/operator/tests/e2e/cpuguard-coder-e2e.sh        (from the repository root, kubectl pointed at a kind cluster)
 #
 # What it does, in order, and asserts as it goes:
-#   1. the CRDs, the Secrets, a Postgres, metrics-server (the same pin as cpuguard-e2e.sh: render-check.sh holds them equal), and the operator's chart with run
+#   1. the CRDs, the Secrets, a Postgres, metrics-server (the same pin as cpuguard-e2e.sh: `cargo xtask chart render-checks` holds them equal), and the operator's chart with run
 #      pods and the guard ON (run-pods.values.yaml, then cpuguard.values.yaml: the guard's smallest numbers, quietSecs 60 and sustainedSecs 120, action `flag`);
 #   2. the scripted model (run-pods-model.js) and `e2e-coder`, the real coder of run-pods.yaml: Ready, and its pod's variables hold the guard's numbers;
 #   3. two runs at once, each with a stall (the model holds its streamed answer for STALL_SECS, 420 by default, and never less than 180, sending an SSE comment

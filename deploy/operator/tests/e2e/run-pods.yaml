@@ -6,8 +6,8 @@
 # part at a time (the label aap-e2e/part), and every object carries the label aap-e2e/made-by=run-pods-e2e, the only objects the script applies over
 # or deletes.
 #
-# THE PIN OF THE CODER IS HERE (the two `ref:` lines, which are one pin: bin/operator/tests/e2e_run_pods_fixture.rs and render-check.sh hold
-# them equal), and in the chart's `defaultAgentImage` and S9's `coder.yaml`, which are the same image since ANR-1200 (render-check.sh holds the
+# THE PIN OF THE CODER IS HERE (the two `ref:` lines, which are one pin: bin/operator/tests/e2e_run_pods_fixture.rs and `cargo xtask chart render-checks` hold
+# them equal), and in the chart's `defaultAgentImage` and S9's `coder.yaml`, which are the same image since ANR-1200 (`cargo xtask chart render-checks` holds the
 # three together, with this README, and allows no fifth copy). `0.41.0` is the adam-rs release `v0.41.0` (commit `aa03090`, 2026-12-22): the
 # coder is the `coder` profile of the one binary `adam-agent` (ADR 0109; the entrypoint is `tini -- adam-agent`), run pods carry
 # `app.kubernetes.io/managed-by: adam-agent` (adam-rs#967), the coder exits 78 on `TURN_SIGNING_*` and `RUN_CERT_*` (ADR 0104), and it still has

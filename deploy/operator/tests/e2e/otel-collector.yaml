@@ -7,7 +7,7 @@
 # from ghcr.io. `0.165.0` is the newest release tag of the CORE distribution (the contrib one is another package) when this was written.
 # *Verified 2026-11-15* by anonymous requests to ghcr.io (the registry's token endpoint for the scope `repository:open-telemetry/
 # opentelemetry-collector-releases/opentelemetry-collector:pull`, the tags list followed by its Link header to its end, then the manifest of the tag): the
-# tag is a Docker manifest list whose digest is the one on the `image:` line below and in no other line of this file (render-check.sh counts it), with
+# tag is a Docker manifest list whose digest is the one on the `image:` line below and in no other line of this file (`cargo xtask chart render-checks` counts it), with
 # linux/amd64 (sha256:500abf4d..., the platform of kind on the runners), arm64 and five more; the amd64 image's config says user 10001:10001,
 # entrypoint `/otelcol`, cmd `--config /etc/otelcol/config.yaml`, ports 4317, 4318 and 55679, and the labels `org.opencontainers.image.version` 0.165.0 and
 # `org.opencontainers.image.revision` b9425f263115f328bc3bd4e65b825101b499f144, created 2026-11-07. The package is public (no credential was used).
