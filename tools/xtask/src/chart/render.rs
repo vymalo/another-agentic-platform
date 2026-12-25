@@ -4,12 +4,18 @@
 //!
 //! A render is a value: a check names the render it reads, and no check depends on the one before it.
 
+mod activity;
+mod activity_values;
 mod api;
 mod api_values;
 mod cases;
 mod config;
+mod cpu_guard;
+mod cpu_guard_values;
 mod golden;
 mod helm;
+mod metering;
+mod metering_values;
 mod metrics;
 mod metrics_values;
 mod notes;
@@ -17,8 +23,15 @@ mod operator;
 mod operator_values;
 mod otel;
 mod otel_values;
+mod peers;
+mod peers_values;
+mod release;
 mod run_pods;
 mod run_pods_values;
+mod shared_postgres;
+mod shared_postgres_values;
+mod workload;
+mod workload_values;
 
 use anyhow::{Result, bail};
 
@@ -95,6 +108,13 @@ pub fn run(update: bool) -> Result<()> {
     run_pods::run(&helm, &mut report)?;
     metrics::run(&helm, &mut report)?;
     otel::run(&helm, &mut report)?;
+    activity::run(&helm, &mut report)?;
+    metering::run(&helm, &mut report)?;
+    shared_postgres::run(&helm, &mut report)?;
+    peers::run(&helm, &mut report)?;
+    workload::run(&helm, &mut report)?;
+    cpu_guard::run(&helm, &mut report)?;
+    release::run(&helm, &mut report)?;
     if report.failed > 0 {
         bail!(
             "render-checks: {} of {} failed",

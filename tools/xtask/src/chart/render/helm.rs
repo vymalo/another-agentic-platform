@@ -164,6 +164,11 @@ impl Render {
         }
         Doc(found)
     }
+
+    /// The egress rules of a NetworkPolicy, in order.
+    pub fn egress(&self, name: &str) -> Vec<Doc> {
+        self.doc("NetworkPolicy", name).items("  egress:")
+    }
 }
 
 /// The documents of one kind and name. They may not exist: then it neither has nor lacks anything.

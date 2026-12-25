@@ -22,10 +22,6 @@ fn file(render: &Render, name: &str) -> Doc {
     render.doc("ConfigMap", name)
 }
 
-fn egress(render: &Render, name: &str) -> Vec<Doc> {
-    render.doc("NetworkPolicy", name).items("  egress:")
-}
-
 pub fn run(helm: &Helm, report: &mut Report) -> Result<()> {
     off(helm, report)?;
     let on = helm.render(&[VALUES])?;
@@ -233,11 +229,11 @@ fn certificate(helm: &Helm, r: &Render, t: &mut Report) -> Result<()> {
 fn operator_policy(helm: &Helm, on: &Render, t: &mut Report) -> Result<()> {
     t.check(
         "otel off: the operator's NetworkPolicy has one egress rule",
-        egress(&helm.render(&[])?, "aap-operator").len() == 1,
+        helm.render(&[])?.egress("aap-operator").len() == 1,
     );
     t.check(
         "otel on: the operator's NetworkPolicy has three (API server, DNS, the collector), the DNS and collector rules each with a to, the collector's on its port alone",
-        matches!(&egress(on, "aap-operator")[..], [server, dns, collector]
+        matches!(&on.egress("aap-operator")[..], [server, dns, collector]
             if server.has(&["port: 443", "port: 6443"])
                 && server.lacks(&["^      to:"])
                 && dns.has(&["port: 53", "protocol: UDP", "protocol: TCP", "^      to:", "k8s-app: kube-dns"])
@@ -247,7 +243,7 @@ fn operator_policy(helm: &Helm, on: &Render, t: &mut Report) -> Result<()> {
     // A rule that names a port of the collector or of DNS has a `to`: none is open egress.
     let open: Vec<_> = ["aap-operator", API_NAME]
         .iter()
-        .flat_map(|name| egress(on, name))
+        .flat_map(|name| on.egress(name))
         .filter(|rule| rule.has(&["port: (4318|4319|53)$"]) && !rule.has(&["^      to:"]))
         .collect();
     t.check(
@@ -258,10 +254,10 @@ fn operator_policy(helm: &Helm, on: &Render, t: &mut Report) -> Result<()> {
 }
 
 fn api_policy(helm: &Helm, on: &Render, t: &mut Report) -> Result<()> {
-    let rules = egress(on, API_NAME);
+    let rules = on.egress(API_NAME);
     t.check(
         "otel: the API's NetworkPolicy has three egress rules off and four on, the fourth to api.otel.to on api.otel.ports (and not the operator's)",
-        egress(&helm.render(&[API])?, API_NAME).len() == 3
+        helm.render(&[API])?.egress(API_NAME).len() == 3
             && rules.len() == 4
             && rules[3].has(&["port: 4319", "^      to:", "otel-gateway"])
             && rules[3].lacks(&["port: 4318|opentelemetry-collector|port: 443|port: 53"]),
