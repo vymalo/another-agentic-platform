@@ -1,0 +1,11 @@
+# The values that `cargo xtask cluster gvisor-k3d` installs the operator chart with. The job adds the operator's image, and the images of its
+# builders to `runPods.extraAllowedImages`. Nothing here is a secret or advice for a deployment.
+tuning:
+  # A pending service is looked at again every 5 s instead of 15.
+  resyncPendingSecs: 5
+runPods:
+  enabled: true
+  runtimeClassName: runsc
+  quota:
+    pods: 10
+    limitsMemory: 32Gi

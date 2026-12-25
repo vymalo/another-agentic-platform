@@ -52,6 +52,13 @@ pub enum Cmd {
     CpuguardE2e,
     /// The CPU guard with the real coder in a throwaway kind cluster: the coder flags the run pod that burns (3 GB to pull, 12 minutes)
     CpuguardCoderE2e,
+    /// A run pod under gVisor's runsc, in a k3d cluster that this job makes and deletes: that it runs, and what it costs, measured
+    #[command(name = "gvisor-k3d")]
+    GvisorK3d {
+        /// How the job runs its second half: not for you
+        #[arg(long, hide = true)]
+        in_the_cluster: bool,
+    },
     /// Two agents with a database each on one PostgreSQL server of a throwaway kind cluster: neither may read the other's
     SharedPostgresE2e,
 }
@@ -75,6 +82,12 @@ pub fn run(cmd: Cmd) -> Result<()> {
         Cmd::SharedKindsE2e => e2e::shared_kinds::run(),
         Cmd::CpuguardE2e => e2e::cpu_guard::run(),
         Cmd::CpuguardCoderE2e => e2e::cpu_guard_coder::run(),
+        Cmd::GvisorK3d {
+            in_the_cluster: false,
+        } => e2e::gvisor::run(),
+        Cmd::GvisorK3d {
+            in_the_cluster: true,
+        } => e2e::gvisor::in_the_cluster(),
         Cmd::SharedPostgresE2e => e2e::shared_postgres::run(),
     }
 }

@@ -11,6 +11,3 @@
 
 # Kept: vendored byte for byte from adam-rs, and run inside a run pod, which has a shell and no cargo.
 deploy/operator/tests/e2e/git-sandbox-vector.sh
-
-# To port: the scripts CI and people run on a machine that has cargo.
-deploy/operator/tests/e2e/gvisor-k3d.sh

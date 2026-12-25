@@ -20,8 +20,8 @@ use serde_json::{Value, json};
 use super::{Cleanup, find, kubectl, undo};
 use crate::util::refuse;
 
-/// The one gvisor-k3d.sh pins, by tag and digest.
-const IMAGE: &str = "mirror.gcr.io/library/alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2";
+/// The gVisor measurement runs it too.
+pub(super) const IMAGE: &str = "mirror.gcr.io/library/alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2";
 const HOLD: &str = r#"x=$(head -c 268435456 /dev/zero | tr "\0" a); echo "held ${#x} bytes""#;
 const WAIT: Duration = Duration::from_secs(180);
 

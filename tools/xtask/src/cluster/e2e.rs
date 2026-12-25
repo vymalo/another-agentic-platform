@@ -20,6 +20,7 @@ mod client;
 pub mod coder;
 pub mod cpu_guard;
 pub mod cpu_guard_coder;
+pub mod gvisor;
 pub mod k10;
 pub mod leader;
 pub mod meter;
@@ -110,14 +111,19 @@ const fn secs(n: u64) -> Duration {
     Duration::from_secs(n)
 }
 
-/// The tools a test needs, and a cluster that is a throwaway one: its context.
-fn throwaway_cluster(tools: &[&str]) -> Result<String> {
+fn installed(tools: &[&str]) -> Result<()> {
     for tool in tools {
         let found = Cmd::new("sh")
             .args(["-c", "command -v \"$1\"", "sh", tool])
             .capture()?;
         ensure!(found.0 == 0, "{tool} is not installed");
     }
+    Ok(())
+}
+
+/// The tools a test needs, and a cluster that is a throwaway one: its context.
+fn throwaway_cluster(tools: &[&str]) -> Result<String> {
+    installed(tools)?;
     let (_, context, _) = kubectl(&["config", "current-context"]).capture()?;
     let context = context.trim().to_string();
     if !context.starts_with("kind-") {
