@@ -7,28 +7,33 @@
 //!   throwaway one too. This is checked before anything is made, and before the cleanup is armed.
 //! - A test works only in namespaces that carry the label `aap-e2e/made-by=<test>`. One that exists without it is never used; one with
 //!   it is a leftover of an earlier run and is used again. An object that exists without the label is never overwritten.
-//! - The cleanup finds what to undo by that label: the objects of the platform's kinds (with the operator still there to
-//!   run their finalizers), the Helm
-//!   release, the labels of the nodes, and the namespace. The CRDs stay: they are the cluster's, as Argo CD would leave them.
+//! - The cleanup finds what to undo by that label: the namespaces, in them every object of the platform's kinds (with the operator
+//!   still there to run their finalizers), the Helm release, and the labels of the nodes. The CRDs stay: they are the cluster's, as
+//!   Argo CD would leave them.
 //!
 //! Every wait is bounded. On a failure the cluster's state is printed, without the secret values of the run.
 
+pub mod api;
+pub mod chain;
+mod client;
 pub mod cpu_guard;
 pub mod leader;
 pub mod meter;
 pub mod metrics_server;
 pub mod namespaces;
+mod platform_api;
 pub mod shared_kinds;
 pub mod shared_postgres;
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 
 use super::{Cleanup, kubectl, undo};
-use crate::util::{Background, Cmd, TempDir, root};
+use crate::util::{Background, Cmd, TempDir, is_executable, root};
 
 /// The one pin of these tests outside the repository, read from Docker Hub by the kubelet: the image of the pod that asks the registry.
 pub const CURL_IMAGE: &str = "docker.io/curlimages/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777";
@@ -40,7 +45,7 @@ const REGISTRY_SECRET: &str = "e2e-registry-token";
 /// The label of a node's type (runPods.nodeType.labelKey of the values), and the one admitted value.
 const NODE_TYPE: (&str, &str) = ("aap-e2e/node-type", "standard");
 /// The kinds of the platform that a test makes, in the order in which the cleanup deletes them.
-const OUR_KINDS: &str = "agentroute,agentservice,agentconfig,agentenvironment,securityprofile,tooluniverse,accesspolicy";
+const OUR_KINDS: &str = "agentroute,agentservice,agentconfig,agentenvironment,securityprofile,tooluniverse,accesspolicy,toolprovider,modelendpoint";
 
 fn step(title: &str) {
     println!("\n== {title}");
@@ -210,6 +215,20 @@ fn http(args: &[&str]) -> Result<(u16, String)> {
     status_and_body(&checked(&asked, None)?).context("no status")
 }
 
+fn list(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+/// The local port that `kubectl port-forward` picked.
+fn forwarded(log: &str) -> Option<u16> {
+    log.lines()
+        .find_map(|line| line.strip_prefix("Forwarding from 127.0.0.1:"))?
+        .split(' ')
+        .next()?
+        .parse()
+        .ok()
+}
+
 /// What `curl -w` adds after the body.
 const STATUS: &str = "\n%{http_code}";
 
@@ -235,6 +254,26 @@ fn host_address() -> Result<String> {
         .context(
             "no IPv4 address for this machine on the docker network kind: set AAP_TEST_HOST_ADDR",
         )
+}
+
+/// A program of the workspace that a test starts: the file that the variable `name` names, or one built here.
+fn program(name: &str, package: &str, target: &[&str], file: &str) -> Result<PathBuf> {
+    let told = setting(name, "");
+    let path = if told.is_empty() {
+        let build = Cmd::new("cargo").args(["build", "--locked", "-p", package]);
+        let code = build.args(target).status()?;
+        ensure!(code == 0, "{package} was not built: cargo exited {code}");
+        let out = setting("CARGO_TARGET_DIR", "target");
+        root().join(out).join("debug").join(file)
+    } else {
+        root().join(told)
+    };
+    ensure!(
+        is_executable(&path),
+        "{package} is not there: {}",
+        path.display()
+    );
+    Ok(path)
 }
 
 /// The A2A bearer and the model's key of an agent.
@@ -447,6 +486,17 @@ impl Run {
         Ok(())
     }
 
+    /// The objects of a file of `tests/e2e`.
+    fn manifest(&self, file: &str) -> Result<Vec<Value>> {
+        let file = root().join("deploy/operator/tests/e2e").join(file);
+        let read = kubectl(&["create", "--dry-run=client", "-o", "json", "-f"]).arg(&file);
+        // One document after the other.
+        serde_json::Deserializer::from_str(&checked(&read, None)?)
+            .into_iter()
+            .collect::<std::result::Result<_, _>>()
+            .with_context(|| format!("read what kubectl makes of {}", file.display()))
+    }
+
     /// The operator's configuration file, as the chart renders it into its ConfigMap.
     fn operator_file(&self) -> Result<String> {
         let map = self.home().read(&format!("configmap/{RELEASE}"))?;
@@ -487,6 +537,20 @@ impl Run {
         Ok(())
     }
 
+    /// `kubectl port-forward` to a port of an object in the release's namespace, and the local port. It does not use the pod network,
+    /// so no NetworkPolicy judges it.
+    fn forward(&self, target: &str, port: u16) -> Result<(Background, u16)> {
+        let log = target.replace('/', "-") + ".log";
+        let forward = kubectl(&["-n", self.namespace, "port-forward", target])
+            .arg(format!(":{port}"))
+            .background(&self.work.path().join(log))?;
+        let local = until(secs(30), secs(1), "kubectl port-forward to start", || {
+            let log = forward.printed()?;
+            forwarded(&log).with_context(|| format!("it said: {log}"))
+        })?;
+        Ok((forward, local))
+    }
+
     /// The names of the operator's pods that are Ready.
     fn ready_pods(&self) -> Result<Vec<String>> {
         let selector = format!("app.kubernetes.io/name={RELEASE}");
@@ -504,10 +568,15 @@ impl Run {
 
     /// The pod the registry's NetworkPolicy admits.
     fn start_reader(&self) -> Result<()> {
-        let labels = format!("aap-e2e/registry-reader=true,{}", self.label());
+        self.start_curl(&self.reader, &["aap-e2e/registry-reader=true"])
+    }
+
+    /// A pod that asks from inside the cluster, with labels of its own; it returns when the pod is Ready.
+    fn start_curl(&self, name: &str, labels: &[&str]) -> Result<()> {
+        let labels = [&[&*self.label()], labels].concat().join(",");
         self.home().kubectl(&[
             "run",
-            &self.reader,
+            name,
             &format!("--image={CURL_IMAGE}"),
             &format!("--labels={labels}"),
             "--restart=Never",
@@ -516,7 +585,7 @@ impl Run {
             "sleep",
             "3600",
         ])?;
-        let pod = format!("pod/{}", self.reader);
+        let pod = format!("pod/{name}");
         self.home()
             .kubectl(&["wait", &pod, "--for=condition=Ready", "--timeout=180s"])
             .map(drop)
@@ -529,24 +598,24 @@ impl Run {
         )
     }
 
-    /// The status and the body of a GET, or nothing when there was no answer at all.
+    /// The status and the body of a GET of the registry's reader, or nothing when there was no answer at all.
     fn request(&self, url: &str, headers: &[&str]) -> Result<Option<(u16, String)>> {
-        let mut args = vec![
-            "exec",
-            &self.reader,
-            "--",
-            "curl",
-            "-s",
-            "-m",
-            "10",
-            "-w",
-            STATUS,
-        ];
+        self.ask_from(&self.reader, url, headers)
+    }
+
+    /// The same from another pod. A pod that could not be asked is an error, and not "no answer".
+    fn ask_from(&self, pod: &str, url: &str, headers: &[&str]) -> Result<Option<(u16, String)>> {
+        let mut args = vec!["exec", pod, "--", "curl", "-s", "-m", "10", "-w", STATUS];
         for header in headers {
             args.extend(["-H", header]);
         }
         args.push(url);
-        let (_, out, _) = kubectl(&[&["-n", self.namespace], &args[..]].concat()).capture()?;
+        let (_, out, err) = kubectl(&[&["-n", self.namespace], &args[..]].concat()).capture()?;
+        ensure!(
+            out.contains('\n'),
+            "the pod {pod} could not be asked: {}",
+            head(&err, 300)
+        );
         Ok(status_and_body(&out))
     }
 
@@ -928,30 +997,30 @@ fn ready_timeout() -> Duration {
 
 /// Undoes what a run made, in the order that lets the operator, which is still there, run the finalizers of the agents.
 fn clean_up(label: &str, release_namespace: &str) {
-    let names = |args: &[&str]| -> Vec<String> {
-        let (_, out, _) = kubectl(&[args, &["-l", label, "-o", "name"]].concat())
+    let list = |args: &[&str]| -> Vec<String> {
+        let (_, out, _) = kubectl(&[args, &["-o", "name"]].concat())
             .capture()
             .unwrap_or_default();
         out.lines().map(String::from).collect()
     };
+    let names = |args: &[&str]| list(&[args, &["-l", label]].concat());
     let namespaces = names(&["get", "namespace"]);
     let short = |name: &str| name.trim_start_matches("namespace/").to_string();
     for namespace in namespaces.iter().map(|n| short(n)) {
-        // No CRDs, no agents: the run stopped before them.
+        // All of them: the Platform API makes objects without the test's label. No CRDs, no objects: the run stopped before them.
         let _ = kubectl(&[
             "-n",
             &namespace,
             "delete",
             OUR_KINDS,
-            "-l",
-            label,
+            "--all",
             "--ignore-not-found",
             "--wait=true",
             "--timeout=120s",
         ])
         .capture();
         // A finalizer that did not run (the operator was not there) must not keep the object, nor the namespace, for the next run.
-        for left in names(&["-n", &namespace, "get", OUR_KINDS]) {
+        for left in list(&["-n", &namespace, "get", OUR_KINDS]) {
             let patch = r#"{"metadata":{"finalizers":null}}"#;
             undo(&kubectl(&[
                 "-n",
@@ -1005,6 +1074,13 @@ mod tests {
             "12:00 INFO [x] m"
         );
         assert_eq!(plain("no colour"), "no colour");
+    }
+
+    #[test]
+    fn the_forwarded_port_is_read_from_what_kubectl_printed() {
+        let log = "Forwarding from 127.0.0.1:43 -> 9090\nForwarding from [::1]:43 -> 9090\n";
+        assert_eq!(forwarded(log), Some(43));
+        assert_eq!(forwarded("error: no such pod\n"), None);
     }
 
     #[test]

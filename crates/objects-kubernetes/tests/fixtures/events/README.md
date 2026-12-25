@@ -1,10 +1,12 @@
 # Events (core/v1)
 
-**Hand-written, *unverified* against a real API server.** There was no cluster when K8 was written (2026-11-14): `event-list.json`
-is an `EventList` written from the shape of the Kubernetes API reference for `core/v1` `Event`
-(<https://kubernetes.io/docs/reference/kubernetes-api/cluster-resources/event-v1/>), not captured. The first CI run of
-`api-e2e.sh` and of `tests/cluster.rs` (which writes real Events through the harness and reads them with the crate's own client)
-is what can show that a real server writes and serves them as read here. When a capture is made, replace this file and say so.
+**Hand-written, *unverified* against a real API server.** There was no cluster when K8 was written (2026-11-14), so
+`event-list.json` is not a capture. It is an `EventList` written from the shape of the Kubernetes API reference for `core/v1` `Event`
+(<https://kubernetes.io/docs/reference/kubernetes-api/cluster-resources/event-v1/>).
+
+Two runs in CI can show that a real server writes and serves them as read here. One is `cargo xtask cluster api-e2e`. The other is
+`tests/cluster.rs`, which writes real Events through the harness and reads them with the crate's own client. When a capture is
+made, replace this file and say so.
 
 What the file holds, for `tests/api.rs` (`the_events_fixture_is_attributed_to_the_agent_that_owns_each_object`):
 

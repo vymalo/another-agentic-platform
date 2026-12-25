@@ -67,9 +67,10 @@ verifies), and `Tuning` (a test shortens them) is not `Deserialize`.
 
 ## Test tooling: the issuer as a program
 
-`examples/test-issuer.rs` (`required-features = ["testkit"]`; an example, so **nothing ships it**: no image, no chart) is the testkit's issuer as a
-process, for the kind end-to-end of the Platform API ([`deploy/operator/tests/e2e/api-e2e.sh`](../../deploy/operator/tests/e2e/README.md), D7b2): the API
-pod in a cluster has to fetch an issuer's discovery document and keys, and the script has to get tokens for people who hold chosen permissions.
+`examples/test-issuer.rs` is the testkit's issuer as a process (`required-features = ["testkit"]`). It is an example, so **nothing
+ships it**: no image, no chart. The kind end-to-end of the Platform API uses it
+([`cargo xtask cluster api-e2e`](../../deploy/operator/tests/e2e/README.md), D7b2). There the API pod has to fetch an issuer's
+discovery document and keys. The test has to get tokens for people who hold chosen permissions.
 
 ```sh
 cargo build -p aap-auth-oidc --example test-issuer --features testkit --locked

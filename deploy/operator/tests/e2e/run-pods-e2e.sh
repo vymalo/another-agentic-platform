@@ -66,7 +66,7 @@
 # Kubernetes older than the cluster's (kind's node image, v1.37.0; v1.35.8 before AD-067), a CNI that has no NetworkPolicy support, Pod Security admission, a run pod on another
 # node than the coder's (kind has one), and a coder whose volume is shared by several workers. deploy/operator/tests/e2e/README.md says what each step shows.
 #
-# Safety. As api-e2e.sh and chain-e2e.sh: this script installs and uninstalls a Helm release (which makes and deletes cluster-scoped objects), applies
+# Safety. As api-e2e (cargo xtask cluster) and chain-e2e: this script installs and uninstalls a Helm release (which makes and deletes cluster-scoped objects), applies
 # CRDs, makes Secrets and deletes a namespace, so it runs only against a throwaway cluster and touches only what it made:
 #   * kubectl's current context must be a kind cluster's (`kind-<name>`); AAP_E2E_ALLOW_ANY_CONTEXT=1 says that another cluster is a throwaway one
 #     too. This is checked before anything is made and before the cleanup is armed.

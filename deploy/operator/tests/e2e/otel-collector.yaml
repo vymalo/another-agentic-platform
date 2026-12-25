@@ -1,7 +1,7 @@
-# The OpenTelemetry Collector the kind end-to-end of the whole chain (chain-e2e.sh, step 2b and 6b) sends the traces of the operator and of the
+# The OpenTelemetry Collector the kind end-to-end of the whole chain (chain-e2e, step 2b and 6b) sends the traces of the operator and of the
 # Platform API to (K5, §48a): an OTLP/HTTP receiver on 4318 and the `debug` exporter at `detailed` verbosity, so that what it received is in its
-# log, which the script reads. The manifests carry no namespace: the script applies them in its own (aap-e2e-chain). Everything here carries the label
-# aap-e2e/made-by=chain-e2e: the script applies over nothing that lacks it. It is NOT in the job that gates the image push (chain-e2e does not).
+# log, which the test reads. The manifests carry no namespace: the test applies them in its own (aap-e2e-chain). Everything here carries the label
+# aap-e2e/made-by=chain-e2e: the test applies over nothing that lacks it. It is NOT in the job that gates the image push (chain-e2e does not).
 #
 # THE PIN OF THE COLLECTOR IS HERE AND NOWHERE ELSE: a third party's image, so a bump is a deliberate change of this line, with the digest read again
 # from ghcr.io. `0.165.0` is the newest release tag of the CORE distribution (the contrib one is another package) when this was written.
@@ -13,7 +13,7 @@
 # `org.opencontainers.image.revision` b9425f263115f328bc3bd4e65b825101b499f144, created 2026-11-07. The package is public (no credential was used).
 # Verified in CI (run 43732918179, job `chain-e2e` 132871058839, at cd225d2, *verified 2026-11-15* in the job's log): that the kubelet of a kind cluster pulls it,
 # that this configuration starts it, that the spans of both services reach it through the egress rules, and the text of the `debug` exporter's output as far
-# as the script's greps read it (they stay loose, and wait). Unverified: a TLS receiver, headers, and any backend other than this Collector.
+# as the test's patterns read it (they stay loose, and wait). Unverified: a TLS receiver, headers, and any backend other than this Collector.
 apiVersion: v1
 kind: ConfigMap
 metadata:

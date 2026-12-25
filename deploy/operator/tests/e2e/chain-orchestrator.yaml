@@ -1,7 +1,7 @@
-# The system's orchestrator and its Postgres, for the kind end-to-end of the whole chain (D13, chain-e2e.sh). The manifests carry no namespace:
-# the script applies them in its own (aap-e2e-chain) and gives the orchestrator the configuration it renders when it runs (the issuer's address
+# The system's orchestrator and its Postgres, for the kind end-to-end of the whole chain (D13, chain-e2e). The manifests carry no namespace:
+# the test applies them in its own (aap-e2e-chain) and gives the orchestrator the configuration it renders when it runs (the issuer's address
 # and port are known only then), as the ConfigMap `e2e-orchestrator-config`, and the Secrets `e2e-orch-db`, `e2e-registry-token` and
-# `e2e-a2a-bearer`, which it makes. Everything here carries the label aap-e2e/made-by=chain-e2e: the script applies over nothing that lacks it.
+# `e2e-a2a-bearer`, which it makes. Everything here carries the label aap-e2e/made-by=chain-e2e: the test applies over nothing that lacks it.
 #
 # THE PIN OF THE ORCHESTRATOR IS HERE AND NOWHERE ELSE. It is a third party's image (another-agentic-system, this repository's consumer), so a
 # bump is a deliberate change of this line, with the digest read again from ghcr.io, and the job that runs it (chain-e2e) does not gate the
@@ -106,7 +106,7 @@ spec:
         - name: orchestrator
           image: ghcr.io/vymalo/another-agentic-system/orchestrator:sha-8df44c6@sha256:2794587bc94f657e43a65810a6a470c22baff3adf0edd526acb691fb1af8902a
           env:
-            # One YAML file is the configuration (the system's docs/api/config.md); the script renders it. The database is the one secret the
+            # One YAML file is the configuration (the system's docs/api/config.md); the test renders it. The database is the one secret the
             # file names, by reference to this variable.
             - name: ORCH_CONFIG_FILE
               value: /etc/orchestrator/config.yaml

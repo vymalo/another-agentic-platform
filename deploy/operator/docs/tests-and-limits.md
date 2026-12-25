@@ -21,7 +21,7 @@ cargo xtask chart api-shapes /tmp/api-config && for f in /tmp/api-config/*.yaml;
 | `tests/api.values.yaml`, `tests/api-secretref.values.yaml`, `tests/api-full.values.yaml`, `cargo xtask chart api-shapes`, `cargo xtask chart api-config` | the shapes of the API component: the golden one, a Secret per agent, and **one that sets every value the chart exposes** (ports, `apiServer.cidrs`, `issuer.to`, every key of `defaults`, the Ingress, the scheduling), and the jobs that render a shape and write the ConfigMap's `config.yaml` to a file (`api-shapes` writes `golden`, `secretref`, `minimal` and `full`), which CI hands to the image's `api --check` |
 | `tests/otel.values.yaml`, `tests/golden/otel.yaml` | K5: traces of both on (every value, a different one for each block) and its golden render; the API's section is checked by `api --check` through `cargo xtask chart api-shapes` (`otel`, `otel-ratio`) |
 | `tests/schemas/` | the `ExternalSecret` schema for kubeconform ([its README](../tests/schemas/README.md)) |
-| `tests/e2e/` | the kind end-to-ends: of the coder (S9, `coder-e2e.sh`), of the Platform API (D7b2, `api-e2e.sh` with `api.values.yaml` and `api-offer.yaml`), of the whole chain (D13, `chain-e2e.sh` with `chain.values.yaml`, `chain-orchestrator.yaml`, which holds the pin of the system's orchestrator image, and `chain-offer.yaml`) of run pods (D15b, `run-pods-e2e.sh` with `run-pods.yaml`, which holds the pin of the coder it runs, `run-pods.values.yaml`, `run-pods-support.yaml` and the scripted model `run-pods-model.js`) of several namespaces (K6b, `cargo xtask cluster namespaces-e2e` with `namespaces.values.yaml`) and of the leader election (K7b, `cargo xtask cluster leader-e2e` with `leader.values.yaml`); `cargo xtask chart render-checks` renders the values they install and asserts what the scripts depend on: [`tests/e2e/README.md`](../tests/e2e/README.md) |
+| `tests/e2e/` | the kind end-to-ends: of the coder (S9, `coder-e2e.sh`), of the Platform API (D7b2, `cargo xtask cluster api-e2e` with `api.values.yaml` and `api-offer.yaml`), of the whole chain (D13, `cargo xtask cluster chain-e2e` with `chain.values.yaml`, `chain-orchestrator.yaml`, which holds the pin of the system's orchestrator image, and `chain-offer.yaml`) of run pods (D15b, `run-pods-e2e.sh` with `run-pods.yaml`, which holds the pin of the coder it runs, `run-pods.values.yaml`, `run-pods-support.yaml` and the scripted model `run-pods-model.js`) of several namespaces (K6b, `cargo xtask cluster namespaces-e2e` with `namespaces.values.yaml`) and of the leader election (K7b, `cargo xtask cluster leader-e2e` with `leader.values.yaml`); `cargo xtask chart render-checks` renders the values they install and asserts what the scripts depend on: [`tests/e2e/README.md`](../tests/e2e/README.md) |
 
 CI also runs kubeconform in strict mode over ten renders (the defaults, netcup, `secret.values.yaml`, the three API shapes, run pods on, the metrics, the traces, and the CRDs chart with the
 `CustomResourceDefinition` kind skipped, because the schema set has none: the `kind` job of `operator.yml` applies them to a real API server).
@@ -54,12 +54,25 @@ CI also runs kubeconform in strict mode over ten renders (the defaults, netcup, 
     * a filter in the sandbox that reads the whole work volume (it can)
     * an agent whose image has no `adam-egress` or no `adam-git-sandbox` (`defaultAgentImage` has both since `sha-b5d1c7e`)
 
-* **The Platform API component has not run on a cluster where it was written.** It is rendered, linted, checked with kubeconform, and its file is read by the binary (`api --check`,
-  here and in CI); the image is built by CI (not here: no container daemon runs where this was written). **D7b2 is the job that runs it**, `api-e2e`
-  ([`tests/e2e/README.md`](../tests/e2e/README.md)), and it passed (*verified 2026-10-16* by its first run, run 38896792093 at `ef0b86f`, and *2026-10-17* by run 38970194294 on `main` at `2ca4454`, job 117207892113, with the script as the review of 2026-10-16 left it, in the jobs' logs):
-  the pod starts with a read-only root file system, the `Role` is enough under real RBAC (`/readyz` says so when it is not), the NetworkPolicy's egress reaches an issuer, and the whole chain works: a folder agent created through the
-  API, `Ready` and listed, replaced and deleted. (The hardening of its logs and diagnostics that D13's review gave `chain-e2e.sh` was then ported to the script: *unverified* until CI has run it.) **Still not proven now that it has**: a real Keycloak (the issuer is the testkit's), the edge (TLS, a JWT check, rate limits), that `preStop.sleep` and the grace period do what is described under a rolling update (the pod has the hook; nothing measures it, and what 1.29 does without its
-  gate is not tried), two replicas, and a coder or a tool server made through the API.
+* **The Platform API component has not run on a cluster where it was written.** It is rendered, linted and checked with kubeconform.
+  The binary reads its file (`api --check`, here and in CI). CI builds the image: no container daemon runs where this was written.
+
+  **D7b2 is the job that runs it**, `api-e2e` ([`tests/e2e/README.md`](../tests/e2e/README.md)). As a shell script it passed twice, read
+  in the jobs' logs. The first run is 38896792093 at `ef0b86f` (*verified 2026-10-16*). The second is 38970194294 on `main` at
+  `2ca4454`, job 117207892113 (*2026-10-17*), with the script as the review of 2026-10-16 left it. It shows that:
+
+    * the pod starts with a read-only root file system;
+    * the `Role` is enough under real RBAC (`/readyz` says so when it is not);
+    * the NetworkPolicy's egress reaches an issuer;
+    * the whole chain works: a folder agent created through the API, `Ready` and listed, replaced and deleted.
+
+  **Still not proven now that it has**:
+
+    * a real Keycloak (the issuer is the testkit's);
+    * the edge (TLS, a JWT check, rate limits);
+    * that `preStop.sleep` and the grace period do what is described under a rolling update. The pod has the hook, but nothing
+      measures it, and what 1.29 does without its gate is not tried;
+    * two replicas, and a coder or a tool server made through the API.
 
 * The chart has been rendered, linted and checked with kubeconform; **it is installed by the kind jobs** (`operator-coder-e2e`,
   `api-e2e`, `chain-e2e`, `run-pods-e2e`, `namespaces-e2e`, `leader-e2e` and `k10-e2e` of `operator-image.yml`), green on `main` at

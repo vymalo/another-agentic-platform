@@ -2,8 +2,8 @@
 
 Ten tests, ten jobs of [`operator-image.yml`](../../../../.github/workflows/operator-image.yml), one kind cluster each.
 First, [`coder-e2e.sh`](coder-e2e.sh)
-(the operator runs the real coder, [below](#the-kind-end-to-end-of-the-coder-s9)), [`api-e2e.sh`](api-e2e.sh) (the Platform API creates an agent the
-operator makes Ready, [further down](README.md)). Then [`chain-e2e.sh`](chain-e2e.sh) (the API makes a coder with an
+(the operator runs the real coder, [below](#the-kind-end-to-end-of-the-coder-s9)), [`cargo xtask cluster api-e2e`](../../../../tools/xtask/src/cluster/e2e/api.rs) (the Platform API creates an agent the
+operator makes Ready, [further down](README.md)). Then [`cargo xtask cluster chain-e2e`](../../../../tools/xtask/src/cluster/e2e/chain.rs) (the API makes a coder with an
 audience and the operator runs it. A pinned orchestrator lists it for the holder of the role and for nobody
 else, [further down](README.md)). Then [`run-pods-e2e.sh`](run-pods-e2e.sh) (a coder runs the commands of its runs in pods of their own, the operator having
 set them up, [further down](README.md)). Then [`k10-e2e.sh`](k10-e2e.sh) (a folder agent calls the catalogue's Kubernetes

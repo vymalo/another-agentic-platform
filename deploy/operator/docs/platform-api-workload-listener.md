@@ -125,7 +125,7 @@ once, with `toolsMore` for the rest. `incomplete` says that the server still nam
 - Traces and the probe stack: five rules.
 - Every refusal names its value.
 
-`api-e2e.sh` step 6a makes a provider through the deployed API and probes a stub MCP server on the runner through this egress. It reads
+`cargo xtask cluster api-e2e` step 6a makes a provider through the deployed API and probes a stub MCP server on the runner through this egress. It reads
 `Reachable: True` and the tools back. A second provider that names a header is `Unknown`, `NeedsHeader`.
 
 `k10-e2e.sh` probes the catalogue's Kubernetes server through it, with the example's pods as the peers (`tests/e2e/k10.values.yaml`).

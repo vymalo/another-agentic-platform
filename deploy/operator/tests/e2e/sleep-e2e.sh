@@ -39,7 +39,7 @@
 # restart mid-sleep (ANR-1067 says the record is read back); a wake by the activator (ANR-1068 is blocked). deploy/operator/tests/e2e/README.md
 # says what each step shows.
 #
-# Safety. As api-e2e.sh and run-pods-e2e.sh: this script installs and uninstalls a Helm release (which makes and deletes
+# Safety. As api-e2e (cargo xtask cluster) and run-pods-e2e.sh: this script installs and uninstalls a Helm release (which makes and deletes
 # cluster-scoped objects), applies CRDs, makes Secrets and deletes a namespace, so it runs only against a throwaway cluster and touches
 # only what it made:
 #   * kubectl's current context must be a kind cluster's (`kind-<name>`); AAP_E2E_ALLOW_ANY_CONTEXT=1 says that another cluster is

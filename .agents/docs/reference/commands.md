@@ -43,6 +43,8 @@ cargo xtask cluster run-pods-admission NAMESPACE SERVICE   # the run pods' admis
 cargo xtask cluster limits-canary NAMESPACE CLASS   # whether a runtime class enforces a memory limit; needs a cluster with nodes
 cargo xtask cluster leader-e2e              # leader election in a throwaway kind cluster that has operator:smoke and aap-stub:ci; needs helm and docker
 cargo xtask cluster namespaces-e2e          # one operator and two watched namespaces, in the same kind of cluster; needs helm
+cargo xtask cluster api-e2e                 # the deployed Platform API, a tool provider and aapctl, in the same kind of cluster; needs helm, docker
+cargo xtask cluster chain-e2e               # the Platform API, the registry, a pinned orchestrator and the traces, in the same kind of cluster; needs helm, docker, ghcr.io
 cargo xtask cluster meter-e2e               # the pod-minute meter against a stub broker and collector, in the same kind of cluster; needs helm, node, docker
 cargo xtask cluster shared-kinds-e2e        # an agent that uses the shared kinds, and a route, in the same kind of cluster; needs helm
 cargo xtask cluster cpuguard-e2e            # the CPU guard's rights and the metrics it reads, in the same kind of cluster; needs helm and metrics-server's image

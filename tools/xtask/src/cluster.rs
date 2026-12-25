@@ -31,6 +31,10 @@ pub enum Cmd {
     LeaderE2e,
     /// One operator watches two namespaces of a throwaway kind cluster, with one Role in each and none for the cluster
     NamespacesE2e,
+    /// The Platform API in a throwaway kind cluster: it creates an agent and the operator makes it Ready; also a tool provider and aapctl
+    ApiE2e,
+    /// The whole chain in a throwaway kind cluster: a coder made through the Platform API, the registry, a pinned orchestrator, and traces
+    ChainE2e,
     /// The pod-minute meter of the operator in a throwaway kind cluster: the minutes of a run pod reach a stub collector
     MeterE2e,
     /// One agent in a throwaway kind cluster that reads an AgentEnvironment, a SecurityProfile, a ToolUniverse and an AccessPolicy, and an AgentRoute
@@ -50,6 +54,8 @@ pub fn run(cmd: Cmd) -> Result<()> {
         } => limits_canary::run(&namespace, &runtime_class),
         Cmd::LeaderE2e => e2e::leader::run(),
         Cmd::NamespacesE2e => e2e::namespaces::run(),
+        Cmd::ApiE2e => e2e::api::run(),
+        Cmd::ChainE2e => e2e::chain::run(),
         Cmd::MeterE2e => e2e::meter::run(),
         Cmd::SharedKindsE2e => e2e::shared_kinds::run(),
         Cmd::CpuguardE2e => e2e::cpu_guard::run(),

@@ -24,10 +24,9 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::{
-    Background, NODE_TYPE, POLL, RELEASE, Run, checked, head, host_address, http, ok, random, secs,
+    Background, NODE_TYPE, POLL, RELEASE, Run, head, host_address, http, list, ok, random, secs,
     step, throwaway_cluster, until,
 };
-use crate::cluster::kubectl;
 use crate::util::{Cmd, root};
 
 const NAMESPACE: &str = "aap-e2e-meter";
@@ -305,10 +304,6 @@ fn admitted_types(file: &str) -> Vec<&str> {
         .collect()
 }
 
-fn list(value: &Value) -> impl Iterator<Item = &Value> {
-    value.as_array().into_iter().flatten()
-}
-
 fn mounts_the_bearer(pod: &Value) -> bool {
     let volume = list(&pod["volumes"]).any(|volume| {
         volume["name"] == "metering-token"
@@ -359,12 +354,7 @@ struct Metrics {
 impl Metrics {
     fn forward(run: &Run) -> Result<Self> {
         let deployment = format!("deployment/{RELEASE}");
-        let forward = kubectl(&["-n", NAMESPACE, "port-forward", &deployment, ":9090"])
-            .background(&run.work.path().join("forward.log"))?;
-        let port = until(secs(30), secs(1), "kubectl port-forward to start", || {
-            let log = forward.printed()?;
-            forwarded(&log).with_context(|| format!("it said: {log}"))
-        })?;
+        let (forward, port) = run.forward(&deployment, 9090)?;
         Ok(Self {
             url: format!("http://127.0.0.1:{port}/metrics"),
             _forward: forward,
@@ -389,17 +379,6 @@ impl Metrics {
     }
 }
 
-/// The local port that kubectl picked.
-fn forwarded(log: &str) -> Option<u16> {
-    log.lines()
-        .find_map(|line| {
-            line.strip_prefix("Forwarding from 127.0.0.1:")?
-                .strip_suffix(" -> 9090")
-        })?
-        .parse()
-        .ok()
-}
-
 fn series(page: &str) -> BTreeMap<String, f64> {
     page.lines()
         .filter(|line| !line.starts_with('#'))
@@ -420,10 +399,9 @@ fn run_pod(run: &Run, metrics: &Metrics) -> Result<()> {
     ok(format!(
         "with no run pod yet, /metrics holds the nine aap_meter_sink_* series and no {EVENTS}"
     ));
-    let fixture = root().join("deploy/operator/tests/e2e/meter-run.yaml");
-    let read = kubectl(&["create", "--dry-run=client", "-o", "json", "-f"]).arg(fixture);
-    run.home()
-        .apply(serde_json::from_str(&checked(&read, None)?)?)?;
+    for object in run.manifest("meter-run.yaml")? {
+        run.home().apply(object)?;
+    }
     let pod = until(WAIT, POLL, "the run pod to end", || {
         let pod = run.home().read(&format!("pod/{POD}"))?;
         let status = &pod["status"];
@@ -633,8 +611,6 @@ mod tests {
         assert_eq!(port_of(log, "broker"), Some(41));
         assert_eq!(port_of(log, "collector"), Some(42));
         assert_eq!(port_of("", "broker"), None);
-        let log = "Forwarding from 127.0.0.1:43 -> 9090\nForwarding from [::1]:43 -> 9090\n";
-        assert_eq!(forwarded(log), Some(43));
     }
 
     #[test]

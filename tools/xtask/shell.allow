@@ -14,8 +14,6 @@ deploy/operator/tests/e2e/git-sandbox-vector.sh
 
 # To port: the scripts CI and people run on a machine that has cargo.
 deploy/operator/tests/coder-pin.sh
-deploy/operator/tests/e2e/api-e2e.sh
-deploy/operator/tests/e2e/chain-e2e.sh
 deploy/operator/tests/e2e/coder-e2e.sh
 deploy/operator/tests/e2e/cpuguard-coder-e2e.sh
 deploy/operator/tests/e2e/gvisor-k3d.sh
