@@ -62,7 +62,7 @@ metadata:
 data:
   config.yaml: |
     # The configuration of `operator run` (ANR-962, AD-064), rendered by the chart from its values. A typo is refused by the
-    # binary at start, and `render-check.sh` runs `operator run --check` on every golden render. THERE IS NO SECRET IN IT: the
+    # binary at start, and `cargo xtask chart render-checks` runs `operator run --check` on every golden render. THERE IS NO SECRET IN IT: the
     # registry's token and the traces' headers are mounted files this file names, and an agent's secret is a reference.
     version: 1
     listen:
@@ -231,7 +231,7 @@ spec:
         app.kubernetes.io/instance: aap-operator
       annotations:
         # The configuration file is read once, at start: a changed file is a new pod (ANR-962).
-        checksum/config: dda1ab756d779bb259ce83292d0faebcaa8bd90321c61594e90996b501e35997
+        checksum/config: 0e03763534bc6338e338d4dc1911e724df8178e50e4f431798da09a0e53e4e6e
     spec:
       serviceAccountName: aap-operator
       # The API token is the operator's way in.

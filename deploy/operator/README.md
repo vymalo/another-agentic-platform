@@ -46,7 +46,7 @@ flowchart LR
 ## Install
 
 **Helm 4 and Kubernetes 1.37 or later, and nothing else (AD-067).** Both charts say `kubeVersion: ">=1.37.0-0"`, so Helm refuses an install on an older
-cluster (a vendor suffix such as `v1.37.2-k3s1` passes); there is no Helm 3 path, and `tests/render-check.sh` refuses to run under Helm 3.
+cluster. A vendor suffix such as `v1.37.2-k3s1` passes. There is no Helm 3 path, and `cargo xtask chart render-checks` refuses to run under Helm 3.
 
 ```sh
 helm template aap-operator-crds deploy/operator-crds | kubectl apply --server-side -f -     # once, and on a change of a type

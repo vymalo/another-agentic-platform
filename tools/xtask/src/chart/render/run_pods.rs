@@ -25,6 +25,9 @@ const RULES: [&str; 4] = [
 ];
 
 /// The rules of the admission policy, one document each, in their order.
+/// What a render with run pods off does not have, anywhere.
+pub const GONE: &str = "run-pods|runPods|PriorityClass|ValidatingAdmissionPolicy|runPodSizeClasses|serviceaccounts|resourcequotas|rolebindings|egressProxy|adam-egress|gitSandbox|adam-git-sandbox|GIT_SANDBOX";
+
 fn rules(render: &Render) -> Vec<Doc> {
     render
         .doc("ValidatingAdmissionPolicy", POLICY)
@@ -61,7 +64,6 @@ pub fn run(helm: &Helm, report: &mut Report) -> Result<()> {
 
 fn off(helm: &Helm, t: &mut Report) -> Result<()> {
     // An object, a variable, a right, a mount, a key of the API's file.
-    let traces = "run-pods|runPods|PriorityClass|ValidatingAdmissionPolicy|runPodSizeClasses|serviceaccounts|resourcequotas|rolebindings|egressProxy|adam-egress|gitSandbox|adam-git-sandbox|GIT_SANDBOX";
     for (what, values) in [
         ("the default", &[][..]),
         ("netcup", &["examples/netcup.values.yaml"]),
@@ -79,7 +81,7 @@ fn off(helm: &Helm, t: &mut Report) -> Result<()> {
     ] {
         t.check(
             &format!("run pods off ({what}): nothing of them is rendered, in any object"),
-            helm.render(values)?.lacks(traces),
+            helm.render(values)?.lacks(GONE),
         );
     }
     let r = helm.render(&[])?;

@@ -226,7 +226,7 @@ macro_rules! exporter_conformance {
     };
 }
 
-/// Whether `s` looks like a credential: the patterns of `render-check.sh`.
+/// Whether `s` looks like a credential: the patterns of `cargo xtask chart render-checks`.
 #[must_use]
 pub fn looks_like_secret(s: &str) -> bool {
     let after =

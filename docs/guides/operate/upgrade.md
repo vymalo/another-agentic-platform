@@ -166,7 +166,7 @@ So read it this way. A change today is meant to be additive: a new optional fiel
 |---|---|---|
 | `kind` | [`operator.yml`](../../../.github/workflows/operator.yml) | The previous CRDs and two stored agents; the new CRDs applied over them; the stored objects still accepted and updated |
 | `crds-drift` | `operator.yml` | The CRDs chart holds the same file as `deploy/crds`, and `crdgen` produces it |
-| `chart` | `operator-image.yml` | `render-check.sh`: the strategy, the budget, the refusals of `latest` and a bad digest, each broken on purpose |
+| `chart` | `operator-image.yml` | `cargo xtask chart render-checks`: the strategy, the budget, the refusals of `latest` and a bad digest, each broken on purpose |
 | `bump` | `operator-image.yml` | `cargo xtask chart bump-tag` on `main`. Its dry run on pull requests is `bump-dry-run`, and the tests of `tools/xtask`, in the Xtask workflow, hold that it edits only the key it is asked to |
 | `leader-e2e` | `operator-image.yml` | Two replicas and a handover, as above |
 

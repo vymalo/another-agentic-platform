@@ -82,4 +82,4 @@ An agent's own pod makes a line when it carries the size-weight annotation (AD-0
 
 `operator run --check --config <file>` refuses an incomplete section before anything starts, and `helm template` refuses it earlier. At start the operator reads the bearer: a missing or empty file stops it with exit 78. After that, read `/metrics` on the leading replica: `aap_meter_events_total` should grow once a run pod has run a whole minute, and `aap_meter_account_failures_total` should stay still.
 
-**Not proven yet:** a real broker, a real collector, and the chart in a kind cluster. The pieces are tested against stubs: the broker source against a stub broker on a local port, the sink against a test collector, the settings and the chart by `cargo test` and `render-check.sh`.
+**Not proven yet:** a real broker, a real collector, and the chart in a kind cluster. The tests use stubs: a stub broker on a local port for the broker source, and a test collector for the sink. `cargo test` and `cargo xtask chart render-checks` test the settings and the chart.

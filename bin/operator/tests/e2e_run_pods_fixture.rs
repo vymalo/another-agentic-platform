@@ -179,7 +179,7 @@ fn the_coder_with_run_pods_is_refused_by_an_operator_that_has_none_and_resolves_
     let proxy = &run_pods.network.proxy;
     assert_eq!(proxy.allow.name, "e2e-coder-egress-allow");
     assert_eq!(proxy.image, w.container.image, "no other image to pull");
-    // (The number of replicas the script expects, two and a budget, is the chart's default: `render-check.sh` holds it. These settings are the
+    // (The number of replicas the script expects, two and a budget, is the chart's default: `cargo xtask chart render-checks` holds it. These settings are the
     // placeholders of `RunPodSettings::offering`.)
     assert_eq!(proxy.port, 3128);
     for name in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {

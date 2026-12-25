@@ -1,6 +1,5 @@
 //! Assertions on the rendered chart, `deploy/operator`: the properties the design depends on, so a careless edit to the templates or
-//! the values fails CI instead of widening the operator. The sections move here from `tests/render-check.sh`, one after the other;
-//! what is not here yet is still there.
+//! the values fails CI instead of widening the operator. The end-to-end tests' values are checked here too.
 //!
 //! A render is a value: a check names the render it reads, and no check depends on the one before it.
 
@@ -12,6 +11,9 @@ mod cases;
 mod config;
 mod cpu_guard;
 mod cpu_guard_values;
+mod e2e;
+mod e2e_meter;
+mod e2e_run_pods;
 mod golden;
 mod helm;
 mod metering;
@@ -115,6 +117,9 @@ pub fn run(update: bool) -> Result<()> {
     workload::run(&helm, &mut report)?;
     cpu_guard::run(&helm, &mut report)?;
     release::run(&helm, &mut report)?;
+    e2e::run(&helm, &mut report)?;
+    e2e_run_pods::run(&helm, &mut report)?;
+    e2e_meter::run(&helm, &mut report)?;
     if report.failed > 0 {
         bail!(
             "render-checks: {} of {} failed",

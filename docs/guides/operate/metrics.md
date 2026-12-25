@@ -125,7 +125,7 @@ A collector (the OpenTelemetry Collector's `prometheus` receiver, or a Prometheu
 
 | Check | Where | What it holds |
 |---|---|---|
-| `render-check.sh` | the `chart` job of [`operator-image.yml`](../../../.github/workflows/operator-image.yml) | Both `ServiceMonitor`s render from `tests/metrics.values.yaml`, which sets every metrics value. It holds the refusals above, each broken on purpose |
+| `cargo xtask chart render-checks` | the `chart` job of [`operator-image.yml`](../../../.github/workflows/operator-image.yml) | Both `ServiceMonitor`s render from `tests/metrics.values.yaml`, which sets every metrics value. It holds the refusals above, each broken on purpose |
 | kubeconform | the same job | That render is valid against the `ServiceMonitor` schema vendored in `deploy/operator/tests/schemas/monitoring.coreos.com/` |
 | `api --check` | the `api-image` job | The file of that render, which carries `metricsListen: 0.0.0.0:9191`, is accepted by the API image |
 

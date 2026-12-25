@@ -143,7 +143,7 @@ The election, what a follower does, and how long a failover takes are on [Run tw
 | `leader-e2e` | `operator-image.yml` | Two replicas and one `Lease`: a killed holder is replaced only after the lease, a stopped one releases it at once, and the survivor serves the registry throughout. `push` needs it |
 | `store-cnpg` | `operator.yml` | The CloudNativePG store against a kind cluster with CloudNativePG 1.31.0-rc2 installed (a preview release, until a GA 1.31 replaces it) |
 
-Where the chart is concerned, [`render-check.sh`](../../../deploy/operator/tests/render-check.sh) holds the `Role` rule by rule, the absence of a `ClusterRole`, and every refusal above, each broken on purpose. It runs in the `chart` job of `operator-image.yml`.
+Where the chart is concerned, [`cargo xtask chart render-checks`](../../../tools/xtask/src/chart/render.rs) holds the `Role` rule by rule, the absence of a `ClusterRole`, and every refusal above, each broken on purpose. It runs in the `chart` job of `operator-image.yml`.
 
 *The run this page was checked against, with its ids, is recorded in [the agent page](../../../.agents/docs/guides/deploy/install.md).*
 

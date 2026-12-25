@@ -57,7 +57,7 @@ how it reaches the API.
 
 The `Role` is the sum of the three crates' tables, no more
 ([controller](../../../crates/controller/README.md), [runtime](../../../crates/runtime-kubernetes/README.md),
-[store](../../../crates/store-cnpg/README.md#cluster-rights)); `tests/render-check.sh` compares it with this table line by line. **K6a:**
+[store](../../../crates/store-cnpg/README.md#cluster-rights)); `cargo xtask chart render-checks` compares it with this table line by line. **K6a:**
 one in each namespace of `watchNamespaces`, each with a `RoleBinding` to the release's service account, and never a `ClusterRole`.
 
 | Resources | Verbs |
@@ -65,7 +65,7 @@ one in each namespace of `watchNamespaces`, each with a `RoleBinding` to the rel
 | `agentservices`, `agentconfigs` (`agents.vymalo.com`) | `get list watch patch` |
 | `modelendpoints`, `toolproviders` (`agents.vymalo.com`) | `get list watch` (the shared objects of the dashboard, AD-029: read to resolve a reference and watched, **never written**) |
 | `agentservices/status`, `agentconfigs/status` | `patch` |
-| `modelendpoints/status`, `toolproviders/status` | `patch` (K2: the status of the shared kinds, in a rule of its own with that verb alone; `render-check.sh` holds it, and that the kinds themselves stay read-only) |
+| `modelendpoints/status`, `toolproviders/status` | `patch` (K2: the status of the shared kinds, in a rule of its own with that verb alone; the kinds themselves stay read-only) |
 | `events` (`events.k8s.io`) | `create patch` |
 | `statefulsets`, `deployments` (`apps`) | `get list watch patch create delete` |
 | `replicasets` (`apps`), `jobs` (`batch`) | `get` (ANR-1327: an agent pod's owner chain, by name and by uid; a `StatefulSet`'s `get` is the runtime row's. No list, no watch) |
@@ -74,7 +74,7 @@ one in each namespace of `watchNamespaces`, each with a `RoleBinding` to the rel
 | `pods` | `list watch` |
 | `clusters` (`postgresql.cnpg.io`), with `storeCnpg` | `get patch create delete` |
 
-With `runPods.enabled` the table gains these rows, and no other (`tests/render-check.sh` compares the whole `Role`, and lists what it must not hold):
+With `runPods.enabled` the table gains these rows, and no other (the same job compares the whole `Role`):
 
 | Resources | Verbs |
 |---|---|
@@ -97,4 +97,4 @@ With the activity source on, each watched namespace also holds a `Role` and `Rol
 | `agentservices` (`agents.vymalo.com`) | `get list watch patch` (read the agents, and write the `agents.vymalo.com/wake-at` annotation) |
 | `agentservices/status` | `get` |
 
-It holds no right on Secrets, Services, Pods or workloads, and no `ClusterRole`. `tests/render-check.sh` checks it.
+It holds no right on Secrets, Services, Pods or workloads, and no `ClusterRole`: the same job checks it.

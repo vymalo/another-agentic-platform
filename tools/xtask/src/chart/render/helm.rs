@@ -185,6 +185,11 @@ impl Doc {
         !self.0.is_empty() && texts.iter().all(|t| self.0.contains(t))
     }
 
+    /// Each of these is a whole line of it.
+    pub fn lines(&self, lines: &[&str]) -> bool {
+        lines.iter().all(|line| self.0.lines().any(|l| l == *line))
+    }
+
     /// It exists, and no pattern matches a line of it.
     pub fn lacks(&self, patterns: &[&str]) -> bool {
         !self.0.is_empty() && !patterns.iter().any(|p| matches(&self.0, p))
@@ -298,6 +303,7 @@ mod tests {
         assert_eq!(doc.namespaces(), ["b", "y"]);
         assert_eq!(render.kind("Role").len(), 3);
         assert!(doc.says(&["[x]", "name: a\n"]) && !doc.says(&["[z]"]));
+        assert!(doc.lines(&["  name: a", "rules:"]) && !doc.lines(&["name: a"]));
         assert_eq!(doc.rules(), ["[x] [r] [get]"]);
         assert!(doc.has(&["^kind", "name: a$"]) && !doc.has(&["^kind", "name: ab"]));
         assert_eq!(doc.block("metadata:")[0], "  name: a");

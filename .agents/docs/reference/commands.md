@@ -13,7 +13,6 @@ AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-runtime-kubernetes --te
 docker build -t aap-stub:ci bin/operator/tests/stub && kind load docker-image aap-stub:ci --name aap   # the stand-in image
 AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-operator --test cluster   # the operator binary against that cluster
 AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-store-cnpg --test cluster   # a cluster with CloudNativePG installed (see operator.yml, job store-cnpg)
-sh deploy/operator/tests/render-check.sh  # needs Helm 4 (AD-067; it refuses Helm 3): the values of the end-to-end tests render as their scripts need them
 sh deploy/operator/tests/e2e/coder-e2e.sh # in a kind cluster that has the operator image loaded (README in that directory): the real coder, 2.9 GB
 npm --prefix tools/docs-check ci          # once per clone
 node tools/docs-check/check-docs.mjs      # every diagram parses, every relative link resolves
@@ -35,7 +34,7 @@ cargo xtask check docs-guardrails          # the agent guide's budget, long page
 cargo xtask check release-version          # one version for the workspace and both charts
 cargo xtask check release-skip             # every release-PR skip is the exact guard
 cargo xtask check release-branch-author DIR   # the top commit of DIR is release-please's own
-AAP_OPERATOR_BIN=target/debug/operator cargo xtask chart render-checks   # the guarantees of the chart: the goldens, each component's objects, refused values, the CRDs chart, the packages; needs Helm 4. --update rewrites the goldens
+AAP_OPERATOR_BIN=target/debug/operator cargo xtask chart render-checks   # the guarantees of the chart: the goldens, each component's objects, refused values, the CRDs chart, the packages, the values of the end-to-end tests; needs Helm 4 (AD-067). --update rewrites the goldens
 cargo xtask chart api-shapes DIR           # the API's configuration file for every tested shape, for `api --check`; needs helm
 cargo xtask chart api-config FILE -f values.yaml   # the same file for your own values
 cargo xtask chart bump-tag FILE sha-<7> api   # CI's: the image tag in git

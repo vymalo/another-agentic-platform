@@ -5,7 +5,7 @@
 # The broker's URL, the collector's endpoint, the runner's address in both `to` lists and the two ports below are
 # PLACEHOLDERS: the script replaces them with the address it finds on the docker network of kind and the ports the stubs
 # picked (`metering.broker.url`, `metering.broker.to`, `metering.broker.port`, `metering.collector.endpoint`,
-# `metering.collector.to`, `metering.collector.port`). They render as written, so `render-check.sh` holds this file and
+# `metering.collector.to`, `metering.collector.port`). They render as written, so `cargo xtask chart render-checks` holds this file and
 # the script's overrides together. The image is the one the job built and loaded into kind, never pulled.
 #
 # Nothing here is a secret: the broker's bearer is the Secret the script makes (`meter-broker-token`, key `token`), which

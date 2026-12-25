@@ -1111,7 +1111,7 @@ fn the_charts_settings_are_valid() {
 }
 
 /// The operator's configuration file and the Platform API's of the chart's golden render with run pods on
-/// (`deploy/operator/tests/golden/runpods.yaml`, held equal to the render by `render-check.sh`): what the cluster would give the operator.
+/// (`deploy/operator/tests/golden/runpods.yaml`, held equal to the render by `cargo xtask chart render-checks`): what the cluster would give the operator.
 /// Since ANR-962 (AD-064) the run pods' settings are the `runPods` block of that one file.
 fn rendered() -> (Value, Value) {
     let path = common::repo_root().join("deploy/operator/tests/golden/runpods.yaml");

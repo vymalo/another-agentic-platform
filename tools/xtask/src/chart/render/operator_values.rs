@@ -381,4 +381,19 @@ pub const CASES: &[Case] = &[
         "serviceAccount.name is required",
         &["serviceAccount.create=false"],
     ),
+    omits(
+        "retention: by default the file names no afterDeleteDays (the setting is off unless a deployment sets it)",
+        "afterDeleteDays",
+        &[],
+    ),
+    writes(
+        "retention: retention.afterDeleteDays is the file's afterDeleteDays",
+        &["^    retention:$", "^      afterDeleteDays: 30$"],
+        &["retention.afterDeleteDays=30"],
+    ),
+    writes(
+        "retention: 0 days keeps for ever, and is written",
+        &["^      afterDeleteDays: 0$"],
+        &["retention.afterDeleteDays=0"],
+    ),
 ];
