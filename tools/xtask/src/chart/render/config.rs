@@ -45,7 +45,7 @@ const OPERATOR: [(&str, &[&str]); 16] = [
     ),
     // Q213: the CPU guard canary with the real coder installs the chart with these two files and the idle sweep off.
     (
-        "tests/e2e/run-pods.values.yaml and cpuguard.values.yaml (cpuguard-coder-e2e.sh)",
+        "tests/e2e/run-pods.values.yaml and cpuguard.values.yaml (cpuguard-coder-e2e)",
         &[
             "tests/e2e/run-pods.values.yaml",
             "tests/e2e/cpuguard.values.yaml",

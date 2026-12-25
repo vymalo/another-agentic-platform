@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 
 use super::client::{Issuer, Person, Service, When};
 use super::{
-    POLL, Run, condition, find, gone, head, list, ok, plain, random, ready_timeout, run_kubectl,
-    secs, setting, stand_in, until,
+    POLL, Run, condition, find, gone, list, log_of, ok, random, ready_timeout, run_kubectl, secs,
+    setting, stand_in, until,
 };
 use crate::util::root;
 
@@ -205,7 +205,7 @@ pub fn is_the_dashboards(run: &Run, resource: &str) -> Result<Value> {
 /// takes three looks in a row, because a pass that runs before the operator sees the config is not a refusal.
 pub fn until_ready(mut read: impl FnMut() -> Result<Value>) -> Result<Value> {
     let mut blocked = 0;
-    until(ready_timeout(), POLL, "the agent to be ready", || {
+    until(ready_timeout("300"), POLL, "the agent to be ready", || {
         let agent = match read() {
             Ok(agent) => agent,
             Err(err) => return Ok(Err(err)),
@@ -310,23 +310,6 @@ pub fn is_gone(run: &Run, agent: &str, with_its_config: bool) -> Result<()> {
         ensure!(pods["items"] == json!([]), "it is still there");
         Ok(())
     })
-}
-
-/// The log of a Deployment that has one pod. One without a line that only its component writes would pass any scan, and one with a panic
-/// is an error. (The panic's own message, not the word: a harmless sentence may hold it.)
-pub fn log_of(run: &Run, deployment: &str, own: &str) -> Result<String> {
-    let name = format!("deployment/{deployment}");
-    let log = plain(&run.home().kubectl(&["logs", &name, "--tail=-1"])?);
-    ensure!(
-        log.contains(own),
-        "the log of {deployment} does not hold '{own}', so it is not the log of that component, or it did not start: {}",
-        head(&log, 600)
-    );
-    ensure!(
-        !log.contains("panicked at"),
-        "the log of {deployment} holds a panic ('panicked at')"
-    );
-    Ok(log)
 }
 
 /// The API's log, which has a line for each request.

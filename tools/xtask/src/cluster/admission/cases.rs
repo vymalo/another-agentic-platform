@@ -628,7 +628,7 @@ mod tests {
             assert!(!seen.contains(&case.name), "{} is there twice", case.name);
             seen.push(case.name);
         }
-        // run-pods-e2e.sh asks for 40 at least.
+        // run-pods-e2e asks for 40 at least.
         assert_eq!(seen.len(), 57);
     }
 

@@ -123,7 +123,7 @@ jobs:
           # An image is the Dockerfile plus the workspace it builds.
           if match '^(docker/|crates/|bin/|Cargo\.(toml|lock)$)'; then image=1; fi
           # The kind suites install the chart and run the binaries: their inputs are both, plus their own scripts.
-          if match '^(crates/|bin/|Cargo\.(toml|lock)$|docker/|deploy/operator/|deploy/operator-crds/|deploy/crds/|examples/|deploy/operator/tests/e2e/)'; then e2e=1; fi
+          if match '^(crates/|bin/|Cargo\.(toml|lock)$|docker/|deploy/operator/|deploy/operator-crds/|deploy/crds/|examples/|deploy/operator/tests/e2e/|tools/xtask/src/cluster|\.github/actions/xtask/)'; then e2e=1; fi
           # The end-to-ends run the images, and a job whose `needs` is skipped is skipped whatever its own `if` says: an e2e area
           # therefore builds the images it needs, even when nothing in the image itself changed.
           if [ "$e2e" -eq 1 ]; then image=1; fi

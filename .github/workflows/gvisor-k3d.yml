@@ -1,11 +1,11 @@
 name: gVisor in k3d
 
 # ANR-404 (K14c, AD-052): a run pod of the operator's template under gVisor's runsc, in a k3d cluster, and what the card asks to measure beside it
-# (deploy/operator/tests/e2e/gvisor-k3d.sh: its header says how the shim is configured and what it does not prove). K14b recorded that kind refuses
+# (`cargo xtask cluster gvisor-k3d`: tools/xtask/src/cluster/e2e/gvisor.rs says how the shim is configured and what it does not prove). K14b recorded that kind refuses
 # runsc's device cgroup; the way past is the shim's own configuration file.
 #
 # A workflow of its own, NOT a required check and NOT a need of `push` in operator-image.yml: it pulls other registries' images by digest, and a hosted
-# runner may refuse what a local machine allowed, which is what it is here to say. It runs on a pull request only when the script, its fixture, this file
+# runner may refuse what a local machine allowed, which is what it is here to say. It runs on a pull request only when the job's code, its fixture, this file
 # or the chart templates and the admission script it measures change, and on demand. *Verified 2026-11-26* on a hosted runner: run 45889453084 (PR #112, kernel
 # 7.0.0-1020-azure) started a run pod under runsc and passed the admission cases; limits are not enforced under ignore-cgroups, as locally.
 
@@ -54,7 +54,7 @@ jobs:
           version: ${{ env.HELM_VERSION }}
       # ANR-962: the operator reads one configuration file (`run --config`), so the chart of the pull request cannot run the image the chart pins (built from main
       # before the change: "unexpected argument '--config'"). This job builds the operator image from the pull request, as operator-image.yml's `image` job does, and
-      # the script imports it into the k3d cluster (AAP_OPERATOR_IMAGE). A local run, with no override, still runs the chart's pin.
+      # the job imports it into the k3d cluster (OPERATOR_IMAGE_REPOSITORY, OPERATOR_IMAGE_TAG).
       - uses: docker/setup-buildx-action@v4
       - name: Build the operator image from this tree
         uses: docker/build-push-action@v7
@@ -80,12 +80,13 @@ jobs:
           docker version --format 'docker server {{.Server.Version}}'
           stat -fc 'cgroup filesystem of /sys/fs/cgroup: %T' /sys/fs/cgroup
       # `shell: bash` runs `bash --noprofile --norc -eo pipefail {0}`: the default of a step with no `shell` is `bash -e {0}`, with no pipefail, and
-      # then `tee`'s status would hide the script's.
+      # then `tee`'s status would hide the job's.
       - name: A run pod under runsc, and what the card asks to measure
         shell: bash
         env:
-          AAP_OPERATOR_IMAGE: operator:pr
-        run: sh deploy/operator/tests/e2e/gvisor-k3d.sh 2>&1 | tee "$RUNNER_TEMP/gvisor-k3d.log"
+          OPERATOR_IMAGE_REPOSITORY: operator
+          OPERATOR_IMAGE_TAG: pr
+        run: cargo xtask cluster gvisor-k3d 2>&1 | tee "$RUNNER_TEMP/gvisor-k3d.log"
       - name: The summary of the measures
         if: always()
         run: |

@@ -1,12 +1,12 @@
-//! The end-to-end of run pods: tests/e2e/run-pods.values.yaml, as run-pods-e2e.sh installs it, and the files it applies, read as text.
-//! That the script does what it says is the job's; that what it depends on is in the chart, in the fixtures and in the script's own
-//! constants is what is held here.
+//! The end-to-end of run pods: tests/e2e/run-pods.values.yaml, as `cargo xtask cluster run-pods-e2e` installs it, and the files it applies,
+//! read as text. The names that the test and these files share are held by the tests of `cluster::e2e::run_pods`.
 
 use anyhow::Result;
 
 use super::e2e::{IMAGE, holders, text};
 use super::helm::{Doc, Helm, Render};
 use super::{Report, run_pods};
+use crate::cluster::e2e::is_pin;
 use crate::util::{Cmd, root};
 
 const NAMESPACE: &str = "aap-e2e-runpods";
@@ -24,17 +24,14 @@ fn render(helm: &Helm, values: &[&str]) -> Result<Render> {
 
 pub fn run(helm: &Helm, report: &mut Report) -> Result<()> {
     let r = render(helm, &[])?;
-    let script = text(helm, "run-pods-e2e.sh")?;
     let fixtures = text(helm, "run-pods.yaml")?;
     objects(&r, report);
-    node_type(&r, &script, report);
+    node_type(&r, report);
     installed(helm, &r, report)?;
     pin(helm, &fixtures, report)?;
-    pin_forms(helm, report)?;
     support(helm, &fixtures, report)?;
-    names(helm, &script, &fixtures, report)?;
+    model(helm, report)?;
     vector(helm, report)?;
-    sandbox(&script, report);
     Ok(())
 }
 
@@ -60,7 +57,7 @@ fn objects(r: &Render, t: &mut Report) {
             ]),
     );
     t.check(
-        "run pods e2e: the quota is two pods (the script fills it, is refused a third pod and makes a third run wait), a pod idle for 120 s goes, the class is standard, and the run image is pinned by digest",
+        "run pods e2e: the quota is two pods (the test fills it, is refused a third pod and makes a third run wait), a pod idle for 120 s goes, the class is standard, and the run image is pinned by digest",
         r.doc("ConfigMap", OPERATOR).has(&[
             "^        pods: 2$",
             "idleSecs: 120",
@@ -80,36 +77,17 @@ fn objects(r: &Render, t: &mut Report) {
     );
 }
 
-/// The values pin run pods to a node type. The script labels the nodes with it before the upgrade (and not before the first install,
-/// which has no run pods) and takes the label off in its cleanup.
-fn node_type(r: &Render, script: &Doc, t: &mut Report) {
-    let line = |start: &str| script.0.lines().position(|l| l.contains(start));
-    let label = line(r#"kubectl label node --all "$node_type_key="#);
-    let install = script
-        .0
-        .lines()
-        .position(|l| l.starts_with("helm_install --set runPods.enabled=false"));
+/// The values pin run pods to a node type. The test labels the nodes with it, and takes the label off at its end.
+fn node_type(r: &Render, t: &mut Report) {
     t.check(
-        "run pods e2e: the values pin run pods to aap-e2e/node-type=e2e, the script labels the nodes after the first install and unlabels them in its cleanup, and expects the node-type cases of the admission test",
+        "run pods e2e: the values pin run pods to the node type aap-e2e/node-type=standard, and the policy judges it",
         r.doc("ConfigMap", OPERATOR).has(&[
             "^      nodeType:$",
             "^        labelKey: aap-e2e/node-type$",
-            "^        - e2e$",
+            "^        - standard$",
         ]) && r
             .doc("ValidatingAdmissionPolicy", POLICY)
-            .has(&["params.data.nodeTypeKey"])
-            && script.lines(&["node_type_key=aap-e2e/node-type", "node_type_value=e2e"])
-            && matches!((install, label), (Some(install), Some(label)) if install < label)
-            && script.has(&["^params_patched=0"])
-            && script.says(&[
-                r#"kubectl label node --all "$node_type_key=$node_type_value""#,
-                r#"kubectl label node --all "$node_type_key-""#,
-                "ran fewer than 40 cases",
-                "restore_node_type_params()",
-                r#"if [ "$params_patched" = 1 ]; then restore_node_type_params"#,
-                r#""op":"remove","path":"/data/nodeTypeKey""#,
-                "ran fewer than 40 cases without the node-type keys",
-            ]),
+            .has(&["params.data.nodeTypeKey"]),
     );
 }
 
@@ -138,16 +116,6 @@ fn installed(helm: &Helm, r: &Render, t: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// Whether tests/coder-pin.sh, the one form of a coder pin the end-to-ends accept, takes a reference.
-fn is_pin(helm: &Helm, reference: &str) -> Result<bool> {
-    let (code, _, _) = Cmd::new("sh")
-        .args(["-c", r#". "$1" && coder_pin_ok "$2""#, "sh"])
-        .arg(helm.chart().join("tests/coder-pin.sh"))
-        .arg(reference)
-        .capture()?;
-    Ok(code == 0)
-}
-
 fn pin(helm: &Helm, fixtures: &Doc, t: &mut Report) -> Result<()> {
     let refs: Vec<_> = fixtures
         .0
@@ -156,7 +124,7 @@ fn pin(helm: &Helm, fixtures: &Doc, t: &mut Report) -> Result<()> {
         .filter(|r| r.starts_with(&format!("{CODER}:")))
         .collect();
     let holds = match refs[..] {
-        [one, two] if one == two && is_pin(helm, one)? => {
+        [one, two] if one == two && is_pin(one) => {
             let digest = one.split_once('@').map_or("", |(_, digest)| digest);
             // The chart's `defaultAgentImage` is the same image (the default coder is the one this end-to-end proves), and so are the
             // coders of S9's end-to-end and of the sleep end-to-end, and docs/values.md, which documents it. The goldens render it.
@@ -176,7 +144,7 @@ fn pin(helm: &Helm, fixtures: &Doc, t: &mut Report) -> Result<()> {
                     .lines()
                     .find_map(|l| l.strip_prefix("defaultAgentImage: "))
                 {
-                    Some(image) => image.ends_with(digest) && is_pin(helm, image)?,
+                    Some(image) => image.ends_with(digest) && is_pin(image),
                     None => false,
                 }
         }
@@ -185,59 +153,6 @@ fn pin(helm: &Helm, fixtures: &Doc, t: &mut Report) -> Result<()> {
     t.check(
         "run pods e2e: the coder is pinned by tag and digest, on two lines of run-pods.yaml that are one pin, and its digest is in no file of deploy/ or .github/ but run-pods.yaml, the chart's defaultAgentImage, S9's coder, the sleep end-to-end's coder and the README's Values (docs/values.md)",
         holds,
-    );
-    Ok(())
-}
-
-fn pin_forms(helm: &Helm, t: &mut Report) -> Result<()> {
-    let hex = "a".repeat(64);
-    let mut wrong = Vec::new();
-    for tag in ["sha-b6ff2ba", "0.41.0", "1.0.10", "10.200.3000"] {
-        let good = format!("{CODER}:{tag}@sha256:{hex}");
-        if !is_pin(helm, &good)? {
-            wrong.push(good);
-        }
-    }
-    let tags = [
-        "latest",
-        "0.41",
-        "v0.41.0",
-        "0.41.0-rc.1",
-        "0.41.0.1",
-        "00.41.0",
-        "0.041.0",
-        "sha-b6ff2b",
-        "sha-b6ff2bab",
-        "sha-B6FF2BA",
-    ]
-    .map(|tag| format!("{CODER}:{tag}@sha256:{hex}"));
-    let others = [
-        format!("{CODER}@sha256:{hex}"),
-        format!("{CODER}:0.41.0"),
-        format!("{CODER}:sha-b6ff2ba"),
-        format!("{CODER}:0.41.0@sha256:{}", &hex[1..]),
-        format!("{CODER}:0.41.0@sha256:{hex}a"),
-        format!("x{CODER}:0.41.0@sha256:{hex}"),
-        format!("ghcr.io/other/coder:0.41.0@sha256:{hex}"),
-    ];
-    for bad in tags.into_iter().chain(others) {
-        if is_pin(helm, &bad)? {
-            wrong.push(bad);
-        }
-    }
-    for script in ["run-pods", "sleep", "k10"] {
-        let script = format!("{script}-e2e.sh");
-        if !text(helm, &script)?.says(&[r#"coder_pin_ok "$coder_image""#]) {
-            wrong.push(script);
-        }
-    }
-    t.check_or(
-        "a coder pin is a sha-<7 hex> or an X.Y.Z tag and a sha256 digest, nothing else, and the end-to-ends hold it so",
-        if wrong.is_empty() {
-            Ok(())
-        } else {
-            Err(format!("{wrong:?}"))
-        },
     );
     Ok(())
 }
@@ -252,10 +167,10 @@ fn support(helm: &Helm, fixtures: &Doc, t: &mut Report) -> Result<()> {
         Some(image) => text(helm, "postgres.yaml")?.says(&[image]),
         None => false,
     };
-    // Every object carries the label the script applies over and deletes by, and the part it is applied in.
+    // Every object carries the label the test applies over and deletes by, and the part it is applied in.
     let labelled = |file: &Doc| file.count(MADE_BY) == file.count("^kind: ");
     t.check(
-        "run pods e2e: the support manifest runs the coder's pin for the model and Postgres by digest (the pin of postgres.yaml); every object of it and of the fixtures carries the script's label; none names a namespace",
+        "run pods e2e: the support manifest runs the coder's pin for the model and Postgres by digest (the pin of postgres.yaml); every object of it and of the fixtures carries the test's label; none names a namespace",
         support.count("^          image: __CODER_IMAGE__$") == 1
             && pinned
             && [&support, fixtures]
@@ -267,41 +182,15 @@ fn support(helm: &Helm, fixtures: &Doc, t: &mut Report) -> Result<()> {
     Ok(())
 }
 
-fn names(helm: &Helm, script: &Doc, fixtures: &Doc, t: &mut Report) -> Result<()> {
+/// What the test reads of the answers and the log of the scripted model.
+fn model(helm: &Helm, t: &mut Report) -> Result<()> {
     t.check(
-        "run pods e2e: the script's namespace, label, names (the class, the policy, the Role, the two agents) and guards are the ones the values and the fixtures name",
-        script.lines(&[
-            "ns=${AAP_E2E_NAMESPACE:-aap-e2e-runpods}",
-            "made_by=run-pods-e2e",
-            "plain=e2e-plain",
-            "coder=e2e-coder",
-        ]) && script.has(&[
-            "^op=aap-operator ",
-            r"^class=\$op-\$ns-run ",
-            r"^policy=\$op-\$ns-run-pods ",
-            r"^run_role=\$op-run-pods ",
-            r"^proxy=\$coder-egress ",
-        ]) && script.says(&[
-            "kind-*) ;;",
-            "export HELM_KUBECONTEXT=",
-            "grep -F 'panicked at'",
-        ]) && fixtures.lines(&["  name: e2e-plain", "  name: e2e-coder"]),
-    );
-    let model = text(helm, "run-pods-model.js")?;
-    t.check(
-        "run pods e2e: the model's script and the end-to-end script agree on the first line of the answer, the probe file and the release file, and the keys the probe prints",
-        model.says(&[
+        "run pods e2e: the scripted model writes the first line of the answer, the probe file and the keys that the test reads, and waits for the release file",
+        text(helm, "run-pods-model.js")?.says(&[
             "'RUNPODS-PROBE '",
             "/tmp/probe-' + name + '.out'",
             "until [ -f",
             "-ls=$(ls -a",
-            "mirror-write",
-            "run-pods-model: listening",
-        ]) && script.says(&[
-            "RUNPODS-PROBE a",
-            "/tmp/probe-$2.out",
-            "/tmp/release-",
-            "peer0-ls",
             "mirror-write",
             "run-pods-model: listening",
         ]),
@@ -350,27 +239,4 @@ fn vector(helm: &Helm, t: &mut Report) -> Result<()> {
         holds,
     );
     Ok(())
-}
-
-/// The step asks of the pod the operator made what adam-rs's kind-run-pods.sh asks of the pod of its chart.
-fn sandbox(script: &Doc, t: &mut Report) {
-    t.check(
-        "run pods e2e: the script has the sandbox step (4b): the pod's shape, the controls, the sandbox's emptiness, a commit through the socket, the vector with its control, the coder's own worktree in the sandbox's log, and the plain coder without any of it",
-        script.has(&[r#"^step "4b\. the git sandbox of "#])
-            && script.says(&[
-                r#""$here/git-sandbox-vector.sh""#,
-                r#"secrets5="token appkey modelkey bearer databaseurl""#,
-                r#"finds_all "$work/marker.coder""#,
-                r#"finds_none "$work/marker.sandbox""#,
-                "tini -- adam-git-sandbox",
-                "readOnlyRootFilesystem == true",
-                "automountServiceAccountToken == false",
-                "kube-api-access",
-                "GIT_SANDBOX_SOCKET",
-                r#""subcommand":"worktree""#,
-                r#"no_sandbox "$work/plain-statefulset.json""#,
-                r#"no_sandbox "$work/plain-statefulset.after.json""#,
-                "for f in operator.log plain.log model.log coder-start.log sandbox.log",
-            ]),
-    );
 }

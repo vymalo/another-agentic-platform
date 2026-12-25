@@ -1,4 +1,4 @@
-# The coder's run store for the kind end-to-end of the coder (coder-e2e.sh): a throwaway Postgres, no volume, a password that
+# The coder's run store for the kind end-to-end of the coder (coder-e2e): a throwaway Postgres, no volume, a password that
 # is public (it guards nothing). The image is Docker Official Images' postgres 18.7 on Alpine 3.23 (adam-rs refuses a server older than PostgreSQL 18) from mirror.gcr.io, Google's mirror of
 # Docker Hub (public.ecr.aws answered 429 Too Many Requests to kind on GitHub's runners, twice on 2026-10-15), pinned by the digest of the
 # index (verified 2026-12-14: the Docker-Content-Digest of mirror.gcr.io/v2/library/postgres/manifests/18.7-alpine3.23).

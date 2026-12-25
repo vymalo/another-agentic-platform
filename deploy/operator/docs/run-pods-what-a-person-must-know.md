@@ -30,7 +30,7 @@ kubectl auth can-i get secrets --as system:serviceaccount:<agent-namespace>:<ser
 
 `cargo xtask cluster run-pods-admission` ran against a bare kube-apiserver with no controller, v1.35.8 as a script and v1.37.0 as this job. It judged the objects that this chart and the operator make. The script also judged the coder chart's own policy with the same table.
 
-A bare server cannot show the rest. The kind end-to-end of D15b shows it ([`tests/e2e/run-pods-e2e.sh`](../tests/e2e/README.md), the job `run-pods-e2e`):
+A bare server cannot show the rest. The kind end-to-end of D15b shows it ([`cargo xtask cluster run-pods-e2e`](../tests/e2e/README.md), the job `run-pods-e2e`):
 
 - A kubelet starts the pod, and the quota counts it.
 - The cluster enforces the network policy.
@@ -72,7 +72,7 @@ A class the cluster does not have is a pod that never starts. The operator canno
 
 AD-052's decision 3 refuses the image-build modes `Build` and `Engine` with a class. No field carries a mode in this platform (`coder.runPods` is `{ sizeClass }`), so nothing implements it yet. The owner decided on 2026-12-14 to keep the rule and add no placeholder field. A build mode is refused with a class until a measurement says otherwise. The first change that adds a mode must add the admission case with it.
 
-**What needs a cluster:** two things. A kubelet must start a pod under `runsc` at all. The coder's `git-sandbox`, its projected token, its egress proxy and its store must work under it. The admission cases of `cargo xtask cluster run-pods-admission` with a class named are proven. The job asks a real API server, and `run-pods-e2e.sh` runs it in-cluster. **A sandbox start is not proven.** On a throwaway kind cluster, runsc's device cgroup is refused inside a kind node's cgroup namespace. So K14b closed as the admission half, and K14c and K14d carry the sandbox start (AD-052).
+**What needs a cluster:** two things. A kubelet must start a pod under `runsc` at all. The coder's `git-sandbox`, its projected token, its egress proxy and its store must work under it. The admission cases of `cargo xtask cluster run-pods-admission` with a class named are proven. The job asks a real API server, and `cargo xtask cluster run-pods-e2e` runs it in-cluster. **A sandbox start is not proven.** On a throwaway kind cluster, runsc's device cgroup is refused inside a kind node's cgroup namespace. So K14b closed as the admission half, and K14c and K14d carry the sandbox start (AD-052).
 
 ## The registry and its token
 

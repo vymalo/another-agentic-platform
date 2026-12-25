@@ -17,7 +17,7 @@ mod cases;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use super::{Cleanup, get, kubectl, undo};
+use super::{Cleanup, find, kubectl, undo};
 use cases::{Case, Want};
 
 /// What the guard is told of the agent.
@@ -98,7 +98,7 @@ fn build(template: &str, namespace: &str, service: &str, params: &Params) -> Res
 /// Whether the policy in the cluster has the rule on node types.
 fn has_node_rule() -> Result<bool> {
     let policies =
-        get(&["validatingadmissionpolicy"])?.context("the admission policies cannot be read")?;
+        find(&["validatingadmissionpolicy"])?.context("the admission policies cannot be read")?;
     let rule = "a run pod is pinned to the node types";
     Ok(policies["items"]
         .as_array()
@@ -135,7 +135,7 @@ fn prefixes(workloads: &Value, service: &str) -> Vec<String> {
 /// before the policy is asked when the cluster has no such object (k3s and kind make none). A RuntimeClass with a handler nothing runs
 /// is admitted, and a dry run never starts it. It is cluster-scoped: it is made only when absent, and removed only when made here.
 fn ensure_runc() -> Result<Option<Cleanup<impl Fn()>>> {
-    if get(&["runtimeclass", "runc"])?.is_some() {
+    if find(&["runtimeclass", "runc"])?.is_some() {
         return Ok(None);
     }
     let cleanup = Cleanup::new(|| {
@@ -186,7 +186,7 @@ fn judge(want: &Want, answer: Result<(), String>) -> Option<String> {
 
 pub fn run(namespace: &str, service: &str) -> Result<()> {
     let data = |name: String| -> Result<Option<Value>> {
-        Ok(get(&["-n", namespace, "configmap", &name])?.map(|map| map["data"].clone()))
+        Ok(find(&["-n", namespace, "configmap", &name])?.map(|map| map["data"].clone()))
     };
     let template = data(format!("{service}-run-pod"))?
         .and_then(|data| data["pod.yaml"].as_str().map(String::from))
@@ -200,7 +200,7 @@ pub fn run(namespace: &str, service: &str) -> Result<()> {
     })?;
     let mut params = Params::read(&guard)?;
     params.node_rule = has_node_rule()?;
-    if let Some(workloads) = get(&["-n", namespace, "statefulset,deployment"])? {
+    if let Some(workloads) = find(&["-n", namespace, "statefulset,deployment"])? {
         params.prefixes = prefixes(&workloads, service);
     }
     let pod = build(&template, namespace, service, &params)?;

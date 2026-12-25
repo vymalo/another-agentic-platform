@@ -1,4 +1,4 @@
-# examples/coder.yaml, adapted for the kind end-to-end of the coder (S9, coder-e2e.sh): the real adam-rs image, a Postgres the
+# examples/coder.yaml, adapted for the kind end-to-end of the coder (S9, coder-e2e): the real adam-rs image, a Postgres the
 # job runs, and dummy Secrets. Everything that differs from the netcup coder is marked `# e2e:`. No value is a secret: every
 # Secret is a reference, and the job makes them from random or dummy literals.
 # The AgentConfig comes first, so the service never looks for it before it exists.

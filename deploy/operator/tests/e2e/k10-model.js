@@ -1,5 +1,5 @@
 'use strict';
-// The scripted model of the kind end-to-end of the tool catalogue (K10, k10-e2e.sh): an OpenAI-compatible chat completions server that plays a
+// The scripted model of the kind end-to-end of the tool catalogue (K10, k10-e2e): an OpenAI-compatible chat completions server that plays a
 // folder agent's model with no network and no key. It is run in the cluster by the coder's own image (Node, which that image has), from a
 // ConfigMap the script makes of this file; nothing else is pulled for it. Standard library only. Nothing here is a secret.
 //

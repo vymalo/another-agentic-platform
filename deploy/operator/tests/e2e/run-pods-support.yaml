@@ -1,4 +1,4 @@
-# What the kind end-to-end of run pods (D15b, run-pods-e2e.sh) runs beside the operator and the two coders: a throwaway Postgres for their run
+# What the kind end-to-end of run pods (D15b, `cargo xtask cluster run-pods-e2e`) runs beside the operator and the two coders: a throwaway Postgres for their run
 # stores (two databases, `coder` and `plain`) and the scripted model they talk to (run-pods-model.js). The manifest carries no namespace: the script
 # applies it in its own (aap-e2e-runpods), and every object carries the label aap-e2e/made-by=run-pods-e2e, the only objects it applies over.
 #

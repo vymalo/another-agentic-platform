@@ -1,7 +1,7 @@
-//! The fixtures of the kind end-to-end of the sleep and wake path (`deploy/operator/tests/e2e/sleep-e2e.sh`, ANR-763 P4a) are valid
+//! The fixtures of the kind end-to-end of the sleep and wake path (`cargo xtask cluster sleep-e2e`, ANR-763 P4a) are valid
 //! and resolve, with no cluster: the coder of `sleep.yaml` passes `aap_domain::resolve` on an operator whose activity is on (the
 //! activity listener's env, port and policy), the coder image is the same pin `run-pods.yaml` carries (ANR-1200), and the fixtures
-//! name the Secrets, the Services and the files that `sleep-e2e.sh` makes. A broken fixture is not found by CI minutes into a job
+//! name the Secrets, the Services and the files that `sleep-e2e` makes. A broken fixture is not found by CI minutes into a job
 //! that pulls a 3 GB image.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
@@ -185,64 +185,15 @@ fn sleep_yaml_and_run_pods_yaml_pin_the_same_coder_image() {
     );
 }
 
+/// (That the fixtures name the Secrets and the Services that the test makes is a test of tools/xtask/src/cluster/e2e/sleep.rs.)
 #[test]
-fn sleep_yaml_names_the_secrets_and_services_the_script_makes() {
+fn the_fixtures_leave_the_activity_bearer_to_the_operator_and_pin_their_images() {
     let fixtures = read("sleep.yaml");
     let support = read("sleep-support.yaml");
-    let script = read("sleep-e2e.sh");
-    for (secret, keys) in [
-        (
-            "e2e-secrets",
-            &["A2A_BEARER_TOKENS", "MODEL_API_KEY", "GITHUB_TOKEN"][..],
-        ),
-        ("e2e-db-uris", &["sleep-uri"][..]),
-    ] {
-        assert!(
-            script.contains(&format!("secret {secret} ")),
-            "the script makes no Secret {secret}"
-        );
-        assert!(
-            fixtures.contains(&format!("name: {secret}")),
-            "the fixtures do not use {secret}"
-        );
-        for key in keys {
-            assert!(
-                script.contains(key),
-                "the script does not make the key {key}"
-            );
-            assert!(
-                fixtures.contains(&format!("key: {key}")),
-                "the fixtures do not read the key {key}"
-            );
-        }
-    }
-    // The activity bearer Secret is made by the script and read by the agent's ACTIVITY_BEARER_TOKENS (rendered by the operator);
-    // the fixture does not name it directly.
-    assert!(
-        script.contains("e2e-activity-bearer"),
-        "the script does not make the activity bearer Secret"
-    );
     assert!(
         !fixtures.contains("name: e2e-activity-bearer"),
         "the fixtures name e2e-activity-bearer themselves; the agent reads it from ACTIVITY_BEARER_TOKENS alone"
     );
-    assert!(fixtures.contains("value: http://e2e-model:8080/v1"));
-    assert!(
-        script.contains("http://e2e-model:8080/journal")
-            && script.contains("e2e-postgres.$ns.svc:5432")
-    );
-    for (kind, name) in [
-        ("Service", "e2e-model"),
-        ("Service", "e2e-postgres"),
-        ("Deployment", "e2e-model"),
-        ("Deployment", "e2e-postgres"),
-    ] {
-        assert!(
-            support.contains(&format!("kind: {kind}\nmetadata:\n  name: {name}\n")),
-            "no {kind} {name} in sleep-support.yaml"
-        );
-    }
-    assert!(support.contains("name: e2e-model-script"));
     assert!(support.contains("image: __CODER_IMAGE__"));
     for text in [&fixtures, &support] {
         for line in text.lines().filter(|l| {
@@ -255,12 +206,10 @@ fn sleep_yaml_names_the_secrets_and_services_the_script_makes() {
             );
         }
     }
-    assert!(support.contains("value: sleep"));
-    assert!(script.contains("/sleep\""));
 }
 
 #[test]
-fn the_sleep_agents_are_the_ones_the_script_looks_for() {
+fn the_sleep_agent_has_one_volume_and_the_name_the_test_looks_for() {
     let (service, config) = part("sleep.yaml");
     assert_eq!(service.metadata.name.as_deref(), Some("e2e-sleep"));
     assert_eq!(config.metadata.name.as_deref(), Some("e2e-sleep"));
@@ -269,15 +218,5 @@ fn the_sleep_agents_are_the_ones_the_script_looks_for() {
         config.spec.environment.volumes.len(),
         1,
         "one volume, the coder's work volume"
-    );
-    let script = read("sleep-e2e.sh");
-    assert!(
-        script.contains("coder=e2e-sleep"),
-        "the script does not name the coder"
-    );
-    let db_uri = "postgres://postgres:e2e-throwaway@e2e-postgres.$ns.svc:5432/sleep";
-    assert!(
-        script.contains(db_uri),
-        "the script's DB URI does not match the support manifest"
     );
 }

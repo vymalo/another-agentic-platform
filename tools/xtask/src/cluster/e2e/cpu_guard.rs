@@ -28,8 +28,6 @@ const VALUES: &str = "cpuguard.values.yaml";
 const CODER: &str = "e2e-coder";
 /// highFraction of cpuguard.values.yaml.
 const HIGH: f64 = 0.8;
-/// The CPU limit of both pods, in cores.
-const LIMIT: f64 = 0.2;
 const BURN: &str = "e2e-burn";
 const IDLE: &str = "e2e-idle";
 
@@ -181,7 +179,7 @@ fn guard_on(run: &Run, off: &[Value]) -> Result<()> {
             (&["list", "nodes.metrics.k8s.io"], false),
         ],
     )?;
-    let (code, _, err) = metrics("kube-system", "").capture()?;
+    let (code, _, err) = metrics(run, "kube-system", "").capture()?;
     ensure!(code != 0, "the account read the pod metrics of kube-system");
     ensure!(
         err.to_lowercase().contains("forbidden"),
@@ -195,9 +193,9 @@ fn guard_on(run: &Run, off: &[Value]) -> Result<()> {
 }
 
 /// Asks the metrics API as the coder's account, from outside the pods, as the guard does.
-fn metrics(namespace: &str, pod: &str) -> crate::util::Cmd {
+fn metrics(run: &Run, namespace: &str, pod: &str) -> crate::util::Cmd {
     let path = format!("/apis/metrics.k8s.io/v1beta1/namespaces/{namespace}/pods/{pod}");
-    let account = format!("--as=system:serviceaccount:{NAMESPACE}:{CODER}");
+    let account = format!("--as=system:serviceaccount:{}:{CODER}", run.namespace);
     kubectl(&[&account, "get", "--raw", path.trim_end_matches('/')])
 }
 
@@ -212,9 +210,13 @@ fn cores(quantity: &str) -> Option<f64> {
     Some(number.parse::<f64>().ok()? * unit)
 }
 
-/// The CPU that a pod uses over its limit, which is the guard's own ratio. An error when there is no sample yet.
-fn fraction(pod: &str) -> Result<f64> {
-    let sample: Value = serde_json::from_str(&checked(&metrics(NAMESPACE, pod), None)?)?;
+/// The CPU that a run pod uses over its limit, which is the guard's own ratio. An error when there is no sample yet.
+fn fraction(run: &Run, name: &str) -> Result<f64> {
+    let pod = run.home().read(&format!("pod/{name}"))?;
+    let limit = &pod["spec"]["containers"][0]["resources"]["limits"]["cpu"];
+    let limit = limit.as_str().and_then(cores).filter(|limit| *limit > 0.0);
+    let sample = checked(&metrics(run, run.namespace, name), None)?;
+    let sample: Value = serde_json::from_str(&sample)?;
     let used: Option<Vec<_>> = sample["containers"]
         .as_array()
         .filter(|containers| !containers.is_empty())
@@ -223,7 +225,29 @@ fn fraction(pod: &str) -> Result<f64> {
         .map(|container| cores(container["usage"]["cpu"].as_str()?))
         .collect();
     let used = used.with_context(|| format!("the sample names no CPU: {sample}"))?;
-    Ok(used.iter().sum::<f64>() / LIMIT)
+    Ok(used.iter().sum::<f64>() / limit.context("the pod has no CPU limit")?)
+}
+
+/// Waits until the metrics API says that one pod burns its budget and the other is far below it. Gives both fractions.
+pub(super) fn over_and_under(run: &Run, burning: &str, idle: &str) -> Result<(f64, f64)> {
+    // The metrics API samples every 15 s, and the first sample of a new pod can take a minute.
+    let what = "the burning pod to reach its budget";
+    let burn = until(secs(240), POLL, what, || {
+        let burn = fraction(run, burning)?;
+        ensure!(
+            burn >= HIGH,
+            "it is at {burn:.2} of its limit, under {HIGH}"
+        );
+        Ok(burn)
+    })?;
+    let idle = until(secs(60), POLL, "a sample of the other pod", || {
+        fraction(run, idle)
+    })?;
+    ensure!(
+        idle < HIGH / 2.0,
+        "the other pod reads {idle:.2} of its limit: not far below {HIGH}, so the burner proves nothing"
+    );
+    Ok((burn, idle))
 }
 
 fn burner_and_sleeper(run: &Run) -> Result<()> {
@@ -271,27 +295,7 @@ fn burner_and_sleeper(run: &Run) -> Result<()> {
         "--timeout=120s",
     ])?;
     ok("both pods are Ready (CPU limit 200m, request 100m)");
-    // The metrics API samples every 15 s, and the first sample of a new pod can take a minute.
-    let burn = until(
-        secs(240),
-        POLL,
-        "the burning pod to reach its budget",
-        || {
-            let burn = fraction(BURN)?;
-            ensure!(
-                burn >= HIGH,
-                "it is at {burn:.2} of its limit, under {HIGH}"
-            );
-            Ok(burn)
-        },
-    )?;
-    let idle = until(secs(60), POLL, "a sample of the sleeping pod", || {
-        fraction(IDLE)
-    })?;
-    ensure!(
-        idle < HIGH / 2.0,
-        "the sleeping pod reads {idle:.2} of its limit: not far below {HIGH}, so the burner proves nothing"
-    );
+    let (burn, idle) = over_and_under(run, BURN, IDLE)?;
     ok(format!(
         "read as the coder's account, the burning pod is at {burn:.2} of its CPU limit (at least {HIGH}) and the sleeping one at {idle:.2}"
     ));

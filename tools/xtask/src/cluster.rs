@@ -5,7 +5,7 @@ mod admission;
 pub mod e2e;
 mod limits_canary;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use serde_json::Value;
 
@@ -35,12 +35,30 @@ pub enum Cmd {
     ApiE2e,
     /// The whole chain in a throwaway kind cluster: a coder made through the Platform API, the registry, a pinned orchestrator, and traces
     ChainE2e,
+    /// The real coder image in a throwaway kind cluster: Ready, its card, the registry, and a deletion that keeps its claim (3 GB to pull)
+    CoderE2e,
+    /// The real coder with an idle timeout in a throwaway kind cluster: it goes to sleep, and the annotation wakes it (3 GB to pull)
+    SleepE2e,
+    /// A folder agent calls the tool catalogue's Kubernetes server in a throwaway kind cluster, through a ToolProvider (3 GB to pull)
+    #[command(name = "k10-e2e")]
+    K10E2e,
+    /// Run pods with the real coder in a throwaway kind cluster: isolation, the quota, the git sandbox and the network (3 GB to pull)
+    RunPodsE2e,
     /// The pod-minute meter of the operator in a throwaway kind cluster: the minutes of a run pod reach a stub collector
     MeterE2e,
     /// One agent in a throwaway kind cluster that reads an AgentEnvironment, a SecurityProfile, a ToolUniverse and an AccessPolicy, and an AgentRoute
     SharedKindsE2e,
     /// The CPU guard of run pods in a throwaway kind cluster with metrics-server: its one rule, and what the coder's account reads
     CpuguardE2e,
+    /// The CPU guard with the real coder in a throwaway kind cluster: the coder flags the run pod that burns (3 GB to pull, 12 minutes)
+    CpuguardCoderE2e,
+    /// A run pod under gVisor's runsc, in a k3d cluster that this job makes and deletes: that it runs, and what it costs, measured
+    #[command(name = "gvisor-k3d")]
+    GvisorK3d {
+        /// How the job runs its second half: not for you
+        #[arg(long, hide = true)]
+        in_the_cluster: bool,
+    },
     /// Two agents with a database each on one PostgreSQL server of a throwaway kind cluster: neither may read the other's
     SharedPostgresE2e,
 }
@@ -56,9 +74,20 @@ pub fn run(cmd: Cmd) -> Result<()> {
         Cmd::NamespacesE2e => e2e::namespaces::run(),
         Cmd::ApiE2e => e2e::api::run(),
         Cmd::ChainE2e => e2e::chain::run(),
+        Cmd::CoderE2e => e2e::coder::run(),
+        Cmd::SleepE2e => e2e::sleep::run(),
+        Cmd::K10E2e => e2e::k10::run(),
+        Cmd::RunPodsE2e => e2e::run_pods::run(),
         Cmd::MeterE2e => e2e::meter::run(),
         Cmd::SharedKindsE2e => e2e::shared_kinds::run(),
         Cmd::CpuguardE2e => e2e::cpu_guard::run(),
+        Cmd::CpuguardCoderE2e => e2e::cpu_guard_coder::run(),
+        Cmd::GvisorK3d {
+            in_the_cluster: false,
+        } => e2e::gvisor::run(),
+        Cmd::GvisorK3d {
+            in_the_cluster: true,
+        } => e2e::gvisor::in_the_cluster(),
         Cmd::SharedPostgresE2e => e2e::shared_postgres::run(),
     }
 }
@@ -67,15 +96,22 @@ fn kubectl(args: &[&str]) -> util::Cmd {
     util::Cmd::new("kubectl").args(args)
 }
 
-/// What `kubectl get … -o json` answers, or nothing when it fails.
-fn get(args: &[&str]) -> Result<Option<Value>> {
-    let (code, out, _) = kubectl(&[&["get"], args, &["-o", "json"]].concat()).capture()?;
-    if code != 0 {
+/// An object, or nothing when the API server says that it is not there. Any other failure is an error: "it cannot be asked" is not
+/// "it is absent".
+fn find(args: &[&str]) -> Result<Option<Value>> {
+    let (code, out, err) = kubectl(&[&["get"], args, &["-o", "json"]].concat()).capture()?;
+    if code == 0 {
+        return serde_json::from_str(&out)
+            .map(Some)
+            .with_context(|| format!("read what kubectl says of {args:?}"));
+    }
+    if err.contains("NotFound") {
         return Ok(None);
     }
-    serde_json::from_str(&out)
-        .map(Some)
-        .with_context(|| format!("read what kubectl says of {args:?}"))
+    bail!(
+        "cannot tell whether {args:?} is there: {}",
+        err.trim().chars().take(300).collect::<String>()
+    )
 }
 
 /// What a job takes back when it ends, and when a person or CI stops it. It reads from the cluster what there is to take back, so it

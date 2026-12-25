@@ -1,4 +1,4 @@
-# The values the kind end-to-end installs the operator chart with (coder-e2e.sh adds the image: the one built in the job, loaded
+# The values the kind end-to-end installs the operator chart with (coder-e2e adds the image: the one built in the job, loaded
 # into kind, never pulled). The registry's token is an existing Secret, `aap-registry-token`, which the script makes. Only the
 # pods labelled `aap-e2e/client: "true"` may read the registry: the script's curl pod, and nothing else.
 registry:

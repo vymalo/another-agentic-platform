@@ -25,11 +25,11 @@ use serde_json::{Value, json};
 use super::client::{Answer, Issuer, Person, Service, When};
 use super::platform_api::{
     self, API, BEARER_KEY, BEARER_SECRET, MODEL, MODEL_KEY, MODEL_SECRET, NOBODY, PICK,
-    ROLES_CLAIM, WRITER, absent, log_of, runs, until_listed_ready,
+    ROLES_CLAIM, WRITER, absent, runs, until_listed_ready,
 };
 use super::{
-    POLL, REGISTRY_SECRET, RELEASE, Run, find, head, host_address, list, ok, random, secs, setting,
-    stand_in, step, throwaway_cluster, until,
+    POLL, REGISTRY_SECRET, RELEASE, Run, find, head, host_address, list, log_of, ok, random, secs,
+    setting, stand_in, step, throwaway_cluster, until,
 };
 
 const NAMESPACE: &str = "aap-e2e-chain";

@@ -13,7 +13,9 @@ AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-runtime-kubernetes --te
 docker build -t aap-stub:ci bin/operator/tests/stub && kind load docker-image aap-stub:ci --name aap   # the stand-in image
 AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-operator --test cluster   # the operator binary against that cluster
 AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-store-cnpg --test cluster   # a cluster with CloudNativePG installed (see operator.yml, job store-cnpg)
-sh deploy/operator/tests/e2e/coder-e2e.sh # in a kind cluster that has the operator image loaded (README in that directory): the real coder, 2.9 GB
+cargo xtask cluster coder-e2e               # the real coder image (2.9 GB) in a kind cluster that has the operator image loaded
+cargo xtask cluster sleep-e2e               # the same image goes to sleep and is woken by the annotation
+cargo xtask cluster k10-e2e                 # a folder agent calls the tool catalogue's Kubernetes server
 npm --prefix tools/docs-check ci          # once per clone
 node tools/docs-check/check-docs.mjs      # every diagram parses, every relative link resolves
 node --test tools/release/release.test.mjs # the aapctl release's tap tooling (also the `scripts` job of operator-image.yml)
@@ -48,6 +50,9 @@ cargo xtask cluster chain-e2e               # the Platform API, the registry, a 
 cargo xtask cluster meter-e2e               # the pod-minute meter against a stub broker and collector, in the same kind of cluster; needs helm, node, docker
 cargo xtask cluster shared-kinds-e2e        # an agent that uses the shared kinds, and a route, in the same kind of cluster; needs helm
 cargo xtask cluster cpuguard-e2e            # the CPU guard's rights and the metrics it reads, in the same kind of cluster; needs helm and metrics-server's image
+cargo xtask cluster run-pods-e2e            # the real coder (3 GB) runs its commands in pods of their own, in the same kind of cluster; needs helm
+cargo xtask cluster cpuguard-coder-e2e      # the real coder flags a run pod that burns CPU (about 12 minutes); needs helm
+cargo xtask cluster gvisor-k3d              # a run pod under gVisor's runsc in a k3d cluster it makes and deletes; needs docker, k3d, helm
 cargo xtask cluster shared-postgres-e2e     # two agents on one PostgreSQL server, in the same kind of cluster; needs helm
 cargo xtask golden auth-fixtures           # a new set of the test certificates of aap-auth-workload; needs OpenSSL 3.5
 cargo xtask golden adam-parity --check     # the parity goldens; needs ADAM_RS_DIR, helm 4, python3 with PyYAML
