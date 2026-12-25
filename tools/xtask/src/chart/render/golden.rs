@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 
 use super::Report;
 use super::helm::{Helm, NAMESPACE};
-use crate::util::{Cmd, TempDir, is_version};
+use crate::util::{TempDir, is_version};
 
 /// Each golden and its values file. The first two have every optional component off, as `default` has.
 const GOLDENS: [(&str, &[&str]); 13] = [
@@ -74,12 +74,7 @@ fn difference(have: &str, want: &str) -> String {
 
 pub fn run(helm: &Helm, report: &mut Report, update: bool) -> Result<()> {
     let dir = TempDir::new("golden-chart")?;
-    let copy = dir.path().join("operator");
-    Cmd::new("cp")
-        .arg("-R")
-        .arg(helm.chart())
-        .arg(&copy)
-        .output()?;
+    let copy = helm.copy_to(&dir)?;
     let Some(chart) = at_first_version(&helm.read("Chart.yaml")?) else {
         bail!("Chart.yaml does not have one version and one appVersion with the marker{MARKER}");
     };

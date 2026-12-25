@@ -35,7 +35,7 @@ cargo xtask check docs-guardrails          # the agent guide's budget, long page
 cargo xtask check release-version          # one version for the workspace and both charts
 cargo xtask check release-skip             # every release-PR skip is the exact guard
 cargo xtask check release-branch-author DIR   # the top commit of DIR is release-please's own
-AAP_OPERATOR_BIN=target/debug/operator cargo xtask chart render-checks   # the goldens, the operator's file and its objects; needs Helm 4. --update rewrites the goldens
+AAP_OPERATOR_BIN=target/debug/operator cargo xtask chart render-checks   # the goldens, the operator's file, the operator's and the API's objects, refused values; needs Helm 4. --update rewrites the goldens
 cargo xtask chart api-shapes DIR           # the API's configuration file for every tested shape, for `api --check`; needs helm
 cargo xtask chart api-config FILE -f values.yaml   # the same file for your own values
 cargo xtask chart bump-tag FILE sha-<7> api   # CI's: the image tag in git

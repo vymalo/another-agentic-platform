@@ -4,14 +4,22 @@
 //!
 //! A render is a value: a check names the render it reads, and no check depends on the one before it.
 
+mod api;
+mod api_values;
+mod cases;
 mod config;
 mod golden;
 mod helm;
+mod notes;
 mod operator;
+mod operator_values;
 
 use anyhow::{Result, bail};
 
 use helm::Helm;
+
+/// The values with the Platform API on.
+const API: &str = "tests/api.values.yaml";
 
 /// The checks that ran: each is printed as `ok` or `FAIL`, and a failure does not stop the others.
 #[derive(Default)]
@@ -41,12 +49,43 @@ impl Report {
     }
 }
 
+/// What the Platform API's values refuse.
+fn api_refusals(helm: &Helm, report: &mut Report) -> Result<()> {
+    let least: Vec<_> = api_values::LEAST.iter().map(|(value, _)| *value).collect();
+    let enabled = |values: &[&'static str]| [&["api.enabled=true"], values].concat();
+    for (missing, says) in api_values::LEAST {
+        let others: Vec<_> = least.iter().copied().filter(|v| *v != missing).collect();
+        report.check_or(
+            &format!("api on without {missing} is refused (nothing to default it to)"),
+            helm.refused(says, &enabled(&others))?,
+        );
+    }
+    let all = helm.template(helm.chart(), helm::NAMESPACE, &enabled(&least), &[])?;
+    report.check_or(
+        "the least a deployment must say (an issuer, an audience, a roles claim, a registry, who reaches the API) is enough to render",
+        all.map(|_| ()),
+    );
+    let config = "aap-operator-api";
+    cases::run(helm, report, config, &[], api_values::ALONE)?;
+    cases::run(helm, report, config, &[API], api_values::CASES)
+}
+
 pub fn run(update: bool) -> Result<()> {
     let helm = Helm::new()?;
     let mut report = Report::default();
     golden::run(&helm, &mut report, update)?;
     config::run(&helm, &mut report)?;
     operator::run(&helm, &mut report)?;
+    cases::run(
+        &helm,
+        &mut report,
+        "aap-operator",
+        &[],
+        operator_values::CASES,
+    )?;
+    api::run(&helm, &mut report)?;
+    api_refusals(&helm, &mut report)?;
+    notes::run(&helm, &mut report)?;
     if report.failed > 0 {
         bail!(
             "render-checks: {} of {} failed",

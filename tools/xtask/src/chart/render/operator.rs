@@ -9,7 +9,7 @@ const RUN_PODS: &str = "aap-operator-run-pods";
 const TWO_TEAMS: &str = r#"json:watchNamespaces=["team-a","team-b"]"#;
 
 /// What the READMEs of the controller's, the runtime's and the stores' crates list, and nothing else.
-const BASE_RULES: [&str; 13] = [
+pub const BASE_RULES: [&str; 13] = [
     "[agents.vymalo.com] [agentservices, agentconfigs] [get, list, watch, patch]",
     "[agents.vymalo.com] [modelendpoints, toolproviders, agentenvironments, securityprofiles, tooluniverses, accesspolicies, agentroutes] [get, list, watch]",
     "[agents.vymalo.com] [agentrevisions] [get, list, watch, create, delete]",
@@ -25,13 +25,13 @@ const BASE_RULES: [&str; 13] = [
     "[\"\"] [pods] [list, watch]",
 ];
 const SHARED_STATUS: &str = "[agents.vymalo.com] [modelendpoints/status, toolproviders/status, agentenvironments/status, securityprofiles/status, tooluniverses/status, accesspolicies/status, agentroutes/status, agentrevisions/status] [patch]";
-const CNPG_RULES: [&str; 2] = [
+pub const CNPG_RULES: [&str; 2] = [
     "[postgresql.cnpg.io] [clusters] [get, list, patch, create, delete]",
     "[postgresql.cnpg.io] [databases] [get]",
 ];
 
 /// The operator's Role has exactly these rules, in this order.
-fn rules_are(render: &Render, sets: &[&[&str]]) -> bool {
+pub fn rules_are(render: &Render, sets: &[&[&str]]) -> bool {
     render.doc("Role", "aap-operator").rules() == sets.concat()
 }
 
@@ -45,6 +45,37 @@ fn watched(render: &Render) -> Vec<String> {
         .collect()
 }
 
+/// The example of a deployment that takes the registry's token from an ExternalSecret.
+fn external_secret(helm: &Helm, t: &mut Report) -> Result<()> {
+    let r = helm.render(&["examples/netcup.values.yaml"])?;
+    let secret = r.doc("ExternalSecret", "aap-operator-registry");
+    t.check(
+        "netcup: an ExternalSecret on the ssegning-aws ClusterSecretStore, from prod/another-agentic/env, one property",
+        secret.has(&[
+            "name: ssegning-aws",
+            "kind: ClusterSecretStore",
+            "key: prod/another-agentic/env",
+            "property: agent_registry_token",
+        ]),
+    );
+    t.check(
+        "netcup: the Secret it makes is the one the pod mounts, key token",
+        secret.has(&["name: aap-operator-registry$", "secretKey: token"]),
+    );
+    t.check(
+        "netcup: the pod mounts it",
+        r.doc("Deployment", "aap-operator")
+            .has(&["secretName: aap-operator-registry", "key: token"]),
+    );
+    t.check(
+        "netcup: only the orchestrator's pods may read the registry",
+        r.doc("NetworkPolicy", "aap-operator")
+            .has(&["app.kubernetes.io/component: orchestrator"]),
+    );
+    t.check("netcup: no Secret object, still", r.lacks("^kind: Secret$"));
+    Ok(())
+}
+
 pub fn run(helm: &Helm, report: &mut Report) -> Result<()> {
     defaults(helm, report)?;
     default_agent_image(helm, report)?;
@@ -52,6 +83,7 @@ pub fn run(helm: &Helm, report: &mut Report) -> Result<()> {
     rights(helm, report)?;
     replicas(helm, report)?;
     registry(helm, report)?;
+    external_secret(helm, report)?;
     namespaces(helm, report)?;
     namespaces_refused(helm, report)
 }

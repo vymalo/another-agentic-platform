@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use regex_lite::Regex;
 
-use crate::util::{Cmd, root};
+use crate::util::{Cmd, TempDir, root};
 
 pub const RELEASE: &str = "aap-operator";
 pub const NAMESPACE: &str = "another-agentic-system";
@@ -15,12 +15,14 @@ pub struct Helm {
 }
 
 /// The arguments of a render, one word each: `-f <file>` for a file under `deploy/operator` (`tests/api.values.yaml`), `--set-json`
-/// for `json:<key>=<value>`, and `--set` for any other `<key>=<value>`.
+/// for `json:<key>=<value>`, `--set-string` for `string:<key>=<value>`, and `--set` for any other `<key>=<value>`.
 fn helm_args(chart: &Path, values: &[&str]) -> Vec<String> {
     let mut args = Vec::new();
     for value in values {
         let (flag, value) = if let Some(json) = value.strip_prefix("json:") {
             ("--set-json", json.to_string())
+        } else if let Some(text) = value.strip_prefix("string:") {
+            ("--set-string", text.to_string())
         } else if value.ends_with(".yaml") && !value.contains('=') {
             ("-f", chart.join(value).to_string_lossy().into_owned())
         } else {
@@ -50,6 +52,17 @@ impl Helm {
 
     pub fn chart(&self) -> &Path {
         &self.chart
+    }
+
+    /// A copy of the chart in `dir`, for a render of a changed chart: the chart itself is not touched.
+    pub fn copy_to(&self, dir: &TempDir) -> Result<PathBuf> {
+        let copy = dir.path().join("operator");
+        Cmd::new("cp")
+            .arg("-R")
+            .arg(&self.chart)
+            .arg(&copy)
+            .output()?;
+        Ok(copy)
     }
 
     /// The text of a file under `deploy/operator`.
@@ -113,6 +126,11 @@ fn count(text: &str, pattern: &str) -> usize {
 pub struct Render(pub String);
 
 impl Render {
+    /// Every pattern matches a line of the whole render.
+    pub fn has(&self, patterns: &[&str]) -> bool {
+        patterns.iter().all(|p| matches(&self.0, p))
+    }
+
     /// No line of the whole render matches. An empty render has nothing to lack, so it does not count.
     pub fn lacks(&self, pattern: &str) -> bool {
         !self.0.trim().is_empty() && !matches(&self.0, pattern)
@@ -166,6 +184,33 @@ impl Doc {
             .skip(1)
             .take_while(|l| depth(l) > depth(start))
             .collect()
+    }
+
+    /// The same lines, as a document of their own.
+    pub fn part(&self, start: &str) -> Doc {
+        Doc(self.block(start).iter().flat_map(|l| [l, "\n"]).collect())
+    }
+
+    /// The entries of the list under `start`, each a document of its own.
+    pub fn items(&self, start: &str) -> Vec<Doc> {
+        let mut items: Vec<Doc> = Vec::new();
+        let mut dash = None;
+        for line in self.block(start) {
+            let depth = line.len() - line.trim_start().len();
+            let first = *dash.get_or_insert(depth);
+            if depth == first && line.trim_start().starts_with("- ") {
+                items.push(Doc(String::new()));
+            }
+            if let Some(item) = items.last_mut() {
+                item.0.push_str(line);
+                item.0.push('\n');
+            }
+        }
+        items
+    }
+
+    pub fn exists(&self) -> bool {
+        !self.0.is_empty()
     }
 
     /// The namespaces it is in, sorted.
@@ -234,6 +279,17 @@ mod tests {
         assert_eq!(doc.rules(), ["[x] [r] [get]"]);
         assert!(doc.has(&["^kind", "name: a$"]) && !doc.has(&["^kind", "name: ab"]));
         assert_eq!(doc.block("metadata:")[0], "  name: a");
+        assert!(doc.part("metadata:").has(&["name: a"]) && doc.part("metadata:").lacks(&["kind"]));
+    }
+
+    #[test]
+    fn the_entries_of_a_list_are_read_one_by_one() {
+        let doc = Doc("spec:\n  egress:\n    # why\n    - ports:\n        - port: 1\n      to:\n        - x: y\n    - ports:\n        - port: 2\n  next: z\n".into());
+        let rules = doc.items("  egress:");
+        assert_eq!(rules.len(), 2);
+        assert!(rules[0].has(&["port: 1$", "x: y"]) && rules[0].lacks(&["port: 2"]));
+        assert!(rules[1].has(&["port: 2$"]) && rules[1].lacks(&["port: 1", "next"]));
+        assert!(doc.items("  ingress:").is_empty());
     }
 
     #[test]
@@ -248,7 +304,12 @@ mod tests {
     fn a_word_is_a_file_json_or_a_value() {
         let args = helm_args(
             Path::new("/c"),
-            &["tests/a.values.yaml", "json:a=[1]", "b=x.yaml"],
+            &[
+                "tests/a.values.yaml",
+                "json:a=[1]",
+                "b=x.yaml",
+                "string:c=1",
+            ],
         );
         assert_eq!(
             args,
@@ -258,7 +319,9 @@ mod tests {
                 "--set-json",
                 "a=[1]",
                 "--set",
-                "b=x.yaml"
+                "b=x.yaml",
+                "--set-string",
+                "c=1"
             ]
         );
     }

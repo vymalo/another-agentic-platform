@@ -125,9 +125,11 @@ call its `pods_list_in_namespace` through a `ToolProvider` (K10, *verified 2026-
 
 ### The rights
 
-The `Role` `aap-operator-api` (in the primary namespace, the first of `watchNamespaces`; its `RoleBinding` is to the API's own service account) is **exactly** the one
-[`crates/objects-kubernetes/tests/rbac.yaml`](../../../crates/objects-kubernetes/tests/rbac.yaml) holds, which that crate's tests hold equal to the calls it makes
-and run its conformance suite under: `render-check.sh` reads that file and compares it with the rendered `Role`, so the two cannot drift.
+The `Role` `aap-operator-api` is in the primary namespace, the first of `watchNamespaces`. Its `RoleBinding` is to the API's own service account.
+
+It is **exactly** the `Role` of [`crates/objects-kubernetes/tests/rbac.yaml`](../../../crates/objects-kubernetes/tests/rbac.yaml).
+That crate's tests hold the file equal to the calls the crate makes, and run its conformance suite under it.
+`cargo xtask chart render-checks` compares the file with the rendered `Role`, so the two cannot drift.
 
 | Resources | Verbs |
 |---|---|

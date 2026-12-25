@@ -48,7 +48,7 @@ pub enum Cmd {
         /// The directory to write to: one <shape>.yaml each, and refused/ for the ones the binary must refuse
         dir: PathBuf,
     },
-    /// The rendered chart keeps its guarantees: the goldens, the operator's configuration, its rights (needs helm 4, AAP_OPERATOR_BIN)
+    /// The rendered chart keeps its guarantees: the goldens, the operator and the Platform API, refused values (needs helm 4, AAP_OPERATOR_BIN)
     RenderChecks {
         /// Rewrite tests/golden/*.yaml first, for a deliberate change
         #[arg(long)]
