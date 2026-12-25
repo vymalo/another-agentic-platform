@@ -31,6 +31,8 @@ pub enum Cmd {
     LeaderE2e,
     /// One operator watches two namespaces of a throwaway kind cluster, with one Role in each and none for the cluster
     NamespacesE2e,
+    /// The pod-minute meter of the operator in a throwaway kind cluster: the minutes of a run pod reach a stub collector
+    MeterE2e,
 }
 
 pub fn run(cmd: Cmd) -> Result<()> {
@@ -42,6 +44,7 @@ pub fn run(cmd: Cmd) -> Result<()> {
         } => limits_canary::run(&namespace, &runtime_class),
         Cmd::LeaderE2e => e2e::leader::run(),
         Cmd::NamespacesE2e => e2e::namespaces::run(),
+        Cmd::MeterE2e => e2e::meter::run(),
     }
 }
 

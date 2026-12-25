@@ -13,7 +13,7 @@ Then [`cargo xtask cluster namespaces-e2e`](../../../../tools/xtask/src/cluster/
 It lists a service id the two share for neither of them ([further down](README.md)).
 [`cargo xtask cluster leader-e2e`](../../../../tools/xtask/src/cluster/e2e/leader.rs): two replicas elect a leader. A killed one gets a successor after the Lease expires, and a stopped one
 releases it at once. The survivor serves the registry throughout ([at the end](README.md)).
-[`meter-e2e.sh`](meter-e2e.sh): a run pod's minutes reach a stub broker and a stub collector ([further down](README.md)).
+[`cargo xtask cluster meter-e2e`](../../../../tools/xtask/src/cluster/e2e/meter.rs): a run pod's minutes reach a stub broker and a stub collector ([further down](README.md)).
 
 The ninth, [`shared-kinds-e2e.sh`](shared-kinds-e2e.sh), checks the shared kinds. An agent that names an `AgentEnvironment`,
 a `SecurityProfile`, a `ToolUniverse` and an `AccessPolicy` runs what they say. A deleted profile blocks the service but leaves its pod.

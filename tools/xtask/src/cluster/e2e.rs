@@ -8,11 +8,12 @@
 //! - A test works only in namespaces that carry the label `aap-e2e/made-by=<test>`. One that exists without it is never used; one with
 //!   it is a leftover of an earlier run and is used again. An object that exists without the label is never overwritten.
 //! - The cleanup finds what to undo by that label: the agents (with the operator still there to run their finalizers), the Helm
-//!   release, and the namespace. The CRDs stay: they are the cluster's, as Argo CD would leave them.
+//!   release, the labels of the nodes, and the namespace. The CRDs stay: they are the cluster's, as Argo CD would leave them.
 //!
 //! Every wait is bounded. On a failure the cluster's state is printed, without the secret values of the run.
 
 pub mod leader;
+pub mod meter;
 pub mod namespaces;
 
 use std::cell::RefCell;
@@ -22,7 +23,7 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 
 use super::{Cleanup, kubectl, undo};
-use crate::util::{Cmd, root};
+use crate::util::{Background, Cmd, TempDir, root};
 
 /// The one pin of these tests outside the repository, read from Docker Hub by the kubelet: the image of the pod that asks the registry.
 pub const CURL_IMAGE: &str = "docker.io/curlimages/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777";
@@ -31,6 +32,8 @@ const MADE_BY: &str = "aap-e2e/made-by";
 const RELEASE: &str = "aap-operator";
 /// The Secret of the registry's token, which the values of each test name.
 const REGISTRY_SECRET: &str = "e2e-registry-token";
+/// The label of a node's type (runPods.nodeType.labelKey of the values), and the one admitted value.
+const NODE_TYPE: (&str, &str) = ("aap-e2e/node-type", "standard");
 const AGENT_KINDS: &str = "agentservice,agentconfig";
 
 fn step(title: &str) {
@@ -193,6 +196,41 @@ fn plain(text: &str) -> String {
     out + rest
 }
 
+/// The status and the body of a GET or a POST from this machine. No answer at all is an error.
+fn http(args: &[&str]) -> Result<(u16, String)> {
+    let asked = Cmd::new("curl")
+        .args(["-sS", "--noproxy", "*", "-m", "10", "-w", STATUS])
+        .args(args);
+    status_and_body(&checked(&asked, None)?).context("no status")
+}
+
+/// What `curl -w` adds after the body.
+const STATUS: &str = "\n%{http_code}";
+
+fn status_and_body(printed: &str) -> Option<(u16, String)> {
+    let (body, status) = printed.rsplit_once('\n')?;
+    let status = status.parse().ok().filter(|status| *status != 0)?;
+    Some((status, body.to_string()))
+}
+
+/// The address of this machine that the pods of a kind cluster reach.
+fn host_address() -> Result<String> {
+    let told = setting("AAP_TEST_HOST_ADDR", "");
+    if !told.is_empty() {
+        return Ok(told);
+    }
+    let gateways = "{{range .IPAM.Config}}{{println .Gateway}}{{end}}";
+    let (_, out, _) = Cmd::new("docker")
+        .args(["network", "inspect", "kind", "--format", gateways])
+        .capture()?;
+    out.lines()
+        .find(|line| line.parse::<std::net::Ipv4Addr>().is_ok())
+        .map(String::from)
+        .context(
+            "no IPv4 address for this machine on the docker network kind: set AAP_TEST_HOST_ADDR",
+        )
+}
+
 /// The A2A bearer and the model's key of an agent.
 const AGENT_SECRET: &str = "e2e-agent";
 /// The URI of an agent's ledger: nothing opens it.
@@ -223,6 +261,8 @@ struct Run {
     registry_token: String,
     /// Every answer the registry gave.
     seen: RefCell<String>,
+    /// Files of this run on this machine.
+    work: TempDir,
 }
 
 impl Run {
@@ -235,6 +275,7 @@ impl Run {
             reader: format!("registry-reader-{}", random(3)?),
             registry_token,
             seen: RefCell::default(),
+            work: TempDir::new(test)?,
         })
     }
 
@@ -275,7 +316,11 @@ impl Run {
     /// Runs the test, prints the cluster's state when it fails, and undoes what it made either way.
     fn go(&self, test: impl FnOnce() -> Result<()>) -> Result<()> {
         let (label, namespace) = (self.label(), self.namespace);
-        let _cleanup = Cleanup::new(move || clean_up(&label, namespace))?;
+        let work = self.work.path().to_path_buf();
+        let _cleanup = Cleanup::new(move || {
+            clean_up(&label, namespace);
+            let _ = std::fs::remove_dir_all(&work);
+        })?;
         test().map_err(|err| {
             self.diagnostics();
             anyhow!("{}", self.redact(&format!("{err:#}")))
@@ -319,6 +364,34 @@ impl Run {
                 Ok(Ok(()))
             },
         )?
+    }
+
+    /// Puts the admitted node type on every node, with this test's label beside it for the cleanup. A node that has a type which this
+    /// test did not give it is somebody's.
+    fn label_nodes(&self) -> Result<()> {
+        let (key, value) = NODE_TYPE;
+        let nodes = find(&["nodes"])?.unwrap_or_default();
+        let nodes = nodes["items"]
+            .as_array()
+            .context("the cluster lists no nodes")?;
+        for node in nodes {
+            ensure!(
+                self.is_ours(node) || node["metadata"]["labels"].get(key).is_none(),
+                "a node already has the label {key}, and this test did not put it there: it is not overwritten"
+            );
+        }
+        ensure!(!nodes.is_empty(), "the cluster has no node");
+        let (made_by, node_type) = (self.label(), format!("{key}={value}"));
+        // In one request for each node: the type never stands without the label that takes it away.
+        run_kubectl(&[
+            "label",
+            "node",
+            "--all",
+            "--overwrite",
+            &made_by,
+            &node_type,
+        ])
+        .map(drop)
     }
 
     /// The CRDs of the platform, server-side, and those of the kinds the test uses Established.
@@ -453,18 +526,14 @@ impl Run {
             "-m",
             "10",
             "-w",
-            "\n%{http_code}",
+            STATUS,
         ];
         for header in headers {
             args.extend(["-H", header]);
         }
         args.push(url);
         let (_, out, _) = kubectl(&[&["-n", self.namespace], &args[..]].concat()).capture()?;
-        let Some((body, status)) = out.rsplit_once('\n') else {
-            return Ok(None);
-        };
-        let status = status.parse().unwrap_or(0);
-        Ok((status != 0).then(|| (status, body.to_string())))
+        Ok(status_and_body(&out))
     }
 
     /// Waits until the registry answers a request with no token, and says how. `helm --wait` returns when the pods are Ready, not when
@@ -513,8 +582,6 @@ impl Run {
             .map(drop)
     }
 
-    // ---- the agents ----
-
     // ---- the end ----
 
     /// The log of an operator's pod, or nothing when the pod is gone. A log that is empty or is not the operator's is an error, and so
@@ -543,6 +610,18 @@ impl Run {
         Ok(Some(log))
     }
 
+    /// The log of the operator that has one replica.
+    fn only_operator_log(&self) -> Result<String> {
+        let pods = self.ready_pods()?;
+        let pod = pods.first().context("the operator has no Ready pod")?;
+        self.operator_log(pod)?
+            .with_context(|| format!("the log of {pod} was not read"))
+    }
+
+    fn holds_a_secret(&self, text: &str) -> bool {
+        self.secrets.iter().any(|secret| text.contains(secret))
+    }
+
     /// No secret value of the run is in these texts, nor in an answer of the registry.
     fn holds_no_secret(&self, logs: &[String]) -> Result<()> {
         let seen = self.seen.borrow();
@@ -552,7 +631,7 @@ impl Run {
         );
         for text in logs.iter().chain([&*seen]) {
             ensure!(
-                !self.secrets.iter().any(|secret| text.contains(secret)),
+                !self.holds_a_secret(text),
                 "a secret value of this run is in a log or in an answer of the registry"
             );
         }
@@ -841,6 +920,12 @@ fn clean_up(label: &str, release_namespace: &str) {
             "--ignore-not-found",
             "--timeout",
             "120s",
+        ]));
+    }
+    if !names(&["get", "node"]).is_empty() {
+        let (made_by, node_type) = (format!("{MADE_BY}-"), format!("{}-", NODE_TYPE.0));
+        undo(&kubectl(&[
+            "label", "node", "-l", label, &made_by, &node_type,
         ]));
     }
     for namespace in &namespaces {

@@ -405,7 +405,7 @@ jobs:
         run: |
           node --check deploy/operator/tests/e2e/run-pods-model.js
           node --test deploy/operator/tests/e2e/run-pods-model.test.js
-      # The stubs of the pod-minute meter end-to-end (ANR-1447): one Node process on two ports, which meter-e2e.sh runs on the
+      # The stubs of the pod-minute meter end-to-end (ANR-1447): one Node process on two ports, which `cargo xtask cluster meter-e2e` runs on the
       # runner as the orchestrator's broker and as an OTLP/HTTP collector. Nothing of it is in an image.
       - name: the pod-minute meter end-to-end's stubs parse
         run: node --check deploy/operator/tests/e2e/meter-stubs.mjs
@@ -891,6 +891,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -920,7 +921,7 @@ jobs:
           OPERATOR_IMAGE_REPOSITORY: operator
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
-        run: sh deploy/operator/tests/e2e/meter-e2e.sh
+        run: cargo xtask cluster meter-e2e
 
   cpuguard-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).

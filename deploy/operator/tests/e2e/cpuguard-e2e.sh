@@ -23,7 +23,7 @@
 # What is shown here is the part between them:
 # the rule the guard needs is rendered, is the only one, works under real RBAC, and the number the guard reads is really there for a pod over its budget.
 #
-# Safety. As meter-e2e.sh: it installs and uninstalls a Helm release, applies CRDs, installs metrics-server when the cluster has none and deletes a
+# Safety. As `cargo xtask cluster meter-e2e`: it installs and uninstalls a Helm release, applies CRDs, installs metrics-server when the cluster has none and deletes a
 # namespace, so it runs only against a throwaway cluster and touches only what it made:
 #   * kubectl's current context must be a kind cluster's (`kind-<name>`); AAP_E2E_ALLOW_ANY_CONTEXT=1 says that another cluster is a throwaway one too.
 #   * everything lives in the namespace AAP_E2E_NAMESPACE (default aap-e2e-cpuguard), made here with the label aap-e2e/made-by=cpuguard-e2e. A namespace

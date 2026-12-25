@@ -363,7 +363,7 @@ fn shared_id(run: &Run) -> Result<()> {
     let url = run.registry_url();
     until(secs(120), POLL, "the registry to skip both chats", || {
         run.lists_at(&url, &["alpha", "beta"])?;
-        let log = operator_log(run)?;
+        let log = run.only_operator_log()?;
         for namespace in [A, B] {
             let line = format!("{namespace}/chat is not in the registry");
             ensure!(
@@ -512,17 +512,9 @@ fn only_its_own(pod: &Value) -> Result<()> {
     Ok(())
 }
 
-/// The log of the one operator.
-fn operator_log(run: &Run) -> Result<String> {
-    let pods = run.ready_pods()?;
-    let pod = pods.first().context("the operator has no Ready pod")?;
-    run.operator_log(pod)?
-        .with_context(|| format!("the log of {pod} was not read"))
-}
-
 fn nothing_leaked(run: &Run, operator: &str) -> Result<()> {
     step("13. no secret value and no token in any answer or log");
-    let log = operator_log(run)?;
+    let log = run.only_operator_log()?;
     // One process reconciled both namespaces from start to finish.
     let pod = run.home().read(&format!("pod/{operator}"))?;
     ensure!(

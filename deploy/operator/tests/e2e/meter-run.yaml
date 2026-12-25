@@ -13,8 +13,8 @@
 # the pod is Succeeded. The image is the stand-in the job loads into kind (`bin/operator/tests/stub`, busybox with
 # `adam-agent` as its entrypoint): `command` replaces the entrypoint, and `sleep` is busybox's.
 #
-# The script applies this as the cluster's administrator, so the chart's admission policy (which judges a pod made by an
-# agent's account, and only with that agent's parameters) does not select it. It carries the script's label, and one that
+# The test applies this as the cluster's administrator, so the chart's admission policy (which judges a pod made by an
+# agent's account, and only with that agent's parameters) does not select it. It carries the test's label, and one that
 # exists without it is never overwritten.
 apiVersion: v1
 kind: Pod

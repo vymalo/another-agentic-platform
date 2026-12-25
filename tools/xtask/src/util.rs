@@ -269,6 +269,31 @@ impl Cmd {
         ))
     }
 
+    /// Starts it in the background, with everything it prints in the file `log`. It ends when the
+    /// returned [`Background`] is dropped, and also when xtask itself ends, however that happens.
+    pub fn background(&self, log: &Path) -> Result<Background> {
+        // The shell waits on a pipe that only xtask holds: the pipe closes when xtask is gone. A
+        // signal to the whole group ends `cat`, and the command is stopped then too.
+        const KEEPER: &str =
+            r#"trap : INT TERM HUP; "$@" & cat >/dev/null; kill $! 2>/dev/null; wait $!"#;
+        let file = std::fs::File::create(log).with_context(|| format!("make {}", log.display()))?;
+        let mut keeper = Cmd::new("sh").args(["-c", KEEPER, "sh", &self.prog]);
+        keeper = keeper.args(&self.args);
+        keeper.dir.clone_from(&self.dir);
+        keeper.envs.clone_from(&self.envs);
+        let child = keeper
+            .command()
+            .stdin(Stdio::piped())
+            .stdout(file.try_clone()?)
+            .stderr(file)
+            .spawn()
+            .with_context(|| format!("start {}", self.prog))?;
+        Ok(Background {
+            child,
+            log: log.to_path_buf(),
+        })
+    }
+
     /// Runs it, returns its standard output; its standard error stays on the terminal. An exit
     /// code other than 0 is an error, and so is a command that cannot start.
     pub fn output(&self) -> Result<String> {
@@ -280,6 +305,26 @@ impl Cmd {
             );
         }
         Ok(out)
+    }
+}
+
+/// A command that runs in the background: see [`Cmd::background`].
+pub struct Background {
+    child: std::process::Child,
+    log: PathBuf,
+}
+
+impl Background {
+    /// What it printed so far.
+    pub fn printed(&self) -> Result<String> {
+        std::fs::read_to_string(&self.log).with_context(|| format!("read {}", self.log.display()))
+    }
+}
+
+impl Drop for Background {
+    fn drop(&mut self) {
+        drop(self.child.stdin.take());
+        let _ = self.child.wait();
     }
 }
 
@@ -305,5 +350,24 @@ mod tests {
     fn a_command_line_is_quoted_like_a_shell_would() {
         let c = Cmd::new("git").args(["log", "a b", "it's"]);
         assert_eq!(c.line(), r"+ git log 'a b' 'it'\''s'");
+    }
+
+    #[test]
+    fn a_background_command_ends_with_its_handle() {
+        let dir = TempDir::new("background").unwrap();
+        let started = Cmd::new("sh")
+            .args(["-c", "echo $$; exec sleep 60"])
+            .background(&dir.path().join("log"))
+            .unwrap();
+        let pid = loop {
+            if let Some((pid, _)) = started.printed().unwrap().split_once('\n') {
+                break pid.to_string();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        let runs = || Cmd::new("kill").args(["-0", &pid]).capture().unwrap().0 == 0;
+        assert!(runs());
+        drop(started);
+        assert!(!runs());
     }
 }
