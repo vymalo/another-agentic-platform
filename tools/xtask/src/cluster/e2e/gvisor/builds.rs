@@ -7,7 +7,8 @@ use super::pods::push;
 use super::*;
 
 const BUILDKIT: &str = "docker.io/moby/buildkit:v0.30.0-rootless@sha256:d76eb1caecac5733ef7553c1e90a1b21f1bb218cd1142d3553de0747b4a14ba9";
-const PODMAN_6: &str = "quay.io/podman/stable:v6.2.0@sha256:a02eea67f0ebb539679b938f58acf47a566fb8876e3223ce527fc725826556f0";
+/// An `-immutable` tag: quay.io builds the tag of the newest version again nearly every day, and drops the digest it had before.
+const PODMAN_6: &str = "quay.io/podman/stable:v6.2.0-immutable@sha256:e0da0a3aba6b332587c693dc206efa2dd2888dde286c280ef852cbad72c0e701";
 const PODMAN_5: &str = "quay.io/podman/stable:v5.8.9@sha256:f7a17ef911a2b9b866ada8a9426a07e29a6e4f8109ef8c0e0b7010c2541b4e49";
 /// What the chart allows beside the run image and the agent's image.
 pub const IMAGES: [&str; 3] = [BUILDKIT, PODMAN_6, PODMAN_5];
