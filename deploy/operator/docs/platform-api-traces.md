@@ -42,7 +42,20 @@ CI also runs `api --check` on the `telemetry.otlp` section of the shapes `otel` 
 CI then proves that a reference the pod does not have stops nothing. Neither binary reads an `OTEL_*` variable, so BuildKit's and `grpc` change nothing.
 The binary refuses a `telemetry.otlp` section it cannot use when it loads the file.
 
-The API's spans are made before the guard, so a request that is refused for want of a token is a root span too: a flood of them can push good spans out of the 2048-span queue (bounded, and counted under `queue_full`). **For an API that faces the internet set `api.otel.sampler: traceidratio` with a small `samplerRatio`.** Step 6b of `chain-e2e.sh` passed in CI (run 43732918179, job `chain-e2e` 132871058839, at `cd225d2`, *verified 2026-11-15* in the job's log): a pinned OpenTelemetry Collector, started by a kind kubelet with this configuration, received the spans of the operator and of the Platform API through the egress rule of each policy, and the `debug` exporter's layout read as far as the greps read it; the `DELETE /v1/agents/{name}` span it now requires and the check that no subject is in the collector's log were added after that run; the pull request's own CI is their first run. The operator of a test build overflowed its stack on its first apply against a real API server (job `operator-e2e`, run 43729018894, at `e1311b7`), fixed by boxing the traced futures (`cf3c794`), and `operator-e2e` passed at `cd225d2` (run 43732918096, job 132869222804, *verified 2026-11-15*). *Unverified*: a backend other than the OpenTelemetry Collector, a private CA (TLS to the collector).
+The API's spans are made before the guard, so a request that is refused for want of a token is a root span too. A flood of them can
+push good spans out of the 2048-span queue (bounded, and counted under `queue_full`). **For an API that faces the internet set
+`api.otel.sampler: traceidratio` with a small `samplerRatio`.**
+
+`cargo xtask cluster chain-e2e` proves the way to a collector in its step 6b. A kind kubelet starts a pinned OpenTelemetry Collector
+with this configuration. The collector receives the spans of the operator and of the Platform API, through the egress rule of each
+policy. The test reads them in the layout of the `debug` exporter. It passed in CI as a shell script: run 43732918179, job
+`chain-e2e` 132871058839, at `cd225d2` (*verified 2026-11-15* in the job's log). Two checks came after that run: the
+`DELETE /v1/agents/{name}` span, and that no subject is in the collector's log.
+
+The operator of a test build overflowed its stack on its first apply against a real API server (job `operator-e2e`, run 43729018894,
+at `e1311b7`). Boxing the traced futures fixed it (`cf3c794`). `operator-e2e` passed at `cd225d2` (run 43732918096, job
+132869222804, *verified 2026-11-15*). *Unverified*: a backend other than the OpenTelemetry Collector, a private CA (TLS to the
+collector).
 
 ### The NetworkPolicy
 

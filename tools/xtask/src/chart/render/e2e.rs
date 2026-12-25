@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 
 use super::Report;
 use super::helm::{Doc, Helm, Render};
+use crate::cluster::e2e::{CURL_IMAGE, metrics_server};
 use crate::util::{Cmd, root};
 
 const OPERATOR: &str = "aap-operator";
@@ -109,7 +110,7 @@ pub fn run(helm: &Helm, report: &mut Report) -> Result<()> {
 }
 
 fn curl(helm: &Helm, t: &mut Report) -> Result<()> {
-    let mut pins = Vec::new();
+    let mut pins = vec![format!("curl_image='{CURL_IMAGE}'")];
     for entry in std::fs::read_dir(helm.chart().join("tests/e2e"))? {
         let path = entry?.path();
         if path.extension().is_some_and(|e| e == "sh") {
@@ -125,7 +126,7 @@ fn curl(helm: &Helm, t: &mut Report) -> Result<()> {
     pins.sort_unstable();
     pins.dedup();
     t.check(
-        "the end-to-end scripts pull one curl image, by digest",
+        "the end-to-end tests pull one curl image, by digest",
         matches!(&pins[..], [pin] if Doc(pin.clone()).has(&["@sha256:[0-9a-f]{64}"])),
     );
     Ok(())
@@ -222,7 +223,7 @@ fn api(helm: &Helm, t: &mut Report) -> Result<()> {
         "e2e: no registry, no ExternalSecret and no Ingress are rendered",
         r.lacks("aap-operator-registry|^kind: (ExternalSecret|Ingress)$"),
     );
-    // The script refuses a cluster that is not kind's, a namespace and a Secret it did not make: nothing the chart renders for it may
+    // The test refuses a cluster that is not kind's, a namespace and a Secret it did not make: nothing the chart renders for it may
     // name the namespace or the A2A bearer's Secret of a real deployment.
     t.check(
         "e2e: the agents live in the namespace aap-e2e-api and read the bearer from e2e-a2a-bearer; neither the real namespace nor agent-a2a-bearer is named",
@@ -234,48 +235,6 @@ fn api(helm: &Helm, t: &mut Report) -> Result<()> {
             "^        key: AGENT_REGISTRY_AGENT_TOKEN$",
         ]) && r.doc("Role", API_NAME).has(&["^  namespace: aap-e2e-api$"])
             && r.lacks("another-agentic-system|agent-a2a-bearer"),
-    );
-    api_script(helm, t)
-}
-
-fn api_script(helm: &Helm, t: &mut Report) -> Result<()> {
-    let script = text(helm, "api-e2e.sh")?;
-    // The values the script writes: from `toolProbe:` to the end of its here-document.
-    let probe: String = script
-        .0
-        .lines()
-        .skip_while(|l| *l != "toolProbe:")
-        .take_while(|l| *l != "EOF")
-        .flat_map(|l| [l, "\n"])
-        .collect();
-    t.check(
-        "e2e: step 6a builds and starts the stub MCP server, gives toolProbe the host's /32 and the stub's port, and makes the two providers",
-        Doc(probe).says(&["cidr: $host_addr/32", "ports: [$mcp_port]"])
-            && script.says(&[
-                "aap-tool-probe --example test-mcp",
-                "tool-servers/e2e-mcp",
-                "tool-servers/e2e-mcp-header",
-            ]),
-    );
-    // The token only in the environment of the command (never an argument: `ps` shows it), and every byte aapctl says is read in the
-    // step that looks for the tokens and the secret. The workflow's job builds the binary.
-    let step = |name: &str| {
-        script
-            .0
-            .lines()
-            .position(|l| l.starts_with(&format!("step \"{name}. ")))
-    };
-    let build = "cargo build --locked -p aap-cli";
-    t.check(
-        "api-e2e: step 6b (aapctl) is before step 7, passes its token in the environment and never as an argument, and its output is read in step 7",
-        matches!((step("6b"), step("7")), (Some(aapctl), Some(read)) if aapctl < read)
-            && script.says(&[
-                r#"AAPCTL_TOKEN="$art""#,
-                r#"cat "$work/ctl.out" "$work/ctl.err" >> "$work/seen""#,
-                build,
-            ])
-            && script.lacks(&["--token( |=)"])
-            && workflow()?.says(&[build, "AAPCTL_BIN: "]),
     );
     Ok(())
 }
@@ -315,7 +274,7 @@ fn catalogue(helm: &Helm, t: &mut Report) -> Result<()> {
 }
 
 /// The whole chain: the API's values, the operator's registry and the coder's defaults, in a namespace of its own, with the traces of
-/// both services to the script's own collector.
+/// both services to the test's own collector.
 fn chain_render(helm: &Helm) -> Result<Render> {
     let mut values = api_values("aap-e2e-chain");
     for otel in ["otel", "api.otel"] {
@@ -387,7 +346,6 @@ fn chain_values(r: &Render, t: &mut Report) {
 fn chain_files(helm: &Helm, t: &mut Report) -> Result<()> {
     let manifest = text(helm, "chain-orchestrator.yaml")?;
     let offer = text(helm, "chain-offer.yaml")?;
-    let script = text(helm, "chain-e2e.sh")?;
     t.check(
         "chain: the orchestrator is pinned by tag and digest in chain-orchestrator.yaml, on one line and nowhere else of that file, and Postgres by digest; the orchestrator's digest is in no other file of deploy/ or .github/",
         pinned_once(
@@ -399,7 +357,7 @@ fn chain_files(helm: &Helm, t: &mut Report) -> Result<()> {
         ]),
     );
     t.check(
-        "chain: the orchestrator's pod has the label the registry's policy admits and mounts the Secrets and ConfigMap the script makes; no manifest names a namespace",
+        "chain: the orchestrator's pod has the label the registry's policy admits and mounts the Secrets and ConfigMap the test makes; no manifest names a namespace",
         manifest.has(&[
             r#"^        aap-e2e/registry-reader: "true"$"#,
             "secretName: e2e-registry-token$",
@@ -411,7 +369,7 @@ fn chain_files(helm: &Helm, t: &mut Report) -> Result<()> {
         ]) && [&manifest, &offer].iter().all(|m| m.lacks(&["^  namespace:"])),
     );
     t.check(
-        "chain: the offer is labelled for the forms and for the script and offers the two keys of e2e-agent-models",
+        "chain: the offer is labelled for the forms and for the test and offers the two keys of e2e-agent-models",
         offer.has(&[
             r#"^    agents.vymalo.com/offer: "true"$"#,
             "^    aap-e2e/made-by: chain-e2e$",
@@ -420,22 +378,10 @@ fn chain_files(helm: &Helm, t: &mut Report) -> Result<()> {
             "secretKey: GITHUB_APP_PRIVATE_KEY$",
         ]),
     );
-    t.check(
-        "chain: the script's namespace, label, audience and Secrets are the ones the values and the manifests name",
-        script.lines(&[
-            "ns=${AAP_E2E_NAMESPACE:-aap-e2e-chain}",
-            "made_by=chain-e2e",
-            "audience=aap-e2e-chain",
-            "models_secret=e2e-agent-models",
-            "registry_secret=e2e-registry-token",
-            "bearer_secret=e2e-a2a-bearer",
-        ]),
-    );
     Ok(())
 }
 
-/// The traces step (K5): what the values render is what the script reads back, and the collector's log is in the scan for the secrets
-/// and the tokens.
+/// The traces step (K5): what the values render is what the test reads back.
 fn chain_traces(helm: &Helm, r: &Render, t: &mut Report) -> Result<()> {
     let to_collector = |name: &str, rule: usize| {
         r.egress(name).get(rule).is_some_and(|rule| {
@@ -455,9 +401,8 @@ fn chain_traces(helm: &Helm, r: &Render, t: &mut Report) -> Result<()> {
             && to_collector(API_NAME, 3),
     );
     let manifest = text(helm, "otel-collector.yaml")?;
-    let script = text(helm, "chain-e2e.sh")?;
     t.check(
-        "chain: the collector is pinned by tag and digest in otel-collector.yaml, on one line and in no other file of deploy/ or .github/; it receives OTLP/HTTP on 4318 and writes what it gets to its log, which step 7 scans for the secrets and the tokens",
+        "chain: the collector is pinned by tag and digest in otel-collector.yaml, on one line and in no other file of deploy/ or .github/; it receives OTLP/HTTP on 4318 and writes what it gets to its log",
         pinned_once(
             &manifest,
             "ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector",
@@ -468,20 +413,7 @@ fn chain_traces(helm: &Helm, r: &Render, t: &mut Report) -> Result<()> {
             "  name: e2e-otel-collector-config",
         ]) && manifest.count("^    aap-e2e/made-by: chain-e2e$") == 3
             && manifest.lacks(&["^  namespace:"])
-            && script.lines(&["collector=e2e-otel-collector"])
-            && script.has(&[r#"^read_log "\$collector" otel.log "#])
-            && script.count(r#""\$work/otel.log" "\$work/seen""#) == 2,
-    );
-    // The span of the delete is a request for one agent, named by the template.
-    t.check(
-        "chain: step 6b requires a span named DELETE /v1/agents/{name} (it is no longer skipped when there is none) and step 7 fails if the collector's log holds the subject of a person the run minted a token for",
-        script.says(&[
-            r"'Name +: DELETE /v1/agents/\{name\}' 'http\.route: Str\(/v1/agents/\{name\}\)'",
-            r#"die "no span of the delete of one agent is named by its route template"#,
-            r#"printf '%s\n' "$1" >> "$work/subjects""#,
-            r#"if grep -qF -f "$work/subjects" "$work/otel.log"; then"#,
-            r#"[ -s "$work/subjects" ] || die"#,
-        ]) && !script.says(&[r#"grep -Eq 'Name +: GET /v1/agents/' "$work/otel.log" &&"#]),
+            ,
     );
     Ok(())
 }
@@ -496,28 +428,13 @@ fn cpu_guard(helm: &Helm, t: &mut Report) -> Result<()> {
         "the job cpuguard-e2e is in the needs of the job push (it gates the image push)",
         waits(&push, "cpuguard-e2e"),
     );
-    let guard = text(helm, "cpuguard-e2e.sh")?;
-    t.check(
-        "cpuguard-e2e pins the image of metrics-server by digest",
-        guard.count("^ms_digest=sha256:[0-9a-f]{64}$") == 1
-            && guard.lines(&["ms_image=registry.k8s.io/metrics-server/metrics-server:v0.9.1"])
-            && guard.says(&["image: $ms_image@$ms_digest"]),
-    );
     let coder = text(helm, "cpuguard-coder-e2e.sh")?;
-    let metrics_server = |script: &Doc| -> Vec<String> {
-        let mut pin: Vec<_> = script
-            .0
-            .lines()
-            .filter(|l| {
-                ["ms_url=", "ms_sha256=", "ms_image=", "ms_digest="]
-                    .iter()
-                    .any(|key| l.starts_with(key))
-            })
-            .map(String::from)
-            .collect();
-        pin.sort_unstable();
-        pin
-    };
+    let pin = [
+        format!("ms_url={}", metrics_server::URL),
+        format!("ms_sha256={}", metrics_server::SHA256),
+        format!("ms_image={}", metrics_server::IMAGE),
+        format!("ms_digest={}", metrics_server::DIGEST),
+    ];
     t.check(
         "cpuguard-coder-e2e: its own job in the gate and not in the push, the same metrics-server pin, the chart's guard values and the numbers it asserts",
         !push.is_empty()
@@ -525,8 +442,7 @@ fn cpu_guard(helm: &Helm, t: &mut Report) -> Result<()> {
             && waits(&needs(&workflow, "gate"), "cpuguard-coder-e2e")
             && job(&workflow, "cpuguard-coder-e2e")
                 .says(&["run: sh deploy/operator/tests/e2e/cpuguard-coder-e2e.sh"])
-            && metrics_server(&guard).len() == 4
-            && metrics_server(&guard) == metrics_server(&coder)
+            && coder.lines(&pin.each_ref().map(String::as_str))
             && coder.says(&[
                 r#"-f "$here/run-pods.values.yaml" -f "$here/cpuguard.values.yaml""#,
                 "--set runPods.idleSecs=0",

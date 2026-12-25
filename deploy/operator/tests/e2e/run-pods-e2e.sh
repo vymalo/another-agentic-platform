@@ -23,7 +23,7 @@
 #      (D15c: a Deployment of two pods that run the coder's own image, rolled out; its Service, account, budget, policy and allow-list), each owned by
 #      the service and `e2e-plain` having none; the coder's pod runs as its
 #      account with the template mounted; the coder says in its log that its commands run in a pod of their own; the account may make pods and `exec`
-#      in them and may not read a Secret; and `run-pods-admission.sh`, run in this cluster as the account: the pod of the template is admitted and
+#      in them and may not read a Secret; and `cargo xtask cluster run-pods-admission`, run in this cluster as the account: the pod of the template is admitted and
 #      each of 25 mutations is refused with the message of its rule;
 #  4b. the git sandbox (D15d), asked of the coder's pod the operator made, as adam-rs's kind-run-pods.sh asks it of the pod of its chart: the pod does not
 #      automount a token, shares no process namespace, and the `git-sandbox` sidecar (the coder's own image, a read-only root file system) mounts the work
@@ -66,7 +66,7 @@
 # Kubernetes older than the cluster's (kind's node image, v1.37.0; v1.35.8 before AD-067), a CNI that has no NetworkPolicy support, Pod Security admission, a run pod on another
 # node than the coder's (kind has one), and a coder whose volume is shared by several workers. deploy/operator/tests/e2e/README.md says what each step shows.
 #
-# Safety. As api-e2e.sh and chain-e2e.sh: this script installs and uninstalls a Helm release (which makes and deletes cluster-scoped objects), applies
+# Safety. As api-e2e (cargo xtask cluster) and chain-e2e: this script installs and uninstalls a Helm release (which makes and deletes cluster-scoped objects), applies
 # CRDs, makes Secrets and deletes a namespace, so it runs only against a throwaway cluster and touches only what it made:
 #   * kubectl's current context must be a kind cluster's (`kind-<name>`); AAP_E2E_ALLOW_ANY_CONTEXT=1 says that another cluster is a throwaway one
 #     too. This is checked before anything is made and before the cleanup is armed.
@@ -818,11 +818,11 @@ done
 ok "the account of $coder may make, get, list, watch and delete pods and exec in them, in its namespace; it may not read a Secret or a ConfigMap, patch a pod, make a binding, or make a pod elsewhere"
 # The guard: the pod the coder builds from the template is admitted AS THE ACCOUNT (a dry run through authentication, RBAC and admission), and each pod
 # that breaks a rule is refused with that rule's message. 25 of them.
-sh "$here/../run-pods-admission.sh" "$ns" "$coder" > "$work/admission.out" 2>&1 \
-  || die "run-pods-admission.sh failed in this cluster: $(redact < "$work/admission.out" | tail -n 30 | head -c 3000)"
-[ "$(grep -c '^ok ' "$work/admission.out")" -ge 40 ] || die "run-pods-admission.sh ran fewer than 40 cases (27, the 13 of the node types, ANR-660, and the 5 of the repository images, ADR 0052): $(redact < "$work/admission.out" | tail -n 8)"
-if grep -q '^FAIL' "$work/admission.out"; then die "run-pods-admission.sh printed a failure: $(grep '^FAIL' "$work/admission.out" | head -n 3)"; fi
-ok "run-pods-admission.sh, run here against the policy the chart installed and the parameters the operator made: $(tail -n 1 "$work/admission.out")"
+(cd "$repo" && cargo xtask cluster run-pods-admission "$ns" "$coder") > "$work/admission.out" 2>&1 \
+  || die "cargo xtask cluster run-pods-admission failed in this cluster: $(redact < "$work/admission.out" | tail -n 30 | head -c 3000)"
+[ "$(grep -c '^ok ' "$work/admission.out")" -ge 40 ] || die "cargo xtask cluster run-pods-admission ran fewer than 40 cases (27, the 13 of the node types, ANR-660, and the 5 of the repository images, ADR 0052): $(redact < "$work/admission.out" | tail -n 8)"
+if grep -q '^FAIL' "$work/admission.out"; then die "cargo xtask cluster run-pods-admission printed a failure: $(grep '^FAIL' "$work/admission.out" | head -n 3)"; fi
+ok "cargo xtask cluster run-pods-admission, run here against the policy the chart installed and the parameters the operator made: $(tail -n 1 "$work/admission.out")"
 # ANR-660 (AD-066), the fallback: the operator always writes nodeTypeKey, so the branch of the policy for parameters that LACK it (an operator older than the
 # rule) is never reached above. Remove the two keys from this agent's parameters, run the admission test again (it then expects the unrestricted pod refused by
 # the chart's own key and values) and put them back. The operator may rewrite the object on its next reconcile: the keys are checked absent just before the run
@@ -833,15 +833,15 @@ kubectl -n "$ns" get configmap "$policy_cm" -o json > "$work/policy-params.json"
 params_patched=1
 kubectl -n "$ns" patch configmap "$policy_cm" --type=json -p '[{"op":"remove","path":"/data/nodeTypeKey"},{"op":"remove","path":"/data/nodeTypeAdmitted"}]' >/dev/null
 [ -z "$(jp "configmap/$policy_cm" '{.data.nodeTypeKey}')" ] || die "the operator wrote nodeTypeKey back before the run: the fallback is not proven (re-run)"
-sh "$here/../run-pods-admission.sh" "$ns" "$coder" > "$work/admission-nokey.out" 2>&1 \
-  || die "run-pods-admission.sh failed with the node-type keys removed from the parameters: $(redact < "$work/admission-nokey.out" | tail -n 30 | head -c 3000)"
+(cd "$repo" && cargo xtask cluster run-pods-admission "$ns" "$coder") > "$work/admission-nokey.out" 2>&1 \
+  || die "cargo xtask cluster run-pods-admission failed with the node-type keys removed from the parameters: $(redact < "$work/admission-nokey.out" | tail -n 30 | head -c 3000)"
 [ -z "$(jp "configmap/$policy_cm" '{.data.nodeTypeKey}')" ] || die "the operator wrote nodeTypeKey back during the run: the fallback is not proven (re-run)"
 restore_node_type_params >/dev/null || die "the node-type keys could not be put back into $policy_cm"
 params_patched=0
-[ "$(grep -c '^ok ' "$work/admission-nokey.out")" -ge 40 ] || die "run-pods-admission.sh ran fewer than 40 cases without the node-type keys: $(redact < "$work/admission-nokey.out" | tail -n 8)"
+[ "$(grep -c '^ok ' "$work/admission-nokey.out")" -ge 40 ] || die "cargo xtask cluster run-pods-admission ran fewer than 40 cases without the node-type keys: $(redact < "$work/admission-nokey.out" | tail -n 8)"
 [ "$(grep -c '^ok .*parameters without nodeTypeKey' "$work/admission-nokey.out")" -eq 2 ] || die "the two cases of parameters without nodeTypeKey did not run: $(redact < "$work/admission-nokey.out" | tail -n 8)"
-if grep -q '^FAIL' "$work/admission-nokey.out"; then die "run-pods-admission.sh printed a failure without the node-type keys: $(grep '^FAIL' "$work/admission-nokey.out" | head -n 3)"; fi
-ok "run-pods-admission.sh with the node-type keys removed from the parameters: an unrestricted pod is still refused by the chart's own values ($(tail -n 1 "$work/admission-nokey.out")); the keys are put back"
+if grep -q '^FAIL' "$work/admission-nokey.out"; then die "cargo xtask cluster run-pods-admission printed a failure without the node-type keys: $(grep '^FAIL' "$work/admission-nokey.out" | head -n 3)"; fi
+ok "cargo xtask cluster run-pods-admission with the node-type keys removed from the parameters: an unrestricted pod is still refused by the chart's own values ($(tail -n 1 "$work/admission-nokey.out")); the keys are put back"
 
 step "4b. the git sandbox of $coder: the coder's own git runs where no secret is readable (D15d)"
 in_coder() { kubectl -n "$ns" exec "$coder-0" -c agent -- "$@"; }

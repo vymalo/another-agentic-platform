@@ -41,13 +41,17 @@ outcome is `NotMcp`; a deployment that needs it adds the transport here. TLS is 
 
 ## The testkit
 
-With the feature `testkit`, [`testkit::StubMcp`](src/testkit.rs) is an MCP server on a local port that answers `initialize`,
-`notifications/initialized` and `tools/list`, paginated if asked, and can require a header, fail with a status, answer after a
-delay, answer SSE (also a stream it holds open), answer a body over 1 MiB, redirect, answer a JSON-RPC error, answer another
-request's id, name and require a session, or list no tools. It records the methods it was asked (and the session's `DELETE`), so a
-test shows that a probe it expects not to happen made no request. The controller's tests use it, and
-[`examples/test-mcp.rs`](examples/test-mcp.rs) is it as a program for the kind end-to-end (`api-e2e.sh` step 6a; test tooling, in
-no image).
+With the feature `testkit`, [`testkit::StubMcp`](src/testkit.rs) is an MCP server on a local port. It answers `initialize`,
+`notifications/initialized` and `tools/list`, paginated if asked. It can also:
+
+- require a header, fail with a status, or answer after a delay;
+- answer SSE (also a stream it holds open), or a body over 1 MiB;
+- redirect, or answer a JSON-RPC error or another request's id;
+- name and require a session, or list no tools.
+
+It records the methods it was asked, and the session's `DELETE`. A test can so show that a probe it expects not to happen made no
+request. The controller's tests use it. [`examples/test-mcp.rs`](examples/test-mcp.rs) is the same server as a program, for step 6a
+of the kind end-to-end (`cargo xtask cluster api-e2e`). It is test tooling, in no image.
 
 ## The bounds
 

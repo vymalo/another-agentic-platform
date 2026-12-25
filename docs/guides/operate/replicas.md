@@ -93,7 +93,7 @@ stateDiagram-v2
   Follower --> [*]: SIGTERM
 ```
 
-These two follow `leader-e2e.sh` and the crate's README. The state diagram is the one [the install page](../deploy/install.md#replicas) used to carry, which now links here.
+These two follow `cargo xtask cluster leader-e2e` and the crate's README. The state diagram is the one [the install page](../deploy/install.md#replicas) used to carry, which now links here.
 
 :::
 ## Look at it
@@ -109,7 +109,7 @@ The second line names the leader's pod, 15, and how many times the `Lease` chang
 
 There are two ways a leader goes, and they differ by about 15 seconds.
 
-- **A crash or a lost node.** The pod leaves no word. The `Lease` keeps its name until it expires, `leaseSecs` after the last renewal, so nothing writes for about that long. Agents keep running, because each is a `Deployment` of its own. Only reconciling pauses. This is for a pod that is gone. A container that the kubelet restarts inside the same pod finds the `Lease` under its own name and renews it, so there is no failover (a comment in `leader-e2e.sh` says so; it was not run here).
+- **A crash or a lost node.** The pod leaves no word. The `Lease` keeps its name until it expires, `leaseSecs` after the last renewal, so nothing writes for about that long. Agents keep running, because each is a `Deployment` of its own. Only reconciling pauses. This is for a pod that is gone. A container that the kubelet restarts inside the same pod finds the `Lease` under its own name and renews it. So there is no failover (a comment in `cargo xtask cluster leader-e2e` says so; it was not run here).
 - **A clean stop** (SIGTERM, a drain, a rolling update). The leader clears `holderIdentity` and the next pod takes it on its next try.
 - **Then the agents catch up.** A replica that is not the leader asks again every 30 s whether it has become one (`FOLLOWER_RECHECK`, in `crates/controller/src/operator.rs`). So an agent that was applied while nobody wrote, a parked one, is reconciled by the new leader up to 30 s after the takeover. That is consistent with the parked agent in the table below being `Ready` 21 s after the takeover and not at once. No run isolated the cause: the recheck gives an upper bound of 30 s, not the figure.
 
@@ -129,7 +129,7 @@ On the walk, in each of the 12 samples taken in the 13 s after the kill (about o
 
 ### How to make a real crash
 
-`kubectl delete pod` is not a crash. The pod still gets its SIGTERM and releases the `Lease`. On the walk, `kubectl delete pod --grace-period=0 --force` also moved the `Lease` within 1 s. To kill the process without a word, as `leader-e2e.sh` does on kind, SIGKILL it from the node (`crictl inspect` for its pid, then `kill -9`), and then force-delete the pod so the kubelet does not restart the container in place.
+`kubectl delete pod` is not a crash. The pod still gets its SIGTERM and releases the `Lease`. On the walk, `kubectl delete pod --grace-period=0 --force` also moved the `Lease` within 1 s. To kill the process without a word, SIGKILL it from the node. `cargo xtask cluster leader-e2e` does that on kind (`crictl inspect` for its pid, then `kill -9`). Then force-delete the pod, so that the kubelet does not restart the container in place.
 
 ### A rolling update
 
@@ -156,7 +156,7 @@ Run for this page, on 2026-11-27: the values block rendered with `helm template`
 
 ### What is unverified
 
-- **Two writers never overlap.** `leader-e2e` holds the timing: no takeover inside the lease and a release at once. It does not hold that two pods never write together ([`leader-e2e.sh`](../../../deploy/operator/tests/e2e/leader-e2e.sh)).
+- **Two writers never overlap.** `leader-e2e` holds the timing: no takeover inside the lease and a release at once. It does not hold that two pods never write together ([`cargo xtask cluster leader-e2e`](../../../tools/xtask/src/cluster/e2e/leader.rs)).
 - **The `PodDisruptionBudget` under a real drain.** The object is rendered and exists. No job drains a node with it.
 - **A partition** between the replicas and the API server. A killed pod is not one.
 - **More than two replicas,** and the operator's per-pass decision to write or not. The e2e infers it from the `Lease` and from a write that only a holder makes. It is not logged.

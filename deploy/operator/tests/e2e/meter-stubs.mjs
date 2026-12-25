@@ -6,10 +6,10 @@
 //     `run_not_bound` for every other caller (the broker answers 404 to every caller it does not accept);
 //   * an OTLP/HTTP JSON logs collector (`POST /v1/logs`), which the operator's sink posts to
 //     (`crates/usage-otlp/src/encode.rs`): a 200 `{}` (no `partialSuccess.rejectedLogRecords`, so nothing is rejected)
-//     and the body written to a file the script reads, so that a whole line can be asserted without printing it.
+//     and the body written to a file the test reads, so that a whole line can be asserted without printing it.
 //
 // Nothing is logged but a method, a path, a status and a byte count: **no Authorization header, no token, no account and
-// no body**. The bodies are the evidence of the end-to-end, not a log. The two servers bind 0.0.0.0 on ports the script
+// no body**. The bodies are the evidence of the end-to-end, not a log. The two servers bind 0.0.0.0 on ports the test
 // lets the kernel pick (`METER_BROKER_PORT`/`METER_COLLECTOR_PORT` empty or 0), print each port and `meter-stubs: ready`,
 // and stop on SIGTERM/SIGINT.
 //
@@ -25,7 +25,7 @@ const account = process.env.METER_BROKER_ACCOUNT || "acct-e2e";
 const brokerPort = Number(process.env.METER_BROKER_PORT || 0);
 const collectorPort = Number(process.env.METER_COLLECTOR_PORT || 0);
 
-// Fixed words and no value: the message is what a person reads when the script's own check has already failed.
+// Fixed words and no value: the message is what a person reads when the test's own check has already failed.
 if (!dir) {
   process.stderr.write("meter-stubs: METER_STUB_DIR is not set\n");
   process.exit(2);
@@ -99,7 +99,7 @@ const broker = createServer((req, res) => {
 });
 
 // The collector: POST /v1/logs, a JSON body (OTLP/HTTP JSON), answered 200 `{}` and written to a file of its own. A body
-// that is not JSON is 400 and is not written: the sink would drop the batch for good, which is a failure the script shows.
+// that is not JSON is 400 and is not written: the sink would drop the batch for good, which is a failure the test shows.
 const collector = createServer((req, res) => {
   const path = req.url || "";
   if (req.method !== "POST" || path !== "/v1/logs") {
@@ -116,7 +116,7 @@ const collector = createServer((req, res) => {
       log("collector POST /v1/logs 400");
       return;
     }
-    // A rename on the same directory: the script never reads half a body.
+    // A rename on the same directory: the test never reads half a body.
     const name = `received-${(received += 1)}.json`;
     const part = join(dir, `.${name}.part`);
     writeFileSync(part, body);

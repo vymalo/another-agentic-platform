@@ -7,7 +7,7 @@ This page is part of [Turn on run pods](../run-pods.md).
 After an agent with run pods is `Ready`:
 
 ```sh
-sh deploy/operator/tests/run-pods-admission.sh <agent-namespace> <service>
+cargo xtask cluster run-pods-admission <agent-namespace> <service>
 
 # the operator's account lives in the release namespace (here aap-system) and is aap-operator, whatever the release is called
 op=system:serviceaccount:<release-namespace>:aap-operator   # the chart sets fullnameOverride: aap-operator; if you changed it, use yours
@@ -18,17 +18,17 @@ kubectl auth can-i create pods         --as system:serviceaccount:<agent-namespa
 kubectl auth can-i get secrets         --as system:serviceaccount:<agent-namespace>:<service> -n <agent-namespace>   # no
 ```
 
-The script asks the real policy with `--dry-run=server`, as the agent's account. It checks that the pod the coder would build is admitted and that each mutation is refused with its rule's message. It creates nothing that stays: if the cluster has no `RuntimeClass runc`, it makes one (cluster-scoped), because the API server's own admission would otherwise answer before the policy does, and it removes it on exit. It needs `kubectl` and `jq`, and a user who may impersonate service accounts.
+The job asks the real policy with `--dry-run=server`, as the agent's account. It checks that the pod the coder would build is admitted and that each mutation is refused with its rule's message. It creates nothing that stays. If the cluster has no `RuntimeClass runc`, it makes one (cluster-scoped) and removes it on exit. Without that class, the API server's own admission would answer before the policy does. It needs `kubectl`, and a user who may impersonate service accounts.
 
 ### The limits canary
 
 Before you set `runPods.runtimeClassName`, ask the node whether the class enforces memory limits:
 
 ```sh
-sh deploy/operator/tests/limits-canary.sh <namespace> <runtime-class>
+cargo xtask cluster limits-canary <namespace> <runtime-class>
 ```
 
-It makes two pods in the namespace, each with `limits.memory: 64Mi` and a program that holds 256 MiB. The control pod uses the node's own runtime and must be `OOMKilled`. If it is not, the script exits 2, because the cluster cannot show a limit at work. The pod under your class must be `OOMKilled` too. If it completes, the script exits 1. Limits are not enforced under that class on this node, so you do not name it. It deletes both pods on exit. It has run only against a stub of `kubectl`, not on a cluster.
+It makes two pods in the namespace, each with `limits.memory: 64Mi` and a program that holds 256 MiB. The control pod uses the node's own runtime and must be `OOMKilled`. If it is not, the job exits 2, because the cluster cannot show a limit at work. The pod under your class must be `OOMKilled` too. If it completes, the job exits 1. Limits are not enforced under that class on this node, so you do not name it. It deletes both pods on exit. It has run on a kind node, with the node's own runtime as the class. It has not run under `runsc`.
 
 ### The real-node run
 
@@ -41,7 +41,7 @@ Two things stay for a node you control. They need a cluster, so they are open un
 
 | CI job | Workflow | What it runs |
 |---|---|---|
-| `run-pods-e2e` | [`operator-image.yml`](../../../../.github/workflows/operator-image.yml) | Installs the chart in kind twice, without run pods and then with them. Runs the real coder, pinned by tag and digest. Shows the run pod, the quota, the network policy, the proxy, the git sandbox, `run-pods-admission.sh` in the cluster, and a deleted service leaving nothing. `push` does **not** need it |
+| `run-pods-e2e` | [`operator-image.yml`](../../../../.github/workflows/operator-image.yml) | Installs the chart in kind twice, without run pods and then with them. Runs the real coder, pinned by tag and digest. Shows the run pod, the quota, the network policy, the proxy, the git sandbox, `cargo xtask cluster run-pods-admission` in the cluster, and a deleted service leaving nothing. `push` does **not** need it |
 | `gvisor-k3d` | [`gvisor-k3d.yml`](../../../../.github/workflows/gvisor-k3d.yml) | A run pod of the operator's template under `runsc` in a k3d cluster, the admission cases, and the limits measure. A workflow of its own, **not** a required check, and `push` does not need it. It runs on a pull request only when its files or the chart templates change, and on demand |
 
 Where the chart is concerned, `cargo xtask chart render-checks` holds the objects, the operator's `Role` rule by rule, and every refusal above, each broken on purpose.

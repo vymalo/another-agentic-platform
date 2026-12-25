@@ -1,5 +1,5 @@
-//! A token issuer for the kind end-to-end of the Platform API (D7b2, `deploy/operator/tests/e2e/api-e2e.sh`): the testkit's
-//! issuer on a port the cluster reaches, and a way for the script to get tokens. **Test tooling: nothing ships it** (an
+//! A token issuer for the kind end-to-end of the Platform API (D7b2, `cargo xtask cluster api-e2e`): the testkit's
+//! issuer on a port the cluster reaches, and a way for the test to get tokens. **Test tooling: nothing ships it** (an
 //! example of the crate, built with `--features testkit`, in no image).
 //!
 //! ```text

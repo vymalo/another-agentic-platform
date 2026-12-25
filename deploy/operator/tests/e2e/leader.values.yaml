@@ -1,8 +1,8 @@
-# The values the kind end-to-end of leader election (K7b, leader-e2e.sh) installs the operator chart with. Two replicas
+# The values the kind end-to-end of leader election (K7b, `cargo xtask cluster leader-e2e`) installs the operator chart with. Two replicas
 # campaign for one `coordination.k8s.io/v1` Lease in the watched namespace (`aap-e2e-leader`, the release's and the only one
 # watched); only the holder reconciles, the other keeps its caches and serves the registry, and a PodDisruptionBudget of
-# one keeps the lease through a drain. The registry is on, with an existing Secret the script makes with a random value, and
-# only the pods labelled `aap-e2e/registry-reader: "true"` (the script's curl pod) may read it.
+# one keeps the lease through a drain. The registry is on, with an existing Secret the test makes with a random value, and
+# only the pods labelled `aap-e2e/registry-reader: "true"` (the test's curl pod) may read it.
 #
 # Nothing here is a secret. The cluster is a throwaway one; no value below is advice for a deployment (deploy/operator/README.md,
 # the `replicas` and `leaderElection` rows, is).

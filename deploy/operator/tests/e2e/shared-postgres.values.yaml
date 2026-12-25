@@ -1,9 +1,9 @@
-# The values the kind end-to-end of the shared PostgreSQL cluster (shared-postgres-e2e.sh) installs the operator chart with. The image and
-# the namespace of the server are the script's own (it writes a second values file for them). The release's namespace is the only
+# The values the kind end-to-end of the shared PostgreSQL cluster (`cargo xtask cluster shared-postgres-e2e`) installs the operator chart with. The image and
+# the namespace of the server are set by the test. The release's namespace is the only
 # watched one: the operator, the server and the agents all live there.
 #
 # The administrator is a login role with CREATEDB and CREATEROLE that is NOT a superuser, as a deployment should have it
-# (deploy/operator/docs/shared-postgres.md); the script makes the role and the Secret. There is no TLS: the server has no certificate.
+# (deploy/operator/docs/shared-postgres.md); the test makes the role and the Secret. There is no TLS: the server has no certificate.
 #
 # Nothing here is a secret. The cluster is a throwaway one; no value below is advice for a deployment.
 

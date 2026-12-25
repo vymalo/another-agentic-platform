@@ -5,7 +5,7 @@
 # so the admission policy, whose tenth rule requires the class, admits it), shows its runtime (`dmesg` says `Starting gVisor...` where a plain pod's says
 # `klogctl: Operation not permitted`), and then MEASURES what the card asks for, each result in the summary at the end, a failure with the failing step
 # quoted and the script going on. It FAILS (exit 1) when the cluster cannot be made, the run pod does not run under the class, or the admission policy does not
-# do what run-pods-admission.sh says; the measures (a) to (e) are results and never fail the run:
+# do what `cargo xtask cluster run-pods-admission` says; the measures (a) to (e) are results and never fail the run:
 #   (a) `hostUsers: false` together with the runsc class;
 #   (b) the pod's volume (the coder's claim) and `kubectl exec` under it;
 #   (c) rootless BuildKit and Podman under it, each beside the same pod under the node's own runtime (runc) as the control;
@@ -289,7 +289,7 @@ kubectl -n "$ns" get configmap "$svc-run-pod" -o 'jsonpath={.data.pod\.yaml}' > 
 [ "$(jq -r '.spec.runtimeClassName' "$work/template.json")" = "$class" ] || die "the template does not name $class: $(jq -c '.spec.runtimeClassName' "$work/template.json")"
 [ "$(kubectl -n "$ns" get configmap "$svc-run-pods-policy" -o jsonpath='{.data.runtimeClassName}')" = "$class" ] || die "the guard's parameters do not name $class"
 ok "the template and the guard's parameters both name runtimeClassName=$class"
-# The pod the coder builds from the template: the name, the labels and the annotations it fills in (what run-pods-admission.sh does), and the three
+# The pod the coder builds from the template: the name, the labels and the annotations it fills in (what `cargo xtask cluster run-pods-admission` does), and the three
 # substitutions of the header, and the subPath the coder gives every mount of the `work` volume (ADR 0041; the policy requires one, adam-rs#967).
 jq --arg ns "$ns" --arg svc "$svc" --arg alp "$alpine" '
   .metadata += {name: "rp-base", namespace: $ns}
@@ -364,11 +364,11 @@ elif grep -q "RuntimeClass $class" "$work/launch.out"; then
 else
   failed "admission: a pod with no class was refused, but not with the policy's own words: $(head -c 300 "$work/launch.out")"
 fi
-# run-pods-admission.sh makes the `runc` RuntimeClass its cases name when the cluster has none, and removes it again (ANR-1058).
-if sh "$repo/deploy/operator/tests/run-pods-admission.sh" "$ns" "$svc" > "$work/admission.out" 2>&1; then
-  record "admission (run-pods-admission.sh against this cluster): VERIFIED, $(tail -n 1 "$work/admission.out")"
+# `cargo xtask cluster run-pods-admission` makes the `runc` RuntimeClass its cases name when the cluster has none, and removes it again (ANR-1058).
+if (cd "$repo" && cargo xtask cluster run-pods-admission "$ns" "$svc") > "$work/admission.out" 2>&1; then
+  record "admission (cargo xtask cluster run-pods-admission against this cluster): VERIFIED, $(tail -n 1 "$work/admission.out")"
 else
-  failed "admission (run-pods-admission.sh against this cluster): FAILED, $(grep '^FAIL' "$work/admission.out" | head -n 3 | tr '\n' ' ' | cut -c1-400)"
+  failed "admission (cargo xtask cluster run-pods-admission against this cluster): FAILED, $(grep '^FAIL' "$work/admission.out" | head -n 3 | tr '\n' ' ' | cut -c1-400)"
 fi
 
 # ---- (b) the volume and exec under runsc ---------------------------------------------------------------------------------------------------

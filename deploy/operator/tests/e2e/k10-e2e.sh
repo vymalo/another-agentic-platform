@@ -37,7 +37,7 @@
 # the server's, and the catalogue's test holds the switch), a Kubernetes older than the cluster's (kind's node image), and a NetworkPolicy on a
 # plugin that does not enforce it (the probe's reachability would still be the server's answer, but the policy would prove nothing).
 #
-# Safety. As api-e2e.sh, chain-e2e.sh and run-pods-e2e.sh: this script installs and uninstalls a Helm release, applies CRDs, makes Secrets, applies
+# Safety. As api-e2e (cargo xtask cluster), chain-e2e and run-pods-e2e.sh: this script installs and uninstalls a Helm release, applies CRDs, makes Secrets, applies
 # one ClusterRoleBinding (the catalogue's, with a name of its own: kubernetes-mcp-view-<namespace>) and deletes a namespace, so it runs only against
 # a throwaway cluster and touches only what it made:
 #   * kubectl's current context must be a kind cluster's (`kind-<name>`); AAP_E2E_ALLOW_ANY_CONTEXT=1 says that another cluster is a throwaway one
@@ -332,7 +332,7 @@ journal() {
     || die "cannot read the model's journal: $(head -c 300 "$work/journal.err")"
   jq -e . "$work/journal.json" >/dev/null 2>&1 || die "the model's journal is not JSON: $(head -c 300 "$work/journal.json")"
 }
-# read_log <deployment> <file> <text only that component's log holds> <what that line is>: as api-e2e.sh reads them.
+# read_log <deployment> <file> <text only that component's log holds> <what that line is>: as api-e2e reads them.
 esc=$(printf '\033')
 read_log() {
   kubectl -n "$ns" logs "deployment/$1" --tail=-1 > "$work/$2.raw" 2> "$work/$2.err" \

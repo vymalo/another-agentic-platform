@@ -3,17 +3,17 @@
 # node type from its required node affinity, and with none or several it knows no line), and the shortest period.
 #
 # The broker's URL, the collector's endpoint, the runner's address in both `to` lists and the two ports below are
-# PLACEHOLDERS: the script replaces them with the address it finds on the docker network of kind and the ports the stubs
+# PLACEHOLDERS: the test replaces them with the address it finds on the docker network of kind and the ports the stubs
 # picked (`metering.broker.url`, `metering.broker.to`, `metering.broker.port`, `metering.collector.endpoint`,
 # `metering.collector.to`, `metering.collector.port`). They render as written, so `cargo xtask chart render-checks` holds this file and
-# the script's overrides together. The image is the one the job built and loaded into kind, never pulled.
+# the test's overrides together. The image is the one the job built and loaded into kind, never pulled.
 #
-# Nothing here is a secret: the broker's bearer is the Secret the script makes (`meter-broker-token`, key `token`), which
+# Nothing here is a secret: the broker's bearer is the Secret the test makes (`meter-broker-token`, key `token`), which
 # the chart mounts as a file and the operator re-reads when it changes. No value below is advice for a deployment
 # (deploy/operator/docs/platform-api-workload-listener.md, "The pod-minute meter", is).
 runPods:
   enabled: true
-  # ANR-660 (AD-066): the key the script puts on the node itself (`aap-e2e/node-type=standard`, and it refuses if a node
+  # ANR-660 (AD-066): the key the test puts on the node itself (`aap-e2e/node-type=standard`, and it refuses if a node
   # already has the key) and the one value it admits. The operator adds the requirement to every term of a run pod's
   # required node affinity, and the meter reads the node type from it: a pod that admits none or several makes no line
   # (`unknown-node-type`).
@@ -45,7 +45,7 @@ metering:
       - ipBlock:
           cidr: 172.18.0.1/32
     port: 14318
-    # One line per pod-minute: a batch of one is sent at the interval, well inside the script's wait.
+    # One line per pod-minute: a batch of one is sent at the interval, well inside the test's wait.
     queue: 64
     batch: 16
     intervalSecs: 5

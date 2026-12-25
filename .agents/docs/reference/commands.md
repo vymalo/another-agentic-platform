@@ -39,6 +39,16 @@ cargo xtask chart api-shapes DIR           # the API's configuration file for ev
 cargo xtask chart api-config FILE -f values.yaml   # the same file for your own values
 cargo xtask chart bump-tag FILE sha-<7> api   # CI's: the image tag in git
 cargo xtask chart release-pin FILE X.Y.Z sha256:... sha256:...   # CI's: both images in a release's copy
+cargo xtask cluster run-pods-admission NAMESPACE SERVICE   # the run pods' admission policy, asked by dry runs of a real API server; needs kubectl
+cargo xtask cluster limits-canary NAMESPACE CLASS   # whether a runtime class enforces a memory limit; needs a cluster with nodes
+cargo xtask cluster leader-e2e              # leader election in a throwaway kind cluster that has operator:smoke and aap-stub:ci; needs helm and docker
+cargo xtask cluster namespaces-e2e          # one operator and two watched namespaces, in the same kind of cluster; needs helm
+cargo xtask cluster api-e2e                 # the deployed Platform API, a tool provider and aapctl, in the same kind of cluster; needs helm, docker
+cargo xtask cluster chain-e2e               # the Platform API, the registry, a pinned orchestrator and the traces, in the same kind of cluster; needs helm, docker, ghcr.io
+cargo xtask cluster meter-e2e               # the pod-minute meter against a stub broker and collector, in the same kind of cluster; needs helm, node, docker
+cargo xtask cluster shared-kinds-e2e        # an agent that uses the shared kinds, and a route, in the same kind of cluster; needs helm
+cargo xtask cluster cpuguard-e2e            # the CPU guard's rights and the metrics it reads, in the same kind of cluster; needs helm and metrics-server's image
+cargo xtask cluster shared-postgres-e2e     # two agents on one PostgreSQL server, in the same kind of cluster; needs helm
 cargo xtask golden auth-fixtures           # a new set of the test certificates of aap-auth-workload; needs OpenSSL 3.5
 cargo xtask golden adam-parity --check     # the parity goldens; needs ADAM_RS_DIR, helm 4, python3 with PyYAML
 cargo xtask release homebrew-smoke         # installs a published aapctl through Homebrew (release.yml)

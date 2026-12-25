@@ -8,12 +8,13 @@ differs. It needs a Rust toolchain: `aapctl` and the issuer ship in no image.
 
 ::: in-depth Where it comes from
 
-The commands are adapted from [`api-e2e.sh`](../../deploy/operator/tests/e2e/api-e2e.sh), steps 1 to 4 (the issuer, the Secrets, the
-chart with the API on, the port-forward, the model and the agent made through the API) and step 6b (`aapctl`), with its
+The commands come from steps 1 to 4 and step 6b of the script that is now
+[`cargo xtask cluster api-e2e`](../../tools/xtask/src/cluster/e2e/api.rs). Steps 1 to 4 set up the issuer, the Secrets,
+the chart with the API on and the port-forward. They then make the model and the agent through the API. Step 6b is `aapctl`. The files are its
 [`api.values.yaml`](../../deploy/operator/tests/e2e/api.values.yaml) and
-[`api-offer.yaml`](../../deploy/operator/tests/e2e/api-offer.yaml). The command line is described in
-[`bin/cli/README.md`](../../bin/cli/README.md) and the API in [the Platform API guide](../guides/deploy/platform-api.md). They differ
-from the script in these ways:
+[`api-offer.yaml`](../../deploy/operator/tests/e2e/api-offer.yaml). [`bin/cli/README.md`](../../bin/cli/README.md) describes the
+command line, and [the Platform API guide](../guides/deploy/platform-api.md) the API. The commands differ from the script in these
+ways:
 
 - the page runs the issuer, `aapctl` and `kubectl port-forward` by hand, where the script supervises them, mints a token per call
   and cleans up after itself;
@@ -177,7 +178,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18081/v1/me     # 401:
 PERMS=platform:agents.read,platform:agents.write,platform:models.write,platform:secrets.pick
 tok() { curl -sSf --noproxy '*' -G --data-urlencode "sub=$1" --data-urlencode "roles=$2" "$CONTROL/token"; }
 
-# ctl mints a fresh token for every call, as api-e2e.sh does: the issuer's tokens last five minutes and have no refresh token.
+# ctl mints a fresh token for every call, as cargo xtask cluster api-e2e does: the issuer's tokens last five minutes and have no refresh token.
 ctl() {
   env -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy -u ALL_PROXY -u all_proxy NO_PROXY=127.0.0.1,localhost \
     AAPCTL_TOKEN="$(tok alice "$PERMS")" \
@@ -283,7 +284,7 @@ running, completes its finalizer.
 
 ```sh
 ctl delete agent e2e-chat --wait --timeout 120
-# A delete the API answered with 202 leaves the AgentConfig behind as an orphan: remove it before the model, as api-e2e.sh does.
+# A delete the API answered with 202 leaves the AgentConfig behind as an orphan: remove it before the model, as cargo xtask cluster api-e2e does.
 kubectl -n aap delete agentconfig e2e-chat --ignore-not-found
 ctl delete model e2e-gateway
 ctl logout
@@ -309,11 +310,18 @@ rm -f issuer.log aapctl.yaml aapctl.yaml.lock api-start.values.yaml model.yaml a
 
 ## Run status
 
-**Not run end to end.** The machine this page was written on had Docker but no `kind`, `kubectl`, `helm` or built binaries, and under
-2 GB of free disk, so nothing was built or applied. The commands are copied from [`api-e2e.sh`](../../deploy/operator/tests/e2e/api-e2e.sh)
-at `275a01c`, steps 1 to 4 and 6b. That script's job (`api-e2e` of `operator-image.yml`) has passed on `main`, step 6b included; the runs, the jobs
-and the commits are in [the agent page](../../.agents/docs/get-started/platform-api.md). What this page changes from the script was not run: the values file written by hand, the fixed local port `18081`, the
-single long-lived token, the JSON form written as a file and the loop that waits for `ready`.
+**Not run end to end.** The machine this page was written on had Docker and under 2 GB of free disk. It had no `kind`, `kubectl`,
+`helm` or built binaries, so nothing was built or applied. The commands are copies of steps 1 to 4 and 6b of the script that is now
+[`cargo xtask cluster api-e2e`](../../tools/xtask/src/cluster/e2e/api.rs), at `275a01c`. That script's job (`api-e2e` of
+`operator-image.yml`) has passed on `main`, step 6b included. The runs, the jobs and the commits are in
+[the agent page](../../.agents/docs/get-started/platform-api.md).
+
+What this page changes from the script was not run:
+
+- the values file written by hand and the fixed local port `18081`;
+- the single long-lived token;
+- the JSON form written as a file;
+- the loop that waits for `ready`.
 
 ## Next
 

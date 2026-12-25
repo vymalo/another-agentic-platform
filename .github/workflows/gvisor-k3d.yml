@@ -19,7 +19,7 @@ on:
       - "deploy/operator-crds/**"
       - "deploy/operator/templates/_validate.tpl"
       - "deploy/operator/values.yaml"
-      - "deploy/operator/tests/run-pods-admission.sh"
+      - "tools/xtask/src/cluster/**"
   workflow_dispatch:
 
 permissions:
@@ -48,6 +48,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}

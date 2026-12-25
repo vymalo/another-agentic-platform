@@ -65,28 +65,50 @@ with `store.postgres.cnpg` therefore renders no `Cluster`.
 
 ## Tests
 
-`tests/hardening.rs` (31 tests, the review of 2026-11-15) uses the same harness and a scripted server (`tests/remote/stub.rs`)
-for what the router never says (a `503`, a form of another release, an escape sequence, a server that never answers): `--if-match`,
-namespaces, version skew, the token bound to its server, no proxy for plain-http loopback (a listener named by `HTTP_PROXY`
-counts its connections), annotations and labels and the export round trip, the terminal, two services for one config, the file
-and the token, a refused object that stops the apply, the bounded retry, a dry run that makes no request, `delete --wait`, the
-exit codes and the words. `config.rs` and `skew.rs` have unit tests (the safe read, the temporary file, the round trip).
-**Which test runs under which user.** The mode refusal (`a_config_file_others_can_read_is_refused`,
-`a_config_file_that_leaks_does_not_stop_a_command_that_does_not_use_it`, the unit test of the safe read) is only a test as a user that
-is not root, because root reads any file: run the built test binaries with `setpriv --reuid=65534 --regid=65534 --clear-groups`.
-The test of "not owned by you" (`a_config_file_is_not_followed_through_a_link_and_must_be_ours`) is the reverse: it runs **only as
-root**, which is the only user that may give a file away, and does nothing otherwise. The link, FIFO and token tests run as either. `tests/remote.rs` (29 tests) runs
-the built binary against **the real router** (`aap_platform_api::router`) over the `Memory` ports on `127.0.0.1:0`, with the
-child's proxy variables removed and `NO_PROXY` set: `get_lists_and_reads`,
-`apply_creates_then_unchanged`, `apply_replaces`, `apply_stale_if_match`, `apply_retry_on_status_only_change` and
-`apply_does_not_retry_when_the_object_changed` (a store that runs a closure between the client's read and its write),
-`apply_yaml_only_refused`, `apply_deployment_differs`, `apply_gitops_refused`, `create_race_already_exists`, `forbidden_named`,
-`secret_needs_pick`, `delete_if_match`, `delete_wait_*`, `export_apply_round_trip`, `dry_run_offline`, `login_*`,
-`no_token_anywhere` (every command's stdout, stderr and `--verbose` output holds no 16-character window of the token; the file is
-`0600`; a `0644` one is exit 2) and the rest. `client_calls_are_documented` is in `crates/platform-client`. Two rules were
-broken on purpose and a test failed each time: `409 already-exists` turned into a replace (`create_race_already_exists`) and
-the comparison of the deployment part removed (`apply_deployment_differs`). `deploy/operator/tests/e2e/api-e2e.sh` step 6b
-drives the deployed API with `aapctl`: it passed in CI (run 43706119020, job `api-e2e` 132788532913, at `970afa0`, *verified 2026-11-15* in the job's log).
+`tests/hardening.rs` (31 tests, the review of 2026-11-15) uses the same harness and a scripted server (`tests/remote/stub.rs`).
+The server covers what the router never says: a `503`, a form of another release, an escape sequence, a server that never answers.
+The tests hold:
+
+- `--if-match`, namespaces, version skew and the token bound to its server;
+- no proxy for plain-http loopback (a listener named by `HTTP_PROXY` counts its connections);
+- annotations and labels and the export round trip;
+- the terminal, two services for one config, the file and the token;
+- a refused object that stops the apply, the bounded retry and a dry run that makes no request;
+- `delete --wait`, the exit codes and the words.
+
+`config.rs` and `skew.rs` have unit tests (the safe read, the temporary file, the round trip).
+
+**Which test runs under which user.** Root reads any file, so the mode refusal is only a test as a user that is not root. Run the
+built test binaries with `setpriv --reuid=65534 --regid=65534 --clear-groups`. These tests need it:
+
+- `a_config_file_others_can_read_is_refused`;
+- `a_config_file_that_leaks_does_not_stop_a_command_that_does_not_use_it`;
+- the unit test of the safe read.
+
+The test of "not owned by you" (`a_config_file_is_not_followed_through_a_link_and_must_be_ours`) is the reverse. It runs **only as
+root**, the only user that may give a file away, and does nothing otherwise. The link, FIFO and token tests run as either.
+
+`tests/remote.rs` (29 tests) runs the built binary against **the real router** (`aap_platform_api::router`) over the `Memory`
+ports on `127.0.0.1:0`. The child's proxy variables are removed and `NO_PROXY` is set. The tests:
+
+- `get_lists_and_reads`;
+- `apply_creates_then_unchanged`, `apply_replaces`, `apply_stale_if_match` and `apply_retry_on_status_only_change`;
+- `apply_does_not_retry_when_the_object_changed` (a store that runs a closure between the client's read and its write);
+- `apply_yaml_only_refused`, `apply_deployment_differs` and `apply_gitops_refused`;
+- `create_race_already_exists`, `forbidden_named` and `secret_needs_pick`;
+- `delete_if_match` and `delete_wait_*`;
+- `export_apply_round_trip`, `dry_run_offline` and `login_*`;
+- `no_token_anywhere`: no command's stdout, stderr or `--verbose` output holds a 16-character window of the token. The file is
+  `0600`, and a `0644` one is exit 2;
+- and the rest.
+
+`client_calls_are_documented` is in `crates/platform-client`. Two rules were broken on purpose, and a test failed each time:
+
+- `409 already-exists` turned into a replace (`create_race_already_exists`);
+- the comparison of the deployment part removed (`apply_deployment_differs`).
+
+Step 6b of `cargo xtask cluster api-e2e` drives the deployed API with `aapctl`. As a shell script it passed in CI: run 43706119020,
+job `api-e2e` 132788532913, at `970afa0` (*verified 2026-11-15* in the job's log).
 
 `tests/cli.rs` and `tests/review.rs` run the built binary, with helpers in `tests/common/`. `render_matches_runtime_golden`
 holds `render` byte for byte (after the leading comment) to the provider's goldens for `coder`, `chat` and, with the operator

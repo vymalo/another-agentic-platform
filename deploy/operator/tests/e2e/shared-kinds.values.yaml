@@ -1,5 +1,5 @@
-# The values the kind end-to-end of the shared kinds (shared-kinds-e2e.sh) installs the operator chart with. The image is the script's
-# own (it writes a second values file for it). The release's namespace is the only watched one: the agents, the shared objects and the
+# The values the kind end-to-end of the shared kinds (`cargo xtask cluster shared-kinds-e2e`) installs the operator chart with. The test sets
+# the image. The release's namespace is the only watched one: the agents, the shared objects and the
 # route all live there.
 #
 # One route provider, `web`, of kind `ingress`: the operator then watches AgentRoutes and makes an Ingress for each. The cluster has no

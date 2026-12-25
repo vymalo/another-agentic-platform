@@ -45,7 +45,7 @@ name: Operator and API images
 #              API image that passed, the registry on, the stand-in for the adam image (bin/operator/tests/stub, whose card is a full A2A
 #              1.0 card) as the agent's image, one testkit issuer on the runner for the API and for the orchestrator, and THE SYSTEM'S
 #              ORCHESTRATOR, a published image of another repository pinned by tag and digest in one file
-#              (deploy/operator/tests/e2e/chain-orchestrator.yaml), with a Postgres. The script makes a coder with an audience through the
+#              (deploy/operator/tests/e2e/chain-orchestrator.yaml), with a Postgres. The test makes a coder with an audience through the
 #              deployed API, the operator runs it and lists it in its registry, and the orchestrator lists it for the person who holds the role
 #              and for nobody else: alice (the role), bob (another agent's role: [], the registry ok, the capabilities of an agent that does
 #              not exist), admin (listed: the pinned system's ADR 0045, decision 1.4, which the registry contract does not share: an open
@@ -65,7 +65,7 @@ name: Operator and API images
 #              the API server and another pod is refused after the controls, curl and npm reach the registry through the proxy, example.com is 403, its log holds the
 #              decisions and nothing of the requests; the job FAILS where the network plugin does not enforce), the git sandbox of the coder's pod (D15d: no token, key
 #              or Secret in the sidecar, none of the coder's processes in sight, a commit through the socket, and a repository whose own configuration runs a program
-#              reads none of the coder's secrets through the sandbox and all of them through plain git), run-pods-admission.sh run in the cluster, `kubectl auth can-i --as` under the real RBAC, and a deleted service leaving
+#              reads none of the coder's secrets through the sandbox and all of them through plain git), `cargo xtask cluster run-pods-admission` run in the cluster, `kubectl auth can-i --as` under the real RBAC, and a deleted service leaving
 #              nothing, run pods included. It runs in parallel with the others and **does not gate the push**: it pulls a 3 GB image of another repository, pinned
 #              here, and its waits are for pods and a quota, so a flake or a bad pin would block the operator's release for a reason that is not the operator's;
 #              run pods are off by default, so a red run of it does not put a broken default into the image. That is a decision for the owner (§60a, D15b): to make
@@ -405,7 +405,7 @@ jobs:
         run: |
           node --check deploy/operator/tests/e2e/run-pods-model.js
           node --test deploy/operator/tests/e2e/run-pods-model.test.js
-      # The stubs of the pod-minute meter end-to-end (ANR-1447): one Node process on two ports, which meter-e2e.sh runs on the
+      # The stubs of the pod-minute meter end-to-end (ANR-1447): one Node process on two ports, which `cargo xtask cluster meter-e2e` runs on the
       # runner as the orchestrator's broker and as an OTLP/HTTP collector. Nothing of it is in an image.
       - name: the pod-minute meter end-to-end's stubs parse
         run: node --check deploy/operator/tests/e2e/meter-stubs.mjs
@@ -694,6 +694,7 @@ jobs:
       RUST_TOOLCHAIN: "1.94.1"
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -728,7 +729,7 @@ jobs:
       # Test tooling: the testkit's issuer as a program. Nothing ships it (an example of the crate), and it is not in either image.
       - name: Build the test issuer
         run: cargo build --locked -p aap-auth-oidc --example test-issuer --features testkit
-      # The command line of the platform (K9b-1): step 6b of the script drives the deployed API with it. Nothing ships it either.
+      # The command line of the platform (K9b-1): step 6b of the test drives the deployed API with it. Nothing ships it either.
       - name: Build aapctl
         run: cargo build --locked -p aap-cli
       - name: The API creates an agent, the operator makes it Ready
@@ -742,13 +743,7 @@ jobs:
           AGENT_IMAGE: aap-stub:ci
           TEST_ISSUER_BIN: ${{ github.workspace }}/target/debug/examples/test-issuer
           AAPCTL_BIN: ${{ github.workspace }}/target/debug/aapctl
-        run: |
-          # The issuer runs on this machine, which the pods of kind reach at the IPv4 gateway of the docker network `kind`.
-          AAP_TEST_HOST_ADDR="$(docker network inspect kind --format '{{range .IPAM.Config}}{{println .Gateway}}{{end}}' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
-          test -n "$AAP_TEST_HOST_ADDR" || { echo "::error::no IPv4 gateway found for the docker network kind"; exit 1; }
-          echo "pods reach this machine at $AAP_TEST_HOST_ADDR"
-          export AAP_TEST_HOST_ADDR
-          sh deploy/operator/tests/e2e/api-e2e.sh
+        run: cargo xtask cluster api-e2e
 
   chain-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
@@ -762,6 +757,7 @@ jobs:
       RUST_TOOLCHAIN: "1.94.1"
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -806,13 +802,7 @@ jobs:
           API_PULL_POLICY: Never
           AGENT_IMAGE: aap-stub:ci
           TEST_ISSUER_BIN: ${{ github.workspace }}/target/debug/examples/test-issuer
-        run: |
-          # The issuer runs on this machine, which the pods of kind reach at the IPv4 gateway of the docker network `kind`.
-          AAP_TEST_HOST_ADDR="$(docker network inspect kind --format '{{range .IPAM.Config}}{{println .Gateway}}{{end}}' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
-          test -n "$AAP_TEST_HOST_ADDR" || { echo "::error::no IPv4 gateway found for the docker network kind"; exit 1; }
-          echo "pods reach this machine at $AAP_TEST_HOST_ADDR"
-          export AAP_TEST_HOST_ADDR
-          sh deploy/operator/tests/e2e/chain-e2e.sh
+        run: cargo xtask cluster chain-e2e
 
   # A scheduled run only (D13): `chain-e2e` never gates `push`, so a red run on a pull request or on main is the author's to read. On the weekly run
   # nobody is looking, so a red `chain-e2e` opens one issue, or adds a line to the one that is open, with the link to the run.
@@ -851,6 +841,7 @@ jobs:
       - uses: actions/checkout@v7
       # The coder image is 3 GB compressed and a good 8 GB on disk once kind has it (the run image shares six of its seven layers): make room first (the action frees disk only when the runner is short of it).
       - uses: ./.github/actions/free-disk-space
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -890,6 +881,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -919,7 +911,7 @@ jobs:
           OPERATOR_IMAGE_REPOSITORY: operator
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
-        run: sh deploy/operator/tests/e2e/meter-e2e.sh
+        run: cargo xtask cluster meter-e2e
 
   cpuguard-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
@@ -930,6 +922,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -958,7 +951,7 @@ jobs:
           OPERATOR_IMAGE_REPOSITORY: operator
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
-        run: sh deploy/operator/tests/e2e/cpuguard-e2e.sh
+        run: cargo xtask cluster cpuguard-e2e
 
   cpuguard-coder-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
@@ -1097,6 +1090,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -1126,7 +1120,7 @@ jobs:
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
           AGENT_IMAGE: aap-stub:ci
-        run: sh deploy/operator/tests/e2e/namespaces-e2e.sh
+        run: cargo xtask cluster namespaces-e2e
 
   shared-kinds-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
@@ -1137,6 +1131,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -1166,7 +1161,7 @@ jobs:
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
           AGENT_IMAGE: aap-stub:ci
-        run: sh deploy/operator/tests/e2e/shared-kinds-e2e.sh
+        run: cargo xtask cluster shared-kinds-e2e
 
   shared-postgres-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
@@ -1177,6 +1172,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -1206,7 +1202,7 @@ jobs:
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
           AGENT_IMAGE: aap-stub:ci
-        run: sh deploy/operator/tests/e2e/shared-postgres-e2e.sh
+        run: cargo xtask cluster shared-postgres-e2e
 
   leader-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
@@ -1217,6 +1213,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -1246,7 +1243,7 @@ jobs:
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
           AGENT_IMAGE: aap-stub:ci
-        run: sh deploy/operator/tests/e2e/leader-e2e.sh
+        run: cargo xtask cluster leader-e2e
 
   push:
     name: push the images that passed

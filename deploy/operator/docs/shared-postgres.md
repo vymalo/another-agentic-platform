@@ -22,7 +22,7 @@ The values are in [`values.yaml`](../values.yaml) under `sharedPostgres`. The cr
 ## What keeps two agents apart
 
 Each agent logs in with a role of its own, and only that role and the administrator may connect to its database. The job `shared-postgres-e2e`
-([`shared-postgres-e2e.sh`](../tests/e2e/shared-postgres-e2e.sh)) shows it in kind, with an administrator that is not a superuser.
+([`cargo xtask cluster shared-postgres-e2e`](../../../tools/xtask/src/cluster/e2e/shared_postgres.rs)) shows it in kind, with an administrator that is not a superuser.
 The server refuses each of two agents the other's database, login and role.
 
 An agent can still see the **names** of the other databases and roles, because PostgreSQL shows `pg_database` and `pg_roles` to every login.

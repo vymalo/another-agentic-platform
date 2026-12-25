@@ -1,25 +1,25 @@
 # The kind end-to-ends of the operator: the coder (S9), the Platform API (D7b2), the whole chain (D13), run pods (D15b), the tool catalogue (K10), several watched namespaces (K6b), leader election (K7b) and the pod-minute meter (ANR-1447)
 
-Ten scripts, ten jobs of [`operator-image.yml`](../../../../.github/workflows/operator-image.yml), one kind cluster each.
+Ten tests, ten jobs of [`operator-image.yml`](../../../../.github/workflows/operator-image.yml), one kind cluster each.
 First, [`coder-e2e.sh`](coder-e2e.sh)
-(the operator runs the real coder, [below](#the-kind-end-to-end-of-the-coder-s9)), [`api-e2e.sh`](api-e2e.sh) (the Platform API creates an agent the
-operator makes Ready, [further down](README.md)). Then [`chain-e2e.sh`](chain-e2e.sh) (the API makes a coder with an
+(the operator runs the real coder, [below](#the-kind-end-to-end-of-the-coder-s9)), [`cargo xtask cluster api-e2e`](../../../../tools/xtask/src/cluster/e2e/api.rs) (the Platform API creates an agent the
+operator makes Ready, [further down](README.md)). Then [`cargo xtask cluster chain-e2e`](../../../../tools/xtask/src/cluster/e2e/chain.rs) (the API makes a coder with an
 audience and the operator runs it. A pinned orchestrator lists it for the holder of the role and for nobody
 else, [further down](README.md)). Then [`run-pods-e2e.sh`](run-pods-e2e.sh) (a coder runs the commands of its runs in pods of their own, the operator having
 set them up, [further down](README.md)). Then [`k10-e2e.sh`](k10-e2e.sh) (a folder agent calls the catalogue's Kubernetes
 tool server through a `ToolProvider` and the tool's answer reaches its model, [further down](README.md)).
 
-Then [`namespaces-e2e.sh`](namespaces-e2e.sh): one operator watches two namespaces, with one Role and RoleBinding in each.
+Then [`cargo xtask cluster namespaces-e2e`](../../../../tools/xtask/src/cluster/e2e/namespaces.rs): one operator watches two namespaces, with one Role and RoleBinding in each.
 It lists a service id the two share for neither of them ([further down](README.md)).
-[`leader-e2e.sh`](leader-e2e.sh): two replicas elect a leader. A killed one gets a successor after the Lease expires, and a stopped one
+[`cargo xtask cluster leader-e2e`](../../../../tools/xtask/src/cluster/e2e/leader.rs): two replicas elect a leader. A killed one gets a successor after the Lease expires, and a stopped one
 releases it at once. The survivor serves the registry throughout ([at the end](README.md)).
-[`meter-e2e.sh`](meter-e2e.sh): a run pod's minutes reach a stub broker and a stub collector ([further down](README.md)).
+[`cargo xtask cluster meter-e2e`](../../../../tools/xtask/src/cluster/e2e/meter.rs): a run pod's minutes reach a stub broker and a stub collector ([further down](README.md)).
 
-The ninth, [`shared-kinds-e2e.sh`](shared-kinds-e2e.sh), checks the shared kinds. An agent that names an `AgentEnvironment`,
+The ninth, [`cargo xtask cluster shared-kinds-e2e`](../../../../tools/xtask/src/cluster/e2e/shared_kinds.rs), checks the shared kinds. An agent that names an `AgentEnvironment`,
 a `SecurityProfile`, a `ToolUniverse` and an `AccessPolicy` runs what they say. A deleted profile blocks the service but leaves its pod.
-An `AgentRoute` makes an `Ingress`. The script's header lists each step and what it does not prove.
+An `AgentRoute` makes an `Ingress`. The job's source says what it does not prove.
 
-The tenth, [`shared-postgres-e2e.sh`](shared-postgres-e2e.sh), checks the shared PostgreSQL cluster. Two agents each get a database, a role
+The tenth, [`cargo xtask cluster shared-postgres-e2e`](../../../../tools/xtask/src/cluster/e2e/shared_postgres.rs), checks the shared PostgreSQL cluster. Two agents each get a database, a role
 and a Secret of their own on one server, from an administrator that is not a superuser. The server refuses each agent the other's database.
 
 The four jobs that pull the coder image (the coder, run pods, sleep and the tool catalogue) start with the action
@@ -74,7 +74,7 @@ stateDiagram-v2
 
 ## The kind end-to-end of the CPU guard (Q179, S7)
 
-[`cpuguard-e2e.sh`](cpuguard-e2e.sh) is the job `cpuguard-e2e`. It shows the half of the [CPU guard](../../../../docs/guides/deploy/run-pods/cpu-guard.md) that this repository owns, against a real metrics-server and the real RBAC of a real API server. It needs the operator image and the stand-in image (`aap-stub:ci`) loaded in kind, and [`cpuguard.values.yaml`](cpuguard.values.yaml) holds the guard's numbers.
+[`cargo xtask cluster cpuguard-e2e`](../../../../tools/xtask/src/cluster/e2e/cpu_guard.rs) is the job `cpuguard-e2e`. It shows the half of the [CPU guard](../../../../docs/guides/deploy/run-pods/cpu-guard.md) that this repository owns, against a real metrics-server and the real RBAC of a real API server. It needs the operator image and the stand-in image (`aap-stub:ci`) loaded in kind, and [`cpuguard.values.yaml`](cpuguard.values.yaml) holds the guard's numbers.
 
 ```mermaid
 flowchart LR
@@ -86,7 +86,7 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    participant J as cpuguard-e2e.sh
+    participant J as cargo xtask cluster cpuguard-e2e
     participant K as kind (API server)
     participant M as metrics-server
     J->>K: install the chart, guard off

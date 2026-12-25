@@ -2,8 +2,6 @@
 
 use anyhow::Result;
 
-use crate::util::Cmd;
-
 use super::cases;
 use super::helm::{Doc, Helm, NAMESPACE, Render};
 use super::operator::{BASE_RULES, CNPG_RULES, rules_are};
@@ -356,7 +354,7 @@ fn policy(r: &Render, t: &mut Report) -> Result<()> {
                 ])
             }),
     );
-    // Every rule the admission test (run-pods-admission.sh) expects a message of.
+    // Every rule the admission test (cargo xtask cluster run-pods-admission) expects a message of.
     for message in [
         "a run pod carries the labels",
         "a run pod has the priority class",
@@ -385,13 +383,6 @@ fn policy(r: &Render, t: &mut Report) -> Result<()> {
                 "'claims ' : 'claim '",
             ])
         }) && !policy.says(&["claimName == params.data.claim"]),
-    );
-    let (code, _, err) = Cmd::new("sh")
-        .args(["-n", "deploy/operator/tests/run-pods-admission.sh"])
-        .capture()?;
-    t.check_or(
-        "the admission test is a shell script sh can read",
-        if code == 0 { Ok(()) } else { Err(err) },
     );
     Ok(())
 }

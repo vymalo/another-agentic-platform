@@ -14,7 +14,7 @@ The page for people is [`docs/guides/deploy/run-pods.md`](../../../../docs/guide
   In a virtual machine use systrap, which "will lag behind" KVM. gvisor.dev "Platforms": the ptrace platform is expected to be removed.
 - *Verified 2026-12-10*, kubernetes/website `runtime-class.md` on `main`. A missing `RuntimeClass`, or a CRI that cannot run the handler, leaves the pod in the `Failed` phase.
   `scheduling` (node selector, tolerations) and `overhead` exist. With `scheduling` unset, the class is assumed to be supported by every node. Cited on `putting-it-together.md`.
-- The limits canary (`deploy/operator/tests/limits-canary.sh`) ran only against a stub `kubectl`. The stub returned `OOMKilled` or nothing; exit codes 1 and 0 were seen, and the YAML it sends parsed.
+- The limits canary (`cargo xtask cluster limits-canary`) ran on a kind node (Kubernetes 1.37.0) with a class whose handler is `runc`: exit 0. The other ends were written by hand on an API server with no node: completed and evicted, exit codes 1 and 2. It has not run under `runsc`.
   It has not run on a cluster.
 
 ## Sources for the CPU guard (2026-12-15)
