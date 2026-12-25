@@ -280,6 +280,9 @@ pub struct UniverseServerForm {
     /// Share the files its tools return.
     #[serde(default)]
     pub files: bool,
+    /// The tools that wait for the person's yes, at most 32: a name, or its start and a `*`. Added to the provider's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub require_approval: Vec<String>,
     /// The tools of the provider to keep, at most 32. Needs `provider`. Empty: the provider's own list.
     #[serde(default)]
     pub include: Vec<String>,
@@ -329,6 +332,7 @@ impl ToolUniverseForm {
                                 keywords: w.keywords.clone(),
                             }),
                             files: s.files,
+                            require_approval: s.require_approval.clone(),
                             include: s.include.clone(),
                         },
                     )
@@ -377,6 +381,7 @@ impl ToolUniverseForm {
                                 keywords: w.keywords.clone(),
                             }),
                             files: s.files,
+                            require_approval: s.require_approval.clone(),
                             include: s.include.clone(),
                         },
                     )

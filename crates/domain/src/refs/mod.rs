@@ -22,7 +22,7 @@ use aap_api::{AgentConfig, Image};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 
 use crate::externals::Externals;
-use crate::syntax::is_dns_subdomain;
+use crate::syntax::{approval_covers, approval_list_issues, is_dns_subdomain};
 use crate::tool_universe::narrow;
 use crate::validate::ConfigIssue;
 
@@ -191,6 +191,31 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
                     s.when = server.when.clone().or_else(|| mcp.when.clone());
                 }
                 // The universe's `include` narrows the provider's own list (an empty result is refused: adam reads it as "every tool").
+                // Checked against the provider's own list, before `include` narrows it: a name it does not have holds nothing
+                // back, and must not look as if it did.
+                for (field, entries) in [
+                    (
+                        format!("ToolProvider {} spec.mcp.requireApproval", r.name),
+                        &mcp.require_approval,
+                    ),
+                    (
+                        format!("{me} spec.tools.mcpServers[{id}].requireApproval"),
+                        &server.require_approval,
+                    ),
+                ] {
+                    issues.extend(
+                        approval_list_issues(id, entries)
+                            .into_iter()
+                            .map(|message| ConfigIssue {
+                                field: field.clone(),
+                                message,
+                            }),
+                    );
+                    issues.extend(unheld(&mcp.tools, entries).map(|entry| ConfigIssue {
+                        message: format!("{entry:?} is no tool ToolProvider {} offers (spec.mcp.tools), so nothing would wait for a yes", r.name),
+                        field: field.clone(),
+                    }));
+                }
                 let tools = match includes.get(id) {
                     None => mcp.tools.clone(),
                     Some(include) => match narrow(id, &mcp.tools, include) {
@@ -204,6 +229,21 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
                         }
                     },
                 };
+                if let Some(s) = out.spec.tools.mcp_servers.get_mut(id) {
+                    // Both lists hold, so an agent can only add. An entry for a tool the agent does not get is left
+                    // out: adam refuses to start on a name that is none of its tools.
+                    s.require_approval = mcp
+                        .require_approval
+                        .iter()
+                        .chain(&server.require_approval)
+                        .filter(|entry| {
+                            tools.is_empty() || tools.iter().any(|t| approval_covers(entry, t))
+                        })
+                        .cloned()
+                        .collect::<std::collections::BTreeSet<_>>()
+                        .into_iter()
+                        .collect();
+                }
                 origins.servers.insert(
                     id.clone(),
                     ProviderOrigin {
@@ -293,4 +333,12 @@ pub(crate) fn materialize(config: &AgentConfig, externals: &Externals) -> Materi
         origins,
         issues,
     }
+}
+
+/// The entries of a `requireApproval` that hold back none of the tools a provider lists. An empty list means every tool of
+/// the server, which only the running agent knows.
+fn unheld<'a>(tools: &'a [String], entries: &'a [String]) -> impl Iterator<Item = &'a String> {
+    entries
+        .iter()
+        .filter(move |e| !tools.is_empty() && !tools.iter().any(|t| approval_covers(e, t)))
 }

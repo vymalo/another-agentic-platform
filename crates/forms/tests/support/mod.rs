@@ -338,6 +338,7 @@ pub fn tool_form(name: &str) -> ToolServerForm {
         optional: true,
         when: None,
         files: false,
+        require_approval: Vec::new(),
     }
 }
 
@@ -1222,17 +1223,21 @@ pub fn arb_tool_form() -> impl Strategy<Value = ToolServerForm> {
         any::<bool>(),
         prop::option::of(prop::collection::vec("[a-z]{1,8}", 1..4)),
         any::<bool>(),
+        prop::collection::vec("[a-z]{1,8}[*]?", 0..3),
     )
         .prop_map(
-            |(name, title, url, headers, tools, optional, when, files)| ToolServerForm {
-                name,
-                title,
-                url,
-                headers,
-                tools,
-                optional,
-                when: when.map(|keywords| aap_forms::WhenForm { keywords }),
-                files,
+            |(name, title, url, headers, tools, optional, when, files, require_approval)| {
+                ToolServerForm {
+                    name,
+                    title,
+                    url,
+                    headers,
+                    tools,
+                    optional,
+                    when: when.map(|keywords| aap_forms::WhenForm { keywords }),
+                    files,
+                    require_approval,
+                }
             },
         )
 }

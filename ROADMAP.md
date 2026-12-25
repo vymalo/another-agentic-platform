@@ -33,8 +33,8 @@ from #297 to #428 (2026-12-06 to 2026-12-23) is a K-increment. The share is a co
 
 **Left.** In progress ([sys#344](https://github.com/vymalo/another-agentic-system/issues/344), the owner's decisions
 AD-052 to AD-056): run pods and agents under gVisor (K14). The chart, the operator and the admission policy are merged;
-the proof on a node with gVisor is left. Wait for adam: approvals per tool (K12). On hold with no cluster: the first
-real agent (K13).
+the proof on a node with gVisor is left. Wait for an agent image: approvals per tool (K12). On hold with no cluster: the
+first real agent (K13).
 
 Client-agnostic APIs, a second goal shared with sys, are about 25% (an estimate of 2026-11-21). The Platform API's part
 is about 80%: a generated OpenAPI document and the `aapctl` client.
@@ -81,7 +81,7 @@ An agent can ask for its own database and role on one shared PostgreSQL cluster 
 
 | Missing: not started | What it is | Card |
 |---|---|---|
-| `requireApproval` per tool | Waits for an adam-rs decision on approvals and the system's (K12) | [sys#344](https://github.com/vymalo/another-agentic-system/issues/344) |
+| `requireApproval` per tool | Built. Waits for an agent image that reads it (K12) | [sys#344](https://github.com/vymalo/another-agentic-system/issues/344) |
 | The first real agent on a real cluster, and the dashboard on it | On hold: there is no cluster to prove it on (K13, D14) | [sys#344](https://github.com/vymalo/another-agentic-system/issues/344) |
 | A proof of the agents' own pods under gVisor (K14d) | The setting `agent.runtimeClassName` is built, empty by default. No agent's pod has run under gVisor | [plat#54](https://github.com/vymalo/another-agentic-platform/issues/54) |
 | The drain controller of release channels | Built: the pure resolver (R2, R3a, `aap_domain::resolve_release`), one workload per live revision (R3b), `status.revisions` (R4a) and `status.channels` (R5b), the routing step (R5a), and the retirement of a `Draining` revision only on a positive "drained" from the `RevisionActivity` port (R4b, `HttpRevisionActivity` over adam-rs#962, switch `drain.enabled`, off by default). The activator also echoes `{requested, revision}` and serves the card's params ([#346](https://github.com/vymalo/another-agentic-platform/pull/346)); the contract `release-channels/v1` was accepted on 2026-12-15 ([#347](https://github.com/vymalo/another-agentic-platform/pull/347)). Every adam store answers `openRuns` since ANR-1575. Left: a real cluster, to see a revision retire | ANR-965 |

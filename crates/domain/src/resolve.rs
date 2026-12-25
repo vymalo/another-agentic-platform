@@ -1368,6 +1368,17 @@ impl<'a> Cx<'a> {
             if !spec.tools.mcp_servers.is_empty() {
                 e.push(lit(env::ADAM_EXTRA_MCP_FILE, contract::EXTRA_MCP_FILE));
             }
+            // The tools that ask first, by the name the model calls. A set, so the order a person typed does not roll the pods.
+            let asks: std::collections::BTreeSet<String> = spec
+                .tools
+                .mcp_servers
+                .iter()
+                .flat_map(|(id, s)| s.require_approval.iter().map(move |t| format!("{id}__{t}")))
+                .collect();
+            if !asks.is_empty() {
+                let asks: Vec<String> = asks.into_iter().collect();
+                e.push(lit(env::APPROVAL_TOOLS, asks.join(",")));
+            }
             if spec.tools.allow_insecure_http {
                 e.push(lit(env::MCP_ALLOW_INSECURE, "true"));
             }

@@ -16,6 +16,14 @@ pub(super) fn check_adam(v: &mut Issues, cfg: &AgentConfig, adam: &aap_api::Adam
     // `adam-agent` is a folder agent or, over the embedded agent, the coder profile (the image has had one binary since adam-rs v0.18).
     if adam.is_coder() {
         let name = "adam-agent";
+        for (id, server) in &cfg.spec.tools.mcp_servers {
+            if !server.require_approval.is_empty() {
+                v.add(
+                    format!("{me} spec.tools.mcpServers[{id}].requireApproval"),
+                    "the coder never asks before a tool: give it a server, or a ToolProvider, with no requireApproval",
+                );
+            }
+        }
         if adam.agent.embedded.is_none() || adam.agent.folder.is_some() || coder.is_none() {
             v.add(
                 format!("{me} spec.harness.adam"),

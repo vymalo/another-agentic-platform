@@ -113,6 +113,11 @@ pub struct UniverseMcpServer {
     #[serde(default)]
     pub files: bool,
 
+    /// The tools that wait for the person's yes, as an inline server's `requireApproval`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(length(max = 32), inner(length(min = 1, max = 64)))]
+    pub require_approval: Vec<String>,
+
     /// The tools of the provider this universe offers, at most 32. The agent may call the provider's own tools
     /// that are also listed here; the provider's empty list means every tool, so then this list is the whole
     /// allow-list. A name the provider does not list is an issue of the universe, not a refusal: the provider
@@ -134,6 +139,7 @@ impl UniverseMcpServer {
             optional: self.optional,
             when: self.when.clone(),
             files: self.files,
+            require_approval: self.require_approval.clone(),
         }
     }
 }

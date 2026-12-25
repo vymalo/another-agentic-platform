@@ -32,6 +32,7 @@ The object is `agents.vymalo.com/v1alpha1`, namespaced, kind `ToolUniverse`, plu
 | <code>spec.mcpServers{}.optional</code> | boolean | no | <code>false</code> | — | The agent starts without it when it is unreachable. |
 | <code>spec.mcpServers{}.providerRef</code> | object | no | — | — | A `ToolProvider` of the same namespace. Exclusive with `url` and `headers`. |
 | <code>spec.mcpServers{}.providerRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the referenced object. |
+| <code>spec.mcpServers{}.requireApproval</code> | array of string | no | — | maxItems <code>32</code> | The tools that wait for the person's yes, as an inline server's `requireApproval`. |
 | <code>spec.mcpServers{}.url</code> | string | no | — | — | Its `http` or `https` URL, as an inline server's. Required unless `providerRef` is set. |
 | <code>spec.mcpServers{}.when</code> | object | no | — | — | Load the server on demand, as an inline server's `when`. |
 | <code>spec.mcpServers{}.when.keywords</code> | array of string | yes | — | minItems <code>1</code>; maxItems <code>16</code> | The words, any one of which in the run's task (ignoring case) loads the server's tools: 1 to 16, each 1 to 64 characters with no control character (checked by the reconciler). |

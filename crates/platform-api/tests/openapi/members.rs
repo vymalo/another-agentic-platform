@@ -534,6 +534,7 @@ fn tool_servers() -> (Vec<Value>, Vec<Value>) {
         optional: true,
         when: Some(when()),
         files: true,
+        require_approval: vec![text("find")],
     });
     let bare = to_json(ToolServerForm {
         name: text("search"),
@@ -544,6 +545,7 @@ fn tool_servers() -> (Vec<Value>, Vec<Value>) {
         optional: false,
         when: None,
         files: false,
+        require_approval: Vec::new(),
     });
     (vec![full], vec![bare])
 }
@@ -622,6 +624,7 @@ fn tool_universes() -> (Vec<Value>, Vec<Value>) {
                 when: Some(when()),
                 files: true,
                 include: vec![text("issue_read")],
+                require_approval: vec![text("issue_*")],
             },
         ),
         allow_insecure_http: true,

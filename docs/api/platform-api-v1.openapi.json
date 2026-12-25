@@ -4077,6 +4077,16 @@
           "optional": {
             "type": "boolean"
           },
+          "requireApproval": {
+            "description": "The tools that wait for the person's yes before each call: a tool's name, or its start and a `*` (`*` for every tool). An agent can add to it and not take from it. The coder refuses a server that has any.",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
           "title": {
             "maxLength": 128,
             "minLength": 1,
@@ -4284,6 +4294,16 @@
               "string",
               "null"
             ]
+          },
+          "requireApproval": {
+            "description": "The tools that wait for the person's yes before each call: a tool's name, or its start and a `*` (`*` for every tool). Added to the provider's own list.",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 32,
+            "type": "array"
           },
           "url": {
             "description": "A URL with no header. Exactly one of `provider` and `url`.",

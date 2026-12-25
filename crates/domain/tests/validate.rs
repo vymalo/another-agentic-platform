@@ -1008,6 +1008,8 @@ fn the_shape_rules_of_the_crd_hold_without_an_api_server() {
             "tool-universe-extends-twice.yaml",
             "tool-universe-include-name-too-long.yaml",
             "tool-universe-include-too-many.yaml",
+            "tool-universe-require-approval-name-too-long.yaml",
+            "tool-universe-require-approval-too-many.yaml",
             "tool-universe-server-include-without-provider.yaml",
             "tool-universe-server-neither.yaml",
             "tool-universe-server-provider-ref-and-url.yaml",

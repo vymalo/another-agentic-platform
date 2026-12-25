@@ -297,6 +297,7 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                             optional: false,
                             when: None,
                             files: false,
+                            require_approval: Vec::new(),
                         },
                     )
                 })

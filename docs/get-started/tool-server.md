@@ -101,6 +101,19 @@ A provider may also say `type`, `mcp.transport` and `visibility`. The platform s
 `transport: streamable-http`. Leave them out, as the example does, and these are the values. The API server refuses any other value when you
 apply the object. `visibility.externalMcp` must stay `false` until the platform serves its MCP interface.
 
+A provider can also name the tools that wait for the person's yes before each call. This provider only reads, so it names none:
+
+```yaml
+spec:
+  mcp:
+    tools: [list_mail, send_mail]
+    requireApproval: [send_mail] # or `send_*`, or `*` for every tool
+```
+
+The list holds in every agent that uses the provider. An agent can add to it with `requireApproval` beside its `providerRef`, and cannot
+take from it. The coder never asks, so it refuses a provider that has a list. The agent's image must read `APPROVAL_TOOLS`. An older image
+asks about nothing, and the operator cannot tell.
+
 ## 3. Read the probe
 
 The probe runs in the operator, which asks the server for its tools. Read what it says:
