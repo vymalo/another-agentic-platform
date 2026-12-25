@@ -35,6 +35,8 @@ pub enum Cmd {
     MeterE2e,
     /// One agent in a throwaway kind cluster that reads an AgentEnvironment, a SecurityProfile, a ToolUniverse and an AccessPolicy, and an AgentRoute
     SharedKindsE2e,
+    /// The CPU guard of run pods in a throwaway kind cluster with metrics-server: its one rule, and what the coder's account reads
+    CpuguardE2e,
     /// Two agents with a database each on one PostgreSQL server of a throwaway kind cluster: neither may read the other's
     SharedPostgresE2e,
 }
@@ -50,6 +52,7 @@ pub fn run(cmd: Cmd) -> Result<()> {
         Cmd::NamespacesE2e => e2e::namespaces::run(),
         Cmd::MeterE2e => e2e::meter::run(),
         Cmd::SharedKindsE2e => e2e::shared_kinds::run(),
+        Cmd::CpuguardE2e => e2e::cpu_guard::run(),
         Cmd::SharedPostgresE2e => e2e::shared_postgres::run(),
     }
 }

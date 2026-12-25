@@ -18,7 +18,6 @@ deploy/operator/tests/e2e/api-e2e.sh
 deploy/operator/tests/e2e/chain-e2e.sh
 deploy/operator/tests/e2e/coder-e2e.sh
 deploy/operator/tests/e2e/cpuguard-coder-e2e.sh
-deploy/operator/tests/e2e/cpuguard-e2e.sh
 deploy/operator/tests/e2e/gvisor-k3d.sh
 deploy/operator/tests/e2e/k10-e2e.sh
 deploy/operator/tests/e2e/run-pods-e2e.sh

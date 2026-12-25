@@ -1,4 +1,4 @@
-# The values the kind end-to-ends of the CPU guard install the operator chart with: cpuguard-e2e.sh (plat Q179 S7) after a first install with
+# The values the kind end-to-ends of the CPU guard install the operator chart with: `cargo xtask cluster cpuguard-e2e` (plat Q179 S7) after a first install with
 # `--set runPods.cpuGuard.enabled=false`, and cpuguard-coder-e2e.sh (Q213) in one install on top of run-pods.values.yaml. The guard's numbers are the smallest its bounds allow (sampleSecs 10, quietSecs 60, sustainedSecs 120, no
 # warmup), so that what the coder would judge is the same as what the script reads, as fast as the guard can be. `action: flag` is the first step
 # of docs/guides/deploy/run-pods/cpu-guard.md. Nothing here is a secret or advice for a deployment.

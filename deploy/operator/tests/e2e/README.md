@@ -74,7 +74,7 @@ stateDiagram-v2
 
 ## The kind end-to-end of the CPU guard (Q179, S7)
 
-[`cpuguard-e2e.sh`](cpuguard-e2e.sh) is the job `cpuguard-e2e`. It shows the half of the [CPU guard](../../../../docs/guides/deploy/run-pods/cpu-guard.md) that this repository owns, against a real metrics-server and the real RBAC of a real API server. It needs the operator image and the stand-in image (`aap-stub:ci`) loaded in kind, and [`cpuguard.values.yaml`](cpuguard.values.yaml) holds the guard's numbers.
+[`cargo xtask cluster cpuguard-e2e`](../../../../tools/xtask/src/cluster/e2e/cpu_guard.rs) is the job `cpuguard-e2e`. It shows the half of the [CPU guard](../../../../docs/guides/deploy/run-pods/cpu-guard.md) that this repository owns, against a real metrics-server and the real RBAC of a real API server. It needs the operator image and the stand-in image (`aap-stub:ci`) loaded in kind, and [`cpuguard.values.yaml`](cpuguard.values.yaml) holds the guard's numbers.
 
 ```mermaid
 flowchart LR
@@ -86,7 +86,7 @@ flowchart LR
 
 ```mermaid
 sequenceDiagram
-    participant J as cpuguard-e2e.sh
+    participant J as cargo xtask cluster cpuguard-e2e
     participant K as kind (API server)
     participant M as metrics-server
     J->>K: install the chart, guard off

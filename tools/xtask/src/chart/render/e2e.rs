@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 
 use super::Report;
 use super::helm::{Doc, Helm, Render};
-use crate::cluster::e2e::CURL_IMAGE;
+use crate::cluster::e2e::{CURL_IMAGE, metrics_server};
 use crate::util::{Cmd, root};
 
 const OPERATOR: &str = "aap-operator";
@@ -497,28 +497,13 @@ fn cpu_guard(helm: &Helm, t: &mut Report) -> Result<()> {
         "the job cpuguard-e2e is in the needs of the job push (it gates the image push)",
         waits(&push, "cpuguard-e2e"),
     );
-    let guard = text(helm, "cpuguard-e2e.sh")?;
-    t.check(
-        "cpuguard-e2e pins the image of metrics-server by digest",
-        guard.count("^ms_digest=sha256:[0-9a-f]{64}$") == 1
-            && guard.lines(&["ms_image=registry.k8s.io/metrics-server/metrics-server:v0.9.1"])
-            && guard.says(&["image: $ms_image@$ms_digest"]),
-    );
     let coder = text(helm, "cpuguard-coder-e2e.sh")?;
-    let metrics_server = |script: &Doc| -> Vec<String> {
-        let mut pin: Vec<_> = script
-            .0
-            .lines()
-            .filter(|l| {
-                ["ms_url=", "ms_sha256=", "ms_image=", "ms_digest="]
-                    .iter()
-                    .any(|key| l.starts_with(key))
-            })
-            .map(String::from)
-            .collect();
-        pin.sort_unstable();
-        pin
-    };
+    let pin = [
+        format!("ms_url={}", metrics_server::URL),
+        format!("ms_sha256={}", metrics_server::SHA256),
+        format!("ms_image={}", metrics_server::IMAGE),
+        format!("ms_digest={}", metrics_server::DIGEST),
+    ];
     t.check(
         "cpuguard-coder-e2e: its own job in the gate and not in the push, the same metrics-server pin, the chart's guard values and the numbers it asserts",
         !push.is_empty()
@@ -526,8 +511,7 @@ fn cpu_guard(helm: &Helm, t: &mut Report) -> Result<()> {
             && waits(&needs(&workflow, "gate"), "cpuguard-coder-e2e")
             && job(&workflow, "cpuguard-coder-e2e")
                 .says(&["run: sh deploy/operator/tests/e2e/cpuguard-coder-e2e.sh"])
-            && metrics_server(&guard).len() == 4
-            && metrics_server(&guard) == metrics_server(&coder)
+            && coder.lines(&pin.each_ref().map(String::as_str))
             && coder.says(&[
                 r#"-f "$here/run-pods.values.yaml" -f "$here/cpuguard.values.yaml""#,
                 "--set runPods.idleSecs=0",

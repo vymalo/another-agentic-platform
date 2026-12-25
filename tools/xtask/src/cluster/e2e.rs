@@ -13,8 +13,10 @@
 //!
 //! Every wait is bounded. On a failure the cluster's state is printed, without the secret values of the run.
 
+pub mod cpu_guard;
 pub mod leader;
 pub mod meter;
+pub mod metrics_server;
 pub mod namespaces;
 pub mod shared_kinds;
 pub mod shared_postgres;
@@ -457,7 +459,12 @@ impl Run {
 
     /// Asks the API server whether the operator's account may do each thing, under the real RBAC.
     fn may(&self, table: &[(&[&str], bool)]) -> Result<()> {
-        let account = format!("--as=system:serviceaccount:{}:{RELEASE}", self.namespace);
+        self.account_may(RELEASE, table)
+    }
+
+    /// The same for another account of the release's namespace.
+    fn account_may(&self, name: &str, table: &[(&[&str], bool)]) -> Result<()> {
+        let account = format!("--as=system:serviceaccount:{}:{name}", self.namespace);
         for (what, want) in table {
             let everywhere = what.contains(&"--all-namespaces") || what.contains(&"-n");
             let place: &[&str] = if everywhere {
@@ -472,7 +479,7 @@ impl Run {
             let wanted = if *want { "yes" } else { "no" };
             ensure!(
                 answer == wanted,
-                "may the operator {}? The API server says '{answer}', not {wanted}: {}",
+                "may the account {name} {}? The API server says '{answer}', not {wanted}: {}",
                 what.join(" "),
                 head(&err, 200)
             );
@@ -967,6 +974,9 @@ fn clean_up(label: &str, release_namespace: &str) {
             "--timeout",
             "120s",
         ]));
+    }
+    if !names(&["get", "apiservice"]).is_empty() {
+        metrics_server::remove(label);
     }
     if !names(&["get", "node"]).is_empty() {
         let (made_by, node_type) = (format!("{MADE_BY}-"), format!("{}-", NODE_TYPE.0));
