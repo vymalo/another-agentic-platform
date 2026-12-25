@@ -90,16 +90,31 @@ impl<'a> Bench<'a> {
         self.ready_in(name, ready_timeout("420"))
     }
 
-    /// Waits until a pod is Ready. The error has the last events of the pod.
+    /// Waits until a pod is Ready, or until its image turns out not to exist. The error has the last events of the pod.
     pub fn ready_in(&self, name: &str, limit: Duration) -> Result<()> {
         let home = self.run.home();
-        let wait = home.kubectl(&[
-            "wait",
-            &format!("pod/{name}"),
-            "--for=condition=Ready",
-            &format!("--timeout={}s", limit.as_secs()),
-        ]);
-        let Err(late) = wait else { return Ok(()) };
+        let deadline = Instant::now() + limit;
+        let late = loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let wait = home.kubectl(&[
+                "wait",
+                &format!("pod/{name}"),
+                "--for=condition=Ready",
+                &format!("--timeout={}s", left.min(secs(15)).as_secs()),
+            ]);
+            let Err(late) = wait else { return Ok(()) };
+            // A pod that cannot be read now is asked for again, up to the limit.
+            let missing = home
+                .kubectl(&["get", "pod", name, "-o", "json"])
+                .ok()
+                .and_then(|pod| missing_image(&serde_json::from_str(&pod).ok()?));
+            if let Some(why) = missing {
+                break anyhow!("its image does not exist: {why}");
+            }
+            if Instant::now() >= deadline {
+                break late;
+            }
+        };
         let events = home.kubectl(&[
             "get",
             "events",
@@ -202,6 +217,24 @@ pub fn push(list: &mut Value, entry: Value) {
     }
 }
 
+/// What the kubelet says of an image that its registry does not have. Another failure to pull may pass, so it is no answer.
+fn missing_image(pod: &Value) -> Option<String> {
+    ["initContainerStatuses", "containerStatuses"]
+        .iter()
+        .filter_map(|list| pod["status"][list].as_array())
+        .flatten()
+        .map(|container| &container["state"]["waiting"])
+        .filter(|waiting| {
+            matches!(
+                waiting["reason"].as_str(),
+                Some("ErrImagePull" | "ImagePullBackOff")
+            )
+        })
+        .filter_map(|waiting| waiting["message"].as_str())
+        .find(|message| message.trim_end().ends_with(": not found"))
+        .map(|message| flat(message, 300))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,6 +247,29 @@ mod tests {
                 {"name": "work", "mountPath": "/work"}, {"name": "tools", "mountPath": "/tools"},
             ]}],
         }})
+    }
+
+    #[test]
+    fn only_an_image_that_does_not_exist_ends_the_wait() {
+        let pod = |reason: &str, message: &str| {
+            json!({"status": {"containerStatuses": [
+                {"state": {"running": {}}},
+                {"state": {"waiting": {"reason": reason, "message": message}}},
+            ]}})
+        };
+        let gone =
+            "failed to resolve reference \"quay.io/x@sha256:0\": quay.io/x@sha256:0: not found";
+        for reason in ["ErrImagePull", "ImagePullBackOff"] {
+            assert!(missing_image(&pod(reason, gone)).is_some(), "{reason}");
+        }
+        for (reason, message) in [
+            ("ErrImagePull", "dial tcp: i/o timeout"),
+            ("ErrImagePull", "lookup quay.io: host not found, try again"),
+            ("ContainerCreating", gone),
+        ] {
+            assert_eq!(missing_image(&pod(reason, message)), None, "{message}");
+        }
+        assert_eq!(missing_image(&json!({})), None);
     }
 
     #[test]
