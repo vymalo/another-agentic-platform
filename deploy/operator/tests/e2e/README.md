@@ -9,7 +9,7 @@ else, [further down](README.md)). Then [`run-pods-e2e.sh`](run-pods-e2e.sh) (a c
 set them up, [further down](README.md)). Then [`k10-e2e.sh`](k10-e2e.sh) (a folder agent calls the catalogue's Kubernetes
 tool server through a `ToolProvider` and the tool's answer reaches its model, [further down](README.md)).
 
-Then [`namespaces-e2e.sh`](namespaces-e2e.sh): one operator watches two namespaces, with one Role and RoleBinding in each.
+Then [`cargo xtask cluster namespaces-e2e`](../../../../tools/xtask/src/cluster/e2e/namespaces.rs): one operator watches two namespaces, with one Role and RoleBinding in each.
 It lists a service id the two share for neither of them ([further down](README.md)).
 [`cargo xtask cluster leader-e2e`](../../../../tools/xtask/src/cluster/e2e/leader.rs): two replicas elect a leader. A killed one gets a successor after the Lease expires, and a stopped one
 releases it at once. The survivor serves the registry throughout ([at the end](README.md)).

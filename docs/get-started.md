@@ -6,7 +6,7 @@ throwaway [kind](https://kind.sigs.k8s.io/) cluster and needs no model key and n
 Use one terminal, from the repository root, throughout: later steps use shell variables and files made by earlier ones.
 
 The steps are adapted from step 12b of
-[`namespaces-e2e.sh`](https://github.com/vymalo/another-agentic-platform/blob/main/deploy/operator/tests/e2e/namespaces-e2e.sh)
+[`cargo xtask cluster namespaces-e2e`](https://github.com/vymalo/another-agentic-platform/blob/main/tools/xtask/src/cluster/e2e/namespaces.rs)
 (an agent that serves A2A itself) and the operator chart's [README](../deploy/operator/README.md). They share the stand-in agent
 image, the kind node image pin and the chart with that CI job. They differ from it in four ways:
 

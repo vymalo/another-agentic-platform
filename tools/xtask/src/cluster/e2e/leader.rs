@@ -23,16 +23,15 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 
+use super::{
+    AgentValues, REGISTRY_SECRET, RELEASE, Run, find, items, ok, restarts, secs, step,
+    throwaway_cluster, until,
+};
 use super::{POLL, checked, ready_timeout};
-use super::{RELEASE, Run, find, items, ok, random, secs, setting, step, throwaway_cluster, until};
 use crate::util::Cmd;
 
 /// The release's namespace, the watched one, and where the Lease lives; leader.values.yaml names it.
 const NAMESPACE: &str = "aap-e2e-leader";
-/// The A2A bearer and the model's key of the agents.
-const AGENT_SECRET: &str = "leader-secrets";
-/// The ledger's URI: nothing opens it.
-const LEDGER_SECRET: &str = "leader-db-app";
 
 pub fn run() -> Result<()> {
     step("1. a throwaway cluster, the tools, and the namespace this test works in");
@@ -41,14 +40,9 @@ pub fn run() -> Result<()> {
         "kubectl's context is {context}; the release and the two replicas live in {NAMESPACE}, which is also the watched namespace"
     ));
     let mut run = Run::new("leader-e2e", NAMESPACE)?;
-    let model_key = run.hide(format!("e2e-model-key-{}", random(16)?));
-    let bearer = run.hide(random(24)?);
-    let ledger = run.hide(format!(
-        "postgres://e2e:{}@postgres.invalid:5432/e2e",
-        random(8)?
-    ));
+    let values = run.agent_values()?;
     run.go(|| {
-        prepare(&run, &model_key, &bearer, &ledger)?;
+        prepare(&run, &values)?;
         install(&run)?;
         rights(&run)?;
         both_serve(&run)?;
@@ -60,7 +54,7 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-fn prepare(run: &Run, model_key: &str, bearer: &str, ledger: &str) -> Result<()> {
+fn prepare(run: &Run, values: &AgentValues) -> Result<()> {
     step("2. the namespace, with this test's label");
     run.ensure_namespace(NAMESPACE)?;
     ok(format!(
@@ -79,12 +73,9 @@ fn prepare(run: &Run, model_key: &str, bearer: &str, ledger: &str) -> Result<()>
     step(
         "4. the registry's token, the agent's Secrets, and the curl pod the registry's policy admits",
     );
-    run.secret("e2e-registry-token", &[("token", &run.registry_token)])?;
-    run.secret(
-        AGENT_SECRET,
-        &[("A2A_BEARER_TOKENS", bearer), ("MODEL_API_KEY", model_key)],
-    )?;
-    run.secret(LEDGER_SECRET, &[("uri", ledger)])?;
+    run.home()
+        .secret(REGISTRY_SECRET, &[("token", &run.registry_token)])?;
+    run.home().agent_secrets(values)?;
     run.start_reader()?;
     ok(format!(
         "the Secrets hold this run's values, and the curl pod {} is Ready",
@@ -104,7 +95,7 @@ struct Lease {
 
 impl Lease {
     fn read(run: &Run) -> Result<Self> {
-        let lease = run.read(&format!("lease/{RELEASE}"))?;
+        let lease = run.home().read(&format!("lease/{RELEASE}"))?;
         let spec = &lease["spec"];
         let text = |key: &str| spec[key].as_str().unwrap_or_default().to_string();
         Ok(Self {
@@ -120,8 +111,8 @@ fn install(run: &Run) -> Result<()> {
     step(
         "5. the chart with two replicas: a rolling update, a budget, and one Lease whose holder is one of the two pods",
     );
-    run.install("leader.values.yaml")?;
-    let deployment = run.read(&format!("deployment/{RELEASE}"))?;
+    run.install("leader.values.yaml", &[])?;
+    let deployment = run.home().read(&format!("deployment/{RELEASE}"))?;
     let strategy =
         json!({"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}});
     ensure!(
@@ -134,7 +125,7 @@ fn install(run: &Run) -> Result<()> {
         status["readyReplicas"] == 2 && status["updatedReplicas"] == 2,
         "the Deployment is not two Ready replicas: {status}"
     );
-    let budget = run.read(&format!("poddisruptionbudget/{RELEASE}"))?;
+    let budget = run.home().read(&format!("poddisruptionbudget/{RELEASE}"))?;
     ensure!(
         budget["spec"]["maxUnavailable"] == 1 && budget["spec"]["minAvailable"].is_null(),
         "the budget does not allow exactly one replica to go at a time: {}",
@@ -160,16 +151,11 @@ fn install(run: &Run) -> Result<()> {
     let pods = run.ready_pods()?;
     ensure!(pods.len() == 2, "want two Ready pods, got {pods:?}");
     for name in &pods {
-        let pod = run.read(&format!("pod/{name}"))?;
-        let restarts = pod["status"]["containerStatuses"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|c| c["name"] == "operator")
-            .map(|c| c["restartCount"].clone());
+        let pod = run.home().read(&format!("pod/{name}"))?;
         ensure!(
-            restarts == Some(json!(0)),
-            "{name} did not start cleanly: restarts {restarts:?}"
+            restarts(&pod) == Some(0),
+            "{name} did not start cleanly: restarts {:?}",
+            restarts(&pod)
         );
     }
     // `helm --wait` returns when the pods are Ready, which is not ordered against the campaign's first create.
@@ -213,54 +199,9 @@ fn rights(run: &Run) -> Result<()> {
     Ok(())
 }
 
-/// Applies a folder agent on the stand-in image: its AgentService and its AgentConfig. Every secret is a reference.
 fn agent(run: &Run, name: &str, title: &str) -> Result<()> {
     let about = "A folder agent of the kind end-to-end of leader election (K7b).";
-    let instructions = format!(
-        "---\nname: {name}\ndescription: {about}\ncard:\n  name: {title}\n---\nYou are {title}.\n"
-    );
-    run.apply(json!({
-        "apiVersion": "agents.vymalo.com/v1alpha1",
-        "kind": "AgentService",
-        "metadata": {"name": name},
-        "spec": {
-            "description": about,
-            "configRef": {"name": name},
-            "interfaces": {"a2a": {
-                "enabled": true,
-                "bearerTokensSecretRef": {"name": AGENT_SECRET, "key": "A2A_BEARER_TOKENS"},
-            }},
-            "scaling": {"topology": "combined", "workers": 1},
-            "store": {"postgres": {"secretRef": {"name": LEDGER_SECRET, "key": "uri"}}},
-            "access": {"allowFrom": [{"namespaceSelector": {
-                "matchLabels": {"kubernetes.io/metadata.name": NAMESPACE},
-            }}]},
-            "registry": {"title": title, "tags": ["e2e", "k7b"]},
-        },
-    }))?;
-    run.apply(json!({
-        "apiVersion": "agents.vymalo.com/v1alpha1",
-        "kind": "AgentConfig",
-        "metadata": {"name": name},
-        "spec": {
-            "harness": {"type": "adam-rs", "adam": {
-                "binary": "adam-agent",
-                "agent": {"folder": {"files": {"instructions.md": instructions}}},
-            }},
-            "model": {
-                "model": "e2e-model",
-                "baseUrl": {"value": "https://model.invalid/v1"},
-                "apiKeySecretRef": {"name": AGENT_SECRET, "key": "MODEL_API_KEY"},
-            },
-            "environment": {
-                "image": {"ref": setting("AGENT_IMAGE", "aap-stub:ci")},
-                "resources": {
-                    "requests": {"cpu": "10m", "memory": "32Mi"},
-                    "limits": {"memory": "64Mi"},
-                },
-            },
-        },
-    }))
+    run.home().folder_agent(name, title, about, "k7b")
 }
 
 fn both_serve(run: &Run) -> Result<()> {
@@ -271,7 +212,7 @@ fn both_serve(run: &Run) -> Result<()> {
         "the registry answered a request with no token {status}, not 401"
     );
     agent(run, "solo", "Solo")?;
-    let took = run.await_ready("solo")?;
+    let took = run.home().await_ready("solo")?;
     ok(format!("solo is Ready after {}s", took.as_secs()));
     let url = run.registry_url();
     let document = until(secs(120), POLL, "the registry to list solo", || {
@@ -332,7 +273,7 @@ fn kill(node: &str, pid: u64) -> Result<()> {
 /// pod with force, so that the kubelet does not restart the container in place. A restart in place would renew the Lease under the same
 /// pod name: safe, since the old process is dead, but no failover. The Deployment makes a NEW pod, which must win the Lease by election.
 fn crash(run: &Run, pod: &str) -> Result<()> {
-    let found = run.read(&format!("pod/{pod}"))?;
+    let found = run.home().read(&format!("pod/{pod}"))?;
     let node = found["spec"]["nodeName"]
         .as_str()
         .with_context(|| format!("the pod {pod} is on no node"))?;
@@ -342,7 +283,7 @@ fn crash(run: &Run, pod: &str) -> Result<()> {
     };
     ensure!(*pid > 0, "the container {id} of {pod} has no process");
     kill(node, *pid)?;
-    run.kubectl(&[
+    run.home().kubectl(&[
         "delete",
         "pod",
         pod,
@@ -409,7 +350,7 @@ fn killed(run: &Run) -> Result<()> {
     agent(run, "late", "Late")?;
     while killed_at.elapsed() < secs(8) {
         ensure!(
-            run.find("deployment/late")?.is_none(),
+            run.home().find("deployment/late")?.is_none(),
             "the follower made a Deployment for late {}s after the holder was killed, inside the lease: a replica that is not the holder wrote",
             killed_at.elapsed().as_secs()
         );
@@ -469,7 +410,7 @@ fn killed(run: &Run) -> Result<()> {
 
     step("9. late becomes Ready: the new holder re-passes what the follower parked");
     // The follower parked it for its 30 s requeue: 60 s are that, a pod to start and a pass.
-    let took = run.await_ready("late")?.as_secs();
+    let took = run.home().await_ready("late")?.as_secs();
     ensure!(
         took <= 60,
         "late, applied while nobody was writing, took {took}s to become Ready: more than 60 s"
@@ -498,7 +439,8 @@ fn stopped(run: &Run) -> Result<()> {
     );
     // SIGTERM lets the operator drain, release the Lease and exit. Another pod takes a free Lease at once, well before the 13 s that a
     // dead holder's expiry takes at the earliest: the release moved it, not the expiry.
-    run.kubectl(&["delete", "pod", &before.holder, "--wait=false"])?;
+    run.home()
+        .kubectl(&["delete", "pod", &before.holder, "--wait=false"])?;
     let stopped_at = Instant::now();
     let after = until(
         secs(10),

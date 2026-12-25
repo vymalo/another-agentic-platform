@@ -4,7 +4,7 @@
 //! threads, and a callsite can be cached as "never" for this test's subscriber (measured 2026-11-18: the same test
 //! passes alone and fails, at random, in `tests/operator.rs`). A binary of one test has no such neighbour.
 //!
-//! What a real API server and a real `Role` make of it is `deploy/operator/tests/e2e/namespaces-e2e.sh`'s.
+//! What a real API server and a real `Role` make of it is `cargo xtask cluster namespaces-e2e`'s.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

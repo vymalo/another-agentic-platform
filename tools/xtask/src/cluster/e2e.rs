@@ -13,6 +13,7 @@
 //! Every wait is bounded. On a failure the cluster's state is printed, without the secret values of the run.
 
 pub mod leader;
+pub mod namespaces;
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -28,6 +29,8 @@ pub const CURL_IMAGE: &str = "docker.io/curlimages/curl:8.22.0@sha256:58adaa4e8d
 const MADE_BY: &str = "aap-e2e/made-by";
 /// The chart's fullname (fullnameOverride): the Deployment, the ServiceAccount, the Role, the Lease and the ConfigMap.
 const RELEASE: &str = "aap-operator";
+/// The Secret of the registry's token, which the values of each test name.
+const REGISTRY_SECRET: &str = "e2e-registry-token";
 const AGENT_KINDS: &str = "agentservice,agentconfig";
 
 fn step(title: &str) {
@@ -148,6 +151,24 @@ fn find(args: &[&str]) -> Result<Option<Value>> {
     bail!("cannot tell whether {args:?} is there: {}", head(&err, 300))
 }
 
+/// Waits for an object of a namespace to be gone.
+fn gone(place: Place<'_>, resource: &str) -> Result<()> {
+    let what = format!("{resource} in {} to be gone", place.name);
+    until(secs(180), POLL, &what, || {
+        ensure!(place.find(resource)?.is_none(), "it is still there");
+        Ok(())
+    })
+}
+
+/// How often the operator's container restarted.
+fn restarts(pod: &Value) -> Option<u64> {
+    pod["status"]["containerStatuses"]
+        .as_array()?
+        .iter()
+        .find(|c| c["name"] == "operator")?["restartCount"]
+        .as_u64()
+}
+
 /// Whether an entry of a list of conditions, by type, is `True`.
 fn condition(object: &Value, name: &str) -> bool {
     object["status"]["conditions"]
@@ -170,6 +191,23 @@ fn plain(text: &str) -> String {
         rest = code[end..].strip_prefix('m').unwrap_or(&code[end..]);
     }
     out + rest
+}
+
+/// The A2A bearer and the model's key of an agent.
+const AGENT_SECRET: &str = "e2e-agent";
+/// The URI of an agent's ledger: nothing opens it.
+const LEDGER_SECRET: &str = "e2e-agent-ledger";
+
+/// What the Secrets of an agent hold. Nothing reads the model's key, and no pod opens the ledger.
+struct AgentValues {
+    model_key: String,
+    bearer: String,
+    ledger: String,
+}
+
+/// The image that stands in for the adam-rs image.
+fn stand_in() -> String {
+    setting("AGENT_IMAGE", "aap-stub:ci")
 }
 
 /// One run of one test.
@@ -206,6 +244,27 @@ impl Run {
         value
     }
 
+    /// New values for the Secrets of the agents, hidden.
+    fn agent_values(&mut self) -> Result<AgentValues> {
+        Ok(AgentValues {
+            model_key: self.hide(format!("e2e-model-key-{}", random(16)?)),
+            bearer: self.hide(random(24)?),
+            ledger: self.hide(format!(
+                "postgres://e2e:{}@postgres.invalid:5432/e2e",
+                random(8)?
+            )),
+        })
+    }
+
+    fn at<'a>(&'a self, name: &'a str) -> Place<'a> {
+        Place { run: self, name }
+    }
+
+    /// The release's namespace.
+    fn home(&self) -> Place<'_> {
+        self.at(self.namespace)
+    }
+
     /// The text without the secret values: a failure that found one must not print it again.
     fn redact(&self, text: &str) -> String {
         self.secrets.iter().fold(text.to_string(), |text, secret| {
@@ -229,21 +288,6 @@ impl Run {
 
     fn is_ours(&self, object: &Value) -> bool {
         object["metadata"]["labels"][MADE_BY] == self.test
-    }
-
-    /// `kubectl` in the release's namespace, which must succeed.
-    fn kubectl(&self, args: &[&str]) -> Result<String> {
-        run_kubectl(&[&["-n", self.namespace], args].concat())
-    }
-
-    fn find(&self, resource: &str) -> Result<Option<Value>> {
-        find(&["-n", self.namespace, resource])
-    }
-
-    /// An object that must be there.
-    fn read(&self, resource: &str) -> Result<Value> {
-        self.find(resource)?
-            .with_context(|| format!("{} has no {resource}", self.namespace))
     }
 
     /// The namespace exists and is this test's. Absent: it is made, with the label. With the label: a leftover of an earlier run, used
@@ -277,46 +321,6 @@ impl Run {
         )?
     }
 
-    /// Applies an object with this test's label, unless one is there that the test did not make.
-    fn apply(&self, mut object: Value) -> Result<()> {
-        let kind = object["kind"].as_str().unwrap_or_default().to_lowercase();
-        let name = object["metadata"]["name"].as_str().unwrap_or_default();
-        let resource = format!("{kind}/{name}");
-        if let Some(found) = self.find(&resource)? {
-            ensure!(
-                self.is_ours(&found),
-                "{resource} exists in {} and this test did not make it (no label {}): it is not overwritten",
-                self.namespace,
-                self.label()
-            );
-        }
-        object["metadata"]["namespace"] = json!(self.namespace);
-        object["metadata"]["labels"][MADE_BY] = json!(self.test);
-        checked(&kubectl(&["apply", "-f", "-"]), Some(&object.to_string()))
-            .with_context(|| format!("apply {resource}"))?;
-        Ok(())
-    }
-
-    /// Makes a Secret and reads it back: a scan for a value that no Secret holds would prove nothing.
-    fn secret(&self, name: &str, entries: &[(&str, &str)]) -> Result<()> {
-        let data: serde_json::Map<_, _> = entries
-            .iter()
-            .map(|(key, value)| ((*key).to_string(), json!(value)))
-            .collect();
-        self.apply(json!({
-            "apiVersion": "v1", "kind": "Secret", "metadata": {"name": name}, "stringData": data,
-        }))?;
-        for (key, value) in entries {
-            let template = format!("go-template={{{{index .data {key:?} | base64decode}}}}");
-            let held = self.kubectl(&["get", "secret", name, "-o", &template])?;
-            ensure!(
-                held == *value,
-                "{key} of the Secret {name} is not this run's"
-            );
-        }
-        Ok(())
-    }
-
     /// The CRDs of the platform, server-side, and those of the kinds the test uses Established.
     fn crds(&self, kinds: &[&str]) -> Result<()> {
         let crds = root().join("deploy/crds/agents.vymalo.com.yaml");
@@ -329,7 +333,7 @@ impl Run {
     }
 
     /// Installs the operator's chart with a file of `tests/e2e` and the images under test.
-    fn install(&self, values: &str) -> Result<()> {
+    fn install(&self, values: &str, more: &[&str]) -> Result<()> {
         let chart = root().join("deploy/operator");
         let code = Cmd::new("helm")
             .args(["upgrade", "--install", RELEASE])
@@ -354,6 +358,7 @@ impl Run {
                     setting("OPERATOR_PULL_POLICY", "Never")
                 ),
             ])
+            .args(more)
             .args(["--wait", "--timeout", "300s"])
             .status()?;
         ensure!(code == 0, "the chart was not installed: helm exited {code}");
@@ -362,7 +367,7 @@ impl Run {
 
     /// The operator's configuration file, as the chart renders it into its ConfigMap.
     fn operator_file(&self) -> Result<String> {
-        let map = self.read(&format!("configmap/{RELEASE}"))?;
+        let map = self.home().read(&format!("configmap/{RELEASE}"))?;
         map["data"]["config.yaml"]
             .as_str()
             .filter(|file| !file.is_empty())
@@ -374,7 +379,7 @@ impl Run {
     fn may(&self, table: &[(&[&str], bool)]) -> Result<()> {
         let account = format!("--as=system:serviceaccount:{}:{RELEASE}", self.namespace);
         for (what, want) in table {
-            let everywhere = what.contains(&"--all-namespaces");
+            let everywhere = what.contains(&"--all-namespaces") || what.contains(&"-n");
             let place: &[&str] = if everywhere {
                 &[]
             } else {
@@ -413,7 +418,7 @@ impl Run {
     /// The pod the registry's NetworkPolicy admits.
     fn start_reader(&self) -> Result<()> {
         let labels = format!("aap-e2e/registry-reader=true,{}", self.label());
-        self.kubectl(&[
+        self.home().kubectl(&[
             "run",
             &self.reader,
             &format!("--image={CURL_IMAGE}"),
@@ -425,7 +430,8 @@ impl Run {
             "3600",
         ])?;
         let pod = format!("pod/{}", self.reader);
-        self.kubectl(&["wait", &pod, "--for=condition=Ready", "--timeout=180s"])
+        self.home()
+            .kubectl(&["wait", &pod, "--for=condition=Ready", "--timeout=180s"])
             .map(drop)
     }
 
@@ -499,7 +505,7 @@ impl Run {
 
     /// The registry of one pod, by its own address and not through the Service, lists exactly these.
     fn pod_lists(&self, pod: &str, services: &[&str]) -> Result<()> {
-        let found = self.read(&format!("pod/{pod}"))?;
+        let found = self.home().read(&format!("pod/{pod}"))?;
         let ip = found["status"]["podIP"]
             .as_str()
             .with_context(|| format!("the pod {pod} has no IP"))?;
@@ -508,53 +514,6 @@ impl Run {
     }
 
     // ---- the agents ----
-
-    /// Waits until the AgentService is Ready with its four conditions True and its pod is Ready, or is in a state that waiting does not
-    /// improve. Says how long it took.
-    fn await_ready(&self, name: &str) -> Result<Duration> {
-        let start = Instant::now();
-        let limit = ready_timeout();
-        let resource = format!("agentservice/{name}");
-        let selector = format!("app.kubernetes.io/instance={name}");
-        let mut blocked = 0;
-        let service = loop {
-            let service = self.read(&resource)?;
-            let state = service["status"]["state"].as_str().unwrap_or("none");
-            if state == "Ready" {
-                break service;
-            }
-            ensure!(
-                start.elapsed() < limit,
-                "{name} is not Ready after {}s (state: {state})",
-                limit.as_secs()
-            );
-            // Blocked is the operator refusing the spec or a missing object: waiting does not help. Three looks in a row, so that the
-            // first pass that runs before its AgentConfig is visible is not taken for a refusal.
-            blocked = if state == "Blocked" { blocked + 1 } else { 0 };
-            ensure!(
-                blocked < 3,
-                "{name} is Blocked: {}",
-                service["status"]["conditions"]
-            );
-            println!("     {}s: {name} is {state}", start.elapsed().as_secs());
-            std::thread::sleep(secs(5));
-        };
-        self.kubectl(&[
-            "wait",
-            "pod",
-            "-l",
-            &selector,
-            "--for=condition=Ready",
-            "--timeout=180s",
-        ])?;
-        for name in ["ConfigResolved", "StoreReady", "RuntimeReady", "Ready"] {
-            ensure!(
-                condition(&service, name),
-                "condition {name} of {resource} is not True"
-            );
-        }
-        Ok(start.elapsed())
-    }
 
     // ---- the end ----
 
@@ -636,6 +595,189 @@ impl Run {
             400,
         );
         println!("::endgroup::");
+    }
+}
+
+/// One namespace of a run.
+#[derive(Clone, Copy)]
+struct Place<'a> {
+    run: &'a Run,
+    name: &'a str,
+}
+
+impl Place<'_> {
+    /// `kubectl` in the release's namespace, which must succeed.
+    fn kubectl(&self, args: &[&str]) -> Result<String> {
+        run_kubectl(&[&["-n", self.name], args].concat())
+    }
+
+    fn find(&self, resource: &str) -> Result<Option<Value>> {
+        find(&["-n", self.name, resource])
+    }
+
+    /// An object that must be there.
+    fn read(&self, resource: &str) -> Result<Value> {
+        self.find(resource)?
+            .with_context(|| format!("{} has no {resource}", self.name))
+    }
+
+    /// Applies an object with this test's label, unless one is there that the test did not make.
+    fn apply(&self, mut object: Value) -> Result<()> {
+        let kind = object["kind"].as_str().unwrap_or_default().to_lowercase();
+        let name = object["metadata"]["name"].as_str().unwrap_or_default();
+        let resource = format!("{kind}/{name}");
+        if let Some(found) = self.find(&resource)? {
+            ensure!(
+                self.run.is_ours(&found),
+                "{resource} exists in {} and this test did not make it (no label {}): it is not overwritten",
+                self.name,
+                self.run.label()
+            );
+        }
+        object["metadata"]["namespace"] = json!(self.name);
+        object["metadata"]["labels"][MADE_BY] = json!(self.run.test);
+        checked(&kubectl(&["apply", "-f", "-"]), Some(&object.to_string()))
+            .with_context(|| format!("apply {resource}"))?;
+        Ok(())
+    }
+
+    /// Makes a Secret and reads it back: a scan for a value that no Secret holds would prove nothing.
+    fn secret(&self, name: &str, entries: &[(&str, &str)]) -> Result<()> {
+        let data: serde_json::Map<_, _> = entries
+            .iter()
+            .map(|(key, value)| ((*key).to_string(), json!(value)))
+            .collect();
+        self.apply(json!({
+            "apiVersion": "v1", "kind": "Secret", "metadata": {"name": name}, "stringData": data,
+        }))?;
+        for (key, value) in entries {
+            let template = format!("go-template={{{{index .data {key:?} | base64decode}}}}");
+            let held = self.kubectl(&["get", "secret", name, "-o", &template])?;
+            ensure!(
+                held == *value,
+                "{key} of the Secret {name} is not this run's"
+            );
+        }
+        Ok(())
+    }
+
+    /// Waits until the AgentService is Ready with its four conditions True and its pod is Ready, or is in a state that waiting does not
+    /// improve. Says how long it took.
+    fn await_ready(&self, name: &str) -> Result<Duration> {
+        let start = Instant::now();
+        let limit = ready_timeout();
+        let resource = format!("agentservice/{name}");
+        let selector = format!("app.kubernetes.io/instance={name}");
+        let mut blocked = 0;
+        let service = loop {
+            let service = self.read(&resource)?;
+            let state = service["status"]["state"].as_str().unwrap_or("none");
+            if state == "Ready" {
+                break service;
+            }
+            ensure!(
+                start.elapsed() < limit,
+                "{name} is not Ready after {}s (state: {state})",
+                limit.as_secs()
+            );
+            // Blocked is the operator refusing the spec or a missing object: waiting does not help. Three looks in a row, so that the
+            // first pass that runs before its AgentConfig is visible is not taken for a refusal.
+            blocked = if state == "Blocked" { blocked + 1 } else { 0 };
+            ensure!(
+                blocked < 3,
+                "{name} is Blocked: {}",
+                service["status"]["conditions"]
+            );
+            println!("     {}s: {name} is {state}", start.elapsed().as_secs());
+            std::thread::sleep(secs(5));
+        };
+        self.kubectl(&[
+            "wait",
+            "pod",
+            "-l",
+            &selector,
+            "--for=condition=Ready",
+            "--timeout=180s",
+        ])?;
+        for name in ["ConfigResolved", "StoreReady", "RuntimeReady", "Ready"] {
+            ensure!(
+                condition(&service, name),
+                "condition {name} of {resource} is not True"
+            );
+        }
+        Ok(start.elapsed())
+    }
+
+    /// Applies the Secrets that an agent of these tests names.
+    fn agent_secrets(&self, values: &AgentValues) -> Result<()> {
+        self.secret(
+            AGENT_SECRET,
+            &[
+                ("A2A_BEARER_TOKENS", &values.bearer),
+                ("MODEL_API_KEY", &values.model_key),
+            ],
+        )?;
+        self.secret(LEDGER_SECRET, &[("uri", &values.ledger)])
+    }
+
+    /// Applies an AgentService: one worker, its bearer and its ledger from the Secrets above, readable from the release's namespace.
+    fn service(&self, name: &str, title: &str, about: &str, tag: &str) -> Result<()> {
+        self.apply(json!({
+            "apiVersion": "agents.vymalo.com/v1alpha1",
+            "kind": "AgentService",
+            "metadata": {"name": name},
+            "spec": {
+                "description": about,
+                "configRef": {"name": name},
+                "interfaces": {"a2a": {
+                    "enabled": true,
+                    "bearerTokensSecretRef": {"name": AGENT_SECRET, "key": "A2A_BEARER_TOKENS"},
+                }},
+                "scaling": {"topology": "combined", "workers": 1},
+                "store": {"postgres": {"secretRef": {"name": LEDGER_SECRET, "key": "uri"}}},
+                "access": {"allowFrom": [{"namespaceSelector": {
+                    "matchLabels": {"kubernetes.io/metadata.name": self.run.namespace},
+                }}]},
+                "registry": {"title": title, "tags": ["e2e", tag]},
+            },
+        }))
+    }
+
+    /// Applies the AgentConfig of a harness, with the little that the stand-in needs.
+    fn config(&self, name: &str, mut spec: Value) -> Result<()> {
+        spec["environment"]["resources"] = json!({
+            "requests": {"cpu": "10m", "memory": "32Mi"},
+            "limits": {"memory": "64Mi"},
+        });
+        self.apply(json!({
+            "apiVersion": "agents.vymalo.com/v1alpha1",
+            "kind": "AgentConfig",
+            "metadata": {"name": name},
+            "spec": spec,
+        }))
+    }
+
+    /// Applies a folder agent on the stand-in image: its AgentService and its AgentConfig. Every secret is a reference.
+    fn folder_agent(&self, name: &str, title: &str, about: &str, tag: &str) -> Result<()> {
+        self.service(name, title, about, tag)?;
+        let instructions = format!(
+            "---\nname: {name}\ndescription: {about}\ncard:\n  name: {title}\n---\nYou are {title}.\n"
+        );
+        self.config(
+            name,
+            json!({
+                "harness": {"type": "adam-rs", "adam": {
+                    "binary": "adam-agent",
+                    "agent": {"folder": {"files": {"instructions.md": instructions}}},
+                }},
+                "model": {
+                    "model": "e2e-model",
+                    "baseUrl": {"value": "https://model.invalid/v1"},
+                    "apiKeySecretRef": {"name": AGENT_SECRET, "key": "MODEL_API_KEY"},
+                },
+                "environment": {"image": {"ref": stand_in()}},
+            }),
+        )
     }
 }
 

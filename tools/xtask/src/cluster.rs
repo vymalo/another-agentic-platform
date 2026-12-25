@@ -29,6 +29,8 @@ pub enum Cmd {
     },
     /// Leader election: two replicas of the operator in a throwaway kind cluster, one Lease, a killed holder and a stopped one
     LeaderE2e,
+    /// One operator watches two namespaces of a throwaway kind cluster, with one Role in each and none for the cluster
+    NamespacesE2e,
 }
 
 pub fn run(cmd: Cmd) -> Result<()> {
@@ -39,6 +41,7 @@ pub fn run(cmd: Cmd) -> Result<()> {
             runtime_class,
         } => limits_canary::run(&namespace, &runtime_class),
         Cmd::LeaderE2e => e2e::leader::run(),
+        Cmd::NamespacesE2e => e2e::namespaces::run(),
     }
 }
 

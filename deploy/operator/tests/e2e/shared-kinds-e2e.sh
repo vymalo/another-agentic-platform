@@ -35,7 +35,7 @@
 # Keycloak (the policy is named by the service and listed in `usedBy`, and that is all the operator does with it); the Platform API
 # (off) and its routes for these kinds (api-e2e's), the registry, run pods, more than one namespace or one operator replica.
 #
-# Safety. As namespaces-e2e.sh: this script installs and uninstalls a Helm release, applies CRDs, makes Secrets and deletes a
+# Safety. As cargo xtask cluster namespaces-e2e: this script installs and uninstalls a Helm release, applies CRDs, makes Secrets and deletes a
 # namespace, so it runs only against a throwaway cluster and touches only what it made:
 #   * kubectl's current context must be a kind cluster's (`kind-<name>`); AAP_E2E_ALLOW_ANY_CONTEXT=1 says that another cluster is a
 #     throwaway one too. This is checked before anything is made and before the cleanup is armed.
