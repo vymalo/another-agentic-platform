@@ -1218,6 +1218,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -1247,7 +1248,7 @@ jobs:
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
           AGENT_IMAGE: aap-stub:ci
-        run: sh deploy/operator/tests/e2e/leader-e2e.sh
+        run: cargo xtask cluster leader-e2e
 
   push:
     name: push the images that passed

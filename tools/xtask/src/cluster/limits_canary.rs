@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use super::{Cleanup, get, kubectl};
+use super::{Cleanup, get, kubectl, undo};
 use crate::util::refuse;
 
 /// The one gvisor-k3d.sh pins, by tag and digest.
@@ -106,16 +106,19 @@ pub fn run(namespace: &str, class: &str) -> Result<()> {
         .as_secs();
     let control = format!("limits-canary-control-{now}");
     let sandbox = format!("limits-canary-sandbox-{now}");
-    let _cleanup = Cleanup::new(vec![kubectl(&[
-        "-n",
-        namespace,
-        "delete",
-        "pod",
-        &control,
-        &sandbox,
-        "--ignore-not-found",
-        "--wait=false",
-    ])])?;
+    let _cleanup = Cleanup::new({
+        let pods = kubectl(&[
+            "-n",
+            namespace,
+            "delete",
+            "pod",
+            &control,
+            &sandbox,
+            "--ignore-not-found",
+            "--wait=false",
+        ]);
+        move || undo(&pods)
+    })?;
 
     match ends(namespace, &control, None)? {
         None => refuse!("the control pod did not finish in 180 s (image pull, or no node)"),

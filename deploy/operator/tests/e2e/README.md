@@ -1,6 +1,6 @@
 # The kind end-to-ends of the operator: the coder (S9), the Platform API (D7b2), the whole chain (D13), run pods (D15b), the tool catalogue (K10), several watched namespaces (K6b), leader election (K7b) and the pod-minute meter (ANR-1447)
 
-Ten scripts, ten jobs of [`operator-image.yml`](../../../../.github/workflows/operator-image.yml), one kind cluster each.
+Ten tests, ten jobs of [`operator-image.yml`](../../../../.github/workflows/operator-image.yml), one kind cluster each.
 First, [`coder-e2e.sh`](coder-e2e.sh)
 (the operator runs the real coder, [below](#the-kind-end-to-end-of-the-coder-s9)), [`api-e2e.sh`](api-e2e.sh) (the Platform API creates an agent the
 operator makes Ready, [further down](README.md)). Then [`chain-e2e.sh`](chain-e2e.sh) (the API makes a coder with an
@@ -11,7 +11,7 @@ tool server through a `ToolProvider` and the tool's answer reaches its model, [f
 
 Then [`namespaces-e2e.sh`](namespaces-e2e.sh): one operator watches two namespaces, with one Role and RoleBinding in each.
 It lists a service id the two share for neither of them ([further down](README.md)).
-[`leader-e2e.sh`](leader-e2e.sh): two replicas elect a leader. A killed one gets a successor after the Lease expires, and a stopped one
+[`cargo xtask cluster leader-e2e`](../../../../tools/xtask/src/cluster/e2e/leader.rs): two replicas elect a leader. A killed one gets a successor after the Lease expires, and a stopped one
 releases it at once. The survivor serves the registry throughout ([at the end](README.md)).
 [`meter-e2e.sh`](meter-e2e.sh): a run pod's minutes reach a stub broker and a stub collector ([further down](README.md)).
 

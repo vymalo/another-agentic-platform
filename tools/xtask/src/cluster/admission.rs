@@ -17,7 +17,7 @@ mod cases;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use super::{Cleanup, get, kubectl};
+use super::{Cleanup, get, kubectl, undo};
 use cases::{Case, Want};
 
 /// What the guard is told of the agent.
@@ -134,16 +134,18 @@ fn prefixes(workloads: &Value, service: &str) -> Vec<String> {
 /// Both cases of the runtime class name one that must exist: the API server's own admission answers `RuntimeClass "runc" not found`
 /// before the policy is asked when the cluster has no such object (k3s and kind make none). A RuntimeClass with a handler nothing runs
 /// is admitted, and a dry run never starts it. It is cluster-scoped: it is made only when absent, and removed only when made here.
-fn ensure_runc() -> Result<Option<Cleanup>> {
+fn ensure_runc() -> Result<Option<Cleanup<impl Fn()>>> {
     if get(&["runtimeclass", "runc"])?.is_some() {
         return Ok(None);
     }
-    let cleanup = Cleanup::new(vec![kubectl(&[
-        "delete",
-        "runtimeclass",
-        "runc",
-        "--ignore-not-found",
-    ])])?;
+    let cleanup = Cleanup::new(|| {
+        undo(&kubectl(&[
+            "delete",
+            "runtimeclass",
+            "runc",
+            "--ignore-not-found",
+        ]));
+    })?;
     let class = json!({
         "apiVersion": "node.k8s.io/v1",
         "kind": "RuntimeClass",

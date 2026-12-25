@@ -1,0 +1,764 @@
+//! What the end-to-end tests in kind share: a cluster that is a throwaway one, namespaces that carry the test's own label, Secrets with
+//! values that must be found nowhere else, the registry as a pod of the cluster reaches it, and the undoing of what a run made.
+//!
+//! Safety. A test installs and uninstalls a Helm release, applies CRDs, makes Secrets and deletes namespaces, so:
+//!
+//! - kubectl's current context must be a kind cluster's (`kind-<name>`); `AAP_E2E_ALLOW_ANY_CONTEXT=1` says that another cluster is a
+//!   throwaway one too. This is checked before anything is made, and before the cleanup is armed.
+//! - A test works only in namespaces that carry the label `aap-e2e/made-by=<test>`. One that exists without it is never used; one with
+//!   it is a leftover of an earlier run and is used again. An object that exists without the label is never overwritten.
+//! - The cleanup finds what to undo by that label: the agents (with the operator still there to run their finalizers), the Helm
+//!   release, and the namespace. The CRDs stay: they are the cluster's, as Argo CD would leave them.
+//!
+//! Every wait is bounded. On a failure the cluster's state is printed, without the secret values of the run.
+
+pub mod leader;
+
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use serde_json::{Value, json};
+
+use super::{Cleanup, kubectl, undo};
+use crate::util::{Cmd, root};
+
+/// The one pin of these tests outside the repository, read from Docker Hub by the kubelet: the image of the pod that asks the registry.
+pub const CURL_IMAGE: &str = "docker.io/curlimages/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777";
+const MADE_BY: &str = "aap-e2e/made-by";
+/// The chart's fullname (fullnameOverride): the Deployment, the ServiceAccount, the Role, the Lease and the ConfigMap.
+const RELEASE: &str = "aap-operator";
+const AGENT_KINDS: &str = "agentservice,agentconfig";
+
+fn step(title: &str) {
+    println!("\n== {title}");
+}
+
+fn ok(what: impl std::fmt::Display) {
+    println!("ok   {what}");
+}
+
+/// A setting of a test, from its environment.
+fn setting(name: &str, default: &str) -> String {
+    std::env::var(name)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| default.into())
+}
+
+/// Random bytes, in hexadecimal.
+fn random(bytes: usize) -> Result<String> {
+    use std::io::Read;
+    let mut raw = vec![0; bytes];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut source| source.read_exact(&mut raw))
+        .context("read /dev/urandom")?;
+    Ok(raw.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+fn head(text: &str, chars: usize) -> String {
+    text.trim().chars().take(chars).collect()
+}
+
+/// Tries until it succeeds. The last failure is what the error shows.
+fn until<T>(
+    limit: Duration,
+    every: Duration,
+    what: &str,
+    mut attempt: impl FnMut() -> Result<T>,
+) -> Result<T> {
+    let deadline = Instant::now() + limit;
+    loop {
+        match attempt() {
+            Ok(value) => return Ok(value),
+            Err(last) if Instant::now() >= deadline => bail!(
+                "gave up after {}s waiting for: {what}. The last attempt said: {last:#}",
+                limit.as_secs()
+            ),
+            Err(_) => std::thread::sleep(every),
+        }
+    }
+}
+
+const POLL: Duration = Duration::from_secs(3);
+
+const fn secs(n: u64) -> Duration {
+    Duration::from_secs(n)
+}
+
+/// The tools a test needs, and a cluster that is a throwaway one: its context.
+fn throwaway_cluster(tools: &[&str]) -> Result<String> {
+    for tool in tools {
+        let found = Cmd::new("sh")
+            .args(["-c", "command -v \"$1\"", "sh", tool])
+            .capture()?;
+        ensure!(found.0 == 0, "{tool} is not installed");
+    }
+    let (_, context, _) = kubectl(&["config", "current-context"]).capture()?;
+    let context = context.trim().to_string();
+    if !context.starts_with("kind-") {
+        ensure!(
+            setting("AAP_E2E_ALLOW_ANY_CONTEXT", "") == "1",
+            "kubectl's current context is '{context}', not a kind cluster's (kind-<name>): this test installs a Helm release, applies CRDs and deletes a namespace, so it will not run against it. AAP_E2E_ALLOW_ANY_CONTEXT=1 says that this cluster is a throwaway one"
+        );
+        println!(
+            "::warning::kubectl's context '{context}' is not a kind cluster's: AAP_E2E_ALLOW_ANY_CONTEXT=1 says it is a throwaway one"
+        );
+    }
+    Ok(context)
+}
+
+/// `kubectl`, which must succeed: its standard output.
+fn run_kubectl(args: &[&str]) -> Result<String> {
+    checked(&kubectl(args), None)
+}
+
+/// A command that must succeed, with its own words when it does not. The arguments are not shown: they may hold a secret value.
+fn checked(command: &Cmd, input: Option<&str>) -> Result<String> {
+    let (code, out, err) = match input {
+        Some(input) => command.feed(input.as_bytes())?,
+        None => command.capture()?,
+    };
+    if code != 0 {
+        let line: Vec<_> = command
+            .line()
+            .split(' ')
+            .take(6)
+            .map(String::from)
+            .collect();
+        bail!(
+            "`{} …` failed (exit {code}): {}",
+            line[1..].join(" "),
+            head(&err, 700)
+        );
+    }
+    Ok(out)
+}
+
+/// An object, or nothing when the API server says that it is not there. Any other failure is an error: "it cannot be asked" is not
+/// "it is absent".
+fn find(args: &[&str]) -> Result<Option<Value>> {
+    let (code, out, err) = kubectl(&[&["get"], args, &["-o", "json"]].concat()).capture()?;
+    if code == 0 {
+        return Ok(Some(serde_json::from_str(&out)?));
+    }
+    if err.contains("NotFound") {
+        return Ok(None);
+    }
+    bail!("cannot tell whether {args:?} is there: {}", head(&err, 300))
+}
+
+/// Whether an entry of a list of conditions, by type, is `True`.
+fn condition(object: &Value, name: &str) -> bool {
+    object["status"]["conditions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|c| c["type"] == name && c["status"] == "True")
+}
+
+/// A log without the colours of a terminal.
+fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("\u{1b}[") {
+        out.push_str(&rest[..at]);
+        let code = &rest[at + 2..];
+        let end = code
+            .find(|c: char| !c.is_ascii_digit() && c != ';')
+            .unwrap_or(code.len());
+        rest = code[end..].strip_prefix('m').unwrap_or(&code[end..]);
+    }
+    out + rest
+}
+
+/// One run of one test.
+struct Run {
+    /// The test's name: the value of its label.
+    test: &'static str,
+    /// The release's namespace.
+    namespace: &'static str,
+    /// Values that are in Secrets and must be found nowhere else: no answer, no log, no message of this run.
+    secrets: Vec<String>,
+    /// The pod that asks the registry, and its token.
+    reader: String,
+    registry_token: String,
+    /// Every answer the registry gave.
+    seen: RefCell<String>,
+}
+
+impl Run {
+    fn new(test: &'static str, namespace: &'static str) -> Result<Self> {
+        let registry_token = random(24)?;
+        Ok(Self {
+            test,
+            namespace,
+            secrets: vec![registry_token.clone()],
+            reader: format!("registry-reader-{}", random(3)?),
+            registry_token,
+            seen: RefCell::default(),
+        })
+    }
+
+    /// Remembers a value that must be found nowhere else.
+    fn hide(&mut self, value: String) -> String {
+        self.secrets.push(value.clone());
+        value
+    }
+
+    /// The text without the secret values: a failure that found one must not print it again.
+    fn redact(&self, text: &str) -> String {
+        self.secrets.iter().fold(text.to_string(), |text, secret| {
+            text.replace(secret.as_str(), "[a secret value]")
+        })
+    }
+
+    /// Runs the test, prints the cluster's state when it fails, and undoes what it made either way.
+    fn go(&self, test: impl FnOnce() -> Result<()>) -> Result<()> {
+        let (label, namespace) = (self.label(), self.namespace);
+        let _cleanup = Cleanup::new(move || clean_up(&label, namespace))?;
+        test().map_err(|err| {
+            self.diagnostics();
+            anyhow!("{}", self.redact(&format!("{err:#}")))
+        })
+    }
+
+    fn label(&self) -> String {
+        format!("{MADE_BY}={}", self.test)
+    }
+
+    fn is_ours(&self, object: &Value) -> bool {
+        object["metadata"]["labels"][MADE_BY] == self.test
+    }
+
+    /// `kubectl` in the release's namespace, which must succeed.
+    fn kubectl(&self, args: &[&str]) -> Result<String> {
+        run_kubectl(&[&["-n", self.namespace], args].concat())
+    }
+
+    fn find(&self, resource: &str) -> Result<Option<Value>> {
+        find(&["-n", self.namespace, resource])
+    }
+
+    /// An object that must be there.
+    fn read(&self, resource: &str) -> Result<Value> {
+        self.find(resource)?
+            .with_context(|| format!("{} has no {resource}", self.namespace))
+    }
+
+    /// The namespace exists and is this test's. Absent: it is made, with the label. With the label: a leftover of an earlier run, used
+    /// again (a Terminating one is waited for). Without it: never used, whatever is in it.
+    fn ensure_namespace(&self, name: &str) -> Result<()> {
+        until(
+            secs(180),
+            POLL,
+            "the namespace of an earlier run to be gone",
+            || {
+                let Some(found) = find(&["namespace", name])? else {
+                    let made = json!({
+                        "apiVersion": "v1", "kind": "Namespace",
+                        "metadata": {"name": name, "labels": {MADE_BY: self.test}},
+                    });
+                    checked(&kubectl(&["create", "-f", "-"]), Some(&made.to_string()))?;
+                    return Ok(Ok(()));
+                };
+                if !self.is_ours(&found) {
+                    return Ok(Err(anyhow!(
+                        "the namespace {name} exists and this test did not make it (no label {}): it is not used",
+                        self.label()
+                    )));
+                }
+                ensure!(
+                    found["status"]["phase"] != "Terminating",
+                    "{name} is still terminating"
+                );
+                Ok(Ok(()))
+            },
+        )?
+    }
+
+    /// Applies an object with this test's label, unless one is there that the test did not make.
+    fn apply(&self, mut object: Value) -> Result<()> {
+        let kind = object["kind"].as_str().unwrap_or_default().to_lowercase();
+        let name = object["metadata"]["name"].as_str().unwrap_or_default();
+        let resource = format!("{kind}/{name}");
+        if let Some(found) = self.find(&resource)? {
+            ensure!(
+                self.is_ours(&found),
+                "{resource} exists in {} and this test did not make it (no label {}): it is not overwritten",
+                self.namespace,
+                self.label()
+            );
+        }
+        object["metadata"]["namespace"] = json!(self.namespace);
+        object["metadata"]["labels"][MADE_BY] = json!(self.test);
+        checked(&kubectl(&["apply", "-f", "-"]), Some(&object.to_string()))
+            .with_context(|| format!("apply {resource}"))?;
+        Ok(())
+    }
+
+    /// Makes a Secret and reads it back: a scan for a value that no Secret holds would prove nothing.
+    fn secret(&self, name: &str, entries: &[(&str, &str)]) -> Result<()> {
+        let data: serde_json::Map<_, _> = entries
+            .iter()
+            .map(|(key, value)| ((*key).to_string(), json!(value)))
+            .collect();
+        self.apply(json!({
+            "apiVersion": "v1", "kind": "Secret", "metadata": {"name": name}, "stringData": data,
+        }))?;
+        for (key, value) in entries {
+            let template = format!("go-template={{{{index .data {key:?} | base64decode}}}}");
+            let held = self.kubectl(&["get", "secret", name, "-o", &template])?;
+            ensure!(
+                held == *value,
+                "{key} of the Secret {name} is not this run's"
+            );
+        }
+        Ok(())
+    }
+
+    /// The CRDs of the platform, server-side, and those of the kinds the test uses Established.
+    fn crds(&self, kinds: &[&str]) -> Result<()> {
+        let crds = root().join("deploy/crds/agents.vymalo.com.yaml");
+        run_kubectl(&["apply", "--server-side", "-f", &crds.to_string_lossy()])?;
+        let mut wait = kubectl(&["wait", "--for=condition=Established", "--timeout=60s"]);
+        for kind in kinds {
+            wait = wait.arg(format!("crd/{kind}.agents.vymalo.com"));
+        }
+        checked(&wait, None).map(drop)
+    }
+
+    /// Installs the operator's chart with a file of `tests/e2e` and the images under test.
+    fn install(&self, values: &str) -> Result<()> {
+        let chart = root().join("deploy/operator");
+        let code = Cmd::new("helm")
+            .args(["upgrade", "--install", RELEASE])
+            .arg(&chart)
+            .args(["--namespace", self.namespace, "-f"])
+            .arg(chart.join("tests/e2e").join(values))
+            .args([
+                "--set-string",
+                &format!(
+                    "image.repository={}",
+                    setting("OPERATOR_IMAGE_REPOSITORY", "operator")
+                ),
+            ])
+            .args([
+                "--set-string",
+                &format!("image.tag={}", setting("OPERATOR_IMAGE_TAG", "smoke")),
+            ])
+            .args([
+                "--set-string",
+                &format!(
+                    "image.pullPolicy={}",
+                    setting("OPERATOR_PULL_POLICY", "Never")
+                ),
+            ])
+            .args(["--wait", "--timeout", "300s"])
+            .status()?;
+        ensure!(code == 0, "the chart was not installed: helm exited {code}");
+        Ok(())
+    }
+
+    /// The operator's configuration file, as the chart renders it into its ConfigMap.
+    fn operator_file(&self) -> Result<String> {
+        let map = self.read(&format!("configmap/{RELEASE}"))?;
+        map["data"]["config.yaml"]
+            .as_str()
+            .filter(|file| !file.is_empty())
+            .map(String::from)
+            .with_context(|| format!("configmap/{RELEASE} holds no config.yaml"))
+    }
+
+    /// Asks the API server whether the operator's account may do each thing, under the real RBAC.
+    fn may(&self, table: &[(&[&str], bool)]) -> Result<()> {
+        let account = format!("--as=system:serviceaccount:{}:{RELEASE}", self.namespace);
+        for (what, want) in table {
+            let everywhere = what.contains(&"--all-namespaces");
+            let place: &[&str] = if everywhere {
+                &[]
+            } else {
+                &["-n", self.namespace]
+            };
+            // It exits 1 for "no", and says which.
+            let (_, out, err) =
+                kubectl(&[&["auth", "can-i"], *what, place, &[&account]].concat()).capture()?;
+            let answer = out.trim();
+            let wanted = if *want { "yes" } else { "no" };
+            ensure!(
+                answer == wanted,
+                "may the operator {}? The API server says '{answer}', not {wanted}: {}",
+                what.join(" "),
+                head(&err, 200)
+            );
+        }
+        Ok(())
+    }
+
+    /// The names of the operator's pods that are Ready.
+    fn ready_pods(&self) -> Result<Vec<String>> {
+        let selector = format!("app.kubernetes.io/name={RELEASE}");
+        let pods = find(&["-n", self.namespace, "pod", "-l", &selector])?.unwrap_or_default();
+        Ok(pods["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|pod| condition(pod, "Ready"))
+            .filter_map(|pod| pod["metadata"]["name"].as_str().map(String::from))
+            .collect())
+    }
+
+    // ---- the registry, as a pod of the cluster reaches it ----
+
+    /// The pod the registry's NetworkPolicy admits.
+    fn start_reader(&self) -> Result<()> {
+        let labels = format!("aap-e2e/registry-reader=true,{}", self.label());
+        self.kubectl(&[
+            "run",
+            &self.reader,
+            &format!("--image={CURL_IMAGE}"),
+            &format!("--labels={labels}"),
+            "--restart=Never",
+            "--command",
+            "--",
+            "sleep",
+            "3600",
+        ])?;
+        let pod = format!("pod/{}", self.reader);
+        self.kubectl(&["wait", &pod, "--for=condition=Ready", "--timeout=180s"])
+            .map(drop)
+    }
+
+    fn registry_url(&self) -> String {
+        format!(
+            "http://{RELEASE}-registry.{}.svc:8080/registry/v1/agents",
+            self.namespace
+        )
+    }
+
+    /// The status and the body of a GET, or nothing when there was no answer at all.
+    fn request(&self, url: &str, headers: &[&str]) -> Result<Option<(u16, String)>> {
+        let mut args = vec![
+            "exec",
+            &self.reader,
+            "--",
+            "curl",
+            "-s",
+            "-m",
+            "10",
+            "-w",
+            "\n%{http_code}",
+        ];
+        for header in headers {
+            args.extend(["-H", header]);
+        }
+        args.push(url);
+        let (_, out, _) = kubectl(&[&["-n", self.namespace], &args[..]].concat()).capture()?;
+        let Some((body, status)) = out.rsplit_once('\n') else {
+            return Ok(None);
+        };
+        let status = status.parse().unwrap_or(0);
+        Ok((status != 0).then(|| (status, body.to_string())))
+    }
+
+    /// Waits until the registry answers a request with no token, and says how. `helm --wait` returns when the pods are Ready, not when
+    /// kube-proxy and the network plugin know the Service and the policy.
+    fn registry_without_a_token(&self) -> Result<u16> {
+        let url = self.registry_url();
+        until(secs(60), secs(1), "the registry to answer", || {
+            let answer = self.request(&url, &[])?;
+            answer.map(|(status, _)| status).context("no answer")
+        })
+    }
+
+    /// The document of the registry at an address, asked with the token.
+    fn registry_at(&self, url: &str) -> Result<Value> {
+        let token = format!("Authorization: Bearer {}", self.registry_token);
+        let (status, body) = self
+            .request(url, &[&token, "Accept: application/linkset+json"])?
+            .with_context(|| format!("the registry at {url} did not answer"))?;
+        ensure!(status == 200, "GET {url} with the token is {status}");
+        let document = serde_json::from_str(&body)
+            .with_context(|| format!("GET {url} is not JSON: {}", head(&body, 300)))?;
+        self.seen.borrow_mut().push_str(&body);
+        Ok(document)
+    }
+
+    /// The registry at an address lists exactly these services, in this order (it sorts by namespace, then name).
+    fn lists_at(&self, url: &str, services: &[&str]) -> Result<Value> {
+        let document = self.registry_at(url)?;
+        let listed: Vec<_> = items(&document)
+            .map(|item| item["service"][0].as_str().unwrap_or_default())
+            .collect();
+        ensure!(
+            listed == services,
+            "the registry at {url} lists {listed:?}, want {services:?}"
+        );
+        Ok(document)
+    }
+
+    /// The registry of one pod, by its own address and not through the Service, lists exactly these.
+    fn pod_lists(&self, pod: &str, services: &[&str]) -> Result<()> {
+        let found = self.read(&format!("pod/{pod}"))?;
+        let ip = found["status"]["podIP"]
+            .as_str()
+            .with_context(|| format!("the pod {pod} has no IP"))?;
+        self.lists_at(&format!("http://{ip}:8080/registry/v1/agents"), services)
+            .map(drop)
+    }
+
+    // ---- the agents ----
+
+    /// Waits until the AgentService is Ready with its four conditions True and its pod is Ready, or is in a state that waiting does not
+    /// improve. Says how long it took.
+    fn await_ready(&self, name: &str) -> Result<Duration> {
+        let start = Instant::now();
+        let limit = ready_timeout();
+        let resource = format!("agentservice/{name}");
+        let selector = format!("app.kubernetes.io/instance={name}");
+        let mut blocked = 0;
+        let service = loop {
+            let service = self.read(&resource)?;
+            let state = service["status"]["state"].as_str().unwrap_or("none");
+            if state == "Ready" {
+                break service;
+            }
+            ensure!(
+                start.elapsed() < limit,
+                "{name} is not Ready after {}s (state: {state})",
+                limit.as_secs()
+            );
+            // Blocked is the operator refusing the spec or a missing object: waiting does not help. Three looks in a row, so that the
+            // first pass that runs before its AgentConfig is visible is not taken for a refusal.
+            blocked = if state == "Blocked" { blocked + 1 } else { 0 };
+            ensure!(
+                blocked < 3,
+                "{name} is Blocked: {}",
+                service["status"]["conditions"]
+            );
+            println!("     {}s: {name} is {state}", start.elapsed().as_secs());
+            std::thread::sleep(secs(5));
+        };
+        self.kubectl(&[
+            "wait",
+            "pod",
+            "-l",
+            &selector,
+            "--for=condition=Ready",
+            "--timeout=180s",
+        ])?;
+        for name in ["ConfigResolved", "StoreReady", "RuntimeReady", "Ready"] {
+            ensure!(
+                condition(&service, name),
+                "condition {name} of {resource} is not True"
+            );
+        }
+        Ok(start.elapsed())
+    }
+
+    // ---- the end ----
+
+    /// The log of an operator's pod, or nothing when the pod is gone. A log that is empty or is not the operator's is an error, and so
+    /// is a panic. (The panic's own message, not the word: a harmless sentence may hold it.)
+    fn operator_log(&self, pod: &str) -> Result<Option<String>> {
+        const OWN: &str = "the caches are synced";
+        let (code, log, err) =
+            kubectl(&["-n", self.namespace, "logs", pod, "--tail=-1"]).capture()?;
+        if code != 0 {
+            return Ok(None);
+        }
+        let log = plain(&log);
+        ensure!(
+            !log.is_empty(),
+            "the log of {pod} is empty: {}",
+            head(&err, 300)
+        );
+        ensure!(
+            log.contains(OWN),
+            "the log of {pod} does not hold '{OWN}', which the operator logs when its caches have listed the cluster: it is not the operator's, or it did not start"
+        );
+        ensure!(
+            !log.contains("panicked at"),
+            "the log of {pod} holds a panic ('panicked at')"
+        );
+        Ok(Some(log))
+    }
+
+    /// No secret value of the run is in these texts, nor in an answer of the registry.
+    fn holds_no_secret(&self, logs: &[String]) -> Result<()> {
+        let seen = self.seen.borrow();
+        ensure!(
+            !seen.is_empty(),
+            "no registry answer was recorded: a scan of nothing would pass"
+        );
+        for text in logs.iter().chain([&*seen]) {
+            ensure!(
+                !self.secrets.iter().any(|secret| text.contains(secret)),
+                "a secret value of this run is in a log or in an answer of the registry"
+            );
+        }
+        Ok(())
+    }
+
+    /// What the cluster says, for whoever reads the failure.
+    fn diagnostics(&self) {
+        let show = |title: &str, args: &[&str], last: usize| {
+            println!("--- {title}");
+            let (out, err) = match kubectl(&[&["-n", self.namespace], args].concat()).capture() {
+                Ok((_, out, err)) => (out, err),
+                Err(err) => (String::new(), format!("{err:#}")),
+            };
+            let text = self.redact(&format!("{out}{err}"));
+            let lines: Vec<_> = text.lines().collect();
+            println!("{}", lines[lines.len().saturating_sub(last)..].join("\n"));
+        };
+        println!("::group::what the cluster says");
+        show(
+            self.namespace,
+            &[
+                "get",
+                "agentservices,agentconfigs,deployments,statefulsets,services,configmaps,pods,networkpolicies,roles,rolebindings,serviceaccounts,poddisruptionbudgets,leases",
+            ],
+            200,
+        );
+        show("the leases", &["get", "leases", "-o", "yaml"], 60);
+        show("the services", &["get", "agentservice", "-o", "yaml"], 80);
+        show(
+            "the events",
+            &["get", "events", "--sort-by=.lastTimestamp"],
+            60,
+        );
+        println!("::endgroup::\n::group::the operator's logs");
+        let selector = format!("app.kubernetes.io/name={RELEASE}");
+        show(
+            "the operator",
+            &["logs", "-l", &selector, "--prefix", "--tail=120"],
+            400,
+        );
+        println!("::endgroup::");
+    }
+}
+
+/// The entries of a registry's document.
+fn items(document: &Value) -> impl Iterator<Item = &Value> {
+    document["linkset"][0]["item"]
+        .as_array()
+        .into_iter()
+        .flatten()
+}
+
+/// How long an agent, or the operator's replicas, may take to be Ready.
+fn ready_timeout() -> Duration {
+    secs(setting("READY_TIMEOUT_SECS", "300").parse().unwrap_or(300))
+}
+
+/// Undoes what a run made, in the order that lets the operator, which is still there, run the finalizers of the agents.
+fn clean_up(label: &str, release_namespace: &str) {
+    let names = |args: &[&str]| -> Vec<String> {
+        let (_, out, _) = kubectl(&[args, &["-l", label, "-o", "name"]].concat())
+            .capture()
+            .unwrap_or_default();
+        out.lines().map(String::from).collect()
+    };
+    let namespaces = names(&["get", "namespace"]);
+    let short = |name: &str| name.trim_start_matches("namespace/").to_string();
+    for namespace in namespaces.iter().map(|n| short(n)) {
+        // No CRDs, no agents: the run stopped before them.
+        let _ = kubectl(&[
+            "-n",
+            &namespace,
+            "delete",
+            AGENT_KINDS,
+            "-l",
+            label,
+            "--ignore-not-found",
+            "--wait=true",
+            "--timeout=120s",
+        ])
+        .capture();
+        // A finalizer that did not run (the operator was not there) must not keep the object, nor the namespace, for the next run.
+        for left in names(&["-n", &namespace, "get", AGENT_KINDS]) {
+            let patch = r#"{"metadata":{"finalizers":null}}"#;
+            undo(&kubectl(&[
+                "-n",
+                &namespace,
+                "patch",
+                &left,
+                "--type=merge",
+                "-p",
+                patch,
+            ]));
+        }
+    }
+    if namespaces.iter().any(|n| short(n) == release_namespace) {
+        undo(&Cmd::new("helm").args([
+            "uninstall",
+            RELEASE,
+            "--namespace",
+            release_namespace,
+            "--ignore-not-found",
+            "--timeout",
+            "120s",
+        ]));
+    }
+    for namespace in &namespaces {
+        undo(&kubectl(&[
+            "delete",
+            namespace,
+            "--ignore-not-found",
+            "--wait=false",
+        ]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_log_loses_its_colours_and_nothing_else() {
+        assert_eq!(
+            plain("\u{1b}[2m12:00\u{1b}[0m \u{1b}[1;32mINFO\u{1b}[0m [x] m"),
+            "12:00 INFO [x] m"
+        );
+        assert_eq!(plain("no colour"), "no colour");
+    }
+
+    #[test]
+    fn a_secret_value_is_not_shown() {
+        let mut run = Run::new("t", "n").unwrap();
+        run.hide("s3cret".into());
+        assert_eq!(run.redact("a\nkey=s3cret\nb"), "a\nkey=[a secret value]\nb");
+        assert!(
+            !run.redact(&run.registry_token)
+                .contains(&run.registry_token)
+        );
+    }
+
+    #[test]
+    fn a_leak_in_a_log_or_an_answer_is_found_and_a_scan_of_nothing_is_refused() {
+        let mut run = Run::new("t", "n").unwrap();
+        run.hide("s3cret".into());
+        assert!(run.holds_no_secret(&["log".into()]).is_err());
+        run.seen.borrow_mut().push_str("{}");
+        assert!(run.holds_no_secret(&["log".into()]).is_ok());
+        assert!(run.holds_no_secret(&["a s3cret".into()]).is_err());
+        run.seen.borrow_mut().push_str("s3cret");
+        assert!(run.holds_no_secret(&["log".into()]).is_err());
+    }
+
+    #[test]
+    fn waiting_ends_with_the_last_reason() {
+        let mut left = 2;
+        let two = until(secs(5), Duration::ZERO, "x", || {
+            left -= 1;
+            ensure!(left == 0, "not yet");
+            Ok(left)
+        });
+        assert_eq!(two.unwrap(), 0);
+        let never = until(Duration::ZERO, Duration::ZERO, "x", || -> Result<()> {
+            bail!("why")
+        });
+        assert!(never.unwrap_err().to_string().contains("why"));
+    }
+}

@@ -2,6 +2,7 @@
 //! one you mean to check.
 
 mod admission;
+pub mod e2e;
 mod limits_canary;
 
 use anyhow::{Context, Result};
@@ -26,6 +27,8 @@ pub enum Cmd {
         /// The RuntimeClass you mean to name in runPods.runtimeClassName
         runtime_class: String,
     },
+    /// Leader election: two replicas of the operator in a throwaway kind cluster, one Lease, a killed holder and a stopped one
+    LeaderE2e,
 }
 
 pub fn run(cmd: Cmd) -> Result<()> {
@@ -35,6 +38,7 @@ pub fn run(cmd: Cmd) -> Result<()> {
             namespace,
             runtime_class,
         } => limits_canary::run(&namespace, &runtime_class),
+        Cmd::LeaderE2e => e2e::leader::run(),
     }
 }
 
@@ -53,40 +57,39 @@ fn get(args: &[&str]) -> Result<Option<Value>> {
         .with_context(|| format!("read what kubectl says of {args:?}"))
 }
 
-/// What a job takes back when it ends, and when a person or CI stops it. The commands are known before the objects are made, so one
-/// that has nothing to delete must not fail (`--ignore-not-found`).
-struct Cleanup(Vec<util::Cmd>);
+/// What a job takes back when it ends, and when a person or CI stops it. It reads from the cluster what there is to take back, so it
+/// may run twice, and at any moment.
+struct Cleanup<F: Fn()>(F);
 
-impl Cleanup {
+impl<F: Fn() + Clone + Send + 'static> Cleanup<F> {
     /// One for each run of xtask: a process has one handler of its signals.
-    fn new(commands: Vec<util::Cmd>) -> Result<Self> {
-        let on_signal = commands.clone();
+    fn new(take_back: F) -> Result<Self> {
+        let on_signal = take_back.clone();
         ctrlc::set_handler(move || {
-            take_back(&on_signal);
+            on_signal();
             std::process::exit(130);
         })
         .context("listen for the signals that stop this job")?;
-        Ok(Self(commands))
+        Ok(Self(take_back))
     }
 }
 
-impl Drop for Cleanup {
+impl<F: Fn()> Drop for Cleanup<F> {
     fn drop(&mut self) {
-        take_back(&self.0);
+        (self.0)();
     }
 }
 
-fn take_back(commands: &[util::Cmd]) {
-    for command in commands {
-        let failure = match command.capture() {
-            Ok((0, _, _)) => continue,
-            Ok((_, _, err)) => err,
-            Err(err) => err.to_string(),
-        };
-        eprintln!(
-            "not cleaned up: `{}`: {}",
-            command.line().trim_start_matches("+ "),
-            failure.trim()
-        );
-    }
+/// Runs a command of a cleanup. A failure is said, and does not stop the rest.
+fn undo(command: &util::Cmd) {
+    let failure = match command.capture() {
+        Ok((0, _, _)) => return,
+        Ok((_, _, err)) => err,
+        Err(err) => err.to_string(),
+    };
+    eprintln!(
+        "not cleaned up: `{}`: {}",
+        command.line().trim_start_matches("+ "),
+        failure.trim()
+    );
 }

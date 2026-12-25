@@ -6,6 +6,7 @@ use anyhow::{Context, Result};
 
 use super::Report;
 use super::helm::{Doc, Helm, Render};
+use crate::cluster::e2e::CURL_IMAGE;
 use crate::util::{Cmd, root};
 
 const OPERATOR: &str = "aap-operator";
@@ -109,7 +110,7 @@ pub fn run(helm: &Helm, report: &mut Report) -> Result<()> {
 }
 
 fn curl(helm: &Helm, t: &mut Report) -> Result<()> {
-    let mut pins = Vec::new();
+    let mut pins = vec![format!("curl_image='{CURL_IMAGE}'")];
     for entry in std::fs::read_dir(helm.chart().join("tests/e2e"))? {
         let path = entry?.path();
         if path.extension().is_some_and(|e| e == "sh") {
@@ -125,7 +126,7 @@ fn curl(helm: &Helm, t: &mut Report) -> Result<()> {
     pins.sort_unstable();
     pins.dedup();
     t.check(
-        "the end-to-end scripts pull one curl image, by digest",
+        "the end-to-end tests pull one curl image, by digest",
         matches!(&pins[..], [pin] if Doc(pin.clone()).has(&["@sha256:[0-9a-f]{64}"])),
     );
     Ok(())

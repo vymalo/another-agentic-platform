@@ -41,6 +41,7 @@ cargo xtask chart bump-tag FILE sha-<7> api   # CI's: the image tag in git
 cargo xtask chart release-pin FILE X.Y.Z sha256:... sha256:...   # CI's: both images in a release's copy
 cargo xtask cluster run-pods-admission NAMESPACE SERVICE   # the run pods' admission policy, asked by dry runs of a real API server; needs kubectl
 cargo xtask cluster limits-canary NAMESPACE CLASS   # whether a runtime class enforces a memory limit; needs a cluster with nodes
+cargo xtask cluster leader-e2e              # leader election in a throwaway kind cluster that has operator:smoke and aap-stub:ci; needs helm and docker
 cargo xtask golden auth-fixtures           # a new set of the test certificates of aap-auth-workload; needs OpenSSL 3.5
 cargo xtask golden adam-parity --check     # the parity goldens; needs ADAM_RS_DIR, helm 4, python3 with PyYAML
 cargo xtask release homebrew-smoke         # installs a published aapctl through Homebrew (release.yml)
