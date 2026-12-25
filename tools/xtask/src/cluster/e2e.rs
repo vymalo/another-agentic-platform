@@ -17,6 +17,7 @@ pub mod leader;
 pub mod meter;
 pub mod namespaces;
 pub mod shared_kinds;
+pub mod shared_postgres;
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -258,7 +259,7 @@ struct Run {
     /// The release's namespace.
     namespace: &'static str,
     /// Values that are in Secrets and must be found nowhere else: no answer, no log, no message of this run.
-    secrets: Vec<String>,
+    secrets: RefCell<Vec<String>>,
     /// The pod that asks the registry, and its token.
     reader: String,
     registry_token: String,
@@ -274,7 +275,7 @@ impl Run {
         Ok(Self {
             test,
             namespace,
-            secrets: vec![registry_token.clone()],
+            secrets: RefCell::new(vec![registry_token.clone()]),
             reader: format!("registry-reader-{}", random(3)?),
             registry_token,
             seen: RefCell::default(),
@@ -283,13 +284,13 @@ impl Run {
     }
 
     /// Remembers a value that must be found nowhere else.
-    fn hide(&mut self, value: String) -> String {
-        self.secrets.push(value.clone());
+    fn hide(&self, value: String) -> String {
+        self.secrets.borrow_mut().push(value.clone());
         value
     }
 
     /// New values for the Secrets of the agents, hidden.
-    fn agent_values(&mut self) -> Result<AgentValues> {
+    fn agent_values(&self) -> Result<AgentValues> {
         Ok(AgentValues {
             model_key: self.hide(format!("e2e-model-key-{}", random(16)?)),
             bearer: self.hide(random(24)?),
@@ -311,9 +312,12 @@ impl Run {
 
     /// The text without the secret values: a failure that found one must not print it again.
     fn redact(&self, text: &str) -> String {
-        self.secrets.iter().fold(text.to_string(), |text, secret| {
-            text.replace(secret.as_str(), "[a secret value]")
-        })
+        self.secrets
+            .borrow()
+            .iter()
+            .fold(text.to_string(), |text, secret| {
+                text.replace(secret.as_str(), "[a secret value]")
+            })
     }
 
     /// Runs the test, prints the cluster's state when it fails, and undoes what it made either way.
@@ -622,7 +626,10 @@ impl Run {
     }
 
     fn holds_a_secret(&self, text: &str) -> bool {
-        self.secrets.iter().any(|secret| text.contains(secret))
+        self.secrets
+            .borrow()
+            .iter()
+            .any(|secret| text.contains(secret))
     }
 
     /// No secret value of the run is in these texts, nor in an answer of the registry.
@@ -650,7 +657,7 @@ impl Run {
                 Err(err) => (String::new(), format!("{err:#}")),
             };
             let text = self.redact(&format!("{out}{err}"));
-            let lines: Vec<_> = text.lines().collect();
+            let lines: Vec<_> = text.lines().filter(|line| !holds_a_login(line)).collect();
             println!("{}", lines[lines.len().saturating_sub(last)..].join("\n"));
         };
         println!("::group::what the cluster says");
@@ -871,6 +878,16 @@ impl Place<'_> {
     }
 }
 
+/// Whether a line holds a connection string with a password: one that the operator made may not be known to the run yet.
+fn holds_a_login(line: &str) -> bool {
+    line.split("://").skip(1).any(|rest| {
+        let authority = rest.split(['/', ' ']).next().unwrap_or_default();
+        authority
+            .split_once('@')
+            .is_some_and(|(user, _)| user.contains(':'))
+    })
+}
+
 /// The harness and the model of a folder agent: the spec of its AgentConfig without the environment.
 fn folder(name: &str, title: &str, about: &str) -> Value {
     let instructions = format!(
@@ -982,7 +999,7 @@ mod tests {
 
     #[test]
     fn a_secret_value_is_not_shown() {
-        let mut run = Run::new("t", "n").unwrap();
+        let run = Run::new("t", "n").unwrap();
         run.hide("s3cret".into());
         assert_eq!(run.redact("a\nkey=s3cret\nb"), "a\nkey=[a secret value]\nb");
         assert!(
@@ -992,8 +1009,14 @@ mod tests {
     }
 
     #[test]
+    fn a_line_with_a_password_in_a_url_is_known() {
+        assert!(holds_a_login("x postgresql://a:b@h:5432/d y"));
+        assert!(!holds_a_login("http://h:8080/a@b and me@h"));
+    }
+
+    #[test]
     fn a_leak_in_a_log_or_an_answer_is_found_and_a_scan_of_nothing_is_refused() {
-        let mut run = Run::new("t", "n").unwrap();
+        let run = Run::new("t", "n").unwrap();
         run.hide("s3cret".into());
         assert!(run.holds_no_secret(&["log".into()]).is_err());
         run.seen.borrow_mut().push_str("{}");

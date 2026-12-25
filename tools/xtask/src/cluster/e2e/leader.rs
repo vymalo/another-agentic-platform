@@ -39,7 +39,7 @@ pub fn run() -> Result<()> {
     ok(format!(
         "kubectl's context is {context}; the release and the two replicas live in {NAMESPACE}, which is also the watched namespace"
     ));
-    let mut run = Run::new("leader-e2e", NAMESPACE)?;
+    let run = Run::new("leader-e2e", NAMESPACE)?;
     let values = run.agent_values()?;
     run.go(|| {
         prepare(&run, &values)?;

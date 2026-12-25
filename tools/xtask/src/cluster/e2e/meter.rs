@@ -78,7 +78,7 @@ pub fn run() -> Result<()> {
     ok(format!(
         "kubectl's context is {context}; everything lives in {NAMESPACE}, and pods reach this machine at {host}"
     ));
-    let mut run = Run::new("meter-e2e", NAMESPACE)?;
+    let run = Run::new("meter-e2e", NAMESPACE)?;
     let bearer = run.hide(random(24)?);
     run.hide(ACCOUNT.into());
     run.go(|| {

@@ -40,7 +40,7 @@ pub fn run() -> Result<()> {
     ok(format!(
         "kubectl's context is {context}; the release lives in {OPS} and the operator is asked to watch {A} (the primary) and {B}"
     ));
-    let mut run = Run::new("namespaces-e2e", OPS)?;
+    let run = Run::new("namespaces-e2e", OPS)?;
     let values = run.agent_values()?;
     run.go(|| {
         prepare(&run, &values)?;

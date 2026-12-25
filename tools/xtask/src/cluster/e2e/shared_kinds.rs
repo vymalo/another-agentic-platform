@@ -48,7 +48,7 @@ pub fn run() -> Result<()> {
     ok(format!(
         "kubectl's context is {context}; everything lives in {NAMESPACE}"
     ));
-    let mut run = Run::new("shared-kinds-e2e", NAMESPACE)?;
+    let run = Run::new("shared-kinds-e2e", NAMESPACE)?;
     let values = run.agent_values()?;
     run.go(|| {
         let operator = install(&run, &values)?;

@@ -19,7 +19,7 @@ The ninth, [`cargo xtask cluster shared-kinds-e2e`](../../../../tools/xtask/src/
 a `SecurityProfile`, a `ToolUniverse` and an `AccessPolicy` runs what they say. A deleted profile blocks the service but leaves its pod.
 An `AgentRoute` makes an `Ingress`. The job's source says what it does not prove.
 
-The tenth, [`shared-postgres-e2e.sh`](shared-postgres-e2e.sh), checks the shared PostgreSQL cluster. Two agents each get a database, a role
+The tenth, [`cargo xtask cluster shared-postgres-e2e`](../../../../tools/xtask/src/cluster/e2e/shared_postgres.rs), checks the shared PostgreSQL cluster. Two agents each get a database, a role
 and a Secret of their own on one server, from an administrator that is not a superuser. The server refuses each agent the other's database.
 
 The four jobs that pull the coder image (the coder, run pods, sleep and the tool catalogue) start with the action
