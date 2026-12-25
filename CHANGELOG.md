@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.22.0](https://github.com/vymalo/another-agentic-platform/compare/v0.21.1...v0.22.0) (2026-12-25)
+
+
+### Features
+
+* **api:** requireApproval names the tools that wait for a person's yes ([#433](https://github.com/vymalo/another-agentic-platform/issues/433)) ([39f9000](https://github.com/vymalo/another-agentic-platform/commit/39f9000f68463beb0e4273bbecf1ede693792e43))
+
+
+### Refactoring
+
+* **xtask:** render-check.sh is gone, its checks are a cargo xtask job ([#437](https://github.com/vymalo/another-agentic-platform/issues/437)) ([03cf672](https://github.com/vymalo/another-agentic-platform/commit/03cf672c271e6f55fed4ee2936841346961888af))
+* **xtask:** ten cluster tests are cargo xtask jobs ([#438](https://github.com/vymalo/another-agentic-platform/issues/438)) ([733c7b6](https://github.com/vymalo/another-agentic-platform/commit/733c7b66008af87553618aabb2fe495e07698699))
+* **xtask:** the chart's image pins and the API's test files are cargo xtask jobs ([#435](https://github.com/vymalo/another-agentic-platform/issues/435)) ([f7f8782](https://github.com/vymalo/another-agentic-platform/commit/f7f878259ce00de3276da89800e72be04f85e315))
+* **xtask:** the goldens and the operator's render checks are a cargo xtask job ([#436](https://github.com/vymalo/another-agentic-platform/issues/436)) ([9237737](https://github.com/vymalo/another-agentic-platform/commit/9237737bc2444fba2c9e21af12e744e2ef13a6b5))
+* **xtask:** the last cluster tests are cargo xtask jobs ([#439](https://github.com/vymalo/another-agentic-platform/issues/439)) ([40fd709](https://github.com/vymalo/another-agentic-platform/commit/40fd7099618b53e5e291e17938832128f0bda4fd))
+* **xtask:** the scripts of tools/ are cargo xtask jobs ([#434](https://github.com/vymalo/another-agentic-platform/issues/434)) ([46096d7](https://github.com/vymalo/another-agentic-platform/commit/46096d78f3ca6b578d2aa3ea4089680d1d6ab7df))
+
+
+### Documentation
+
+* **chart:** name AD-092 for cnpgRef, which is accepted ([#430](https://github.com/vymalo/another-agentic-platform/issues/430)) ([57a91f2](https://github.com/vymalo/another-agentic-platform/commit/57a91f2cd417e45379c252bc38cace00b8761b2e))
+* **roadmap:** bring the roadmap up to date with main on 2026-12-24 ([#429](https://github.com/vymalo/another-agentic-platform/issues/429)) ([e339d55](https://github.com/vymalo/another-agentic-platform/commit/e339d55b4187209c2939dfd0206e917823611b06))
+
+
+### Tests
+
+* **e2e:** the gVisor job pins a Podman image that its registry keeps ([#440](https://github.com/vymalo/another-agentic-platform/issues/440)) ([aae9635](https://github.com/vymalo/another-agentic-platform/commit/aae9635bb195aa225f52511ad21a50c5577a4486))
+* **operator:** prove two agents on the shared PostgreSQL server cannot read each other's database ([#431](https://github.com/vymalo/another-agentic-platform/issues/431)) ([cad2562](https://github.com/vymalo/another-agentic-platform/commit/cad2562d1ccaf4b0d40a05ce62421b63a91cc015))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-03cf672 ([e8a936a](https://github.com/vymalo/another-agentic-platform/commit/e8a936a37f635deeb7ba994d5c65950e26304238))
+* **deploy:** bump operator and api to sha-0cbd5da ([2d8ec05](https://github.com/vymalo/another-agentic-platform/commit/2d8ec0520e7d0920d849d4e52f5e8d524fda83f3))
+* **deploy:** bump operator and api to sha-40fd709 ([23a1faf](https://github.com/vymalo/another-agentic-platform/commit/23a1faf2653b274c1188a985ac6ed0f198957ea4))
+* **deploy:** bump operator and api to sha-733c7b6 ([fff299e](https://github.com/vymalo/another-agentic-platform/commit/fff299e9f2130a9eb4a9c4a70da7ed867c06882f))
+* **deploy:** bump operator and api to sha-9237737 ([0348f2a](https://github.com/vymalo/another-agentic-platform/commit/0348f2af13d40c3c4e7cbeef442083053a4d3b93))
+* **deploy:** bump operator and api to sha-f7f8782 ([97441a3](https://github.com/vymalo/another-agentic-platform/commit/97441a348ada298e5a37900d25063a1093ed739e))
+
 ## [0.21.1](https://github.com/vymalo/another-agentic-platform/compare/v0.21.0...v0.21.1) (2026-12-23)
 
 
