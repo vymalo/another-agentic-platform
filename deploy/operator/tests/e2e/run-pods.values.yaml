@@ -1,4 +1,4 @@
-# The values the kind end-to-end of run pods (D15b, run-pods-e2e.sh) installs the operator chart with. The script adds the image (the one built in
+# The values the kind end-to-end of run pods (D15b, `cargo xtask cluster run-pods-e2e`) installs the operator chart with. The script adds the image (the one built in
 # the job and loaded into kind, never pulled) and installs TWICE with these: first with `--set runPods.enabled=false` (the operator as it was before
 # run pods, and an agent with none made under it), then without that flag, which is the whole of the upgrade this file is about.
 #
@@ -23,7 +23,7 @@ runPods:
   # held to the template's affinity and to the size weight annotation.
   nodeType:
     labelKey: aap-e2e/node-type
-    admitted: [e2e]
+    admitted: [standard]
   # ADR 0052 (adam-rs): a repository may name an image under this prefix for its run pod. The coder gets RUN_POD_REPOSITORY_IMAGES from it (the
   # script checks the variable on the pod's template), and cargo xtask cluster run-pods-admission asks the real policy its repository-image cases: the run container
   # alone is admitted under the prefix, an init container, another container and a look-alike host are not.

@@ -1,7 +1,7 @@
 //! The fixtures of the kind end-to-end of run pods (`deploy/operator/tests/e2e/`, D15b) are valid and resolve, with no cluster, so that a
 //! broken fixture is not found by CI minutes into a job that pulls a 3 GB image: the two coders of `run-pods.yaml` pass `aap_domain::resolve`
-//! (`e2e-plain` as an agent with no run pods, `e2e-coder` as a GitHub App coder with them, whose template mounts the claim the script
-//! expects), the pin of the coder is one pin, and the fixtures name the Secrets, the Services and the files that `run-pods-e2e.sh` makes.
+//! (`e2e-plain` as an agent with no run pods, `e2e-coder` as a GitHub App coder with them, whose template mounts the claim the test
+//! expects), the pin of the coder is one pin, and the fixtures name the Secrets, the Services and the files that `cargo xtask cluster run-pods-e2e` makes.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)] // tests may
 
@@ -225,45 +225,11 @@ fn both_coders_run_the_pin_of_the_fixture_and_it_is_one_pin() {
     }
 }
 
+/// (That the fixtures name the Secrets and the Services that the test makes is a test of tools/xtask/src/cluster/e2e/run_pods.rs.)
 #[test]
-fn the_fixtures_name_the_secrets_the_services_and_the_files_the_script_makes() {
-    let script = read("run-pods-e2e.sh");
+fn the_model_runs_the_script_of_its_config_map_and_every_image_is_pinned_by_digest() {
     let fixtures = read("run-pods.yaml");
     let support = read("run-pods-support.yaml");
-    // The Secrets: the script makes them, the agents read them.
-    for (secret, keys) in [
-        (
-            "e2e-secrets",
-            &["A2A_BEARER_TOKENS", "MODEL_API_KEY", "GITHUB_TOKEN"][..],
-        ),
-        ("e2e-github-app", &["private-key.pem"][..]),
-        ("e2e-db-uris", &["coder-uri", "plain-uri"][..]),
-    ] {
-        assert!(
-            script.contains(&format!("secret {secret} ")),
-            "the script makes no Secret {secret}"
-        );
-        assert!(
-            fixtures.contains(&format!("name: {secret}")),
-            "the fixtures do not use {secret}"
-        );
-        for key in keys {
-            assert!(
-                script.contains(key),
-                "the script does not make the key {key}"
-            );
-            assert!(
-                fixtures.contains(&format!("key: {key}")),
-                "the fixtures do not read the key {key}"
-            );
-        }
-    }
-    // The model and Postgres are Services of the support manifest, at the addresses the agents and the script use.
-    assert!(fixtures.contains("value: http://e2e-model:8080/v1"));
-    assert!(
-        script.contains("http://e2e-model:8080/journal")
-            && script.contains("e2e-postgres.$ns.svc:5432")
-    );
     for (kind, name) in [
         ("Service", "e2e-model"),
         ("Service", "e2e-postgres"),
@@ -275,17 +241,8 @@ fn the_fixtures_name_the_secrets_the_services_and_the_files_the_script_makes() {
             "no {kind} {name} in run-pods-support.yaml"
         );
     }
-    // The model's script: the ConfigMap the script makes is the one the Deployment mounts, under the file name its command runs.
-    assert!(script.contains("create configmap e2e-model-script \"--from-file=run-pods-model.js="));
-    assert!(
-        support.contains("name: e2e-model-script")
-            && support.contains("command: [node, /srv/model/run-pods-model.js]")
-    );
-    assert!(
-        support.contains("image: __CODER_IMAGE__"),
-        "the model runs the pin of run-pods.yaml, put in by the script"
-    );
-    // Every image is pinned by digest (the model's is the placeholder the script replaces with the coder's pin).
+    assert!(support.contains("command: [node, /srv/model/run-pods-model.js]"));
+    // The model's image is the placeholder that the test replaces with the coder's pin.
     for text in [&fixtures, &support] {
         for line in text.lines().filter(|l| {
             let l = l.trim_start();
@@ -297,13 +254,10 @@ fn the_fixtures_name_the_secrets_the_services_and_the_files_the_script_makes() {
             );
         }
     }
-    // The databases: the script's URIs name the two the support manifest makes.
-    assert!(support.contains("value: coder") && support.contains("CREATE DATABASE plain;"));
-    assert!(script.contains("/coder\"") && script.contains("/plain\""));
 }
 
 #[test]
-fn the_agents_the_fixtures_make_are_the_ones_the_script_looks_for() {
+fn the_agents_the_fixtures_make_are_the_ones_the_test_looks_for() {
     for (which, name) in [("plain", "e2e-plain"), ("coder", "e2e-coder")] {
         let (service, config) = part(which);
         assert_eq!(service.metadata.name.as_deref(), Some(name));

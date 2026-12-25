@@ -19,16 +19,19 @@ pub mod chain;
 mod client;
 pub mod coder;
 pub mod cpu_guard;
+pub mod cpu_guard_coder;
 pub mod k10;
 pub mod leader;
 pub mod meter;
-pub mod metrics_server;
+mod metrics_server;
 pub mod namespaces;
 mod platform_api;
+pub mod run_pods;
 pub mod shared_kinds;
 pub mod shared_postgres;
 pub mod sleep;
 
+pub use adam::is_pin;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -36,7 +39,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde_json::{Value, json};
 
-use super::{Cleanup, kubectl, undo};
+use super::{Cleanup, find, kubectl, undo};
 use crate::util::{Background, Cmd, TempDir, is_executable, root};
 
 /// The one pin of these tests outside the repository, read from Docker Hub by the kubelet: the image of the pod that asks the registry.
@@ -154,19 +157,6 @@ fn checked(command: &Cmd, input: Option<&str>) -> Result<String> {
         );
     }
     Ok(out)
-}
-
-/// An object, or nothing when the API server says that it is not there. Any other failure is an error: "it cannot be asked" is not
-/// "it is absent".
-fn find(args: &[&str]) -> Result<Option<Value>> {
-    let (code, out, err) = kubectl(&[&["get"], args, &["-o", "json"]].concat()).capture()?;
-    if code == 0 {
-        return Ok(Some(serde_json::from_str(&out)?));
-    }
-    if err.contains("NotFound") {
-        return Ok(None);
-    }
-    bail!("cannot tell whether {args:?} is there: {}", head(&err, 300))
 }
 
 /// Waits for an object of a namespace to be gone.

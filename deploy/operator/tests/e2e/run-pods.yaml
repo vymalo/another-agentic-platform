@@ -1,4 +1,4 @@
-# The two coders of the kind end-to-end of run pods (D15b, run-pods-e2e.sh), both the REAL adam-rs coder image at or after #136 (`05cda7f`, which
+# The two coders of the kind end-to-end of run pods (D15b, `cargo xtask cluster run-pods-e2e`), both the REAL adam-rs coder image at or after #136 (`05cda7f`, which
 # has `adam-egress` and `adam-git-sandbox`; D15c, D15d), and `e2e-plain`, a coder on the token variant with NO run pods (an agent as it was before run pods existed: the script
 # makes it first, with the operator's chart installed without them, and shows the chart's upgrade leaves it as it was), and `e2e-coder`, a coder on
 # the GitHub App variant with `coder.runPods` (the commands of its runs run in pods of their own, and the App's key, a file in the coder's pod, is not

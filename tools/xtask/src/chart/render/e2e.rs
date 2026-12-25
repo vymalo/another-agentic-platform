@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 
 use super::Report;
 use super::helm::{Doc, Helm, Render};
-use crate::cluster::e2e::{CURL_IMAGE, metrics_server};
+use crate::cluster::e2e::CURL_IMAGE;
 use crate::util::{Cmd, root};
 
 const OPERATOR: &str = "aap-operator";
@@ -419,26 +419,13 @@ fn cpu_guard(helm: &Helm, t: &mut Report) -> Result<()> {
         "the job cpuguard-e2e is in the needs of the job push (it gates the image push)",
         waits(&push, "cpuguard-e2e"),
     );
-    let coder = text(helm, "cpuguard-coder-e2e.sh")?;
-    let pin = [
-        format!("ms_url={}", metrics_server::URL),
-        format!("ms_sha256={}", metrics_server::SHA256),
-        format!("ms_image={}", metrics_server::IMAGE),
-        format!("ms_digest={}", metrics_server::DIGEST),
-    ];
     t.check(
-        "cpuguard-coder-e2e: its own job in the gate and not in the push, the same metrics-server pin, the chart's guard values and the numbers it asserts",
+        "cpuguard-coder-e2e: its own job in the gate and not in the push, and the smallest guard values the bounds allow",
         !push.is_empty()
             && !waits(&push, "cpuguard-coder-e2e")
             && waits(&needs(&workflow, "gate"), "cpuguard-coder-e2e")
             && job(&workflow, "cpuguard-coder-e2e")
-                .says(&["run: sh deploy/operator/tests/e2e/cpuguard-coder-e2e.sh"])
-            && coder.lines(&pin.each_ref().map(String::as_str))
-            && coder.says(&[
-                r#"-f "$here/run-pods.values.yaml" -f "$here/cpuguard.values.yaml""#,
-                "--set runPods.idleSecs=0",
-            ])
-            && coder.has(&["^quiet_secs=60 ", "^sustained_secs=120 "])
+                .says(&["run: cargo xtask cluster cpuguard-coder-e2e"])
             && text(helm, "cpuguard.values.yaml")?
                 .lines(&["    quietSecs: 60", "    sustainedSecs: 120"]),
     );

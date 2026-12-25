@@ -113,6 +113,26 @@ impl Place<'_> {
         .map(drop)
     }
 
+    /// A command in a container of a pod.
+    pub fn exec(&self, pod: &str, container: &str, command: &[&str]) -> Result<String> {
+        self.kubectl(&[&["exec", pod, "-c", container, "--"], command].concat())
+    }
+
+    /// The log of a container. One without a line that only its program writes would pass any scan, and one with a panic is an error.
+    pub fn log(&self, pod: &str, container: &str, own: &str) -> Result<String> {
+        let log = plain(&self.kubectl(&["logs", pod, "-c", container, "--tail=-1"])?);
+        ensure!(
+            log.contains(own),
+            "the log of {container} in {pod} does not hold '{own}': {}",
+            head(&log, 600)
+        );
+        ensure!(
+            !log.contains("panicked at"),
+            "the log of {container} in {pod} holds a panic"
+        );
+        Ok(log)
+    }
+
     /// Makes the ConfigMap that holds a script of `tests/e2e`.
     pub fn script(&self, name: &str, file: &str) -> Result<()> {
         let path = root().join("deploy/operator/tests/e2e").join(file);
@@ -170,28 +190,36 @@ impl Task {
 impl Agent<'_> {
     /// A command in the agent's container.
     pub fn exec(&self, command: &[&str]) -> Result<String> {
-        let exec = ["exec", &self.pod, "-c", "agent", "--"];
-        self.run.home().kubectl(&[&exec, command].concat())
+        self.run.home().exec(&self.pod, "agent", command)
     }
 
-    /// A JSON-RPC call of A2A: its result. What the agent said is kept for the scan at the end.
-    fn call(&self, method: &str, params: Value) -> Result<Value> {
+    /// The command that makes a JSON-RPC call of A2A.
+    fn curl(&self, options: &[&str], method: &str, params: Value) -> Vec<String> {
         let body = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-        let said = self.exec(&[
-            "curl",
-            "-sS",
-            "-m",
-            "60",
-            "-X",
-            "POST",
+        let headers = [
             "-H",
             &format!("Authorization: Bearer {}", self.bearer),
             "-H",
             "Content-Type: application/json",
+        ];
+        let call = [
+            "-X",
+            "POST",
             "-d",
             &body.to_string(),
             "http://127.0.0.1:8080/",
-        ])?;
+        ];
+        [&["curl"], options, &headers, &call]
+            .concat()
+            .into_iter()
+            .map(String::from)
+            .collect()
+    }
+
+    /// The result of a call. What the agent said is kept for the scan at the end.
+    fn call(&self, method: &str, params: Value) -> Result<Value> {
+        let command = self.curl(&["-sS", "-m", "60"], method, params);
+        let said = self.exec(&command.iter().map(String::as_str).collect::<Vec<_>>())?;
         self.run.seen.borrow_mut().push_str(&said);
         let mut answer: Value = serde_json::from_str(&said)
             .with_context(|| format!("{method}: not JSON: {}", head(&said, 300)))?;
@@ -205,15 +233,24 @@ impl Agent<'_> {
 
     /// Sends a message that begins a conversation, and does not wait: the id of its task.
     pub fn send(&self, text: &str) -> Result<String> {
-        let message = json!({
-            "messageId": format!("e2e-{}", random(6)?), "role": "ROLE_USER", "parts": [{"text": text}],
-        });
-        let params = json!({"message": message, "configuration": {"returnImmediately": true}});
+        let configuration = json!({"returnImmediately": true});
+        let params = json!({"message": message(text)?, "configuration": configuration});
         let result = self.call("SendMessage", params)?;
         result["task"]["id"]
             .as_str()
             .map(String::from)
             .with_context(|| format!("SendMessage gave no task: {result}"))
+    }
+
+    /// Sends a message that begins a conversation, and reads the stream of what happens, with an extension of A2A.
+    pub fn stream(&self, text: &str, extension: &str) -> Result<Background> {
+        let extension = format!("A2A-Extensions: {extension}");
+        let options = ["-sN", "-m", "1200", "-H", &extension];
+        let params = json!({"message": message(text)?});
+        kubectl(&["-n", self.run.namespace, "exec", &self.pod])
+            .args(["-c", "agent", "--"])
+            .args(self.curl(&options, "SendStreamingMessage", params))
+            .background(&self.run.work.path().join("stream.log"))
     }
 
     pub fn task(&self, id: &str) -> Result<Task> {
@@ -222,7 +259,11 @@ impl Agent<'_> {
 
     /// Waits for a task to end, however it ends.
     pub fn ended(&self, id: &str) -> Result<Task> {
-        until(secs(240), POLL, "the task to end", || {
+        self.ended_in(id, secs(240))
+    }
+
+    pub fn ended_in(&self, id: &str, limit: Duration) -> Result<Task> {
+        until(limit, POLL, "the task to end", || {
             let task = self.task(id)?;
             ensure!(task.is_over(), "it is {}", task.state);
             Ok(task)
@@ -237,6 +278,11 @@ impl Agent<'_> {
         serde_json::from_str(&said)
             .with_context(|| format!("the journal is not a list: {}", head(&said, 300)))
     }
+}
+
+fn message(text: &str) -> Result<Value> {
+    let id = format!("e2e-{}", random(6)?);
+    Ok(json!({"messageId": id, "role": "ROLE_USER", "parts": [{"text": text}]}))
 }
 
 /// The turns of a journal that are about a run.
@@ -302,7 +348,7 @@ mod tests {
     fn a_pin_has_a_tag_of_a_known_form_and_a_digest() {
         const IMAGE: &str = "ghcr.io/vymalo/another-adam-rs/coder";
         let hex = "0123456789abcdef".repeat(4);
-        for tag in ["sha-b6ff2ba", "0.41.0", "10.0.12"] {
+        for tag in ["sha-b6ff2ba", "0.41.0", "1.0.10", "10.200.3000"] {
             assert!(is_pin(&format!("{IMAGE}:{tag}@sha256:{hex}")), "{tag}");
         }
         for tag in [
@@ -310,14 +356,19 @@ mod tests {
             "v0.41.0",
             "0.41",
             "0.41.0-rc.1",
+            "0.41.0.1",
             "00.41.0",
+            "0.041.0",
             "sha-b6ff2b",
+            "sha-b6ff2bab",
             "sha-B6FF2BA",
         ] {
             assert!(!is_pin(&format!("{IMAGE}:{tag}@sha256:{hex}")), "{tag}");
         }
         for bad in [
             format!("{IMAGE}:0.41.0"),
+            format!("{IMAGE}:sha-b6ff2ba"),
+            format!("{IMAGE}:0.41.0@sha256:{}", &hex[1..]),
             format!("{IMAGE}@sha256:{hex}"),
             format!("{IMAGE}:0.41.0@sha256:{hex}a"),
             format!("x{IMAGE}:0.41.0@sha256:{hex}"),

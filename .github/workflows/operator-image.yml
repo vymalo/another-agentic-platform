@@ -160,6 +160,10 @@ on:
       - ".release-please-manifest.json"
       - "tools/xtask/src/check/release_version.rs"
       - "tools/xtask/src/chart/**"
+      # The end-to-end tests themselves, and how a job gets the program that runs them.
+      - "tools/xtask/src/cluster.rs"
+      - "tools/xtask/src/cluster/**"
+      - ".github/actions/xtask/**"
       # The aapctl release's tap tooling (AD-071): its `scripts` job checks it, and nothing of it is in an image, so a push to
       # main does not need to rebuild them for it.
       - "tools/release/**"
@@ -359,7 +363,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: shellcheck
-        run: shellcheck deploy/operator/tests/*.sh deploy/operator/tests/e2e/*.sh
+        run: shellcheck deploy/operator/tests/e2e/*.sh
       - uses: ./.github/actions/xtask
       # The release's tap tooling (AD-071): two Node programs that CI never runs against a release, so its
       # syntax and its own tests are what is checked here; `cargo xtask chart render-checks` and the release workflow do the rest.
@@ -871,7 +875,7 @@ jobs:
           OPERATOR_IMAGE_REPOSITORY: operator
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
-        run: sh deploy/operator/tests/e2e/run-pods-e2e.sh
+        run: cargo xtask cluster run-pods-e2e
 
   meter-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).
@@ -964,6 +968,7 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       # The coder image is 3 GB compressed and a good 8 GB on disk once kind has it: make room first (the action frees disk only when the runner is short of it).
       - uses: ./.github/actions/free-disk-space
       - uses: azure/setup-helm@v5
@@ -993,7 +998,7 @@ jobs:
           OPERATOR_IMAGE_REPOSITORY: operator
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
-        run: sh deploy/operator/tests/e2e/cpuguard-coder-e2e.sh
+        run: cargo xtask cluster cpuguard-coder-e2e
 
   sleep-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).

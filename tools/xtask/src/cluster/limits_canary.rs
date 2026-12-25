@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use super::{Cleanup, get, kubectl, undo};
+use super::{Cleanup, find, kubectl, undo};
 use crate::util::refuse;
 
 /// The one gvisor-k3d.sh pins, by tag and digest.
@@ -83,7 +83,9 @@ fn ends(namespace: &str, name: &str, class: Option<&str>) -> Result<Option<End>>
     }
     let deadline = Instant::now() + WAIT;
     loop {
-        let end = get(&["-n", namespace, "pod", name])?.and_then(|pod| End::of(&pod));
+        // A look that failed is taken again.
+        let seen = find(&["-n", namespace, "pod", name]).unwrap_or_default();
+        let end = seen.and_then(|pod| End::of(&pod));
         if let Some(end) = end {
             let reason = end.reason.as_deref().unwrap_or("none");
             println!("{name}: reason={reason} phase={}", end.phase);
@@ -97,8 +99,8 @@ fn ends(namespace: &str, name: &str, class: Option<&str>) -> Result<Option<End>>
 }
 
 pub fn run(namespace: &str, class: &str) -> Result<()> {
-    if get(&["runtimeclass", class])?.is_none() {
-        refuse!("there is no RuntimeClass named {class}, or kubectl does not reach the cluster");
+    if find(&["runtimeclass", class])?.is_none() {
+        refuse!("there is no RuntimeClass named {class}");
     }
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)

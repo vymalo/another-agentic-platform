@@ -233,18 +233,7 @@ fn coder(run: &Run, image: &str, support: &[Value]) -> Result<()> {
 fn coder_log(run: &Run) -> Result<String> {
     // The coder's line about where commands run: a log without it is not the coder's.
     let own = "commands run in this container";
-    let args = ["logs", &format!("{CODER}-0"), "-c", "agent", "--tail=-1"];
-    let log = plain(&run.home().kubectl(&args)?);
-    ensure!(
-        log.contains(own),
-        "the coder's log does not hold '{own}': {}",
-        head(&log, 600)
-    );
-    ensure!(
-        !log.contains("panicked at"),
-        "the coder's log holds a panic"
-    );
-    Ok(log)
+    run.home().log(&format!("{CODER}-0"), "agent", own)
 }
 
 /// A run whose command waits, and then does not. Gives its task.

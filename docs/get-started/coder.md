@@ -264,7 +264,7 @@ rm -f coder.yaml gateway.yaml
 ## What this does not cover
 
 - The real coder image, a real model, GitHub and a pull request. Nothing speaks A2A to the stand-in, and the coder never opens its
-  model. Running the real image is `cargo xtask cluster coder-e2e`, which pulls 2.9 GB; `run-pods-e2e.sh` runs it with run pods.
+  model. Running the real image is `cargo xtask cluster coder-e2e`, which pulls 2.9 GB; `cargo xtask cluster run-pods-e2e` runs it with run pods.
 - A GitHub App (`github.app`). It needs a real key file and, on a current coder image, run pods or an explicit risk acceptance.
 - Run pods, the egress proxy and the git sandbox: see [Run pods](../guides/deploy/run-pods.md).
 - An audience and the registry: the registry needs its own token, see [Get started](../get-started.md#6-read-the-registry) and

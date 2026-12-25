@@ -1,5 +1,5 @@
 'use strict';
-// The scripted model of the kind end-to-end of run pods (D15b, run-pods-e2e.sh): an OpenAI-compatible chat completions server that plays a
+// The scripted model of the kind end-to-end of run pods (D15b, `cargo xtask cluster run-pods-e2e`): an OpenAI-compatible chat completions server that plays a
 // coder's model with no network and no key. It is run in the cluster by the coder's own image (Node, which that image has), from a ConfigMap
 // the script makes of this file; nothing else is pulled for it. Standard library only. Nothing here is a secret.
 //
@@ -9,7 +9,7 @@
 //   [repo:<path>]        (optional) a repository of the coder's own volume (a bare repository, a local path) the run works in instead of a scratch project
 //   [hold:<file>]        (optional) the command waits until that file exists in the place it runs in, and says so when it is released
 //   [peer:<path>]        (optional, any number) something of another run, or of another repository: the command tries to list it
-//   [stall:<secs>]       (optional) the CPU guard canary (cpuguard-coder-e2e.sh): instead of the probe, turn 2 starts the burners below and returns at once, and
+//   [stall:<secs>]       (optional) the CPU guard canary (`cargo xtask cluster cpuguard-coder-e2e`): instead of the probe, turn 2 starts the burners below and returns at once, and
 //                        turn 3 holds its streamed answer for that many seconds with SSE keepalive comments (`: keepalive`) before it answers, so that the
 //                        run holds its pod with no tool in use. It needs a streamed request: a plain JSON one is answered at once.
 //   [burn:<n>]           (optional, with a stall) how many detached busy loops turn 2 leaves running in the run pod (default 0: a calm run)

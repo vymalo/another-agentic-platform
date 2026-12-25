@@ -1,5 +1,5 @@
 //! The one form of a coder pin the tests accept: a tag AND a digest. The tag is `sha-<7 hex>` (a build of adam-rs main) or
-//! `X.Y.Z` (a release). The same rule is in `deploy/operator/tests/coder-pin.sh`.
+//! `X.Y.Z` (a release). The same rule is in `tools/xtask/src/cluster/e2e/adam.rs`.
 
 /// `(tag, digest)` of a coder reference pinned this way.
 pub fn parse(reference: &str) -> Option<(&str, &str)> {
