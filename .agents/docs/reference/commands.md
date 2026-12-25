@@ -14,7 +14,6 @@ docker build -t aap-stub:ci bin/operator/tests/stub && kind load docker-image aa
 AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-operator --test cluster   # the operator binary against that cluster
 AAP_TEST_KUBECONFIG=$HOME/.kube/config cargo test -p aap-store-cnpg --test cluster   # a cluster with CloudNativePG installed (see operator.yml, job store-cnpg)
 sh deploy/operator/tests/render-check.sh  # needs Helm 4 (AD-067; it refuses Helm 3): the operator chart's guarantees, its goldens, and the CRDs chart against deploy/crds
-sh deploy/operator/tests/bump-tag-test.sh # the tag bump edits image.tag only
 sh deploy/operator/tests/e2e/coder-e2e.sh # in a kind cluster that has the operator image loaded (README in that directory): the real coder, 2.9 GB
 npm --prefix tools/docs-check ci          # once per clone
 node tools/docs-check/check-docs.mjs      # every diagram parses, every relative link resolves
@@ -36,6 +35,11 @@ cargo xtask check docs-guardrails          # the agent guide's budget, long page
 cargo xtask check release-version          # one version for the workspace and both charts
 cargo xtask check release-skip             # every release-PR skip is the exact guard
 cargo xtask check release-branch-author DIR   # the top commit of DIR is release-please's own
+cargo xtask chart api-shapes DIR           # the API's configuration file for every tested shape, for `api --check`; needs helm
+cargo xtask chart api-config FILE -f values.yaml   # the same file for your own values
+cargo xtask chart bump-tag FILE sha-<7> api   # CI's: the image tag in git
+cargo xtask chart release-pin FILE X.Y.Z sha256:... sha256:...   # CI's: both images in a release's copy
+cargo xtask golden auth-fixtures           # a new set of the test certificates of aap-auth-workload; needs OpenSSL 3.5
 cargo xtask golden adam-parity --check     # the parity goldens; needs ADAM_RS_DIR, helm 4, python3 with PyYAML
 cargo xtask release homebrew-smoke         # installs a published aapctl through Homebrew (release.yml)
 cargo test --manifest-path tools/xtask/Cargo.toml --locked

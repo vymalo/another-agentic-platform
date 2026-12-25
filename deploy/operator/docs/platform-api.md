@@ -41,7 +41,7 @@ flowchart LR
 | Value | Default | What |
 |---|---|---|
 | `api.enabled` | `false` | |
-| `api.image.repository`, `.tag`, `.digest`, `.pullPolicy` | `ghcr.io/vymalo/another-agentic-platform/api`, the chart's pin (`sha-<7 hex>`), none, `IfNotPresent` | The tag is **written by CI only** (`bump-tag.sh <file> <tag> api`), in step with `image.tag` ([below](leader-election-and-releases.md#the-image)). `latest` and a malformed digest are refused. `imagePullSecrets` (top level) apply to both images |
+| `api.image.repository`, `.tag`, `.digest`, `.pullPolicy` | `ghcr.io/vymalo/another-agentic-platform/api`, the chart's pin (`sha-<7 hex>`), none, `IfNotPresent` | The tag is **written by CI only** (`cargo xtask chart bump-tag <file> <tag> api`), in step with `image.tag` ([below](leader-election-and-releases.md#the-image)). `latest` and a malformed digest are refused. `imagePullSecrets` (top level) apply to both images |
 | `api.replicas` | `1` | The API is stateless; two are fine. The operator's count is `replicas` (top-level), not `replicaCount`: this is the API's |
 | `api.autoscaling.enabled`, `.minReplicas`, `.maxReplicas`, `.targetCPUUtilizationPercentage` | off, `1`, `3`, `80` | An HPA (`autoscaling/v2`) for the API, so gitops can drop the `charts/hpa` it added for `aap-operator-api`. **On, the API Deployment renders no `replicas` at all**, so the HPA and a GitOps sync cannot fight over the count and no Argo `ignoreDifferences` is needed; `api.replicas` is then ignored. CPU only, as a percentage of the container's request (1 to 100): a memory target is not offered because a memory target with no request refuses to scale. **It needs metrics-server, which this chart does not ship** — without it the HPA reports `FailedGetResourceMetric` and leaves the count at `minReplicas`. The operator's own count stays `replicas` (top-level), and agents keep the fixed workers the operator reconciles from `scaling.workers`: there is no autoscaling field on `AgentService`. |
 | `api.port`, `api.healthPort` | `8080`, `8081` | The API, and `/healthz` and `/readyz`. The chart writes both into the file (`listen`, `healthListen`), so the probes, the Service and the file cannot disagree; they are not keys of `api.config` |
@@ -63,9 +63,11 @@ as a URL with no query, fragment or credentials and a port from 1 to 65535, the 
 registry as a host, the keys of `defaults`, a size, both or neither store, a tag `latest`, a grace period shorter than the sleep plus 32 s) and a few
 things only the chart can know (a `defaults.namespace` that is not the watched one, a policy with no `from`, an Ingress with no host).
 
-**That is not a promise that the binary accepts what is rendered.** The chart cannot check the types below `defaults` (`coder`, `folder`, `security`:
-the CRDs' own, whose unknown keys only the binary finds) and a URL or a size has more rules than a template can hold. What is left the binary refuses
-**at start**, naming the key, and fails closed: the new pod exits and never becomes ready (`CrashLoopBackOff`), and with `maxUnavailable: 0` the old
-pods go on serving the old file. CI runs **`api --check` on the file the chart renders for each shape it is tested in** ([Tests](tests-and-limits.md#tests)): that finds a
-value the chart renders and the binary refuses, for those shapes; it does not prove there is none. Run `api --check` on your own values before you deploy
-them (`tests/api-config.sh` writes the file).
+**That is not a promise that the binary accepts what is rendered.** The chart cannot check the types below `defaults`:
+`coder`, `folder` and `security` are the CRDs' own, and only the binary finds their unknown keys. A URL or a size also has more rules than a template
+can hold. The binary refuses what is left **at start**, names the key, and fails closed. The new pod exits and never becomes ready
+(`CrashLoopBackOff`). With `maxUnavailable: 0` the old pods go on serving the old file.
+
+CI runs **`api --check` on the file the chart renders for each shape it is tested in** ([Tests](tests-and-limits.md#tests)). That finds a
+value the chart renders and the binary refuses, for those shapes. It does not prove there is none. Run `api --check` on your own values before you deploy
+them (`cargo xtask chart api-config` writes the file).

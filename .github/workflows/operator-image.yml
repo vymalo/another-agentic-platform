@@ -11,8 +11,7 @@ name: Operator and API images
 # chart:       helm lint of both charts, the render checks of deploy/operator (goldens, RBAC, refusals, the CRDs chart against
 #              deploy/crds, the API's Role against the objects crate's rbac.yaml), and kubeconform in strict mode over the renders,
 #              the Platform API's included.
-# scripts:     shellcheck, and bump-tag.sh is idempotent and edits only the tag it was asked for (image.tag, or api.image.tag); release-pin.sh
-#              pins only a copy (AD-070), and `cargo xtask check release-version` holds one version for the workspace and both charts.
+# scripts:     shellcheck, the release's tap tooling, the versions of mise.toml, and `cargo xtask check release-version` holds one version for the workspace and both charts.
 #              Releases (`v*` tags, X.Y.Z images and charts) are release.yml's, which copies by digest the images THIS workflow pushed as
 #              sha-<7> for the tag's commit; the release commit's run has a concurrency group of its own, a dispatch on a release tag pushes `sha-<7>`
 #              too (ANR-1196), and the bump below still writes sha-<7> only.
@@ -22,8 +21,8 @@ name: Operator and API images
 #              that follow use THE image that passed, never a rebuild of it.
 # api-image:   (D7b1) builds docker/api/Dockerfile and smoke-tests the image like the operator's (the user, the version, the usage, the
 #              example configuration accepted, a misspelt key refused, no cluster to reach said so, no shell), and runs `api --check`
-#              in the image on the configuration the chart renders for each shape of values it is tested in (deploy/operator/tests/
-#              api-shapes.sh: the golden one, a Secret per agent, the least a deployment must say, one that sets every value, one with run pods, one with the metrics on, one with the workload listener on and one with traces on, whose `telemetry.otlp` the same job also runs to prove a missing reference stops nothing). That
+#              in the image on the configuration the chart renders for each shape of values it is tested in (`cargo xtask
+#              chart api-shapes`: the golden one, a Secret per agent, the least a deployment must say, one that sets every value, one with run pods, one with the metrics on, one with the workload listener on and one with traces on, whose `telemetry.otlp` the same job also runs to prove a missing reference stops nothing). That
 #              finds a shape the chart renders and the binary refuses; it does not prove there is none: the chart refuses what it can check
 #              at render time, and anything else the binary refuses at start, failing closed. It is kept as an artifact for the push, as
 #              the operator's is.
@@ -129,7 +128,7 @@ name: Operator and API images
 # push:        main (or a dispatch on a `v*` tag, never `latest`), after every job above but chain-e2e, run-pods-e2e, meter-e2e and cpuguard-coder-e2e (cpuguard-e2e gates it, Q207): `sha-<7>` and `latest` of both images (the same tag). One red job of either
 #              image (the API's included) means no image is pushed and no tag bumped: a decision for the owner (deploy/operator/docs/leader-election-and-releases.md,
 #              "The image").
-# bump:        main only, after the push: `deploy/operator/bump-tag.sh` sets `image.tag` and, with `api`, `api.image.tag` in
+# bump:        main only, after the push: `cargo xtask chart bump-tag` sets `image.tag` and, with `api`, `api.image.tag` in
 #              deploy/operator/values.yaml and `chore(deploy): bump operator and api to sha-<7>` is pushed to main as
 #              github-actions[bot] (decided in §93, 2026-10-05).
 #              It is made with GITHUB_TOKEN, which does not trigger workflows, so it cannot loop; Argo CD in home-os tracks this
@@ -160,6 +159,7 @@ on:
       - "release-please-config.json"
       - ".release-please-manifest.json"
       - "tools/xtask/src/check/release_version.rs"
+      - "tools/xtask/src/chart/**"
       # The aapctl release's tap tooling (AD-071): its `scripts` job checks it, and nothing of it is in an image, so a push to
       # main does not need to rebuild them for it.
       - "tools/release/**"
@@ -256,6 +256,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build the operator binary (the file the chart renders is checked by it)
         run: cargo build --locked -p aap-operator
+      # render-check.sh calls `cargo xtask chart`.
+      - uses: ./.github/actions/xtask
       - name: The rendered chart keeps its guarantees
         env:
           AAP_OPERATOR_BIN: target/debug/operator
@@ -358,7 +360,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: shellcheck
-        run: shellcheck deploy/operator/bump-tag.sh deploy/operator/release-pin.sh deploy/operator/tests/*.sh deploy/operator/tests/e2e/*.sh
+        run: shellcheck deploy/operator/tests/*.sh deploy/operator/tests/e2e/*.sh
       - uses: ./.github/actions/xtask
       # The release's tap tooling (AD-071): two Node programs that CI never runs against a release, so its
       # syntax and its own tests are what is checked here; `render-check.sh` and the release workflow do the rest.
@@ -408,11 +410,6 @@ jobs:
       # runner as the orchestrator's broker and as an OTLP/HTTP collector. Nothing of it is in an image.
       - name: the pod-minute meter end-to-end's stubs parse
         run: node --check deploy/operator/tests/e2e/meter-stubs.mjs
-      - name: bump-tag.sh is idempotent and edits only the tag it was asked for (image.tag, or api.image.tag)
-        run: sh deploy/operator/tests/bump-tag-test.sh
-      # AD-070: a release pins X.Y.Z and the digests in a copy of the chart only (release.yml), never in the file git tracks.
-      - name: release-pin.sh pins the four keys of a copy and refuses the tracked values.yaml
-        run: sh deploy/operator/tests/release-pin-test.sh
       # AD-070: release-please moves one version (the manifest, Cargo.toml, both Chart.yaml); a lost marker or a version that differs fails here,
       # on the release pull request too.
       - name: one version for the workspace and both charts
@@ -430,13 +427,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       - name: What the bump would change on main
         env:
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           tag="sha-$(printf '%s' "$SHA" | cut -c1-7)"
-          sh deploy/operator/bump-tag.sh deploy/operator/values.yaml "$tag" operator
-          sh deploy/operator/bump-tag.sh deploy/operator/values.yaml "$tag" api
+          cargo xtask chart bump-tag deploy/operator/values.yaml "$tag" operator
+          cargo xtask chart bump-tag deploy/operator/values.yaml "$tag" api
           {
             echo "### Tag bump dry run"
             echo
@@ -594,17 +592,18 @@ jobs:
           fi
           size=$(docker image inspect -f '{{.Size}}' api:smoke)
           echo "api image size: $size bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-      # The image's own `--check` on what `helm template` renders for each shape the chart is tested in (tests/api-shapes.sh: the golden one,
+      # The image's own `--check` on what `helm template` renders for each shape the chart is tested in (`cargo xtask chart api-shapes`: the golden one,
       # the Secret-per-agent one, the least a deployment must say, one that sets every value the chart exposes, and the one with run pods on). The chart refuses what
       # it can check at render time; what it cannot, the binary refuses at start (a pod that never becomes ready), and this is where a shape
       # the chart renders and the binary refuses is found, before it is deployed.
+      - uses: ./.github/actions/xtask
       - name: The configuration the chart renders is one the image accepts
         run: |
           set -euo pipefail
           # Nothing of the runner's own OTEL_* variables reaches the scripts below (`docker run` passes none of the host's).
           for v in $(compgen -e | grep -E '^(AAP_)?OTEL_' || true); do unset "$v"; done
           dir="$RUNNER_TEMP/api-config"
-          sh deploy/operator/tests/api-shapes.sh "$dir"
+          cargo xtask chart api-shapes "$dir"
           for f in "$dir"/*.yaml; do
             name=$(basename "$f" .yaml)
             echo "--- $name.yaml"
@@ -1362,6 +1361,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+      - uses: ./.github/actions/xtask
       - name: Set image.tag and push
         env:
           SHA: ${{ github.sha }}
@@ -1380,8 +1380,8 @@ jobs:
               echo "main has moved on since $SHA; the newer build will bump"
               exit 0
             fi
-            sh deploy/operator/bump-tag.sh deploy/operator/values.yaml "$tag" operator
-            sh deploy/operator/bump-tag.sh deploy/operator/values.yaml "$tag" api
+            cargo xtask chart bump-tag deploy/operator/values.yaml "$tag" operator
+            cargo xtask chart bump-tag deploy/operator/values.yaml "$tag" api
             if git diff --quiet -- deploy/operator/values.yaml; then
               echo "both tags are current"
               exit 0

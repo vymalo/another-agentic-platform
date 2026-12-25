@@ -3,6 +3,7 @@
 //! Each group is a module that owns its own subcommand enum, so porting a script means adding a variant in that group's file and
 //! a file under the group's folder, and nothing here. The jobs are listed in `.agents/docs/reference/commands.md`.
 
+mod chart;
 mod check;
 mod golden;
 mod release;
@@ -23,12 +24,17 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Group {
+    /// The operator's Helm chart: its image pins and the API's configuration file
+    Chart {
+        #[command(subcommand)]
+        job: chart::Cmd,
+    },
     /// Small checks that guard one rule
     Check {
         #[command(subcommand)]
         job: check::Cmd,
     },
-    /// Checked-in files that another repository's output decides
+    /// Checked-in files that no build writes
     Golden {
         #[command(subcommand)]
         job: golden::Cmd,
@@ -42,6 +48,7 @@ enum Group {
 
 fn main() {
     let result = match Cli::parse().group {
+        Group::Chart { job } => chart::run(job),
         Group::Check { job } => check::run(job),
         Group::Golden { job } => golden::run(job),
         Group::Release { job } => release::run(job),

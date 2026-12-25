@@ -1,6 +1,6 @@
 #!/bin/sh
 # Assertions on the rendered chart: the properties the design depends on, so a careless edit to the templates or values
-# fails CI instead of widening the operator. Needs `helm`, `grep`, `awk`, `sed`, `cmp` and `diff`.
+# fails CI instead of widening the operator. Needs `helm`, `cargo`, `grep`, `awk`, `sed`, `cmp` and `diff`.
 #
 #   sh deploy/operator/tests/render-check.sh                    (from the repository root)
 #   UPDATE_GOLDEN=1 sh deploy/operator/tests/render-check.sh    rewrites tests/golden/*.yaml, for a deliberate change
@@ -50,6 +50,8 @@ has() { grep -Eq -- "$1" "$out"; }
 has_all() { for p in "$@"; do has "$p" || return 1; done; }
 lacks() { ! grep -Eq -- "$1" "$out"; }
 fails() { ! "$@"; }
+# The repository's own jobs. Every path given to it is absolute.
+xtask() { (cd "$chart/../.." && cargo xtask "$@"); }
 # render [helm args]: the chart into $out. The defaults render with no values at all.
 render() { helm template aap-operator "$chart" --namespace "$ns" "$@" > "$out"; }
 # refused <message fragment> [helm args]: the render fails, and says why.
@@ -1129,10 +1131,10 @@ check "a secretRef name without {name} is refused (every agent would share one l
 check "with the policy off, no peer is needed" renders_ok -f "$here/api.values.yaml" --set api.networkPolicy.enabled=false --set api.networkPolicy.from=null
 check "the secretref shape renders (a Secret per agent, no policy, no Ingress)" renders_ok -f "$here/api-secretref.values.yaml"
 
-# The shapes CI hands to the binary's `--check` (api-shapes.sh), and the one that sets every value holds the ports it set.
+# The shapes CI hands to the binary's `--check` (cargo xtask chart api-shapes), and the one that sets every value holds the ports it set.
 api_shapes_are_written() {
   d=$(mktemp -d) || return 1
-  sh "$here/api-shapes.sh" "$d" > /dev/null 2>&1 \
+  xtask chart api-shapes "$d" > /dev/null 2>&1 \
     && [ "$(find "$d" -type f | wc -l)" -eq 12 ] && [ -s "$d/golden.yaml" ] && [ -s "$d/secretref.yaml" ] && [ -s "$d/minimal.yaml" ] && [ -s "$d/runpods.yaml" ] && [ -s "$d/metrics.yaml" ] && [ -s "$d/otel.yaml" ] && [ -s "$d/otel-ratio.yaml" ] && [ -s "$d/workload.yaml" ] && [ -s "$d/workload-crl.yaml" ] && [ -s "$d/workload-dnssan.yaml" ] \
     && grep -q '^    samplerRatio: 0.05$' "$d/otel-ratio.yaml" \
     && grep -q '^workloadListener:$' "$d/workload.yaml" && ! grep -q 'workload' "$d/golden.yaml" \
@@ -1147,7 +1149,7 @@ api_shapes_are_written() {
   rm -rf "$d"
   return "$r"
 }
-check "api: api-shapes.sh writes the file of eleven shapes and one that must be refused (golden, secretref, minimal, full, runpods, metrics, otel, otel-ratio, workload, workload-crl, workload-dnssan; refused/clash), the full one with the ports it sets, run pods alone with size classes, metrics alone with metricsListen, the traces with a number for the ratio, the workload listener alone with workloadListener, with the revocation list when it is on, and in DNS-SAN mode with workloadClientsMode: dnsSan" api_shapes_are_written
+check "api: chart api-shapes writes the file of eleven shapes and one that must be refused (golden, secretref, minimal, full, runpods, metrics, otel, otel-ratio, workload, workload-crl, workload-dnssan; refused/clash), the full one with the ports it sets, run pods alone with size classes, metrics alone with metricsListen, the traces with a number for the ratio, the workload listener alone with workloadListener, with the revocation list when it is on, and in DNS-SAN mode with workloadClientsMode: dnsSan" api_shapes_are_written
 check "api: the shape that sets every value (tests/api-full.values.yaml) renders" renders_ok -f "$here/api-full.values.yaml"
 
 # ---- The values of the kind end-to-end of the Platform API (D7b2) ------------------------------------------------------------
@@ -2451,8 +2453,8 @@ check "api off: api.otel is not checked" renders_ok --set api.otel.enabled=true 
 otel_config_file_names_the_traces() {
   a=$(mktemp) || return 1
   b=$(mktemp) || return 1
-  sh "$here/api-config.sh" "$a" -f "$here/otel.values.yaml" || return 1
-  sh "$here/api-config.sh" "$b" -f "$here/otel.values.yaml" --set api.otel.enabled=false --set otel.enabled=false || return 1
+  xtask chart api-config "$a" -f "$here/otel.values.yaml" || return 1
+  xtask chart api-config "$b" -f "$here/otel.values.yaml" --set api.otel.enabled=false --set otel.enabled=false || return 1
   grep -q 'endpoint: https://otel-gateway' "$a" && ! grep -q 'telemetry' "$b"
   r=$?
   rm -f "$a" "$b"
@@ -3233,26 +3235,26 @@ check "api.workload.identity.mode spiffe is refused (mode 3, AD-077, is reserved
 render
 
 # ---- A release (AD-070): the packaged chart pins both images by the release's tag AND digest; git keeps sha-<7> -----------------
-# release.yml pins a copy with release-pin.sh and packages it; here the same script on a copy, and what that copy renders. The
+# release.yml pins a copy with `cargo xtask chart release-pin` and packages it; here the same job on a copy, and what that copy renders. The
 # defaults render the operator; tests/api.values.yaml turns the API on (and sets no image of its own).
 pin_chart=$(mktemp -d)
 cp -r "$chart/." "$pin_chart/"
 rel_op=sha256:1111111111111111111111111111111111111111111111111111111111111111
 rel_api=sha256:2222222222222222222222222222222222222222222222222222222222222222
 pinned_renders() {
-  sh "$chart/release-pin.sh" "$pin_chart/values.yaml" 9.8.7 "$rel_op" "$rel_api" > /dev/null || return 1
+  xtask chart release-pin "$pin_chart/values.yaml" 9.8.7 "$rel_op" "$rel_api" > /dev/null || return 1
   helm template aap-operator "$pin_chart" --namespace "$ns" > "$out" || return 1
   dhas Deployment aap-operator "^          image: \"ghcr.io/vymalo/another-agentic-platform/operator:9\\.8\\.7@$rel_op\"\$" || return 1
   helm template aap-operator "$pin_chart" --namespace "$ns" -f "$here/api.values.yaml" > "$out" || return 1
   dhas Deployment aap-operator-api "^          image: \"ghcr.io/vymalo/another-agentic-platform/api:9\\.8\\.7@$rel_api\"\$"
 }
-check "a copy pinned by release-pin.sh renders the operator and the API as repository:X.Y.Z@digest" pinned_renders
+check "a copy pinned by chart release-pin renders the operator and the API as repository:X.Y.Z@digest" pinned_renders
 pinned_differs_only_in_images() {
   [ "$(diff "$chart/values.yaml" "$pin_chart/values.yaml" | grep -c '^>')" -eq 4 ] && diff -r -x values.yaml "$chart" "$pin_chart" > /dev/null
 }
 check "and the copy differs from the chart in those four lines of values.yaml alone" pinned_differs_only_in_images
-check "release-pin.sh refuses the chart's own values.yaml, which git tracks (the tags in git are bump-tag.sh's)" \
-  fails sh "$chart/release-pin.sh" "$chart/values.yaml" 9.8.7 "$rel_op" "$rel_api"
+check "chart release-pin refuses the chart's own values.yaml, which git tracks (the tags in git are chart bump-tag's)" \
+  fails xtask chart release-pin "$chart/values.yaml" 9.8.7 "$rel_op" "$rel_api"
 check "and the image tags in git are still sha-<7 hex>" grep -Eq '^  tag: sha-[0-9a-f]{7}$' "$chart/values.yaml"
 # The package holds the chart and not its tests (.helmignore): what Argo CD or `helm install` pulls is templates, values and README.
 pkg_dir=$(mktemp -d)
@@ -3260,7 +3262,7 @@ packaged_contents() {
   helm package "$pin_chart" --destination "$pkg_dir" > /dev/null || return 1
   tar -tzf "$pkg_dir"/aap-operator-[0-9]*.tgz > "$err" || return 1
   grep -qx 'aap-operator/Chart.yaml' "$err" && grep -qx 'aap-operator/values.yaml' "$err" && grep -q '^aap-operator/templates/' "$err" \
-    && ! grep -Eq '^aap-operator/tests/|^aap-operator/(bump-tag|release-pin)\.sh$|\.tgz$' "$err"
+    && ! grep -Eq '^aap-operator/tests/|\.(sh|tgz)$' "$err"
 }
 check "the packaged chart holds Chart.yaml, values.yaml and templates/, and no tests/ and no script (.helmignore)" packaged_contents
 crds_packaged_contents() {

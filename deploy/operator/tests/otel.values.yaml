@@ -1,6 +1,6 @@
 # K5: traces of the operator and of the Platform API both on, every otel value set, and a different one for each (another endpoint,
 # sampler, headers Secret, CA ConfigMap, collector peers and port), so a value that crossed from one block to the other shows. Rendered
-# to tests/golden/otel.yaml, read by kubeconform (operator-image.yml) and by `api --check` as the shape `otel` (api-shapes.sh).
+# to tests/golden/otel.yaml, read by kubeconform (operator-image.yml) and by `api --check` as the shape `otel` (cargo xtask chart api-shapes).
 watchNamespace: agents
 otel:
   enabled: true

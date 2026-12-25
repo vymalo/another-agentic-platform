@@ -16,8 +16,8 @@ name: release-please
 # and `.release-please-manifest.json` and CHANGELOG.md. `cargo xtask check release-version` (operator-image.yml, job `scripts`, on the
 # release pull request too) fails when a marker is gone or the versions differ. The internal dependencies are path-only, so no pin
 # moves with them. NOT bumped, on purpose: `image.tag` and `api.image.tag` in deploy/operator/values.yaml. They stay `sha-<7>` in
-# git, written by deploy/operator/bump-tag.sh only (operator-image.yml, job `bump`, unchanged); a release pins `X.Y.Z` and the
-# digests in the packaged chart only (release.yml, deploy/operator/release-pin.sh).
+# git, written by `cargo xtask chart bump-tag` only (operator-image.yml, job `bump`, unchanged); a release pins `X.Y.Z` and the
+# digests in the packaged chart only (release.yml, `cargo xtask chart release-pin`).
 #
 # Cargo.lock records every first-party crate at the workspace version and cannot be marked (it is generated, and a third-party crate
 # can sit at the same version string), so the step below refreshes it on the release branch: operator-image.yml's `scripts` job runs `cargo metadata --locked` (operator.yml is skipped there, ANR-1206), and a

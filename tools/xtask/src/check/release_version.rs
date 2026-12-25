@@ -7,7 +7,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
-use crate::util::{refuse, root};
+use crate::util::{is_version, refuse, root};
 
 const MARKER: &str = "x-release-please-version";
 const FILES: [&str; 3] = [
@@ -15,15 +15,6 @@ const FILES: [&str; 3] = [
     "deploy/operator/Chart.yaml",
     "deploy/operator-crds/Chart.yaml",
 ];
-
-/// `X.Y.Z`, digits only.
-fn is_version(s: &str) -> bool {
-    let parts: Vec<_> = s.split('.').collect();
-    parts.len() == 3
-        && parts
-            .iter()
-            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-}
 
 /// The version of the first line that is `<prefix>X.Y.Z<suffix>` as a whole.
 fn find<'a>(

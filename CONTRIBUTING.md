@@ -33,7 +33,6 @@ cargo test --workspace --locked           # includes the CRD drift check; the cl
 npm --prefix tools/docs-check ci          # once per clone
 node tools/docs-check/check-docs.mjs      # every diagram parses, every relative link resolves
 sh deploy/operator/tests/render-check.sh  # needs helm: the operator chart's guarantees, its goldens, and the CRDs chart
-sh deploy/operator/tests/bump-tag-test.sh # the tag bump edits image.tag only
 ```
 
 Against a throwaway cluster (not one you care about):
@@ -81,7 +80,7 @@ The skip applies only to a pull request that the release App, `vaam-apps[bot]`, 
 - **Every crate has a `README.md`.** Keep it current in the same pull request as a change to the crate.
 - **Generated and pinned files have one writer.** Regenerate the CRDs with
   `cargo run -q -p aap-operator -- crdgen > deploy/crds/agents.vymalo.com.yaml`, then copy that file to
-  `deploy/operator-crds/files/` (a test fails when they differ). Never edit `image.tag` by hand: `bump-tag.sh` does.
+  `deploy/operator-crds/files/` (a test fails when they differ). Never edit `image.tag` by hand: `cargo xtask chart bump-tag` does.
   Re-vendor `crates/registry/tests/vendored`, do not edit it. A change to the env contract changes the parity goldens.
 - **No Secret is read by the operator**, and no secret value is in a file, a log or an answer.
 

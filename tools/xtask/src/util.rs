@@ -50,6 +50,15 @@ pub fn pass_on(code: i32) -> Result<()> {
     }
 }
 
+/// `X.Y.Z`, digits only.
+pub fn is_version(s: &str) -> bool {
+    let parts: Vec<_> = s.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// A regular file with an execute bit (`[ -x file ]`).
 pub fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;

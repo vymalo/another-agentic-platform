@@ -34,7 +34,7 @@ name: release
 #   gh attestation verify oci://ghcr.io/vymalo/another-agentic-platform/operator:X.Y.Z -R vymalo/another-agentic-platform
 #
 # The charts: a COPY of deploy/operator has `image.tag` and `api.image.tag` set to X.Y.Z and both digests set by
-# deploy/operator/release-pin.sh, and is packaged; git keeps `sha-<7>`, written by bump-tag.sh only, and main's bump commit is unchanged.
+# `cargo xtask chart release-pin`, and is packaged; git keeps `sha-<7>`, written by `chart bump-tag` only, and main's bump commit is unchanged.
 #
 # A chart push that GHCR answers with "Tag ... not found" (the manifest is stored but not yet visible) is retried for about a
 # minute by the `publish` job; a published chart is never replaced.
@@ -84,6 +84,7 @@ on:
       - "deploy/crds/**"
       - "tools/xtask/src/check/release_version.rs"
       - "tools/xtask/src/release/**"
+      - "tools/xtask/src/chart/**"
       - "tools/release/**"
       - "bin/cli/**"
       # The dry run builds the CLI and judges examples/coder.yaml, so it also reads the lock file, the crates it depends on and
@@ -284,6 +285,9 @@ jobs:
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: ${{ env.HELM_VERSION }}
+      # A tag cut before the port still has release-pin.sh, and is pinned by it.
+      - if: hashFiles('deploy/operator/release-pin.sh') == ''
+        uses: ./.github/actions/xtask
       - name: pin, lint, render and package
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -301,8 +305,12 @@ jobs:
           mkdir -p "$stage" "$pkg"
           cp -R deploy/operator "$stage/operator"
           cp -R deploy/operator-crds "$stage/operator-crds"
-          # The copy only: release-pin.sh refuses a file git tracks.
-          sh deploy/operator/release-pin.sh "$stage/operator/values.yaml" "$VERSION" "$OP" "$API"
+          # The copy only: a file git tracks is refused.
+          if [ -f deploy/operator/release-pin.sh ]; then
+            sh deploy/operator/release-pin.sh "$stage/operator/values.yaml" "$VERSION" "$OP" "$API"
+          else
+            cargo xtask chart release-pin "$stage/operator/values.yaml" "$VERSION" "$OP" "$API"
+          fi
           helm lint "$stage/operator"
           helm lint "$stage/operator" -f deploy/operator/tests/api.values.yaml
           helm lint "$stage/operator-crds"
