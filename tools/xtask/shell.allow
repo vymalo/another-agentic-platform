@@ -28,5 +28,3 @@ deploy/operator/tests/e2e/run-pods-e2e.sh
 deploy/operator/tests/e2e/shared-kinds-e2e.sh
 deploy/operator/tests/e2e/shared-postgres-e2e.sh
 deploy/operator/tests/e2e/sleep-e2e.sh
-deploy/operator/tests/limits-canary.sh
-deploy/operator/tests/run-pods-admission.sh

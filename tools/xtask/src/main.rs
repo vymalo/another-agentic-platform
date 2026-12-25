@@ -5,6 +5,7 @@
 
 mod chart;
 mod check;
+mod cluster;
 mod golden;
 mod release;
 mod util;
@@ -34,6 +35,11 @@ enum Group {
         #[command(subcommand)]
         job: check::Cmd,
     },
+    /// Tests that ask a real cluster (kubectl's current context)
+    Cluster {
+        #[command(subcommand)]
+        job: cluster::Cmd,
+    },
     /// Checked-in files that no build writes
     Golden {
         #[command(subcommand)]
@@ -50,6 +56,7 @@ fn main() {
     let result = match Cli::parse().group {
         Group::Chart { job } => chart::run(job),
         Group::Check { job } => check::run(job),
+        Group::Cluster { job } => cluster::run(job),
         Group::Golden { job } => golden::run(job),
         Group::Release { job } => release::run(job),
     };

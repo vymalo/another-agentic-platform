@@ -65,7 +65,7 @@ name: Operator and API images
 #              the API server and another pod is refused after the controls, curl and npm reach the registry through the proxy, example.com is 403, its log holds the
 #              decisions and nothing of the requests; the job FAILS where the network plugin does not enforce), the git sandbox of the coder's pod (D15d: no token, key
 #              or Secret in the sidecar, none of the coder's processes in sight, a commit through the socket, and a repository whose own configuration runs a program
-#              reads none of the coder's secrets through the sandbox and all of them through plain git), run-pods-admission.sh run in the cluster, `kubectl auth can-i --as` under the real RBAC, and a deleted service leaving
+#              reads none of the coder's secrets through the sandbox and all of them through plain git), `cargo xtask cluster run-pods-admission` run in the cluster, `kubectl auth can-i --as` under the real RBAC, and a deleted service leaving
 #              nothing, run pods included. It runs in parallel with the others and **does not gate the push**: it pulls a 3 GB image of another repository, pinned
 #              here, and its waits are for pods and a quota, so a flake or a bad pin would block the operator's release for a reason that is not the operator's;
 #              run pods are off by default, so a red run of it does not put a broken default into the image. That is a decision for the owner (§60a, D15b): to make
@@ -851,6 +851,7 @@ jobs:
       - uses: actions/checkout@v7
       # The coder image is 3 GB compressed and a good 8 GB on disk once kind has it (the run image shares six of its seven layers): make room first (the action frees disk only when the runner is short of it).
       - uses: ./.github/actions/free-disk-space
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}

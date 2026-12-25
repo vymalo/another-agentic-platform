@@ -136,6 +136,7 @@ fn quote(arg: &str) -> String {
 
 /// A command to run from the repository root. It echoes its line
 /// (`+ prog args`) before it runs.
+#[derive(Clone)]
 pub struct Cmd {
     prog: String,
     args: Vec<String>,

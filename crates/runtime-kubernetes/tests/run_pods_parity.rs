@@ -1046,7 +1046,7 @@ fn claims_rule_of_the_template() -> String {
 
 /// The list the rule tests the claim name against, for parameters `params`, as the policy reads them: the parameter `claims`
 /// split at the newline, or, when the parameters have none (written by an operator before K1), the work claim alone. This reads
-/// the rule's text; **no API server evaluates it here** (`run-pods-admission.sh` asks one).
+/// the rule's text; **no API server evaluates it here** (`cargo xtask cluster run-pods-admission` asks one).
 fn claims_the_rule_admits(rule: &str, params: &BTreeMap<String, String>) -> Vec<String> {
     assert!(
         rule.contains(CLAIMS_LIST),
@@ -1159,7 +1159,7 @@ fn find_config_map<'a>(docs: &'a [Value], name: &str) -> &'a Value {
 /// ADR 0052 (adam-rs): with image prefixes named, the coder chart's images rule is the exact list or, for the run container alone, an image under a
 /// prefix. The operator chart's rule is the same with the list read from the parameter: the checked-in render names no prefix, so this holds the
 /// golden's rule to the operator's default rule plus the tail, and the template to writing that tail. `cargo xtask chart render-checks` holds the render, and
-/// `run-pods-admission.sh` asks an API server.
+/// `cargo xtask cluster run-pods-admission` asks an API server.
 #[test]
 fn with_repository_image_prefixes_the_images_rule_gains_the_run_container_alternative_as_the_coder_charts_does()
  {

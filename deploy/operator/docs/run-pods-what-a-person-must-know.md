@@ -19,8 +19,8 @@ This page is part of [aap-operator (the chart)](../README.md).
 
 ```sh
 # After an agent with run pods is Ready: the pod the coder would build from the operator's template is admitted, and 25 mutations are
-# refused with the message of the rule each breaks (it creates nothing: --dry-run=server, as the agent's account; needs kubectl and jq).
-sh deploy/operator/tests/run-pods-admission.sh <namespace> <service>
+# refused with the message of the rule each breaks (it creates nothing: --dry-run=server, as the agent's account; needs kubectl).
+cargo xtask cluster run-pods-admission <namespace> <service>
 # The operator's account is in the release namespace (`aap-operator` is the chart's fullname there); the agent's is in the agent's.
 kubectl auth can-i create pods --as system:serviceaccount:<release-namespace>:aap-operator -n <agent-namespace>   # no
 kubectl auth can-i create statefulsets --as system:serviceaccount:<release-namespace>:aap-operator -n <agent-namespace>   # yes: the control that the question is asked
@@ -28,7 +28,20 @@ kubectl auth can-i create pods --as system:serviceaccount:<agent-namespace>:<ser
 kubectl auth can-i get secrets --as system:serviceaccount:<agent-namespace>:<service> -n <agent-namespace>   # no
 ```
 
-`run-pods-admission.sh` was run against a real API server (a bare kube-apiserver v1.35.8, no controller) with the objects this chart and the operator make, and against the coder chart's own policy with the same table. What a bare server cannot show is what D15b's kind end-to-end ([`tests/e2e/run-pods-e2e.sh`](../tests/e2e/README.md), the job `run-pods-e2e`) shows: that a kubelet starts the pod, that the quota counts it, that the network policy is enforced, that the coder reads the mounted template and runs a command in the pod, that the pod sees only its own run, and that a deleted service leaves nothing. It has run green in CI (job `run-pods-e2e` of `operator-image.yml`, run 40435825771 at `0b5a67f` on 2026-10-27, and job 140423711689 of run 45973874969 at `36ca2e0` on 2026-11-27, *verified* in the jobs' logs).
+`cargo xtask cluster run-pods-admission` ran against a bare kube-apiserver with no controller, v1.35.8 as a script and v1.37.0 as this job. It judged the objects that this chart and the operator make. The script also judged the coder chart's own policy with the same table.
+
+A bare server cannot show the rest. The kind end-to-end of D15b shows it ([`tests/e2e/run-pods-e2e.sh`](../tests/e2e/README.md), the job `run-pods-e2e`):
+
+- A kubelet starts the pod, and the quota counts it.
+- The cluster enforces the network policy.
+- The coder reads the mounted template and runs a command in the pod.
+- The pod sees only its own run.
+- A deleted service leaves nothing.
+
+The job `run-pods-e2e` of `operator-image.yml` has run green in CI, *verified* in the jobs' logs:
+
+- run 40435825771 at `0b5a67f` on 2026-10-27
+- job 140423711689 of run 45973874969 at `36ca2e0` on 2026-11-27
 
 ## The sandboxed runtime (K14a)
 
@@ -59,7 +72,7 @@ A class the cluster does not have is a pod that never starts. The operator canno
 
 AD-052's decision 3 refuses the image-build modes `Build` and `Engine` with a class. No field carries a mode in this platform (`coder.runPods` is `{ sizeClass }`), so nothing implements it yet. The owner decided on 2026-12-14 to keep the rule and add no placeholder field. A build mode is refused with a class until a measurement says otherwise. The first change that adds a mode must add the admission case with it.
 
-**What needs a cluster:** two things. A kubelet must start a pod under `runsc` at all. The coder's `git-sandbox`, its projected token, its egress proxy and its store must work under it. The admission cases of `run-pods-admission.sh` with a class named are proven. The script asks a real API server, and `run-pods-e2e.sh` runs it in-cluster. **A sandbox start is not proven.** On a throwaway kind cluster, runsc's device cgroup is refused inside a kind node's cgroup namespace. So K14b closed as the admission half, and K14c and K14d carry the sandbox start (AD-052).
+**What needs a cluster:** two things. A kubelet must start a pod under `runsc` at all. The coder's `git-sandbox`, its projected token, its egress proxy and its store must work under it. The admission cases of `cargo xtask cluster run-pods-admission` with a class named are proven. The job asks a real API server, and `run-pods-e2e.sh` runs it in-cluster. **A sandbox start is not proven.** On a throwaway kind cluster, runsc's device cgroup is refused inside a kind node's cgroup namespace. So K14b closed as the admission half, and K14c and K14d carry the sandbox start (AD-052).
 
 ## The registry and its token
 
