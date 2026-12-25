@@ -32,7 +32,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked           # includes the CRD drift check; the cluster tests skip
 npm --prefix tools/docs-check ci          # once per clone
 node tools/docs-check/check-docs.mjs      # every diagram parses, every relative link resolves
-AAP_OPERATOR_BIN=target/debug/operator cargo xtask chart render-checks   # needs helm: the operator chart's goldens, the operator's and the API's objects
+AAP_OPERATOR_BIN=target/debug/operator cargo xtask chart render-checks   # needs helm: the operator chart's goldens, the operator's and the API's objects, run pods
 sh deploy/operator/tests/render-check.sh  # needs helm: the chart's other components, and the CRDs chart
 ```
 

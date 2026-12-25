@@ -136,6 +136,16 @@ impl Render {
         !self.0.trim().is_empty() && !matches(&self.0, pattern)
     }
 
+    /// Every document of one kind.
+    pub fn kind(&self, kind: &str) -> Vec<Doc> {
+        let line = format!("kind: {kind}");
+        self.0
+            .split("---\n")
+            .filter(|doc| doc.lines().any(|l| l == line))
+            .map(|doc| Doc(doc.to_string()))
+            .collect()
+    }
+
     /// The document(s) of one kind and name, joined.
     pub fn doc(&self, kind: &str, name: &str) -> Doc {
         let (kind, name) = (format!("kind: {kind}"), format!("  name: {name}"));
@@ -163,6 +173,11 @@ impl Doc {
     /// Every pattern matches a line of it.
     pub fn has(&self, patterns: &[&str]) -> bool {
         !self.0.is_empty() && patterns.iter().all(|p| matches(&self.0, p))
+    }
+
+    /// It holds every one of these texts, as they are.
+    pub fn says(&self, texts: &[&str]) -> bool {
+        !self.0.is_empty() && texts.iter().all(|t| self.0.contains(t))
     }
 
     /// It exists, and no pattern matches a line of it.
@@ -276,6 +291,8 @@ mod tests {
         let doc = render.doc("Role", "a");
         assert_eq!(doc.count("^kind: Role$"), 2);
         assert_eq!(doc.namespaces(), ["b", "y"]);
+        assert_eq!(render.kind("Role").len(), 3);
+        assert!(doc.says(&["[x]", "name: a\n"]) && !doc.says(&["[z]"]));
         assert_eq!(doc.rules(), ["[x] [r] [get]"]);
         assert!(doc.has(&["^kind", "name: a$"]) && !doc.has(&["^kind", "name: ab"]));
         assert_eq!(doc.block("metadata:")[0], "  name: a");

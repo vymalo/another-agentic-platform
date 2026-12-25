@@ -13,6 +13,8 @@ mod helm;
 mod notes;
 mod operator;
 mod operator_values;
+mod run_pods;
+mod run_pods_values;
 
 use anyhow::{Result, bail};
 
@@ -86,6 +88,7 @@ pub fn run(update: bool) -> Result<()> {
     api::run(&helm, &mut report)?;
     api_refusals(&helm, &mut report)?;
     notes::run(&helm, &mut report)?;
+    run_pods::run(&helm, &mut report)?;
     if report.failed > 0 {
         bail!(
             "render-checks: {} of {} failed",
