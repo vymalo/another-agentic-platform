@@ -30,7 +30,7 @@
 # Platform API making this store its default (`cargo xtask chart render-checks`); two watched namespaces on one server (tests/flow.rs). It also does not claim that an agent cannot
 # see the NAMES of the other databases and roles: PostgreSQL shows `pg_database` and `pg_roles` to every login.
 #
-# Safety. As shared-kinds-e2e.sh: this script installs and uninstalls a Helm release, applies CRDs, makes Secrets and deletes a
+# Safety. As `cargo xtask cluster shared-kinds-e2e`: this script installs and uninstalls a Helm release, applies CRDs, makes Secrets and deletes a
 # namespace, so it runs only against a throwaway cluster and touches only what it made:
 #   * kubectl's current context must be a kind cluster's (`kind-<name>`); AAP_E2E_ALLOW_ANY_CONTEXT=1 says that another cluster is a
 #     throwaway one too. This is checked before anything is made and before the cleanup is armed.

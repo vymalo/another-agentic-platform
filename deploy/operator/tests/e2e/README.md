@@ -15,9 +15,9 @@ It lists a service id the two share for neither of them ([further down](README.m
 releases it at once. The survivor serves the registry throughout ([at the end](README.md)).
 [`cargo xtask cluster meter-e2e`](../../../../tools/xtask/src/cluster/e2e/meter.rs): a run pod's minutes reach a stub broker and a stub collector ([further down](README.md)).
 
-The ninth, [`shared-kinds-e2e.sh`](shared-kinds-e2e.sh), checks the shared kinds. An agent that names an `AgentEnvironment`,
+The ninth, [`cargo xtask cluster shared-kinds-e2e`](../../../../tools/xtask/src/cluster/e2e/shared_kinds.rs), checks the shared kinds. An agent that names an `AgentEnvironment`,
 a `SecurityProfile`, a `ToolUniverse` and an `AccessPolicy` runs what they say. A deleted profile blocks the service but leaves its pod.
-An `AgentRoute` makes an `Ingress`. The script's header lists each step and what it does not prove.
+An `AgentRoute` makes an `Ingress`. The job's source says what it does not prove.
 
 The tenth, [`shared-postgres-e2e.sh`](shared-postgres-e2e.sh), checks the shared PostgreSQL cluster. Two agents each get a database, a role
 and a Secret of their own on one server, from an administrator that is not a superuser. The server refuses each agent the other's database.

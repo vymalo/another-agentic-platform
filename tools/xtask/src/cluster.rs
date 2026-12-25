@@ -33,6 +33,8 @@ pub enum Cmd {
     NamespacesE2e,
     /// The pod-minute meter of the operator in a throwaway kind cluster: the minutes of a run pod reach a stub collector
     MeterE2e,
+    /// One agent in a throwaway kind cluster that reads an AgentEnvironment, a SecurityProfile, a ToolUniverse and an AccessPolicy, and an AgentRoute
+    SharedKindsE2e,
 }
 
 pub fn run(cmd: Cmd) -> Result<()> {
@@ -45,6 +47,7 @@ pub fn run(cmd: Cmd) -> Result<()> {
         Cmd::LeaderE2e => e2e::leader::run(),
         Cmd::NamespacesE2e => e2e::namespaces::run(),
         Cmd::MeterE2e => e2e::meter::run(),
+        Cmd::SharedKindsE2e => e2e::shared_kinds::run(),
     }
 }
 

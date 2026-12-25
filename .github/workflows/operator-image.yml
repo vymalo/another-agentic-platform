@@ -1140,6 +1140,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/xtask
       - uses: azure/setup-helm@v5
         with:
           version: ${{ env.HELM_VERSION }}
@@ -1169,7 +1170,7 @@ jobs:
           OPERATOR_IMAGE_TAG: smoke
           OPERATOR_PULL_POLICY: Never
           AGENT_IMAGE: aap-stub:ci
-        run: sh deploy/operator/tests/e2e/shared-kinds-e2e.sh
+        run: cargo xtask cluster shared-kinds-e2e
 
   shared-postgres-e2e:
     # ANR-1206: the release pull request only moves version strings and main's own push run already tested this code; skipped here to spare the shared runner queue (a skipped job satisfies a required check).

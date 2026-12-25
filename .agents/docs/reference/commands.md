@@ -44,6 +44,7 @@ cargo xtask cluster limits-canary NAMESPACE CLASS   # whether a runtime class en
 cargo xtask cluster leader-e2e              # leader election in a throwaway kind cluster that has operator:smoke and aap-stub:ci; needs helm and docker
 cargo xtask cluster namespaces-e2e          # one operator and two watched namespaces, in the same kind of cluster; needs helm
 cargo xtask cluster meter-e2e               # the pod-minute meter against a stub broker and collector, in the same kind of cluster; needs helm, node, docker
+cargo xtask cluster shared-kinds-e2e        # an agent that uses the shared kinds, and a route, in the same kind of cluster; needs helm
 cargo xtask golden auth-fixtures           # a new set of the test certificates of aap-auth-workload; needs OpenSSL 3.5
 cargo xtask golden adam-parity --check     # the parity goldens; needs ADAM_RS_DIR, helm 4, python3 with PyYAML
 cargo xtask release homebrew-smoke         # installs a published aapctl through Homebrew (release.yml)

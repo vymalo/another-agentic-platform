@@ -7,7 +7,8 @@
 //!   throwaway one too. This is checked before anything is made, and before the cleanup is armed.
 //! - A test works only in namespaces that carry the label `aap-e2e/made-by=<test>`. One that exists without it is never used; one with
 //!   it is a leftover of an earlier run and is used again. An object that exists without the label is never overwritten.
-//! - The cleanup finds what to undo by that label: the agents (with the operator still there to run their finalizers), the Helm
+//! - The cleanup finds what to undo by that label: the objects of the platform's kinds (with the operator still there to
+//!   run their finalizers), the Helm
 //!   release, the labels of the nodes, and the namespace. The CRDs stay: they are the cluster's, as Argo CD would leave them.
 //!
 //! Every wait is bounded. On a failure the cluster's state is printed, without the secret values of the run.
@@ -15,6 +16,7 @@
 pub mod leader;
 pub mod meter;
 pub mod namespaces;
+pub mod shared_kinds;
 
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -34,7 +36,8 @@ const RELEASE: &str = "aap-operator";
 const REGISTRY_SECRET: &str = "e2e-registry-token";
 /// The label of a node's type (runPods.nodeType.labelKey of the values), and the one admitted value.
 const NODE_TYPE: (&str, &str) = ("aap-e2e/node-type", "standard");
-const AGENT_KINDS: &str = "agentservice,agentconfig";
+/// The kinds of the platform that a test makes, in the order in which the cleanup deletes them.
+const OUR_KINDS: &str = "agentroute,agentservice,agentconfig,agentenvironment,securityprofile,tooluniverse,accesspolicy";
 
 fn step(title: &str) {
     println!("\n== {title}");
@@ -799,13 +802,32 @@ impl Place<'_> {
         self.secret(LEDGER_SECRET, &[("uri", &values.ledger)])
     }
 
+    /// Waits until an object is what it has to be, and gives it.
+    fn await_object(
+        &self,
+        resource: &str,
+        limit: Duration,
+        what: &str,
+        holds: impl Fn(&Value) -> bool,
+    ) -> Result<Value> {
+        until(limit, POLL, &format!("{resource} {what}"), || {
+            let object = self.read(resource)?;
+            ensure!(holds(&object), "its status is {}", object["status"]);
+            Ok(object)
+        })
+    }
+
     /// Applies an AgentService: one worker, its bearer and its ledger from the Secrets above, readable from the release's namespace.
     fn service(&self, name: &str, title: &str, about: &str, tag: &str) -> Result<()> {
-        self.apply(json!({
-            "apiVersion": "agents.vymalo.com/v1alpha1",
-            "kind": "AgentService",
-            "metadata": {"name": name},
-            "spec": {
+        self.ours(
+            "AgentService",
+            name,
+            self.service_spec(name, title, about, tag),
+        )
+    }
+
+    fn service_spec(&self, name: &str, title: &str, about: &str, tag: &str) -> Value {
+        json!({
                 "description": about,
                 "configRef": {"name": name},
                 "interfaces": {"a2a": {
@@ -818,7 +840,16 @@ impl Place<'_> {
                     "matchLabels": {"kubernetes.io/metadata.name": self.run.namespace},
                 }}]},
                 "registry": {"title": title, "tags": ["e2e", tag]},
-            },
+        })
+    }
+
+    /// Applies an object of a kind of the platform.
+    fn ours(&self, kind: &str, name: &str, spec: Value) -> Result<()> {
+        self.apply(json!({
+            "apiVersion": "agents.vymalo.com/v1alpha1",
+            "kind": kind,
+            "metadata": {"name": name},
+            "spec": spec,
         }))
     }
 
@@ -828,36 +859,34 @@ impl Place<'_> {
             "requests": {"cpu": "10m", "memory": "32Mi"},
             "limits": {"memory": "64Mi"},
         });
-        self.apply(json!({
-            "apiVersion": "agents.vymalo.com/v1alpha1",
-            "kind": "AgentConfig",
-            "metadata": {"name": name},
-            "spec": spec,
-        }))
+        self.ours("AgentConfig", name, spec)
     }
 
     /// Applies a folder agent on the stand-in image: its AgentService and its AgentConfig. Every secret is a reference.
     fn folder_agent(&self, name: &str, title: &str, about: &str, tag: &str) -> Result<()> {
         self.service(name, title, about, tag)?;
-        let instructions = format!(
-            "---\nname: {name}\ndescription: {about}\ncard:\n  name: {title}\n---\nYou are {title}.\n"
-        );
-        self.config(
-            name,
-            json!({
-                "harness": {"type": "adam-rs", "adam": {
-                    "binary": "adam-agent",
-                    "agent": {"folder": {"files": {"instructions.md": instructions}}},
-                }},
-                "model": {
-                    "model": "e2e-model",
-                    "baseUrl": {"value": "https://model.invalid/v1"},
-                    "apiKeySecretRef": {"name": AGENT_SECRET, "key": "MODEL_API_KEY"},
-                },
-                "environment": {"image": {"ref": stand_in()}},
-            }),
-        )
+        let mut spec = folder(name, title, about);
+        spec["environment"] = json!({"image": {"ref": stand_in()}});
+        self.config(name, spec)
     }
+}
+
+/// The harness and the model of a folder agent: the spec of its AgentConfig without the environment.
+fn folder(name: &str, title: &str, about: &str) -> Value {
+    let instructions = format!(
+        "---\nname: {name}\ndescription: {about}\ncard:\n  name: {title}\n---\nYou are {title}.\n"
+    );
+    json!({
+        "harness": {"type": "adam-rs", "adam": {
+            "binary": "adam-agent",
+            "agent": {"folder": {"files": {"instructions.md": instructions}}},
+        }},
+        "model": {
+            "model": "e2e-model",
+            "baseUrl": {"value": "https://model.invalid/v1"},
+            "apiKeySecretRef": {"name": AGENT_SECRET, "key": "MODEL_API_KEY"},
+        },
+    })
 }
 
 /// The entries of a registry's document.
@@ -889,7 +918,7 @@ fn clean_up(label: &str, release_namespace: &str) {
             "-n",
             &namespace,
             "delete",
-            AGENT_KINDS,
+            OUR_KINDS,
             "-l",
             label,
             "--ignore-not-found",
@@ -898,7 +927,7 @@ fn clean_up(label: &str, release_namespace: &str) {
         ])
         .capture();
         // A finalizer that did not run (the operator was not there) must not keep the object, nor the namespace, for the next run.
-        for left in names(&["-n", &namespace, "get", AGENT_KINDS]) {
+        for left in names(&["-n", &namespace, "get", OUR_KINDS]) {
             let patch = r#"{"metadata":{"finalizers":null}}"#;
             undo(&kubectl(&[
                 "-n",
