@@ -261,6 +261,10 @@ jobs:
       - name: The rendered chart keeps its guarantees
         env:
           AAP_OPERATOR_BIN: target/debug/operator
+        run: cargo xtask chart render-checks
+      # The components that have not moved to xtask yet. It runs whatever the step above says, so one run shows every failure.
+      - name: The rendered components keep their guarantees
+        if: ${{ !cancelled() }}
         run: sh deploy/operator/tests/render-check.sh
       # Core kinds against the Kubernetes schemas, the ExternalSecret against the CRD schema vendored in
       # deploy/operator/tests/schemas (a pinned copy of the datreeio catalog: a live catalog 500 once skipped the image job of

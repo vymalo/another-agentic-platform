@@ -7,7 +7,8 @@ This page is part of [aap-operator (the chart)](../README.md).
 ```sh
 helm lint deploy/operator && helm lint deploy/operator-crds
 sh deploy/operator/tests/render-check.sh                    # needs helm
-UPDATE_GOLDEN=1 sh deploy/operator/tests/render-check.sh    # after a deliberate change: rewrites tests/golden
+# the golden renders, and the operator's own file and objects (cargo build -p aap-operator first); --update rewrites tests/golden
+AAP_OPERATOR_BIN=target/debug/operator cargo xtask chart render-checks
 cargo test --manifest-path tools/xtask/Cargo.toml --locked   # the image pins
 # the configuration the chart renders for the API in each of its shapes (tools/xtask/src/chart/api_config.rs lists them), read by the binary (cargo build -p aap-api-server first)
 cargo xtask chart api-shapes /tmp/api-config && for f in /tmp/api-config/*.yaml; do target/debug/api --config "$f" --check; done

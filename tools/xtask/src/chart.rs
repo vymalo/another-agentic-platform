@@ -4,6 +4,7 @@
 mod api_config;
 mod bump_tag;
 mod release_pin;
+mod render;
 mod values;
 
 use std::path::PathBuf;
@@ -47,6 +48,12 @@ pub enum Cmd {
         /// The directory to write to: one <shape>.yaml each, and refused/ for the ones the binary must refuse
         dir: PathBuf,
     },
+    /// The rendered chart keeps its guarantees: the goldens, the operator's configuration, its rights (needs helm 4, AAP_OPERATOR_BIN)
+    RenderChecks {
+        /// Rewrite tests/golden/*.yaml first, for a deliberate change
+        #[arg(long)]
+        update: bool,
+    },
 }
 
 pub fn run(cmd: Cmd) -> Result<()> {
@@ -64,5 +71,6 @@ pub fn run(cmd: Cmd) -> Result<()> {
         } => release_pin::run(&file, &version, &operator_digest, &api_digest),
         Cmd::ApiConfig { out, helm_args } => api_config::run(&out, &helm_args),
         Cmd::ApiShapes { dir } => api_config::shapes(&dir),
+        Cmd::RenderChecks { update } => render::run(update),
     }
 }

@@ -3,16 +3,11 @@
 # fails CI instead of widening the operator. Needs `helm`, `cargo`, `grep`, `awk`, `sed`, `cmp` and `diff`.
 #
 #   sh deploy/operator/tests/render-check.sh                    (from the repository root)
-#   UPDATE_GOLDEN=1 sh deploy/operator/tests/render-check.sh    rewrites tests/golden/*.yaml, for a deliberate change
 #
-# Ten renders are golden (the tenth, tests/cpuguard.values.yaml, is run pods with the CPU guard on; the ninth, tests/metering.values.yaml, is the pod-minute meter on, ANR-1103; the eighth, tests/workload.values.yaml, is the Platform API with the workload listener on, ANR-1011): the values of the Application on netcup (examples/netcup.values.yaml), the other shape those
-# values do not make (tests/secret.values.yaml), the defaults, the Platform API component on (tests/api.values.yaml), run pods on
-# (tests/runpods.values.yaml), traces of both on (tests/otel.values.yaml) and two replicas with the leader election on
-# (tests/leader.values.yaml; the others have the API, run pods, traces, the election and the tool probe off, and the first three are
-# equal to what they were before any existed).
-# Also checked: deploy/operator-crds against deploy/crds, the API's Role against crates/objects-kubernetes/tests/rbac.yaml (the
-# Role that crate is tested under), and the configuration file the chart renders for the operator against `operator run --check`
-# (ANR-962: AAP_OPERATOR_BIN names the binary).
+# The golden renders, the operator's configuration file and the operator's own objects are checked by
+# `cargo xtask chart render-checks` (tools/xtask/src/chart/render). The sections below move there too, one after the other.
+# Also checked here: deploy/operator-crds against deploy/crds, and the API's Role against crates/objects-kubernetes/tests/rbac.yaml
+# (the Role that crate is tested under).
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -113,186 +108,7 @@ api_pod_security() { doc Deployment aap-operator-api | awk '/^      securityCont
 api_container_security() { doc Deployment aap-operator-api | awk '/^          securityContext:$/ { s = 1; print; next } s && /^            / { print; next } s { exit }'; }
 all_of() { b=$1; shift; for p in "$@"; do printf '%s\n' "$b" | grep -Eq -- "$p" || return 1; done; }
 none_of() { b=$1; shift; for p in "$@"; do ! printf '%s\n' "$b" | grep -Eq -- "$p" || return 1; done; }
-# The operator reads the shared objects of the dashboard (AD-029) and never writes them.
-shared_kinds_are_read_only() {
-  # The kinds themselves, not their status subresources (shared_status_is_patched_only).
-  shared=$(role_rules | grep -E '\[(modelendpoints|toolproviders)[],]') || return 1
-  ! printf '%s\n' "$shared" | grep -Eq 'patch|create|update|delete|\*'
-}
-# K2: the operator writes the status of the shared kinds and nothing else of them: exactly one rule names the two status
-# subresources, with the verb patch alone (no create, update, delete, get, or a wildcard).
-shared_status_is_patched_only() {
-  rule=$(role_rules | grep -E 'modelendpoints/status|toolproviders/status') || return 1
-  [ "$(printf '%s\n' "$rule" | wc -l)" -eq 1 ] \
-    && [ "$rule" = '[agents.vymalo.com] [modelendpoints/status, toolproviders/status, agentenvironments/status, securityprofiles/status, tooluniverses/status, accesspolicies/status, agentroutes/status, agentrevisions/status] [patch]' ]
-}
-
-# ---- The three golden renders ---------------------------------------------------------------------------------------------
-# The goldens are rendered with image.tag and api.image.tag = sha-0000000, whatever values.yaml says: the bump job rewrites both on
-# main after every build and no workflow checks the bump commit, so a golden that held the real tags would be stale (and this
-# script red) after every bump. That the real tags are sha-<7 hex> tags of the operator and api packages is checked on the
-# renders below, which do not set them.
-# The same holds for the chart's own version (AD-070): release-please moves `version` and `appVersion` of Chart.yaml on every release,
-# and both are in every object's labels (`helm.sh/chart`, `app.kubernetes.io/version`), so the goldens are rendered from a copy of the
-# chart whose Chart.yaml says 0.1.0, the version they were written at, whatever the real one says. Nothing else of the copy differs
-# (checked below), and that the real Chart.yaml carries one version, the workspace's, is `cargo xtask check release-version`'s.
-golden_chart=$(mktemp -d)
-trap 'rm -rf "$out" "$err" "$notes_chart" "$golden_chart"' EXIT
-cp -r "$chart/." "$golden_chart/"
-sed -e 's/^version: [0-9][0-9.]*\( #.*\)\{0,1\}$/version: 0.1.0\1/' -e 's/^appVersion: "[0-9][0-9.]*"\( #.*\)\{0,1\}$/appVersion: "0.1.0"\1/' \
-  "$chart/Chart.yaml" > "$golden_chart/Chart.yaml"
-golden_chart_differs_only_in_version() {
-  [ "$(grep -c '^version: 0\.1\.0' "$golden_chart/Chart.yaml")" -eq 1 ] && [ "$(grep -c '^appVersion: "0\.1\.0"' "$golden_chart/Chart.yaml")" -eq 1 ] \
-    && [ "$(diff "$chart/Chart.yaml" "$golden_chart/Chart.yaml" | grep -c '^[<>]')" -le 4 ] \
-    && ! diff "$chart/Chart.yaml" "$golden_chart/Chart.yaml" | grep '^[<>]' | grep -Evq '^[<>] (version: |appVersion: ")[0-9][0-9.]*"? # x-release-please-version$' \
-    && diff -r -x Chart.yaml "$chart" "$golden_chart" > /dev/null
-}
-check "the goldens' copy of the chart differs from it in version and appVersion alone (AD-070)" golden_chart_differs_only_in_version
-golden() { # golden <name> <helm args>: the render equals tests/golden/<name>.yaml (or rewrites it)
-  name=$1; shift
-  helm template aap-operator "$golden_chart" --namespace "$ns" "$@" --set image.tag=sha-0000000 --set api.image.tag=sha-0000000 > "$out"
-  if [ "${UPDATE_GOLDEN:-}" = 1 ]; then cp "$out" "$here/golden/$name.yaml"; echo "wrote tests/golden/$name.yaml" >&2; return 0; fi
-  cmp -s "$out" "$here/golden/$name.yaml"
-}
-check "the netcup render equals tests/golden/netcup.yaml" golden netcup -f "$chart/examples/netcup.values.yaml"
-check "the render of tests/secret.values.yaml equals tests/golden/secret.yaml" golden secret -f "$here/secret.values.yaml"
-check "the default render equals tests/golden/default.yaml" golden default
-check "the Platform API render (tests/api.values.yaml) equals tests/golden/api.yaml" golden api -f "$here/api.values.yaml"
-check "the run pods render (tests/runpods.values.yaml) equals tests/golden/runpods.yaml" golden runpods -f "$here/runpods.values.yaml"
-check "the leader election render (tests/leader.values.yaml) equals tests/golden/leader.yaml" golden leader -f "$here/leader.values.yaml"
-check "the workload listener render (tests/workload.values.yaml) equals tests/golden/workload.yaml" golden workload -f "$here/workload.values.yaml"
-check "the pod-minute meter render (tests/metering.values.yaml) equals tests/golden/metering.yaml" golden metering -f "$here/metering.values.yaml"
-check "the CPU guard render (tests/cpuguard.values.yaml) equals tests/golden/cpuguard.yaml" golden cpuguard -f "$here/cpuguard.values.yaml"
-check "the shared PostgreSQL render (tests/shared-postgres.values.yaml) equals tests/golden/shared-postgres.yaml" golden shared-postgres -f "$here/shared-postgres.values.yaml"
-
-# ---- The configuration file the chart renders is one the operator accepts (ANR-962, AD-064) ---------------------------------
-# The chart renders the operator's file from its values; the binary refuses a key it does not have or a value it cannot work with.
-# `operator run --check` reads no file the configuration names (the token and the headers are mounted in the pod, not here), so the
-# Secret names of a render are enough. Set AAP_OPERATOR_BIN to the built binary (`cargo build --locked -p aap-operator`).
-operator_bin=${AAP_OPERATOR_BIN:-}
-if [ -z "$operator_bin" ] || [ ! -x "$operator_bin" ]; then
-  echo "FAIL AAP_OPERATOR_BIN does not name the operator binary: the configuration the chart renders cannot be checked" >&2
-  fail=1
-fi
-# The config.yaml of the operator's ConfigMap, unindented: the file the pod mounts.
-operator_config() {
-  helm template aap-operator "$chart" --namespace "$ns" "$@" --show-only templates/config.yaml > "$out" || return 1
-  awk '/^  config.yaml: \|$/ { f = 1; next } f { if ($0 ~ /^    /) { sub(/^    /, ""); print } else exit }' "$out"
-}
-check_config() { # check_config <name> [helm args]
-  name=$1; shift
-  if ! operator_config "$@" > "$err"; then echo "FAIL $name: the operator's configuration does not render" >&2; fail=1; return; fi
-  if "$operator_bin" run --check --config "$err" > "$out" 2>&1; then
-    echo "ok   $name: operator run --check"
-  else
-    echo "FAIL $name: the operator refuses the configuration the chart renders: $(head -c 400 "$out")" >&2
-    fail=1
-  fi
-}
-check_config "the default render"
-check_config "the netcup render" -f "$chart/examples/netcup.values.yaml"
-check_config "tests/secret.values.yaml" -f "$here/secret.values.yaml"
-check_config "tests/api.values.yaml" -f "$here/api.values.yaml"
-check_config "tests/runpods.values.yaml" -f "$here/runpods.values.yaml"
-check_config "tests/otel.values.yaml" -f "$here/otel.values.yaml"
-check_config "tests/leader.values.yaml" -f "$here/leader.values.yaml"
-check_config "tests/api-full.values.yaml" -f "$here/api-full.values.yaml"
-check_config "tests/metrics.values.yaml" -f "$here/metrics.values.yaml"
-check_config "tests/metering.values.yaml" -f "$here/metering.values.yaml"
-check_config "tests/shared-postgres.values.yaml" -f "$here/shared-postgres.values.yaml"
-check_config "tests/e2e/run-pods.values.yaml" -f "$here/e2e/run-pods.values.yaml"
-# Q213: the CPU guard canary with the real coder installs the chart with these two files and the idle sweep off.
-check_config "tests/e2e/run-pods.values.yaml and cpuguard.values.yaml (cpuguard-coder-e2e.sh)" -f "$here/e2e/run-pods.values.yaml" -f "$here/e2e/cpuguard.values.yaml" --set runPods.idleSecs=0
-# ANR-763 P4a: the sleep/wake end-to-end, with the activity source on. The chart's render of the operator's file is what `operator run`
-# reads at start; `operator run --check` says whether the configuration is one the binary accepts.
-check_config "tests/e2e/sleep.values.yaml" -f "$here/e2e/sleep.values.yaml"
-check_config "tests/e2e/meter.values.yaml" -f "$here/e2e/meter.values.yaml"
-# ANR-1030b: with the activity source on, the file holds agentTokensSecret and operatorPod, which the binary requires while enabled.
-check_config "the activity source on (ANR-1030b)" --set activity.tokenSecret.name=agent-bearer \
-  --set-json 'activity.activator.allowFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"orchestrator"}}}]' \
-  --set-json 'activity.to=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"agents"}},"podSelector":{"matchLabels":{"app":"agent"}}}]'
-
-# AD-087: the activator's own file, in every namespace of a render, against `operator activator --check` (the binary refuses a key it does not
-# have). The ConfigMap's files are the ones the pods mount.
-check_activator_config() { # check_activator_config <name> [helm args]
-  name=$1; shift
-  helm template aap-operator "$chart" --namespace "$ns" "$@" --show-only templates/activator-configmap.yaml > "$out" || { echo "FAIL $name: the activator's configuration does not render" >&2; fail=1; return; }
-  awk '/^  config.yaml: \|$/ { f = 1; next } /^---$/ { f = 0 } f { if ($0 ~ /^    /) { sub(/^    /, ""); print } }' "$out" > "$err"
-  if "$operator_bin" activator --check --config "$err" > "$out" 2>&1; then
-    echo "ok   $name: operator activator --check"
-  else
-    echo "FAIL $name: the activator refuses the configuration the chart renders: $(head -c 400 "$out")" >&2
-    fail=1
-  fi
-}
-check_activator_config "the activator's file (the activity source on)" --set activity.tokenSecret.name=agent-bearer \
-  --set-json 'activity.to=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"agents"}},"podSelector":{"matchLabels":{"app":"agent"}}}]' \
-  --set-json 'activity.activator.allowFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"orchestrator"}}}]'
-check_activator_config "the activator's file with every setting moved" --set activity.tokenSecret.name=agent-bearer \
-  --set-json 'activity.to=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"agents"}},"podSelector":{"matchLabels":{"app":"agent"}}}]' \
-  --set-json 'activity.activator.allowFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"orchestrator"}}}]' \
-  --set activity.activator.listenPort=8090 --set activity.activator.metricsPort=9099 --set activity.activator.agentPort=9000 \
-  --set activity.activator.hostSuffix=.svc.cluster.local --set activity.activator.router.maxStreamDurationSecs=0
-
-# ---- The default render: no registry, nothing a secret could be in --------------------------------------------------------
-render
-check "no Secret object is rendered (the token is an existing Secret or an ExternalSecret)" lacks '^kind: Secret$'
-check "no token-looking value in the render" lacks '(ghp_|github_pat_|gho_|sk-[A-Za-z0-9]{8}|-----BEGIN|AKIA[0-9A-Z]{16}|xox[bp]-|eyJ[A-Za-z0-9_-]{20})'
-check "no ClusterRole and no ClusterRoleBinding: the operator is namespaced" lacks '^kind: Cluster(Role|RoleBinding)$'
-check "no Ingress, ServiceMonitor or CRD: nothing is routed from outside by default" lacks '^kind: (Ingress|ServiceMonitor|CustomResourceDefinition)$'
-check "no token, no registry: no registry block in the file, no registry port, no registry Service" \
-  lacks '^    registry:$|name: registry|aap-operator-registry'
-check "no token: the pod mounts the file alone (no Secret volume)" \
-  dhas Deployment aap-operator '^      volumes:$' 'name: aap-operator$' && dlacks Deployment aap-operator 'secret:|configMap:.*run-pods'
-check "no token: ingress is closed, not open (ingress: [])" dhas NetworkPolicy aap-operator '^  ingress: \[\]$'
-check "the metrics Service is there" dhas Service aap-operator-metrics 'port: 9090'
-
-# ---- The default agent image (AD-029) ----------------------------------------------------------------------------------
-check "the default agent image is defaults.agentImage in the file, pinned by tag and digest" \
-  dhas ConfigMap aap-operator '^      agentImage: "ghcr.io/vymalo/another-adam-rs/coder:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}"$'
-default_matches_the_kind_end_to_end() {
-  # The pin the chart ships is the one the kind end-to-end of the coder runs: moving one means moving, and proving, the other.
-  pin=$(awk '/^defaultAgentImage:/ { print $2 }' "$chart/values.yaml")
-  [ -n "$pin" ] && grep -qF -- "ref: $pin" "$here/e2e/coder.yaml"
-}
-check "the chart's default agent image is the coder image of tests/e2e/coder.yaml, tag and digest" default_matches_the_kind_end_to_end
-render --set defaultAgentImage=
-check "an empty defaultAgentImage renders no agentImage: the operator has no default" lacks 'agentImage'
-other=ghcr.io/vymalo/another-adam-rs/coder:sha-aaaaaaa@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-render --set "defaultAgentImage=$other"
-check "defaultAgentImage is defaults.agentImage" dhas ConfigMap aap-operator "agentImage: \"$other\""
-render
-
-# ---- The Deployment -----------------------------------------------------------------------------------------------------
-check "one replica" dhas Deployment aap-operator '^  replicas: 1$'
-check "strategy Recreate (never two reconcilers at once)" dhas Deployment aap-operator '^    type: Recreate$'
-check "the image is a sha-<7 hex> tag of the operator package" \
-  dhas Deployment aap-operator 'image: "ghcr.io/vymalo/another-agentic-platform/operator:sha-[0-9a-f]{7}"'
-check "the container runs \`run\` on the configuration file, and the file is mounted read-only" \
-  dhas Deployment aap-operator '^          args: \[run, --config, /etc/aap-operator/config.yaml\]$' \
-  && dhas Deployment aap-operator 'name: config' 'mountPath: /etc/aap-operator' 'readOnly: true'
-check "watch.namespaces is the one namespace the chart watches by default (the primary)" dhas ConfigMap aap-operator "^        - \"$ns\"$"
-check "the file is the operator's ConfigMap, and the pod rolls with it (a checksum)" \
-  dhas Deployment aap-operator 'checksum/config: [0-9a-f]{64}' 'name: aap-operator$'
-check "no setting of the old environment is in the pod: POD_NAME (the downward API) and nothing else" \
-  dhas Deployment aap-operator 'name: POD_NAME' \
-  && lacks '(WATCH_NAMESPACE|AAP_|DEFAULT_AGENT_IMAGE|RUN_PODS_FILE|REGISTRY_|TOOL_PROBE|LEADER_ELECTION_|RETENTION_|CACHE_ALLOWED_CLAIMS|AGENT_MAX_ACCESS_TIER|AGENT_RUNTIME_CLASS|RUST_LOG)'
-check "POD_NAME is the pod's name (the reporting instance of Events)" dhas Deployment aap-operator 'fieldPath: metadata.name'
-check "probes: /healthz twice (startup, liveness) and /readyz once, on the health port 8081" \
-  dcount Deployment aap-operator 'path: /healthz' 2
-check "the readiness probe is /readyz" dhas Deployment aap-operator 'path: /readyz'
-check "three probes on the named port health, which is 8081" dcount Deployment aap-operator 'port: health' 3
-check "health is 8081, metrics 9090" dhas Deployment aap-operator 'containerPort: 8081'
-check "the pod is non-root, uid 65532" dhas Deployment aap-operator 'runAsUser: 65532'
-check "the pod has the RuntimeDefault seccomp profile" dhas Deployment aap-operator 'type: RuntimeDefault'
-check "the container has no privilege escalation" dhas Deployment aap-operator 'allowPrivilegeEscalation: false'
-check "the container's root filesystem is read-only" dhas Deployment aap-operator 'readOnlyRootFilesystem: true'
-check "the container drops ALL capabilities" dhas Deployment aap-operator 'drop: \[ALL\]'
-check "no hostNetwork, hostPID, hostIPC, hostPath or privileged" lacks '(hostNetwork|hostPID|hostIPC|hostPath|privileged: true)'
-check "resources have defaults: a CPU request and a memory limit" dhas Deployment aap-operator 'cpu: 50m'
-check "the pod gets a service account token (its way in)" dhas Deployment aap-operator 'automountServiceAccountToken: true'
-
-# ---- RBAC: what the READMEs of the crates list, and nothing else ----------------------------------------------------------
+# The rules of the operator's Role with nothing optional on. The same list is in tools/xtask/src/chart/render/operator.rs.
 base_rules='[agents.vymalo.com] [agentservices, agentconfigs] [get, list, watch, patch]
 [agents.vymalo.com] [modelendpoints, toolproviders, agentenvironments, securityprofiles, tooluniverses, accesspolicies, agentroutes] [get, list, watch]
 [agents.vymalo.com] [agentrevisions] [get, list, watch, create, delete]
@@ -308,181 +124,6 @@ base_rules='[agents.vymalo.com] [agentservices, agentconfigs] [get, list, watch,
 [""] [pods] [list, watch]'
 cnpg_rule='[postgresql.cnpg.io] [clusters] [get, list, patch, create, delete]
 [postgresql.cnpg.io] [databases] [get]'
-check "the Role has exactly the rules of the controller's, the runtime's and the store's READMEs (storeCnpg on by default)" \
-  rules_are "$base_rules
-$cnpg_rule"
-check "the Role is in the release's namespace" dhas Role aap-operator "namespace: $ns"
-check "and so is its binding" dhas RoleBinding aap-operator "namespace: $ns"
-check "the shared kinds are read and never written: a rule for modelendpoints and toolproviders, with no patch, create, update or delete" \
-  shared_kinds_are_read_only
-check "K2: the status of the shared kinds is patched and nothing more: one rule, the status of the two kinds and of those granted ahead, the verb patch alone" \
-  shared_status_is_patched_only
-check "no right on Secrets, none on a wildcard, none on a CustomResourceDefinition, a node or a namespace" \
-  dlacks Role aap-operator 'secrets' '\*' 'customresourcedefinitions' 'nodes' 'namespaces'
-check "the binding is to the operator's own service account" dhas RoleBinding aap-operator 'kind: ServiceAccount' 'name: aap-operator$'
-render --set storeCnpgDatabases=true
-check "storeCnpgDatabases on: the Role gains list, create, patch and delete on databases, and create and delete on Secrets, and no get, list or watch of a Secret" \
-  rules_are "$base_rules
-$cnpg_rule
-[postgresql.cnpg.io] [databases] [list, create, patch, delete]
-[\"\"] [secrets] [create, delete]"
-check "storeCnpgDatabases must be a boolean" refused 'storeCnpgDatabases must be true or false' --set storeCnpgDatabases=yes
-check "storeCnpgDatabases needs storeCnpg" refused 'storeCnpgDatabases needs storeCnpg' --set storeCnpgDatabases=true --set storeCnpg=false
-render --set storeCnpg=false
-check "storeCnpg=false: no right on CloudNativePG" rules_are "$base_rules"
-check "storeCnpg=false: no mention of CloudNativePG" lacks 'cnpg'
-
-# ---- K7: two replicas, a Lease, and a PodDisruptionBudget ---------------------------------------------------------------
-render --set replicas=2
-check "two replicas: a rolling update, one at a time" dhas Deployment aap-operator '^  replicas: 2$' 'type: RollingUpdate' 'maxSurge: 1' 'maxUnavailable: 0'
-check "two replicas: a PodDisruptionBudget of one, on the operator's pods" dhas PodDisruptionBudget aap-operator 'maxUnavailable: 1'
-check "two replicas: the election's block, the lease in the primary namespace, the client-go timers" \
-  dhas ConfigMap aap-operator '^    leaderElection:$' '^      enabled: true$' '^      name: "aap-operator"$' \
-    '^      namespace: "another-agentic-system"$' '^      leaseSecs: 15$' '^      renewSecs: 10$' '^      retrySecs: 2$'
-check "two replicas: the Role holds the lease's verbs, get update narrowed to the lease and create, and no delete" \
-  rules_are "$base_rules
-$cnpg_rule
-[coordination.k8s.io] [leases] [get, update]
-[coordination.k8s.io] [leases] [create]"
-k7a_lease_only_in_the_primary() {
-  render --set replicas=2 --set-json 'watchNamespaces=["team-a","team-b"]' || return 1
-  dcount Role aap-operator 'resourceNames: \[aap-operator\]' 1 \
-    && dcount Role aap-operator '^  namespace: team-a$' 1 && dcount Role aap-operator '^  namespace: team-b$' 1 \
-    && [ "$(doc Role aap-operator | awk '/^  namespace: team-a$/ { a = 1; next } /^  namespace: team-b$/ { a = 0 } a && /resourceNames: \[aap-operator\]/ { n++ } END { print n + 0 }')" -eq 1 ]
-}
-check "two replicas and two namespaces: the lease rule is in the primary namespace only" k7a_lease_only_in_the_primary
-render
-check "one replica (the default): no PodDisruptionBudget and no lease rule" lacks '^kind: PodDisruptionBudget$|coordination.k8s.io'
-render -f "$here/leader.values.yaml"
-check "the leader election's values render two replicas and the PDB" dhas Deployment aap-operator '^  replicas: 2$' && dhas PodDisruptionBudget aap-operator 'maxUnavailable: 1'
-check "the leader election's values cap a pass at 4 s, below leaseSecs - renewSecs" dhas ConfigMap aap-operator '^      timeoutSecs: 4$'
-render -f "$here/e2e/leader.values.yaml"
-check "the leader election's end-to-end values render two replicas, the PDB and the lease in its namespace" \
-  dhas Deployment aap-operator '^  replicas: 2$' && dhas ConfigMap aap-operator '^      namespace: "aap-e2e-leader"$' \
-  && dhas PodDisruptionBudget aap-operator 'maxUnavailable: 1'
-render
-render --set serviceAccount.create=false --set serviceAccount.name=elsewhere
-check "serviceAccount.create=false: no ServiceAccount is made" lacks '^kind: ServiceAccount$'
-check "serviceAccount.create=false: the binding and the pod name the given one" \
-  dhas RoleBinding aap-operator 'name: elsewhere$'
-check "serviceAccount.create=false: the pod runs as it" dhas Deployment aap-operator 'serviceAccountName: elsewhere'
-
-# ---- The registry: only with a token --------------------------------------------------------------------------------------
-render -f "$here/secret.values.yaml"
-check "a token Secret: the registry Service is ClusterIP on 8080" dhas Service aap-operator-registry 'type: ClusterIP' 'port: 8080'
-check "a token Secret: the file names it, and it is mounted read-only from the Secret and the key named" \
-  dhas ConfigMap aap-operator '^      token:$' '^        file: /var/run/secrets/aap/registry/token$' \
-  && dhas Deployment aap-operator 'secretName: aap-registry-token' 'key: bearer' 'readOnly: true' 'path: token' \
-    'mountPath: /var/run/secrets/aap/registry'
-check "a token Secret: the file is readable by the group only (0440), and the pod has that group" \
-  dhas Deployment aap-operator 'defaultMode: 288' 'fsGroup: 65532'
-check "the token is never an environment variable" lacks 'REGISTRY_TOKEN'
-check "registry.publicUrl is the file's publicUrl" dhas ConfigMap aap-operator '^      publicUrl: "https://registry.example.com/registry/v1/agents"$'
-subject_in_release_ns() { doc RoleBinding aap-operator | grep -A3 'kind: ServiceAccount' | grep -q "namespace: $ns"; }
-check "watch.namespaces follows watchNamespace, quoted" dhas ConfigMap aap-operator '^        - "agents"$'
-check "the Role and the binding are in the watched namespace" dhas Role aap-operator 'namespace: agents'
-check "the binding too" dhas RoleBinding aap-operator 'namespace: agents'
-check "the subject stays the release's service account" subject_in_release_ns
-check "tuning keys are the reconcile block of the file" \
-  dhas ConfigMap aap-operator '^      concurrency: 8$' '^      resyncSecs: 600$' '^      resyncPendingSecs: 10$'
-check "imagePullSecrets are passed on" dhas Deployment aap-operator 'name: ghcr-pull'
-check "the NetworkPolicy has Ingress and Egress, and ingress is the registry's peers and the scrapers, on their ports" \
-  dhas NetworkPolicy aap-operator '^    - Ingress$' '^    - Egress$' 'port: 8080' 'port: 9090'
-check "ingress has two rules" dcount NetworkPolicy aap-operator '^    - from:$' 2
-check "egress is the API server's port only, to the address given" dhas NetworkPolicy aap-operator 'port: 6443' 'cidr: 10.0.0.10/32'
-check "and not 443" dlacks NetworkPolicy aap-operator 'port: 443$'
-render --set registry.tokenSecret.name=t --set 'networkPolicy.registry.allowFrom[0].podSelector.matchLabels.a=b'
-check "egress, by default, is 443 and 6443, to any address" dhas NetworkPolicy aap-operator 'port: 443$' 'port: 6443$'
-check "and no ipBlock" dlacks NetworkPolicy aap-operator 'ipBlock'
-render --set registry.tokenSecret.name=t --set networkPolicy.enabled=false
-check "networkPolicy.enabled=false: no NetworkPolicy, and then a registry needs no allowFrom" lacks '^kind: NetworkPolicy$'
-
-# ---- K6a: several namespaces, one Role and one RoleBinding in each, never a ClusterRole ---------------------------------------
-k6a_two() {
-  render --set-json 'watchNamespaces=["team-a","team-b"]' || return 1
-  [ "$(doc Role aap-operator | grep -c '^kind: Role$')" -eq 2 ] || return 1
-  [ "$(doc RoleBinding aap-operator | grep -c '^kind: RoleBinding$')" -eq 2 ] || return 1
-  [ "$(doc Role aap-operator | grep -c 'resources: \[agentservices, agentconfigs\]')" -eq 2 ] || return 1
-  dcount Role aap-operator '^  namespace: team-a$' 1 && dcount Role aap-operator '^  namespace: team-b$' 1 \
-    && dcount RoleBinding aap-operator '^  namespace: team-a$' 1 && dcount RoleBinding aap-operator '^  namespace: team-b$' 1 \
-    && dhas RoleBinding aap-operator 'namespace: another-agentic-system' \
-    && dhas ConfigMap aap-operator '^        - "team-a"$' '^        - "team-b"$' \
-    && lacks '^kind: ClusterRole$' && lacks '^kind: ClusterRoleBinding$'
-}
-check "watchNamespaces: one Role and one RoleBinding per namespace, the same rules, the binding to the release's service account, and no ClusterRole" k6a_two
-k6a_api_primary() {
-  render -f "$here/api.values.yaml" --set watchNamespace=null --set-json 'watchNamespaces=["team-a","team-b"]' || return 1
-  [ "$(doc Role aap-operator-api | grep -c '^kind: Role$')" -eq 1 ] || return 1
-  [ "$(doc RoleBinding aap-operator-api | grep -c '^kind: RoleBinding$')" -eq 1 ] || return 1
-  dhas Role aap-operator-api '^  namespace: team-a$' && dhas RoleBinding aap-operator-api '^  namespace: team-a$' \
-    && dhas ConfigMap aap-operator-api '^      namespace: team-a$' && dlacks Role aap-operator-api '^  namespace: team-b$'
-}
-check "watchNamespaces with the API on: the API keeps its one namespace (the first) for its Role, its binding and defaults.namespace" k6a_api_primary
-k6a_runpods_two() {
-  render --set runPods.enabled=true --set-json 'watchNamespaces=["team-a","team-b"]' || return 1
-  [ "$(doc Role aap-operator-run-pods | grep -c '^kind: Role$')" -eq 2 ] || return 1
-  [ "$(doc Role aap-operator | grep -c 'resourceNames: \[aap-operator-run-pods\]')" -eq 2 ] || return 1
-  [ "$(doc ConfigMap aap-operator | grep -c '^    runPods:$')" -eq 1 ] || return 1
-  dcount Role aap-operator-run-pods '^  namespace: team-a$' 1 && dcount Role aap-operator-run-pods '^  namespace: team-b$' 1 \
-    && dhas ValidatingAdmissionPolicyBinding aap-operator-team-a-run-pods '- team-a' '- team-b' \
-    && [ "$(binding_namespace_selector aap-operator-team-a-run-pods | grep -c 'matchLabels')" -eq 0 ] \
-    && [ -n "$(doc Role aap-operator)" ] \
-    && [ "$(doc Role aap-operator | awk '/^  namespace: / { print $2 }' | sort)" = "$(binding_namespace_selector aap-operator-team-a-run-pods | awk '/^            - / { print $2 }' | sort)" ] \
-    && dhas ConfigMap aap-operator '^  namespace: another-agentic-system$' \
-    && dhas PriorityClass aap-operator-team-a-run 'kind: PriorityClass'
-}
-check "watchNamespaces with run pods on: the Role of run pods in each namespace, the operator's bind in each, the binding over both, and the settings once in the release" k6a_runpods_two
-check "watchNamespaces and watchNamespace are refused together" refused 'watchNamespace and watchNamespaces are both set' --set watchNamespace=one --set-json 'watchNamespaces=["two"]'
-check "watchNamespaces must be a list" refused 'watchNamespaces must be a list of namespace names' --set watchNamespaces=one
-check "watchNamespaces that is a map is refused by name even with run pods on (not a raw index error)" refused 'watchNamespaces must be a list of namespace names' --set runPods.enabled=true --set watchNamespaces.foo=bar
-check "watchNamespaces: a bad name is refused" refused 'watchNamespaces: "Bad_Name" is not a namespace name' --set-json 'watchNamespaces=["Bad_Name"]'
-check "watchNamespaces: a value that is not a string is refused (a number is not a namespace)" refused 'watchNamespaces: "1" is not a namespace name' --set-json 'watchNamespaces=[1]'
-check "watchNamespaces: a namespace twice is refused" refused 'watchNamespaces names a namespace twice' --set-json 'watchNamespaces=["one","one"]'
-check "watchNamespace: 0 is a value, not an absent one" refused 'watchNamespace must be one namespace name' --set watchNamespace=0
-check "watchNamespaces: 0 is a value, not an absent one" refused 'watchNamespaces must be a list of namespace names' --set watchNamespaces=0
-watch_namespaces_too_long() {
-  long=$(printf '%064d' 0 | tr '0' 'a')
-  refused 'is not a namespace name' --set-json "watchNamespaces=[\"$long\"]"
-}
-check "watchNamespaces: a name longer than 63 characters is refused" watch_namespaces_too_long
-render --set watchNamespaces=null
-check "watchNamespaces: null is no list, the release's namespace" dhas Role aap-operator '^  namespace: another-agentic-system$'
-# The names of the file's watch.namespaces list, comma separated: a pattern on the whole ConfigMap cannot tell the list from
-# the other quoted names of the file.
-watch_namespaces_value() {
-  doc ConfigMap aap-operator | awk '
-    /^      namespaces:$/ { f = 1; next }
-    f && /^        - / { sub(/^        - /, ""); printf "%s%s", sep, $0; sep = ","; next }
-    f { exit }'
-}
-yaml_ambiguous_names() {
-  helm template aap-operator "$chart" --namespace on --set-json 'watchNamespaces=["on","2024","agents"]' > "$out" || return 1
-  dcount Role aap-operator '^  namespace: "on"$' 1 \
-    && dcount Role aap-operator '^  namespace: "2024"$' 1 \
-    && dcount Role aap-operator '^  namespace: agents$' 1 \
-    && dhas RoleBinding aap-operator '^    namespace: "on"$' \
-    && dlacks Role aap-operator '^  namespace: on$' \
-    && [ "$(watch_namespaces_value)" = '"on","2024","agents"' ] || return 1
-  # One ambiguous namespace alone: the whole value is `on` to YAML 1.1 unless it is quoted, and an environment value
-  # that is a boolean is refused by the API server (the same reason the Role's namespace is quoted above).
-  helm template aap-operator "$chart" --namespace on --set-json 'watchNamespaces=["on"]' > "$out" || return 1
-  [ "$(watch_namespaces_value)" = '"on"' ]
-}
-check "namespaces that YAML would read as a boolean or a number are quoted (on, 2024), and a plain one is not" yaml_ambiguous_names
-
-# ---- K6b: the operator watches the list; the kind end-to-end's values -------------------------------------------------------
-k6b_namespaces() {
-  helm template aap-operator "$chart" --namespace aap-e2e-ns-ops -f "$here/e2e/namespaces.values.yaml" \
-    --set-json 'watchNamespaces=["aap-e2e-ns-a","aap-e2e-ns-b"]' > "$out" || return 1
-  dhas ConfigMap aap-operator '^        - "aap-e2e-ns-a"$' '^        - "aap-e2e-ns-b"$' \
-    && dcount Role aap-operator '^  namespace: aap-e2e-ns-a$' 1 \
-    && dcount Role aap-operator '^  namespace: aap-e2e-ns-b$' 1 \
-    && dlacks Role aap-operator '^  namespace: aap-e2e-ns-ops$' \
-    && dhas RoleBinding aap-operator 'namespace: aap-e2e-ns-ops' \
-    && dhas NetworkPolicy aap-operator 'aap-e2e/registry-reader: "true"' \
-    && dhas Deployment aap-operator 'secretName: e2e-registry-token' 'key: token'
-}
-check "K6b: the end-to-end's values watch both namespaces, make the Role and RoleBinding in each and none in the release's, and mount the token Secret" k6b_namespaces
 
 # The end-to-end scripts pull one curl image, by digest: a copy that drifts is a pin moved in one file only.
 one_curl_pin() {
@@ -2268,7 +1909,6 @@ check "an unknown dashboards key is refused" \
   refused 'dashboards.typo is not a setting' -f "$here/dashboards.values.yaml" --set dashboards.typo=1
 check "dashboards.labels that is not a map is refused" \
   refused 'dashboards.labels must be a map' -f "$here/dashboards.values.yaml" --set-json 'dashboards.labels="x"'
-check "the dashboards render (tests/dashboards.values.yaml) equals tests/golden/dashboards.yaml" golden dashboards -f "$here/dashboards.values.yaml"
 
 # ---- Traces (slice K5) ----------------------------------------------------------------------------------------------------------
 # `otel` (operator) and `api.otel` (API): off by default, and then not a trace of them in any render; on, the OTEL_* variables, a headers
@@ -2287,8 +1927,6 @@ otel_off_everywhere() {
   lacks "$otel_gone"
 }
 check "otel off (the default): not a trace of it in the default, netcup, secret, api and run pods renders (no variable, volume, mount, POD_NAMESPACE or rule on 4318)" otel_off_everywhere
-check "the otel render (tests/otel.values.yaml) equals tests/golden/otel.yaml" golden otel -f "$here/otel.values.yaml"
-check "the signing render (tests/signing.values.yaml) equals tests/golden/signing.yaml" golden signing -f "$here/signing.values.yaml"
 
 # ---- Signing a run's model calls (AD-063, ANR-1656): the settings only, and off by default --------------------------------------
 # Slice G2 states the deployment's half and renders nothing into a pod (G4 does). Off, `signing` is not a key of the operator's file in
