@@ -494,10 +494,10 @@ pub struct GitAuthor {
     pub email: String,
 }
 
-/// The coder's GitHub credential: a GitHub App, a token or an identity, exactly one.
+/// The coder's GitHub credential: a GitHub App, a token, an identity or none, exactly one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]
 #[serde(rename_all = "camelCase")]
-#[x_kube(validation = Rule::new("[has(self.app), has(self.token), has(self.identity)].filter(x, x).size() == 1").message("exactly one of github.app, github.token and github.identity"))]
+#[x_kube(validation = Rule::new("[has(self.app), has(self.token), has(self.identity), has(self.none)].filter(x, x).size() == 1").message("exactly one of github.app, github.token, github.identity and github.none"))]
 pub struct Github {
     /// A GitHub App.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -512,6 +512,11 @@ pub struct Github {
     /// `ConfigInvalid` until they make one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<GithubIdentity>,
+
+    /// No GitHub account (`GITHUB_AUTH=none`): the coder works in projects of its own, clones public repositories and hands
+    /// over files. It opens no pull request and has no `github` tools. Needs an adam image that knows the variable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub none: Option<GithubNone>,
 }
 
 /// The marker of [`Github::identity`]. It has no field: who the person is and which Kombi it is come from the
@@ -519,6 +524,11 @@ pub struct Github {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GithubIdentity {}
+
+/// The marker of [`Github::none`]. It has no field: there is no credential to name.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubNone {}
 
 /// A GitHub App. The private key is mounted as a file, never an environment variable.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, KubeSchema)]

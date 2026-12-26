@@ -7,6 +7,7 @@ mod common;
 
 use aap_api::{GithubApp, SecretKeyRef};
 use aap_domain::Externals;
+use aap_ports::EnvValue;
 use common::{assert_issue, issues_with, must_resolve, must_resolve_with, remove, set};
 use serde_json::json;
 
@@ -59,10 +60,63 @@ fn an_identity_beside_an_app_or_a_token_is_refused() {
     let issues = issues_with("coder", &externals().with_github_app(app()), |_, c| {
         set(c, &format!("{GITHUB}/identity"), json!({}));
     });
-    assert_issue(&issues, "github", "exactly one of app, token and identity");
+    assert_issue(
+        &issues,
+        "github",
+        "exactly one of app, token, identity and none",
+    );
 }
 
 #[test]
 fn the_example_still_resolves_with_its_own_app() {
     must_resolve("coder", |_, _| {});
+}
+
+/// `github.none`: the coder is told so on purpose, holds no key and names no account.
+#[test]
+fn a_coder_with_no_github_account_says_so_and_holds_no_key() {
+    let agent = must_resolve_with("coder", &externals(), |_, c| {
+        remove(c, &format!("{GITHUB}/app"));
+        set(c, &format!("{GITHUB}/none"), json!({}));
+        remove(c, "/spec/tools/githubMcp");
+    });
+    let env = &agent.runtime.workloads[0].container.env;
+    let auth = env.iter().find(|e| e.name == "GITHUB_AUTH").unwrap();
+    assert_eq!(auth.value, EnvValue::Literal("none".into()));
+    for absent in [
+        "GITHUB_APP_ID",
+        "GITHUB_APP_PRIVATE_KEY_PATH",
+        "GITHUB_TOKEN",
+        "GITHUB_MCP_URL",
+    ] {
+        assert!(!env.iter().any(|e| e.name == absent), "{absent} is set");
+    }
+}
+
+#[test]
+fn a_coder_with_no_github_account_has_nobody_to_create_or_read_as() {
+    let issues = issues_with("coder", &externals(), |_, c| {
+        remove(c, &format!("{GITHUB}/app"));
+        set(c, &format!("{GITHUB}/none"), json!({}));
+        set(
+            c,
+            "/spec/harness/adam/coder/createRepoOwners",
+            json!(["alice"]),
+        );
+        set(c, "/spec/tools/githubMcp", json!({"sidecar": true}));
+    });
+    assert_issue(&issues, "createRepoOwners", "github.none");
+    assert_issue(&issues, "githubMcp.sidecar", "github.none");
+}
+
+#[test]
+fn no_account_beside_an_app_is_refused() {
+    let issues = issues_with("coder", &externals(), |_, c| {
+        set(c, &format!("{GITHUB}/none"), json!({}));
+    });
+    assert_issue(
+        &issues,
+        "github",
+        "exactly one of app, token, identity and none",
+    );
 }

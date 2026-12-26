@@ -552,6 +552,25 @@ pub struct Workload {
     /// no class, and the workload serialises exactly as it did before the field existed, so no digest moves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runtime_class_name: Option<String>,
+    /// Where the pods may go, when that is not anywhere: a coder whose work volume attaches to one node has to be on a node its
+    /// run pods may use, or none of them could ever start. `None`: no restriction, and no digest moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<Placement>,
+}
+
+/// The nodes a workload's pods may go to, as the deployment wrote it (`runPods.nodeSelector`, `.tolerations` and `.nodeAffinity`),
+/// which the settings' `validate` has checked against the fields of Kubernetes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Placement {
+    /// The labels a node must have.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub node_selector: BTreeMap<String, String>,
+    /// The tolerations, each as written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tolerations: Vec<serde_json::Value>,
+    /// The node affinity, as written, with the pin to the admitted node types.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_affinity: Option<serde_json::Value>,
 }
 
 /// One container.

@@ -169,10 +169,31 @@ pub(super) fn check_coder(v: &mut Issues, cfg: &AgentConfig, coder: &aap_api::Co
     }
 
     let github = &coder.github;
-    match (&github.app, &github.token, &github.identity) {
+    match (&github.app, &github.token, &github.identity, &github.none) {
         // Left by materialize only when no App was found: it says so, and there is nothing more to check here.
-        (None, None, Some(_)) => {}
-        (Some(app), None, None) => {
+        (None, None, Some(_), None) => {}
+        // No account: a list of owners to create repositories for, or a server that reads GitHub, has nobody to act as.
+        (None, None, None, Some(_)) => {
+            if !coder.create_repo_owners.is_empty() {
+                v.add(
+                    format!("{me} {base}.createRepoOwners"),
+                    "refused with github.none: a coder with no GitHub account creates no repository",
+                );
+            }
+            if cfg
+                .spec
+                .tools
+                .github_mcp
+                .as_ref()
+                .is_some_and(|g| g.sidecar)
+            {
+                v.add(
+                    format!("{me} spec.tools.githubMcp.sidecar"),
+                    "refused with github.none: a coder with no GitHub account has no github tools",
+                );
+            }
+        }
+        (Some(app), None, None, None) => {
             if app.id.trim().is_empty() {
                 v.add(
                     format!("{me} {base}.github.app.id"),
@@ -216,14 +237,14 @@ pub(super) fn check_coder(v: &mut Issues, cfg: &AgentConfig, coder: &aap_api::Co
                 &app.private_key_secret_ref,
             );
         }
-        (None, Some(token), None) => secret_ref(
+        (None, Some(token), None, None) => secret_ref(
             v,
             &format!("{me} {base}.github.token.secretRef"),
             &token.secret_ref,
         ),
         _ => v.add(
             format!("{me} {base}.github"),
-            "exactly one of app, token and identity",
+            "exactly one of app, token, identity and none",
         ),
     }
 }

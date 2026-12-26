@@ -194,6 +194,7 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                         }),
                         token: None,
                         identity: None,
+                        none: None,
                     },
                 }),
                 max_parallel_tool_calls: form.max_parallel_tool_calls,

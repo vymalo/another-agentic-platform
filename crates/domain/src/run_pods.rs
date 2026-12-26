@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use aap_ports::{
-    Container, EgressPort, EgressProxy, EgressRule, EnvVar, FileSet, Mount, Peer, Probe,
+    Container, EgressPort, EgressProxy, EgressRule, EnvVar, FileSet, Mount, Peer, Placement, Probe,
     ProbeAction, Probes, Protocol, Resources, RunPodGuard, RunPodLabels, RunPodNetwork,
     RunPodNodeType, RunPodQuota, RunPods, ScratchVolume, Security, Selector, VolumeSource,
     VolumeSpec,
@@ -1482,6 +1482,20 @@ impl ForService<'_> {
         self.class
             .runtime_class_name()
             .or_else(|| self.settings.runtime_class_name())
+    }
+
+    /// Where the coder's own pod must go: where its run pods may, when they mount its `ReadWriteOnce` claim. They are pinned beside it
+    /// ([`Self::beside_the_coder`]), so a coder on a node they may not use would leave every one of them unschedulable. `None` when
+    /// the claim is shared, or when the deployment restricts nothing.
+    pub(crate) fn placement_of_the_coder(&self) -> Option<Placement> {
+        let s = self.settings;
+        let placement = Placement {
+            node_selector: s.node_selector.clone(),
+            tolerations: s.tolerations.clone(),
+            // `validate` has refused one that cannot be pinned, as for the template below.
+            node_affinity: s.node_affinity_for_template().ok().flatten(),
+        };
+        (self.beside_the_coder && placement != Placement::default()).then_some(placement)
     }
 
     /// The pod every run pod is made from, as `_runpods.tpl` makes it.

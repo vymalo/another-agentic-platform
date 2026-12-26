@@ -118,10 +118,10 @@ const SPEC_RULES: &[(&str, &str)] = &[
         "has(self.database) == has(self.secretRef)",
         "secretRef is required with database, and only then",
     ),
-    // exactly one of github.app, github.token and github.identity
+    // exactly one of github.app, github.token, github.identity and github.none
     (
-        "[has(self.app), has(self.token), has(self.identity)].filter(x, x).size() == 1",
-        "exactly one of github.app, github.token and github.identity",
+        "[has(self.app), has(self.token), has(self.identity), has(self.none)].filter(x, x).size() == 1",
+        "exactly one of github.app, github.token, github.identity and github.none",
     ),
     // exactly one of references.configMapKeyRef and references.secretKeyRef (#76)
     (

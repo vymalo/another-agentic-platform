@@ -33,7 +33,7 @@ Part of the schema of [AgentConfig](../AgentConfig.md).
 | <code>spec.harness.adam.coder.gitAuthor</code> | object | no | — | — | `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`. |
 | <code>spec.harness.adam.coder.gitAuthor.email</code> | string | yes | — | — | `GIT_AUTHOR_EMAIL`. |
 | <code>spec.harness.adam.coder.gitAuthor.name</code> | string | yes | — | — | `GIT_AUTHOR_NAME`. |
-| <code>spec.harness.adam.coder.github</code> | object | yes | — | rule: exactly one of github.app, github.token and github.identity | How the coder authenticates to GitHub. |
+| <code>spec.harness.adam.coder.github</code> | object | yes | — | rule: exactly one of github.app, github.token, github.identity and github.none | How the coder authenticates to GitHub. |
 | <code>spec.harness.adam.coder.github.app</code> | object | no | — | rule: exactly one of github.app.installationId and github.app.owners | A GitHub App. |
 | <code>spec.harness.adam.coder.github.app.id</code> | string | yes | — | minLength <code>1</code> | The App's client ID: public, not a secret (`GITHUB_APP_ID`). |
 | <code>spec.harness.adam.coder.github.app.installationId</code> | integer | no | — | format <code>int64</code> | One pinned installation (`GITHUB_APP_INSTALLATION_ID`). |
@@ -42,6 +42,7 @@ Part of the schema of [AgentConfig](../AgentConfig.md).
 | <code>spec.harness.adam.coder.github.app.privateKeySecretRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the Secret. |
 | <code>spec.harness.adam.coder.github.app.privateKeySecretRef.name</code> | string | yes | — | minLength <code>1</code> | Name of the Secret. |
 | <code>spec.harness.adam.coder.github.identity</code> | object | no | — | — | The GitHub identity of the agent's person (`spec.account` of the `AgentService`): the operator fills `app` with the App that person made for this agent (its own, else the person's). No account, or no App: `ConfigInvalid` until they make one. |
+| <code>spec.harness.adam.coder.github.none</code> | object | no | — | — | No GitHub account (`GITHUB_AUTH=none`): the coder works in projects of its own, clones public repositories and hands over files. It opens no pull request and has no `github` tools. Needs an adam image that knows the variable. |
 | <code>spec.harness.adam.coder.github.token</code> | object | no | — | — | A token. |
 | <code>spec.harness.adam.coder.github.token.secretRef</code> | object | yes | — | — | The Secret key that holds the token. |
 | <code>spec.harness.adam.coder.github.token.secretRef.key</code> | string | yes | — | minLength <code>1</code> | Key inside the Secret. |

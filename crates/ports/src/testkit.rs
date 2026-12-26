@@ -429,6 +429,7 @@ pub fn sample_spec(id: &RuntimeId) -> RuntimeSpec {
             min_available: None,
             service_account: None,
             runtime_class_name: None,
+            placement: None,
         }],
         file_sets: vec![FileSet {
             name: format!("{name}-agent-0a1b2c3d"),

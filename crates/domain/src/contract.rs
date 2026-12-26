@@ -79,6 +79,8 @@ pub mod env {
     /// The per-model profiles file (adam-rs ADR 0063 and 0064): where the operator mounts the one it writes from the
     /// `ModelEndpoint` of the agent's model.
     pub const MODEL_ALIASES_FILE: &str = "MODEL_ALIASES_FILE";
+    /// `none`: the coder has no GitHub account. Absent beside an App or a token.
+    pub const GITHUB_AUTH: &str = "GITHUB_AUTH";
     /// GitHub App mode: the App's id.
     pub const GITHUB_APP_ID: &str = "GITHUB_APP_ID";
     /// App mode: one pinned installation.
@@ -206,6 +208,7 @@ pub mod env {
         MAX_ACCESS_TIER,
         UPLOADS_INLINE_MAX_BYTES,
         MODEL_ALIASES_FILE,
+        GITHUB_AUTH,
         GITHUB_APP_ID,
         GITHUB_APP_INSTALLATION_ID,
         GITHUB_APP_OWNERS,

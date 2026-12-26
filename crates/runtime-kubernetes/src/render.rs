@@ -340,6 +340,11 @@ pub fn render(id: &RuntimeId, spec: &RuntimeSpec) -> Result<Rendered, Error> {
     })
 }
 
+/// A placement that is not in Kubernetes' spelling: the deployment's settings are checked when they are read, so this is a bug.
+fn unplaceable(w: &Workload, what: &str, why: &serde_json::Error) -> Error {
+    Error::InvalidSpec(format!("workload {}: its {what}: {why}", w.name))
+}
+
 /// A `Deployment` of more than one replica: its pods are spread over the nodes (one per node at most while a node is free)
 /// and a budget keeps one up through a drain, so one node going away never takes the agent down. A `StatefulSet` is left
 /// alone: its pods have their own claims, which pin them to a node.
@@ -1092,6 +1097,7 @@ impl Cx<'_> {
             }
         }
 
+        let placement = w.placement.as_ref();
         let pod = core::PodTemplateSpec {
             metadata: Some(ObjectMeta {
                 labels: Some(labels.clone()),
@@ -1137,6 +1143,32 @@ impl Cx<'_> {
                     .transpose()?,
                 containers: vec![container(&w.container)?],
                 volumes: (!volumes.is_empty()).then_some(volumes),
+                node_selector: placement
+                    .map(|p| p.node_selector.clone())
+                    .filter(|labels| !labels.is_empty()),
+                tolerations: placement
+                    .filter(|p| !p.tolerations.is_empty())
+                    .map(|p| {
+                        p.tolerations
+                            .iter()
+                            .cloned()
+                            .map(serde_json::from_value)
+                            .collect::<Result<Vec<core::Toleration>, _>>()
+                            .map_err(|e| unplaceable(w, "tolerations", &e))
+                    })
+                    .transpose()?,
+                affinity: placement
+                    .and_then(|p| p.node_affinity.clone())
+                    .map(|a| {
+                        Ok::<_, Error>(core::Affinity {
+                            node_affinity: Some(
+                                serde_json::from_value(a)
+                                    .map_err(|e| unplaceable(w, "node affinity", &e))?,
+                            ),
+                            ..core::Affinity::default()
+                        })
+                    })
+                    .transpose()?,
                 // Hard: a pod that cannot go on another node waits, rather than two pods sharing the node that fails.
                 topology_spread_constraints: spread_across_nodes(w).then(|| {
                     vec![core::TopologySpreadConstraint {
