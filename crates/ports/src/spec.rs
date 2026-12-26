@@ -1107,6 +1107,8 @@ pub struct EgressProxy {
     pub run_as: i64,
     /// CPU and memory.
     pub resources: Resources,
+    /// Where its pods go: beside the workers it serves. `None`: anywhere.
+    pub placement: Option<Placement>,
 }
 
 /// One egress rule: to these peers (empty: to anywhere), on these ports (empty: on any).

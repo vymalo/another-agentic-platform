@@ -417,6 +417,14 @@ pub struct Coder {
     /// an edit of it is not a rollout: restart the pods.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub references: Option<ReferencesFile>,
+
+    /// The certificates of the deployment's private CA, a PEM file: a key of a ConfigMap of the same namespace, mounted read-only
+    /// at `/etc/adam/ca/<key>` in every process of the coder. A folder agent carries such a file in its folder; the coder has
+    /// none. It sets no variable: name the path where it is needed, `extraEnv` `MCP_CA_FILE` (the tool servers) and
+    /// `VERIFY_REDIS_CA_FILE` (the check of a signed call). The operator does not read the object, so an edit of it is not a
+    /// rollout: restart the pods.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_bundle: Option<ConfigMapKeyRef>,
 }
 
 /// Where the coder's read-only references file is: a key of a ConfigMap, or of a Secret, never both.

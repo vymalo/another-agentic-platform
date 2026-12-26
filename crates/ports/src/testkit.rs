@@ -573,6 +573,7 @@ pub fn sample_spec_with_run_pods(id: &RuntimeId) -> RuntimeSpec {
                 deny_cidrs: vec!["10.0.0.0/8".to_owned()],
                 run_as: 10001,
                 resources: Resources::default(),
+                placement: None,
             },
             extra_egress: Vec::new(),
         },

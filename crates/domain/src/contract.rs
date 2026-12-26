@@ -295,6 +295,12 @@ pub const REFERENCES_DIR: &str = "/etc/adam/references";
 /// The volume of the references file.
 pub const REFERENCES_VOLUME: &str = "references";
 
+/// Where the coder's private CA certificates are mounted: one key of a ConfigMap as one file, named by the key.
+pub const CA_BUNDLE_DIR: &str = "/etc/adam/ca";
+
+/// The volume of the private CA certificates.
+pub const CA_BUNDLE_VOLUME: &str = "ca-bundle";
+
 /// Where the model profiles are mounted, as one file, in the pods that run workers (the chart's
 /// `coder.modelProfilesFile`); `MODEL_ALIASES_FILE` is this path.
 pub const MODEL_PROFILES_FILE: &str = "/etc/adam/model-profiles.json";
@@ -342,6 +348,7 @@ pub const RESERVED_VOLUMES: &[&str] = &[
     CARD_SIGNING_VOLUME,
     ADAM_CONFIG_VOLUME,
     REFERENCES_VOLUME,
+    CA_BUNDLE_VOLUME,
     MODEL_PROFILES_VOLUME,
 ];
 
@@ -350,6 +357,7 @@ pub const RESERVED_MOUNTS: &[&str] = &[
     AGENT_DIR,
     EXTRA_MCP_DIR,
     REFERENCES_DIR,
+    CA_BUNDLE_DIR,
     GITHUB_APP_DIR,
     CARD_SIGNING_DIR,
     ADAM_CONFIG_FILE,

@@ -846,7 +846,8 @@ fn the_run_pod_goes_beside_the_coder_it_selects() {
     );
 }
 
-/// The coder's own pod carries what the deployment says of its run pods, beside which they must run, and no other pod does.
+/// The coder's own pod carries what the deployment says of its run pods, beside which they must run, and so does the proxy's: a
+/// namespace kept for one node group refuses a pod that does not ask for it.
 #[test]
 fn the_coders_pod_goes_where_its_run_pods_may() {
     let r = resolved_run_pods_with(
@@ -884,17 +885,22 @@ fn the_coders_pod_goes_where_its_run_pods_may() {
         .filter(|d| d["kind"] == "Deployment" || d["kind"] == "StatefulSet")
         .filter(|d| d["metadata"]["name"] != "coder")
     {
-        assert!(
-            other["spec"]["template"]["spec"]
-                .get("nodeSelector")
-                .is_none()
-        );
+        let other = &other["spec"]["template"]["spec"];
+        for field in ["nodeSelector", "tolerations", "affinity"] {
+            assert_eq!(other[field], coder[field], "{field}");
+        }
     }
+    assert!(
+        docs.iter()
+            .any(|d| d["metadata"]["name"] == "coder-egress" && d["kind"] == "Deployment")
+    );
     // Nothing restricted, nothing written.
     let docs = rendered(&resolved_run_pods(|_, _| {})).documents();
-    let coder = &find(&docs, "StatefulSet", "coder")["spec"]["template"]["spec"];
-    for field in ["nodeSelector", "tolerations", "affinity"] {
-        assert!(coder.get(field).is_none(), "{field}");
+    for (kind, name) in [("StatefulSet", "coder"), ("Deployment", "coder-egress")] {
+        let pod = &find(&docs, kind, name)["spec"]["template"]["spec"];
+        for field in ["nodeSelector", "tolerations", "affinity"] {
+            assert!(pod.get(field).is_none(), "{name}: {field}");
+        }
     }
 }
 

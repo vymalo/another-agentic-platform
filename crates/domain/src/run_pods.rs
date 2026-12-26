@@ -1486,7 +1486,8 @@ impl ForService<'_> {
 
     /// Where the coder's own pod must go: where its run pods may, when they mount its `ReadWriteOnce` claim. They are pinned beside it
     /// ([`Self::beside_the_coder`]), so a coder on a node they may not use would leave every one of them unschedulable. `None` when
-    /// the claim is shared, or when the deployment restricts nothing.
+    /// the claim is shared, or when the deployment restricts nothing. The egress proxy goes there too: a namespace kept for one node
+    /// group refuses a pod that does not ask for it.
     pub(crate) fn placement_of_the_coder(&self) -> Option<Placement> {
         let s = self.settings;
         let placement = Placement {
@@ -1834,6 +1835,7 @@ impl ForService<'_> {
                 requests: p.resources.requests.clone(),
                 limits: p.resources.limits.clone(),
             },
+            placement: self.placement_of_the_coder(),
         }
     }
 

@@ -357,7 +357,12 @@ pub(super) fn check_references(v: &mut Issues, at: &str, references: &aap_api::R
             return;
         }
     };
-    let name_at = format!("{at}.{kind}.name");
+    check_file_key(v, &format!("{at}.{kind}"), name, key);
+}
+
+/// A key of an object that is mounted as a file: the object's name, and a key that is a file name.
+pub(super) fn check_file_key(v: &mut Issues, at: &str, name: &str, key: &str) {
+    let name_at = format!("{at}.name");
     if name.trim().is_empty() {
         v.add(&name_at, "the name is empty");
     } else if let Some(issue) = name_issue(&name_at, name) {
@@ -365,7 +370,7 @@ pub(super) fn check_references(v: &mut Issues, at: &str, references: &aap_api::R
     }
     if !is_config_key(key) {
         v.add(
-            format!("{at}.{kind}.key"),
+            format!("{at}.key"),
             "the key is the name of the file in the pod: 1 to 253 letters, digits, `-`, `_` and `.`, and not `.`, `..` or a name that starts with `..`",
         );
     }

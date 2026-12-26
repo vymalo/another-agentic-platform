@@ -1202,6 +1202,7 @@ fn every_variable_of_the_contract_is_covered_by_a_golden_or_a_test() {
         unseen,
         // ADAM_REFERENCES_FILE is a file of the deployment's the coder chart renders from adam-rs `main` on (`config.references`), newer than
         // the pin: tests/examples.rs covers it.
+        // GITHUB_AUTH is adam-rs's `github.auth: none`, newer than the goldens: tests/github_identity.rs covers it.
         // The two ACTIVITY_* names are adam-rs's ADR 0083, newer than the revision the goldens are at: tests/activity.rs sets them.
         // Remove them from this list when the parity goldens move to adam-rs 707d597 or later (ANR-1200).
         vec![
@@ -1210,6 +1211,7 @@ fn every_variable_of_the_contract_is_covered_by_a_golden_or_a_test() {
             // The model profile file: the chart makes it from `config.modelProfiles`, the operator from a `ModelEndpoint`, and the
             // two are held apart in tests/uploads_tiers_profiles.rs (the operator's file set is content-named, the chart's is not).
             &"MODEL_ALIASES_FILE",
+            &"GITHUB_AUTH",
             &"GITHUB_APP_INSTALLATION_ID",
             &"ACTIVITY_LISTEN_ADDR",
             &"ACTIVITY_BEARER_TOKENS",

@@ -2,7 +2,7 @@
 
 use aap_api::AgentConfig;
 
-use super::standalone::check_references;
+use super::standalone::{check_file_key, check_references};
 use super::{Issues, secret_ref};
 use crate::contract::{self};
 use crate::plan;
@@ -166,6 +166,10 @@ pub(super) fn check_coder(v: &mut Issues, cfg: &AgentConfig, coder: &aap_api::Co
     // key is a file name and the object a name. The content is adam's to refuse at start (exit 78), and is never read here.
     if let Some(references) = &coder.references {
         check_references(v, &format!("{me} {base}.references"), references);
+    }
+
+    if let Some(ca) = &coder.ca_bundle {
+        check_file_key(v, &format!("{me} {base}.caBundle"), &ca.name, &ca.key);
     }
 
     let github = &coder.github;

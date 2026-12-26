@@ -983,6 +983,25 @@ impl<'a> Cx<'a> {
             }
         }
 
+        // The private CA's certificates, in every role: a worker calls tool servers with them, a server checks signed calls.
+        if let Some(ca) = self.coder.and_then(|c| c.ca_bundle.as_ref()) {
+            volumes.push(VolumeSpec {
+                name: contract::CA_BUNDLE_VOLUME.to_owned(),
+                source: VolumeSource::ExternalFile {
+                    name: ca.name.clone(),
+                    key: ca.key.clone(),
+                    file: ca.key.clone(),
+                    mode: contract::FILES_MODE,
+                },
+            });
+            mounts.push(Mount {
+                volume: contract::CA_BUNDLE_VOLUME.to_owned(),
+                path: contract::CA_BUNDLE_DIR.to_owned(),
+                read_only: true,
+                sub_path: None,
+            });
+        }
+
         // The card's signing key: one file of a Secret, read-only, in the processes that serve A2A (never a worker of `split`),
         // as the chart mounts it (`coder.a2aCardSigningDir`). The Secret is the namespace's own: the operator reads none.
         if role != Role::Worker

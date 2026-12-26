@@ -7,7 +7,7 @@ mod common;
 
 use aap_api::{GithubApp, SecretKeyRef};
 use aap_domain::Externals;
-use aap_ports::EnvValue;
+use aap_ports::{EnvValue, VolumeSource};
 use common::{assert_issue, issues_with, must_resolve, must_resolve_with, remove, set};
 use serde_json::json;
 
@@ -107,6 +107,38 @@ fn a_coder_with_no_github_account_has_nobody_to_create_or_read_as() {
     });
     assert_issue(&issues, "createRepoOwners", "github.none");
     assert_issue(&issues, "githubMcp.sidecar", "github.none");
+}
+
+/// `caBundle`: the coder has no folder to carry the deployment's private CA in.
+#[test]
+fn a_private_ca_is_one_read_only_file_and_sets_no_variable() {
+    let agent = must_resolve_with("coder", &externals(), |_, c| {
+        set(
+            c,
+            "/spec/harness/adam/coder/caBundle",
+            json!({"name": "private-ca", "key": "ca.pem"}),
+        );
+    });
+    for w in &agent.runtime.workloads {
+        let mount = w
+            .container
+            .mounts
+            .iter()
+            .find(|m| m.path == "/etc/adam/ca")
+            .unwrap();
+        assert!(mount.read_only);
+        assert!(!w.container.env.iter().any(|e| e.name == "MCP_CA_FILE"));
+        assert!(w.volumes.iter().any(|v| v.name == mount.volume
+            && matches!(&v.source, VolumeSource::ExternalFile { name, key, .. } if name == "private-ca" && key == "ca.pem")));
+    }
+    let issues = issues_with("coder", &externals(), |_, c| {
+        set(
+            c,
+            "/spec/harness/adam/coder/caBundle",
+            json!({"name": "private-ca", "key": "../ca.pem"}),
+        );
+    });
+    assert_issue(&issues, "coder.caBundle.key", "name of the file");
 }
 
 #[test]

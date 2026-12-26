@@ -28,6 +28,9 @@ Part of the schema of [AgentConfig](../AgentConfig.md).
 | <code>spec.harness.adam.binary</code> | string | yes | — | one of <code>"adam-agent"</code> | The binary the container runs. Since adam-rs v0.18 the image has one binary, `adam-agent`: with `agent.folder` it serves the folder (profile `chat`), with `agent.embedded` and the `coder` block it runs the coder (`ADAM_PROFILE=coder`). |
 | <code>spec.harness.adam.coder</code> | object | no | — | — | The coder's settings. Only with the coder: `agent.embedded`. |
 | <code>spec.harness.adam.coder.allowedRepoHosts</code> | array of string | no | <code>[]</code> | — | `ALLOWED_REPO_HOSTS`. |
+| <code>spec.harness.adam.coder.caBundle</code> | object | no | — | — | The certificates of the deployment's private CA, a PEM file: a key of a ConfigMap of the same namespace, mounted read-only at `/etc/adam/ca/<key>` in every process of the coder. A folder agent carries such a file in its folder; the coder has none. It sets no … |
+| <code>spec.harness.adam.coder.caBundle.key</code> | string | yes | — | minLength <code>1</code> | Key inside the ConfigMap. |
+| <code>spec.harness.adam.coder.caBundle.name</code> | string | yes | — | minLength <code>1</code> | Name of the ConfigMap. |
 | <code>spec.harness.adam.coder.checkTimeoutSecs</code> | integer | no | — | format <code>int64</code>; minimum <code>1</code> | `CHECK_TIMEOUT_SECS`. |
 | <code>spec.harness.adam.coder.createRepoOwners</code> | array of string | no | <code>[]</code> | — | `CREATE_REPO_OWNERS`. Empty: the tool stays off. |
 | <code>spec.harness.adam.coder.gitAuthor</code> | object | no | — | — | `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`. |
