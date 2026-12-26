@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.24.0](https://github.com/vymalo/another-agentic-platform/compare/v0.23.0...v0.24.0) (2026-12-26)
+
+
+### Features
+
+* **coder:** run beside its run pods, with no GitHub account and a private CA ([#443](https://github.com/vymalo/another-agentic-platform/issues/443)) ([92eb2a3](https://github.com/vymalo/another-agentic-platform/commit/92eb2a3238b462cb10c402de1e980e7b10fda173))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-2e255c6 ([7363a8e](https://github.com/vymalo/another-agentic-platform/commit/7363a8e7a70426b1042ca8a06d286755d54225a9))
+
 ## [0.23.0](https://github.com/vymalo/another-agentic-platform/compare/v0.22.0...v0.23.0) (2026-12-26)
 
 
