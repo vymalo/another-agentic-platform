@@ -185,6 +185,7 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                             secret_key_ref: Some(secret.to_ref()),
                         },
                     }),
+                    ca_bundle: None,
                     github: Github {
                         app: Some(GithubApp {
                             id: c.github.app_id.clone(),
@@ -194,6 +195,7 @@ pub fn to_resources(form: &AgentForm, deployment: &Deployment, namespace: &str) 
                         }),
                         token: None,
                         identity: None,
+                        none: None,
                     },
                 }),
                 max_parallel_tool_calls: form.max_parallel_tool_calls,

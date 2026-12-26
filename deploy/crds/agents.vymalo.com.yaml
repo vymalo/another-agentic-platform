@@ -360,6 +360,27 @@ spec:
                             items:
                               type: string
                             type: array
+                          caBundle:
+                            description: |-
+                              The certificates of the deployment's private CA, a PEM file: a key of a ConfigMap of the same namespace, mounted read-only
+                              at `/etc/adam/ca/<key>` in every process of the coder. A folder agent carries such a file in its folder; the coder has
+                              none. It sets no variable: name the path where it is needed, `extraEnv` `MCP_CA_FILE` (the tool servers) and
+                              `VERIFY_REDIS_CA_FILE` (the check of a signed call). The operator does not read the object, so an edit of it is not a
+                              rollout: restart the pods.
+                            nullable: true
+                            properties:
+                              key:
+                                description: Key inside the ConfigMap.
+                                minLength: 1
+                                type: string
+                              name:
+                                description: Name of the ConfigMap.
+                                minLength: 1
+                                type: string
+                            required:
+                            - key
+                            - name
+                            type: object
                           checkTimeoutSecs:
                             description: '`CHECK_TIMEOUT_SECS`.'
                             format: int64
@@ -438,6 +459,12 @@ spec:
                                   `ConfigInvalid` until they make one.
                                 nullable: true
                                 type: object
+                              none:
+                                description: |-
+                                  No GitHub account (`GITHUB_AUTH=none`): the coder works in projects of its own, clones public repositories and hands
+                                  over files. It opens no pull request and has no `github` tools. Needs an adam image that knows the variable.
+                                nullable: true
+                                type: object
                               token:
                                 description: A token.
                                 nullable: true
@@ -462,8 +489,8 @@ spec:
                                 type: object
                             type: object
                             x-kubernetes-validations:
-                            - message: exactly one of github.app, github.token and github.identity
-                              rule: '[has(self.app), has(self.token), has(self.identity)].filter(x, x).size() == 1'
+                            - message: exactly one of github.app, github.token, github.identity and github.none
+                              rule: '[has(self.app), has(self.token), has(self.identity), has(self.none)].filter(x, x).size() == 1'
                           githubApiUrl:
                             description: '`GITHUB_API_URL`.'
                             nullable: true

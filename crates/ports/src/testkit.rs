@@ -429,6 +429,7 @@ pub fn sample_spec(id: &RuntimeId) -> RuntimeSpec {
             min_available: None,
             service_account: None,
             runtime_class_name: None,
+            placement: None,
         }],
         file_sets: vec![FileSet {
             name: format!("{name}-agent-0a1b2c3d"),
@@ -572,6 +573,7 @@ pub fn sample_spec_with_run_pods(id: &RuntimeId) -> RuntimeSpec {
                 deny_cidrs: vec!["10.0.0.0/8".to_owned()],
                 run_as: 10001,
                 resources: Resources::default(),
+                placement: None,
             },
             extra_egress: Vec::new(),
         },

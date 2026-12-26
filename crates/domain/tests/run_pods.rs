@@ -513,6 +513,58 @@ fn the_neutral_spec_holds_what_the_provider_makes() {
     assert!(net.extra_egress.is_empty());
 }
 
+/// Where run pods may go, as a deployment with servers of their own says it.
+fn on_servers_of_their_own() -> Externals {
+    Externals::default().with_run_pods(settings_with(json!({
+        "nodeSelector": { "workload": "sandbox" },
+        "tolerations": [{ "key": "workload", "value": "sandbox", "effect": "NoSchedule" }],
+        "nodeAffinity": { "requiredDuringSchedulingIgnoredDuringExecution": { "nodeSelectorTerms": [
+            { "matchExpressions": [{ "key": "kubernetes.io/arch", "operator": "In", "values": ["amd64"] }] }
+        ] } }
+    })))
+}
+
+/// Run pods are pinned beside the coder whose `ReadWriteOnce` volume they mount: on a node they may not use, none would start.
+#[test]
+fn a_coder_goes_where_the_run_pods_that_mount_its_volume_may_go() {
+    let resolved = must_resolve_with("coder", &on_servers_of_their_own(), on);
+    let coder = resolved
+        .runtime
+        .workloads
+        .iter()
+        .find(|w| w.name == "coder")
+        .unwrap();
+    let placement = coder.placement.as_ref().expect("a placement");
+    assert_eq!(placement.node_selector["workload"], "sandbox");
+    assert_eq!(placement.tolerations.len(), 1);
+    assert_eq!(placement.tolerations[0]["value"], "sandbox");
+    assert!(placement.node_affinity.is_some());
+}
+
+#[test]
+fn a_coder_goes_anywhere_without_run_pods_with_a_shared_volume_or_when_nothing_is_restricted() {
+    let placed =
+        |r: &aap_domain::ResolvedAgent| r.runtime.workloads.iter().any(|w| w.placement.is_some());
+    let without = must_resolve_with("coder", &on_servers_of_their_own(), |_, _| {});
+    assert!(!placed(&without), "it asks for no run pods");
+    let shared = must_resolve_with("coder", &on_servers_of_their_own(), |s, c| {
+        on(s, c);
+        set(
+            c,
+            "/spec/harness/adam/coder/workspacePlacement",
+            json!("shared"),
+        );
+        set(
+            c,
+            "/spec/environment/volumes/0/source/persistent/perReplica",
+            json!(false),
+        );
+        set(s, "/spec/scaling/workers", json!(2));
+    });
+    assert!(!placed(&shared), "a shared claim can be mounted anywhere");
+    assert!(!placed(&resolved_on()), "the chart restricts nothing");
+}
+
 #[test]
 fn the_claim_a_run_pod_mounts_follows_the_volume() {
     // A ReadWriteMany volume is one claim for every worker: `<service>-<volume>`; a per-replica one is the claim the

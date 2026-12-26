@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 
 use aap_ports::{
     Container, DeletionPolicy, EnvValue, FileSet, FsGroupChangePolicy, Network, OwnerHandle,
-    PersistentVolume, Probe, ProbeAction, Protocol, Resources, Role, RunPods, RuntimeId,
+    PersistentVolume, Placement, Probe, ProbeAction, Protocol, Resources, Role, RunPods, RuntimeId,
     RuntimeSpec, Security, Sharing, VolumeSource, VolumeSpec, Workload,
 };
 use k8s_openapi::api::apps::v1::{
@@ -338,6 +338,46 @@ pub fn render(id: &RuntimeId, spec: &RuntimeSpec) -> Result<Rendered, Error> {
         policy_first: spec.network.activity.is_some() || spec.network.activator.is_some(),
         run_pods: spec.run_pods.as_ref().map(|r| cx.run_pods(r)).transpose()?,
     })
+}
+
+/// The three fields of a pod that say where it goes.
+type Placed = (
+    Option<BTreeMap<String, String>>,
+    Option<Vec<core::Toleration>>,
+    Option<core::Affinity>,
+);
+
+/// Where the pods of `workload` go. A placement that is not in Kubernetes' spelling is a bug: the deployment's settings are checked
+/// when they are read.
+fn placed(placement: Option<&Placement>, workload: &str) -> Result<Placed, Error> {
+    let Some(p) = placement else {
+        return Ok((None, None, None));
+    };
+    let unplaceable = |what: &str, why: &serde_json::Error| {
+        Error::InvalidSpec(format!("workload {workload}: its {what}: {why}"))
+    };
+    let tolerations = p
+        .tolerations
+        .iter()
+        .cloned()
+        .map(serde_json::from_value)
+        .collect::<Result<Vec<core::Toleration>, _>>()
+        .map_err(|e| unplaceable("tolerations", &e))?;
+    let affinity = p
+        .node_affinity
+        .clone()
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|e| unplaceable("node affinity", &e))?
+        .map(|node_affinity| core::Affinity {
+            node_affinity: Some(node_affinity),
+            ..core::Affinity::default()
+        });
+    Ok((
+        (!p.node_selector.is_empty()).then(|| p.node_selector.clone()),
+        (!tolerations.is_empty()).then_some(tolerations),
+        affinity,
+    ))
 }
 
 /// A `Deployment` of more than one replica: its pods are spread over the nodes (one per node at most while a node is free)
@@ -898,6 +938,7 @@ impl Cx<'_> {
         } else {
             int32("egress proxy replicas", p.replicas)?
         };
+        let (node_selector, tolerations, affinity) = placed(p.placement.as_ref(), &name)?;
         let deployment = Deployment {
             metadata: self.meta(&name, labels.clone(), true, false),
             spec: Some(DeploymentSpec {
@@ -944,6 +985,9 @@ impl Cx<'_> {
                             }),
                             ..core::Volume::default()
                         }]),
+                        node_selector,
+                        tolerations,
+                        affinity,
                         ..core::PodSpec::default()
                     }),
                 },
@@ -1092,6 +1136,7 @@ impl Cx<'_> {
             }
         }
 
+        let (node_selector, tolerations, affinity) = placed(w.placement.as_ref(), &w.name)?;
         let pod = core::PodTemplateSpec {
             metadata: Some(ObjectMeta {
                 labels: Some(labels.clone()),
@@ -1137,6 +1182,9 @@ impl Cx<'_> {
                     .transpose()?,
                 containers: vec![container(&w.container)?],
                 volumes: (!volumes.is_empty()).then_some(volumes),
+                node_selector,
+                tolerations,
+                affinity,
                 // Hard: a pod that cannot go on another node waits, rather than two pods sharing the node that fails.
                 topology_spread_constraints: spread_across_nodes(w).then(|| {
                     vec![core::TopologySpreadConstraint {

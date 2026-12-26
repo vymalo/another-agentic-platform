@@ -846,6 +846,64 @@ fn the_run_pod_goes_beside_the_coder_it_selects() {
     );
 }
 
+/// The coder's own pod carries what the deployment says of its run pods, beside which they must run, and so does the proxy's: a
+/// namespace kept for one node group refuses a pod that does not ask for it.
+#[test]
+fn the_coders_pod_goes_where_its_run_pods_may() {
+    let r = resolved_run_pods_with(
+        |file| {
+            file["nodeSelector"] = json!({ "workload": "sandbox" });
+            file["tolerations"] =
+                json!([{ "key": "workload", "value": "sandbox", "effect": "NoSchedule" }]);
+            file["nodeAffinity"] = json!({ "requiredDuringSchedulingIgnoredDuringExecution": { "nodeSelectorTerms": [
+                { "matchExpressions": [{ "key": "kubernetes.io/arch", "operator": "In", "values": ["amd64"] }] }
+            ] } });
+        },
+        |_, _| {},
+    );
+    let docs = rendered(&r).documents();
+    let coder = &find(&docs, "StatefulSet", "coder")["spec"]["template"]["spec"];
+    assert_eq!(coder["nodeSelector"], json!({ "workload": "sandbox" }));
+    assert_eq!(
+        coder["tolerations"],
+        json!([{ "key": "workload", "value": "sandbox", "effect": "NoSchedule" }])
+    );
+    let run: Value = serde_json::from_str(
+        find(&docs, "ConfigMap", "coder-run-pod")["data"]["pod.yaml"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(coder["nodeSelector"], run["spec"]["nodeSelector"]);
+    assert_eq!(coder["tolerations"], run["spec"]["tolerations"]);
+    assert_eq!(
+        coder["affinity"]["nodeAffinity"],
+        run["spec"]["affinity"]["nodeAffinity"]
+    );
+    for other in docs
+        .iter()
+        .filter(|d| d["kind"] == "Deployment" || d["kind"] == "StatefulSet")
+        .filter(|d| d["metadata"]["name"] != "coder")
+    {
+        let other = &other["spec"]["template"]["spec"];
+        for field in ["nodeSelector", "tolerations", "affinity"] {
+            assert_eq!(other[field], coder[field], "{field}");
+        }
+    }
+    assert!(
+        docs.iter()
+            .any(|d| d["metadata"]["name"] == "coder-egress" && d["kind"] == "Deployment")
+    );
+    // Nothing restricted, nothing written.
+    let docs = rendered(&resolved_run_pods(|_, _| {})).documents();
+    for (kind, name) in [("StatefulSet", "coder"), ("Deployment", "coder-egress")] {
+        let pod = &find(&docs, kind, name)["spec"]["template"]["spec"];
+        for field in ["nodeSelector", "tolerations", "affinity"] {
+            assert!(pod.get(field).is_none(), "{name}: {field}");
+        }
+    }
+}
+
 #[test]
 fn the_claim_the_pod_and_the_guard_name_is_a_claim_the_service_has() {
     for (per_replica, change) in [

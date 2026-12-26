@@ -703,6 +703,7 @@ impl<'a> Cx<'a> {
             min_available: None,
             service_account: None,
             runtime_class_name: self.agent_runtime_class.clone(),
+            placement: None,
         })
     }
 
@@ -982,6 +983,25 @@ impl<'a> Cx<'a> {
             }
         }
 
+        // The private CA's certificates, in every role: a worker calls tool servers with them, a server checks signed calls.
+        if let Some(ca) = self.coder.and_then(|c| c.ca_bundle.as_ref()) {
+            volumes.push(VolumeSpec {
+                name: contract::CA_BUNDLE_VOLUME.to_owned(),
+                source: VolumeSource::ExternalFile {
+                    name: ca.name.clone(),
+                    key: ca.key.clone(),
+                    file: ca.key.clone(),
+                    mode: contract::FILES_MODE,
+                },
+            });
+            mounts.push(Mount {
+                volume: contract::CA_BUNDLE_VOLUME.to_owned(),
+                path: contract::CA_BUNDLE_DIR.to_owned(),
+                read_only: true,
+                sub_path: None,
+            });
+        }
+
         // The card's signing key: one file of a Secret, read-only, in the processes that serve A2A (never a worker of `split`),
         // as the chart mounts it (`coder.a2aCardSigningDir`). The Secret is the namespace's own: the operator reads none.
         if role != Role::Worker
@@ -1149,6 +1169,11 @@ impl<'a> Cx<'a> {
                 || !spec.environment.audience_tokens.is_empty())
             .then(|| self.name.to_owned()),
             runtime_class_name: self.agent_runtime_class.clone(),
+            // Only the workers hold the volume their run pods mount; a front makes none and may go anywhere.
+            placement: match &self.run {
+                Some(run) if runs_workers => self.run_service(run)?.placement_of_the_coder(),
+                _ => None,
+            },
         })
     }
 
@@ -1399,6 +1424,9 @@ impl<'a> Cx<'a> {
                 }
                 if !c.create_repo_owners.is_empty() {
                     e.push(lit(env::CREATE_REPO_OWNERS, c.create_repo_owners.join(",")));
+                }
+                if c.github.none.is_some() {
+                    e.push(lit(env::GITHUB_AUTH, "none"));
                 }
                 if let Some(app) = &c.github.app {
                     e.push(lit(env::GITHUB_APP_ID, app.id.trim()));
