@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.23.0](https://github.com/vymalo/another-agentic-platform/compare/v0.22.0...v0.23.0) (2026-12-26)
+
+
+### Features
+
+* **forms:** a folder default may name the agent it is for ([#441](https://github.com/vymalo/another-agentic-platform/issues/441)) ([6ef7fcd](https://github.com/vymalo/another-agentic-platform/commit/6ef7fcd7c049e96a923db37ced86acdc22922bb2))
+
+
+### Chores
+
+* **deploy:** bump operator and api to sha-922f7ef ([375410b](https://github.com/vymalo/another-agentic-platform/commit/375410b442ac05c4d4457347490847dbfb57d375))
+
 ## [0.22.0](https://github.com/vymalo/another-agentic-platform/compare/v0.21.1...v0.22.0) (2026-12-25)
 
 
