@@ -122,6 +122,23 @@ fn a_new_folder_agent_gets_the_signed_wire_of_the_defaults() {
 }
 
 #[test]
+fn a_variable_may_name_the_agent_it_is_for() {
+    let mut d = with_signed_wire();
+    let card = "http://{name}.agents.svc:8080/.well-known/agent-card.json";
+    d.folder
+        .extra_env
+        .insert("PERSON_AUDIENCE".to_owned(), card.to_owned());
+    for name in ["chat", "coder-me"] {
+        let env = d.deployment_for(AgentKind::Folder, name).extra_env;
+        assert_eq!(
+            env["PERSON_AUDIENCE"],
+            format!("http://{name}.agents.svc:8080/.well-known/agent-card.json")
+        );
+        assert_eq!(env["A2A_BINDINGS"], "signed");
+    }
+}
+
+#[test]
 fn a_coder_and_an_a2a_image_never_get_the_folder_defaults() {
     let d = with_signed_wire();
     for kind in [AgentKind::Coder, AgentKind::A2a] {

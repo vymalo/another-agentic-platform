@@ -143,12 +143,14 @@ defaults:
         cpu: 100m
         memory: 256Mi
     # What every folder agent gets so that it answers the deployment's own callers, which no form sets. All three are
-    # empty when absent. `extraEnv` holds literal variables, never a secret. `secretEnv` names a Secret key per variable.
-    # `files` are added at the top of the folder, each name starting with `.`, public material only (at most 64 KiB).
+    # empty when absent. `extraEnv` holds literal variables, never a secret; `{name}` in a value is the agent's name.
+    # `secretEnv` names a Secret key per variable. `files` are added at the top of the folder, each name starting with
+    # `.`, public material only (at most 64 KiB).
     # extraEnv:
     #   A2A_BINDINGS: signed
     #   IDENTITY_MODE: stamp
     #   MCP_CA_FILE: /etc/adam/agent/.mcp-ca.pem
+    #   PERSON_AUDIENCE: http://{name}.agents.svc:8080/.well-known/agent-card.json
     # secretEnv:
     #   - name: VERIFY_REDIS_URL
     #     secretRef: { name: verify-redis, key: url }

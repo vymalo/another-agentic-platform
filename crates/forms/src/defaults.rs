@@ -298,7 +298,9 @@ pub struct FolderDefaults {
     #[serde(default)]
     pub resources: Option<ResourceRequirements>,
     /// Literal variables of the agent container (`AgentConfig.spec.extraEnv`). Never a secret: the value is in the
-    /// object. A name the operator owns is refused by the operator's own check when an agent is saved.
+    /// object. A name the operator owns is refused by the operator's own check when an agent is saved. `{name}` in a value
+    /// is the agent's name, as in a Secret's: an agent that must know its own address (adam's `PERSON_AUDIENCE`) has no
+    /// other way to get it from a value that all of them share.
     #[serde(default)]
     pub extra_env: BTreeMap<String, String>,
     /// Variables whose value is a key of a Secret of the agents' namespace (`AgentConfig.spec.secretEnv`). Only the
@@ -450,7 +452,11 @@ impl Defaults {
             AgentKind::Folder => {
                 let f = &self.folder;
                 deployment.resources.clone_from(&f.resources);
-                deployment.extra_env.clone_from(&f.extra_env);
+                deployment.extra_env = f
+                    .extra_env
+                    .iter()
+                    .map(|(variable, value)| (variable.clone(), value.replace("{name}", name)))
+                    .collect();
                 deployment.secret_env.clone_from(&f.secret_env);
                 deployment.folder_files.clone_from(&f.files);
             }
